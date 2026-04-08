@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -e
+
+echo "Pushing to Codeberg (origin main)..."
+git push origin main
+
+echo "Pushing to GitHub (github main:master)..."
+git push github main:master
+
+echo "Done."
