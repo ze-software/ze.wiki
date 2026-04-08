@@ -35,16 +35,17 @@ The other lever is the YANG-modeled config. Every CLI prompt, every web UI form,
 A short list, all from the in-tree comparison.
 
 - **Plugin SDK.** No other open-source BGP daemon in the table has one.
-- **YANG-modeled config end to end.** FRR has partial YANG. The rest have none.
+- **YANG-modeled config end to end.** Plugins extend the YANG tree with their own schemas. FRR has partial YANG. The rest have none.
 - **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
 - **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, REST API.
-- **Schema discovery from the CLI.** `ze help --ai`.
+- **Schema discovery from the CLI.** `ze help --ai` — all features of the CLI available via command line for AI.
+- **Built-in SSH server over TLS.** Only the configuration is stored on disk; credentials live in blob storage.
 - **Built-in PeeringDB integration** for prefix limits.
-- **Built-in Team Cymru ASN-name decoration** in the web UI and Looking Glass.
+- **Built-in Team Cymru ASN-name decoration** in the CLI, web UI, and Looking Glass.
 - **Chaos testing framework as a first-class citizen** with deterministic replay.
 - **MCP server** for AI assistants. The structured-tools surface for `ze_announce`, `ze_withdraw`, `ze_peers`, and the auto-generated tools from the command registry.
 - **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
-- **Update groups, automatic.** Cross-peer UPDATE building deduplication. FRR has it but with explicit peer-group assignment.
+- **Update groups, automatic.** Cross-peer UPDATE building and deduplication without explicit peer-group assignment.
 
 ## What Ze does not have
 
