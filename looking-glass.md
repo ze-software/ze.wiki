@@ -2,7 +2,7 @@
 
 The Looking Glass is the public, read-only side of Ze. It runs as a separate HTTP server on its own port, with no authentication, designed for IXPs and operators who want to expose their peer state and route table to the world without giving anyone access to the rest of the daemon.
 
-![Looking Glass peers](../images/looking-glass-peers.png)
+![Looking Glass peers](images/looking-glass-peers.png)
 
 It serves both an HTMX web UI under `/lg/` and a Birdwatcher-compatible JSON API under `/api/looking-glass/`, so you can either point a browser at it or feed it to [Alice-LG](https://github.com/alice-lg/alice-lg).
 
@@ -52,7 +52,7 @@ Per-peer routes are reachable at `/lg/peer/{address}`, route detail at `/lg/rout
 
 The graph at `/lg/graph?prefix=X` is rendered server-side as SVG, in pure Go, with no external dependencies. No GraphViz, no WASM, no JavaScript graph library. The layout is Sugiyama-inspired, left to right, with source ASes on the left and the origin on the right.
 
-![Looking Glass route search](../images/looking-glass-route-search.png)
+![Looking Glass route search](images/looking-glass-route-search.png)
 
 A few details worth knowing.
 

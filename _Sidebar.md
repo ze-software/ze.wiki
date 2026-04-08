@@ -20,7 +20,7 @@
 - [Editor Workflow](editor-workflow)
 - [Archive and Rollback](archive-and-rollback)
 - [System](system)
-- [Interfaces](interfaces)
+- [Interfaces](configuration-interfaces)
 - [FIB](fib)
 - [RPKI](rpki)
 - [Fleet](fleet)

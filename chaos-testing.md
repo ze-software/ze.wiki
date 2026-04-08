@@ -6,7 +6,7 @@ The point is to find bugs that the unit tests cannot. Race conditions between th
 
 This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
 
-![Chaos dashboard overview](../images/chaos-dashboard-overview.png)
+![Chaos dashboard overview](images/chaos-dashboard-overview.png)
 
 ## Two surfaces
 

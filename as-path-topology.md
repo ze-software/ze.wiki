@@ -13,7 +13,7 @@ The AS path topology graph at `/lg/graph?prefix=X` takes every path the local RI
 - Multiple paths to the same prefix render as branches in the DAG.
 - Graphs are capped at 100 nodes to prevent resource exhaustion from pathological inputs.
 
-![Looking Glass route search](../images/looking-glass-route-search.png)
+![Looking Glass route search](images/looking-glass-route-search.png)
 
 The rendering is entirely server-side. No JavaScript graph library, no GraphViz invocation, no WASM. The SVG is generated in Go with a Sugiyama-inspired layout algorithm and returned as a fragment that the browser drops into the page.
 

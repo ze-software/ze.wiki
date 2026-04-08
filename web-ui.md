@@ -2,7 +2,7 @@
 
 The web UI is the same engine as the CLI with a different surface. It reads and writes the same config tree, runs the same YANG validators, and uses the same user database. This is the long version of the [Web UI tour](web-ui-tour).
 
-![Ze Web UI](../images/web-ui.png)
+![Ze Web UI](images/web-ui.png)
 
 ## Starting the server
 

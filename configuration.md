@@ -9,7 +9,7 @@ This is the configuration section. Read [Overview](overview) first if you have n
 - [Editor Workflow](editor-workflow). Edit, diff, commit, rollback, and commit confirmed.
 - [Archive and Rollback](archive-and-rollback). Revisions, archive destinations, manual and scheduled archives.
 - [System](system). Host identity, users, SSH, listeners, logging, DNS.
-- [Interfaces](interfaces). Netlink-driven interface management, addressing, DHCP, bridges, mirroring.
+- [Interfaces](configuration-interfaces). Netlink-driven interface management, addressing, DHCP, bridges, mirroring.
 - [FIB](fib). The `bgp-rib` -> `sysrib` -> `fib-kernel` pipeline and best-path selection.
 - [RPKI](rpki). RTR cache servers, VRP validation, fail-open timeouts.
 - [Fleet](fleet). Multi-instance management over TLS.

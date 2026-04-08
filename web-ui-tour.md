@@ -2,7 +2,7 @@
 
 The web UI is the same engine as the CLI with a different surface on top. It reads and writes the same config tree, validates against the same YANG schemas, and uses the same user database for authentication. If you can do something at the CLI, you can do it in the browser. This page is the five-minute tour. The full reference lives at [interfaces/web-ui.md](web-ui).
 
-![Ze Web UI](../images/web-ui.png)
+![Ze Web UI](images/web-ui.png)
 
 ## Starting it
 

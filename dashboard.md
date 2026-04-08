@@ -2,7 +2,7 @@
 
 The chaos dashboard is a live web UI for `ze-chaos`. It shows peers, routes, convergence, chaos events, and property verification in real time, with an interactive control panel for pausing the chaos scheduler, adjusting the rate, and triggering manual faults. It is built with HTMX and Server-Sent Events, with every asset embedded in the binary via `go:embed`.
 
-![Chaos dashboard overview](../images/chaos-dashboard-overview.png)
+![Chaos dashboard overview](images/chaos-dashboard-overview.png)
 
 ## Starting it
 
@@ -48,7 +48,7 @@ Each tab is an HTMX fragment loaded on demand. Five tabs.
 - **Peer timeline.** Per-peer horizontal timeline showing state transitions, chaos triggers, and route deltas. Useful for "when did this peer actually break?"
 - **Convergence.** A histogram of convergence latencies, plus min, average, max, and p99.
 
-![Chaos dashboard convergence](../images/chaos-dashboard-convergence.png)
+![Chaos dashboard convergence](images/chaos-dashboard-convergence.png)
 
 - **Chaos timeline.** When each chaos event fired, on which peer, and in which category.
 - **Route matrix.** A visualisation of which routes are known to which peers. Missing cells are red and are the first thing you should look at when a convergence property fails.
