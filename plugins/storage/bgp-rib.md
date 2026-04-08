@@ -27,7 +27,7 @@ bgp {
 
 ## Behaviour
 
-`bgp-rib` stores routes per prefix per family and runs RFC 4271 section 9.1.2 best-path selection when multiple paths exist for a prefix. The output is a single best path per prefix that gets fed to `sysrib` for cross-protocol admin-distance selection and then to `fibkernel` for kernel installation. The best-path order is LOCAL_PREF, AS_PATH length, ORIGIN, MED (same neighbour AS only), eBGP over iBGP, IGP cost (not implemented), lowest router-id, lowest peer address.
+`bgp-rib` stores routes per prefix per family and runs RFC 4271 section 9.1.2 best-path selection when multiple paths exist for a prefix. The output is a single best path per prefix that gets fed to `sysrib` for cross-protocol admin-distance selection and then to `fib-kernel` for kernel installation. The best-path order is LOCAL_PREF, AS_PATH length, ORIGIN, MED (same neighbour AS only), eBGP over iBGP, IGP cost (not implemented), lowest router-id, lowest peer address.
 
 The plugin also handles the RIB half of Graceful Restart: holding stale routes during a peer restart, clearing them on EOR, and purging any that did not come back.
 

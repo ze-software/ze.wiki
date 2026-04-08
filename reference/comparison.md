@@ -50,7 +50,7 @@ A short list, all from the in-tree comparison.
 
 A short list, equally honest.
 
-- **No FIB integration in the engine.** `fibkernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
+- **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
 - **No BMP (RFC 7854) and no MRT dump (RFC 6396).** Most other daemons have them.
 - **No prefix `ge`/`le` matching, no AS-path regex.** The policy story is "external plugin filters" rather than a built-in policy language. If you want a custom filter language, BIRD's is best in class.
 - **No ASPA verification.** Not implemented.

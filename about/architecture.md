@@ -14,7 +14,7 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest.
 
-BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`iface`) and the FIB (`sysrib`, `fibkernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB (`sysrib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 

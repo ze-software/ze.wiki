@@ -109,6 +109,58 @@ The honest list.
 - **Exercising the real network path before a release.** Real-network mode, longer duration, `--properties all`.
 - **Hunting a specific bug.** Record with `--event-log`, fail, shrink, commit the shrunk scenario as a test.
 
+## Additional flags
+
+These flags extend the scenario model with comparison, backpressure, load, and observability controls.
+
+### Event log comparison
+
+`--diff` and `--diff2` compare two event logs side by side, showing where they diverge. Useful for understanding what changed between two runs with different seeds or code versions.
+
+```bash
+ze-chaos --diff run-a.ndjson --diff2 run-b.ndjson
+```
+
+### Slow-reader simulation
+
+`--slow-peers` and `--slow-read-delay` simulate peers that read slowly, exercising backpressure paths in the route server. The specified number of peers will delay every read by the given duration.
+
+```bash
+ze-chaos --seed 42 --peers 8 --slow-peers 2 --slow-read-delay 1s
+```
+
+### Heavy peer simulation
+
+`--heavy-peers` (percentage) and `--heavy-routes` (count) designate a fraction of peers as heavy senders. Heavy peers inject far more routes than the base count, simulating full-table peers in a mixed environment.
+
+```bash
+ze-chaos --seed 42 --peers 10 --heavy-peers 10 --heavy-routes 1000000
+```
+
+### Route churn
+
+`--churn-rate` sets the percentage of routes churning per second per peer. When `--route-rate` is not explicitly set, it is derived from the churn rate. This controls how much route dynamics stress the convergence path.
+
+```bash
+ze-chaos --seed 42 --peers 8 --churn-rate 0.05
+```
+
+### Warmup delay
+
+`--warmup` sets the delay before chaos events start firing. This gives the route server time to establish sessions and converge before faults are injected.
+
+```bash
+ze-chaos --seed 42 --peers 8 --warmup 10s
+```
+
+### Observability endpoints
+
+`--metrics` starts a Prometheus metrics endpoint for ze-chaos itself, exposing per-peer and per-property counters. `--pprof` starts a pprof HTTP server for profiling ze-chaos during long runs.
+
+```bash
+ze-chaos --seed 42 --peers 8 --metrics :9090 --pprof :6060
+```
+
 ## See also
 
 - [Chaos testing index](index.md) for the why and the overall shape.

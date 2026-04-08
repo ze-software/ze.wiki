@@ -94,15 +94,17 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 
 | Group | Command examples |
 |---|---|
-| Peers | `peer list`, `peer * show`, `peer <sel> teardown <code>`, `peer <sel> capabilities`, `peer <sel> pause`, `peer <sel> resume`, `set bgp peer <name> with <config>`, `del bgp peer <name>`, `bgp summary` |
-| Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `rib routes received [peer] [family]`, `rib routes sent [peer] [family]`, `rib clear-in [peer]`, `rib clear-out [peer]`, `rib inject <peer> <family> <prefix>`, `rib withdraw <peer> <family> <prefix>` |
+| Peers | `peer list`, `peer * show`, `peer <sel> teardown <code>`, `peer <sel> capabilities`, `peer <sel> statistics`, `peer <sel> pause`, `peer <sel> resume`, `peer <sel> clear soft`, `peer <sel> borr <family>`, `peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `peer <sel> flush`, `set bgp peer <name> with <config>`, `set bgp peer <name> save`, `del bgp peer <name>`, `bgp summary` |
+| Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `rib routes [scope] [filters...]`, `rib show best [filters...] [terminal]`, `rib show best status`, `rib clear in <selector>`, `rib clear out <selector> [family]`, `rib inject <peer> <family> <prefix>`, `rib withdraw <peer> <family> <prefix>` |
 | Cache | `cache list`, `cache forward <id> <peer>`, `cache release <id>` |
 | Commit windows | `commit start <name>`, `commit end <name>`, `commit eor <name>`, `commit rollback <name>`, `commit show <name>`, `commit list` |
 | RPKI | `rpki status`, `rpki cache`, `rpki roa`, `rpki summary` |
+| Metrics | `bgp metrics values`, `bgp metrics list` |
+| Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| Daemon | `daemon shutdown`, `route-refresh <family>`, `help`, `command-list`, `command-help <name>` |
+| Daemon | `daemon shutdown`, `route-refresh <family>`, `who`, `help`, `command-list`, `command-help <name>` |
 
-The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a glob (`192.168.*.*`), or an exclusion (`!addr`, `!as65001`).
+The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!addr`), or a comma-separated list.
 
 ## Pipes
 
@@ -163,6 +165,93 @@ ze schema show <module>          # Show a YANG module
 ze schema handlers               # Handler-to-module mapping
 ze schema methods [module]       # RPCs from YANG
 ```
+
+## ze data
+
+Manage ZeFS blob stores.
+
+```bash
+ze data [--path <store>] import <file>...   # Import files into the blob store
+ze data [--path <store>] rm <key>...        # Remove entries from the blob store
+ze data [--path <store>] ls [prefix]        # List entries in the blob store
+ze data [--path <store>] cat <key>          # Print entry content to stdout
+ze data [--path <store>] registered [key]   # List registered key patterns (or show one)
+```
+
+| Flag | Purpose |
+|---|---|
+| `--path <store>` | Path to the blob store (default: `{configDir}/database.zefs`). |
+
+## ze resolve
+
+Resolution tools for DNS, Team Cymru, PeeringDB, and IRR.
+
+```bash
+ze resolve dns [--server <host>] <op> <name>         # DNS queries (a, aaaa, txt, ptr)
+ze resolve cymru [--dns-server <host>] asn-name <asn> # Team Cymru ASN-to-name
+ze resolve peeringdb [--url <url>] max-prefix <asn>  # PeeringDB IPv4/IPv6 prefix counts
+ze resolve peeringdb [--url <url>] as-set <asn>      # PeeringDB registered AS-SET names
+ze resolve irr [--server <host>] as-set <name>       # IRR AS-SET expansion to member ASNs
+ze resolve irr [--server <host>] prefix <name>       # IRR prefix lookup for AS-SET
+```
+
+| Flag | Subcommand | Purpose |
+|---|---|---|
+| `--server <host>` | `dns` | DNS server (default: system DNS). |
+| `--dns-server <host>` | `cymru` | DNS server for TXT queries (default: system DNS). |
+| `--url <url>` | `peeringdb` | PeeringDB API base URL (default: `https://www.peeringdb.com`). |
+| `--server <host>` | `irr` | IRR whois server (default: `whois.radb.net:43`). |
+
+## ze completion
+
+Generate shell completion scripts.
+
+```bash
+ze completion bash      # Bash completion script
+ze completion zsh       # Zsh completion script
+ze completion fish      # Fish completion script
+ze completion nushell   # Nushell completion script (alias: nu)
+```
+
+Typical installation:
+
+```bash
+eval "$(ze completion bash)"
+ze completion zsh > ~/.zsh/completions/_ze
+ze completion fish > ~/.config/fish/completions/ze.fish
+```
+
+## ze yang
+
+YANG tree visualization and documentation.
+
+```bash
+ze yang tree [--json] [--commands] [--config]    # Print unified config + command tree
+ze yang completion [--json] [--min-prefix N]     # Detect prefix collisions in trees
+ze yang doc --list                               # List all commands
+ze yang doc "<command>"                          # Show documentation for a command
+```
+
+| Flag | Subcommand | Purpose |
+|---|---|---|
+| `--json` | `tree`, `completion` | Output as JSON. |
+| `--commands` | `tree` | Show command nodes only (mutually exclusive with `--config`). |
+| `--config` | `tree` | Show config nodes only (mutually exclusive with `--commands`). |
+| `--min-prefix N` | `completion` | Minimum disambiguation depth to report (1--10). |
+| `--list` | `doc` | List all commands. |
+
+## ze plugin
+
+Plugin execution and testing.
+
+```bash
+ze plugin <name> [args]                                  # Run a registered plugin's CLI handler
+ze plugin test --plugin <name> --schema <config-file>    # Test plugin YANG schema and config delivery
+ze plugin test --plugin <name> --tree <config-file>      # Show plugin config tree
+ze plugin test --plugin <name> --json <config-file>      # Show plugin config as JSON
+```
+
+Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
 
 ## ze help, ze env, ze show warnings, ze show errors
 

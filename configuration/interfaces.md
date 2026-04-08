@@ -82,7 +82,7 @@ Multiple addresses per unit are supported. The monitor subscribes to netlink mul
 
 ## DHCP
 
-DHCPv4 and DHCPv6 are handled by the `ifacedhcp` plugin. Enable per-unit.
+DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit.
 
 ```text
 interface {

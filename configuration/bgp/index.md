@@ -13,6 +13,7 @@ The BGP subtree of the config. Most of what you do day to day will be peers, cap
 - [Route Server](route-reflection.md). Ze as an RFC 7947 route server.
 - [Route Injection](route-injection.md). Text, hex, and base64 UPDATE commands from CLI, scripts, or plugins.
 - [Redistribution](redistribution.md). The filter chain model and how to attach policy plugins.
+- [Community Filters](community-filters.md). Named community sets and ingress/egress tag and strip rules.
 
 ## See also
 

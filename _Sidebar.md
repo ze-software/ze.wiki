@@ -93,6 +93,7 @@
     - [fib-kernel](plugins/infrastructure/fib-kernel.md)
     - [fib-p4](plugins/infrastructure/fib-p4.md)
     - [iface-dhcp](plugins/infrastructure/iface-dhcp.md)
+    - [iface-netlink](plugins/infrastructure/iface-netlink.md)
     - [sysrib](plugins/infrastructure/sysrib.md)
 
 **[Plugin Development](plugin-development/index.md)**
@@ -127,6 +128,8 @@
 - [RFC Implementation](development/rfc-implementation.md)
 - [Contributing](development/contributing.md)
 - [Claude Code](development/claude-code.md)
+- [Performance](development/performance.md)
+- [Mock Servers](development/mock-servers.md)
 
 **[Reference](reference/index.md)**
 - [Command Reference](reference/command-reference.md)

@@ -36,10 +36,16 @@ The URL pattern is verb-first and three-tier, the same scheme described in the [
 | Config | `/config/set/<path>` | POST | Set a leaf value. |
 | Config | `/config/add/<path>` | POST | Create a list entry. |
 | Config | `/config/delete/<path>` | POST | Delete a leaf value. |
+| Config | `/config/add-form/` | GET | Add new entry form (HTML). |
+| Config | `/config/changes` | GET | Pending change count and commit bar state. |
 | Config | `/config/commit/` | GET/POST | GET shows diff page, POST applies changes. |
 | Config | `/config/discard/` | POST | Discard pending changes. |
 | Config | `/config/compare/` | GET | Compare pending against committed. |
-| Admin | `/admin/<yang-path>` | POST | Administrative commands. |
+| Config | `/config/diff` | GET | Diff modal with content. |
+| Config | `/config/diff-close` | GET | Closed diff modal (empty state). |
+| Fragment | `/fragment/detail` | GET | Detail panel fragment. |
+| SSE | `/events` | GET | SSE stream for real-time config change notifications. |
+| Admin | `/admin/<yang-path>` | GET/POST | GET returns command tree (JSON), POST executes command. |
 
 The verb is in the URL. The HTTP method is the verb on that URL. POST bodies carry the value, the entry to add, or the parameters of an admin command.
 
@@ -62,6 +68,25 @@ curl -ks -u admin:pw -X POST 'https://localhost:8443/config/commit/'
 ```
 
 The diff before commit is `GET /config/compare/`. The current draft state is `GET /config/changes`.
+
+## Admin command tree
+
+The `/admin/` tree is available via REST with JSON content negotiation. GET with `?format=json` returns the command tree structure; POST executes a command and returns the result as JSON with `command`, `output`, and `error` fields.
+
+| Group | Subcommands |
+|---|---|
+| `peer` | `list`, `show`, `summary`, `capabilities`, `statistics`, `add`, `remove`, `teardown`, `clear-soft`, `flush` |
+| `route` | `update`, `borr`, `eorr`, `raw` |
+| `cache` | `list`, `retain`, `release`, `expire`, `forward` |
+| `system` | `commit`, `subscribe`, `unsubscribe`, `events` |
+
+```bash
+# List admin command groups
+curl -ks -u admin:pw 'https://localhost:8443/admin/?format=json'
+
+# Execute a peer teardown
+curl -ks -u admin:pw -X POST 'https://localhost:8443/admin/peer/192.168.1.1/teardown?format=json'
+```
 
 ## Looking Glass API
 

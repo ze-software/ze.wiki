@@ -32,7 +32,7 @@ Some of Ze is useful without running a daemon at all. `ze bgp decode` and `ze bg
 
 ### You need a router
 
-The `fibkernel` plugin exists but the FIB story is not on par with FRR or BIRD. If your job is to populate the kernel FIB at scale, use FRR, BIRD, or OpenBGPd. This is a deliberate inheritance from ExaBGP: the daemon's job is to talk BGP and expose events, not to manage the data plane.
+The `fib-kernel` plugin exists but the FIB story is not on par with FRR or BIRD. If your job is to populate the kernel FIB at scale, use FRR, BIRD, or OpenBGPd. This is a deliberate inheritance from ExaBGP: the daemon's job is to talk BGP and expose events, not to manage the data plane.
 
 ### You need a full routing suite
 

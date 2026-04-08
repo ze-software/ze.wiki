@@ -84,6 +84,80 @@ ip route show proto 250             # Routes installed by fib-kernel
 | Routes in the kernel that should not be there | Another daemon is writing to `RTPROT_ZE`. | Check the output of `ip route show proto 250` and correlate with peer state. |
 | Route selection unexpected | An earlier best-path step eliminated the route. | `ze show rib routes` to see the per-route reason tag. |
 
+## Admin distance (`sysrib`)
+
+The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. The defaults match the industry-standard Cisco/Junos values.
+
+```text
+sysrib {
+    admin-distance {
+        connected 0;
+        static    10;
+        ebgp      20;
+        ospf      110;
+        isis      115;
+        ibgp      200;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `connected` | uint8 | `0` | Directly connected networks. |
+| `static` | uint8 | `10` | Static routes. |
+| `ebgp` | uint8 | `20` | External BGP routes. |
+| `ospf` | uint8 | `110` | OSPF routes. |
+| `isis` | uint8 | `115` | IS-IS routes. |
+| `ibgp` | uint8 | `200` | Internal BGP routes. |
+
+Override a single value to change the selection priority. For example, to prefer iBGP over OSPF:
+
+```text
+sysrib {
+    admin-distance {
+        ibgp 100;
+    }
+}
+```
+
+## Kernel FIB configuration (`fib { kernel { } }`)
+
+The `fib { kernel { } }` block controls the Linux netlink backend that programs routes into the kernel forwarding table.
+
+```text
+fib {
+    kernel {
+        flush-on-stop false;
+        sweep-delay   30;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `flush-on-stop` | boolean | `false` | Remove all Ze-installed routes when the plugin stops. When `false`, routes persist in the kernel after shutdown for graceful restart support. |
+| `sweep-delay` | uint16 (seconds) | `30` | Time to wait after startup before sweeping stale routes. Allows BGP reconvergence to refresh matching routes before orphans are removed. |
+
+## P4 FIB configuration (`fib { p4 { } }`) (experimental)
+
+The `fib { p4 { } }` block configures the experimental P4 dataplane backend. It augments the same `fib` container and consumes sysrib output, but programs a P4 target via gRPC/P4Runtime instead of the Linux kernel.
+
+```text
+fib {
+    p4 {
+        target       127.0.0.1:9559;
+        device-id    1;
+        flush-on-stop false;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `target` | string | — | P4Runtime gRPC target address (`host:port`). |
+| `device-id` | uint64 | `1` | P4Runtime device ID. |
+| `flush-on-stop` | boolean | `false` | Remove all forwarding entries when the plugin stops. |
+
 ## See also
 
 - [BGP peers](bgp/peers.md) for the peer-level configuration.

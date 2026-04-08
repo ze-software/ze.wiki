@@ -12,22 +12,29 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-adj-rib-in` | Per-peer Adj-RIB-In with raw hex replay. |
 | `bgp-persist` | On-disk persistence across restarts. |
 
+## Core
+
+| Plugin | Description |
+|---|---|
+| `bgp` | The core BGP engine: FSM, message handling, peer reactor. |
+| `bgp-healthcheck` | Service healthcheck with FSM-controlled announcement and withdrawal. |
+| `interface` | OS network interface monitoring and management. |
+| `loop` | Route loop detection per RFC 4271. |
+
 ## Policy
 
 | Plugin | Description |
 |---|---|
 | `bgp-rs` | Route server: client-to-client reflection per RFC 7947. |
-| `bgp-watchdog` | Deferred announcement controlled by named watchdog groups. |
-| `bgp-healthcheck` | Service healthcheck with FSM-controlled announcement and withdrawal. |
-| `filter-community` | Community tag and strip filter (standard, large, extended). |
-| `loop` | Route loop detection per RFC 4271 and RFC 4456. |
-| `role` | BGP Role capability enforcement (RFC 9234). |
+| `bgp-filter-community` | Community tag and strip filter (standard, large, extended). |
+| `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 
 ## Resilience
 
 | Plugin | Description |
 |---|---|
 | `bgp-gr` | Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494). |
+| `bgp-watchdog` | Deferred announcement controlled by named watchdog groups. |
 | `bgp-route-refresh` | Route Refresh and Enhanced Route Refresh (RFC 2918, RFC 7313). |
 
 ## Validation
@@ -69,10 +76,10 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | Plugin | Description |
 |---|---|
 | `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
-| `fibkernel` | Programs the Linux FIB through netlink. |
-| `fibp4` | Experimental P4 dataplane. |
-| `ifacedhcp` | DHCP client for managed interfaces. |
-| `ifacenetlink` | Netlink-driven interface manager. |
+| `fib-kernel` | Programs the Linux FIB through netlink. |
+| `fib-p4` | Experimental P4 dataplane. |
+| `iface-dhcp` | DHCP client for managed interfaces. |
+| `iface-netlink` | Netlink-driven interface manager. |
 | `sysrib` | System RIB shared between protocols. |
 
 ## Plugin health metrics

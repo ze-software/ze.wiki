@@ -153,6 +153,142 @@ system {
 
 Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors.
 
+## SSH server
+
+The SSH server is configured under `environment { ssh { } }`. It is disabled by default and must be explicitly enabled. The host key and user database are created by `ze init`.
+
+```text
+environment {
+    ssh {
+        enabled true;
+        host-key /etc/ze/ssh_host_ed25519_key;
+        idle-timeout 600;
+        max-sessions 16;
+        server main {
+            ip   0.0.0.0;
+            port 2222;
+        }
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | Enable the SSH server. |
+| `host-key` | string | config dir + `ssh_host_ed25519_key` | Path to the host key file. Auto-generated if missing. |
+| `idle-timeout` | uint32 | `600` | Idle timeout in seconds before a session is closed. |
+| `max-sessions` | uint16 | — | Maximum concurrent SSH sessions. |
+
+The `server` list works the same as the web and looking-glass listeners: each entry has a `name`, an `ip` (default `0.0.0.0`), and a `port` (default `2222`). You can define more than one listener if you need to bind to multiple addresses.
+
+## External plugins
+
+External plugins are child processes that Ze spawns and supervises. Each entry lives under `plugin { external { } }`.
+
+```text
+plugin {
+    external my-filter {
+        run      "/usr/local/bin/my-filter --json";
+        encoder  json;
+        respawn  true;
+        timeout  10s;
+    }
+}
+```
+
+| Leaf | Type | Description |
+|---|---|---|
+| `name` | string (1..64) | Plugin name (the list key). |
+| `run` | string | Command line to execute (with arguments). |
+| `encoder` | enum: `json`, `text` | Event encoding format sent to the process. |
+| `respawn` | boolean | Respawn the process if it exits. |
+| `timeout` | string | Startup timeout (e.g. `10s`, `1m`). |
+
+See [External plugins](../plugin-development/external-plugins.md) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
+
+## Environment tuning
+
+The `environment { }` block contains several sub-containers that control process management, plugin API behaviour, debug toggles, and protocol-level knobs. All leaves have sensible defaults; you only need to set them when tuning or troubleshooting.
+
+### daemon
+
+Process management. Controls privilege dropping and daemonisation.
+
+```text
+environment {
+    daemon {
+        pid       /run/ze.pid;
+        user      zeuser;
+        daemonize true;
+        drop      true;
+        umask     0137;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `pid` | string | — | PID file path. |
+| `user` | string | `zeuser` | System user for privilege drop. |
+| `daemonize` | boolean | — | Run as a background daemon. |
+| `drop` | boolean | `true` | Drop privileges after startup. |
+| `umask` | string | `0137` | File creation mask (octal). |
+
+### api
+
+Plugin API tuning. Affects how Ze communicates with external processes.
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `ack` | boolean | `true` | Acknowledge API commands. |
+| `chunk` | int32 | `1` | Maximum lines before yield. |
+| `encoder` | enum: `json`, `text` | `json` | Default encoder for the plugin API. |
+| `compact` | boolean | — | Compact JSON encoding for INET. |
+| `respawn` | boolean | `true` | Respawn dead plugin processes. |
+| `terminate` | boolean | — | Terminate Ze if a plugin process dies. |
+| `cli` | boolean | `true` | Create the CLI named pipe. |
+
+### debug
+
+Debug toggles. All are off by default unless noted.
+
+| Leaf | Type | Description |
+|---|---|---|
+| `pdb` | boolean | Enable Python debugger (legacy). |
+| `memory` | boolean | Track memory usage. |
+| `configuration` | boolean | Debug configuration parsing. |
+| `selfcheck` | boolean | Run internal consistency checks. |
+| `route` | string | Debug a specific route prefix. |
+| `defensive` | boolean | Enable defensive checks. |
+| `rotate` | boolean | Rotate debug output files. |
+| `timing` | boolean | Log operation timing. |
+| `pprof` | string | pprof HTTP server address (e.g. `:6060`). |
+
+### chaos
+
+Fault injection for testing. Disabled unless `seed` is set to a non-zero value.
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `seed` | int64 | — | PRNG seed. `0` disables fault injection. |
+| `rate` | string | `0.1` | Fault probability per operation (`0.0`-`1.0`). |
+
+### cache
+
+Attribute deduplication cache. Reduces memory when many peers share identical path attributes.
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `attributes` | boolean | `true` | Cache path attributes for deduplication. |
+
+### bgp
+
+Protocol-level BGP environment knob.
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `openwait` | int32 | `120` | Seconds to wait for OPEN after TCP connect. |
+
 ## See also
 
 - [Overview](overview.md) for the surrounding config model.

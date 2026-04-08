@@ -42,6 +42,12 @@ The HTMX UI lives at `http://<host>:<port>/lg/`. It is a single-page tab layout 
 
 Per-peer routes are reachable at `/lg/peer/{address}`, route detail at `/lg/route/detail`.
 
+| Page | URL | What it does |
+|---|---|---|
+| Peer download | `/lg/peer/{address}/download` | Route download for a specific peer. |
+| Events | `/lg/events` | SSE event stream for live updates. |
+| Help | `/lg/help` | Help page. |
+
 ## The AS path topology graph
 
 The graph at `/lg/graph?prefix=X` is rendered server-side as SVG, in pure Go, with no external dependencies. No GraphViz, no WASM, no JavaScript graph library. The layout is Sugiyama-inspired, left to right, with source ASes on the left and the origin on the right.
@@ -66,9 +72,15 @@ The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-gla
 |---|---|
 | `GET /api/looking-glass/status` | Router ID, version, uptime. |
 | `GET /api/looking-glass/protocols/bgp` | Peer list with state and route counts. |
+| `GET /api/looking-glass/protocols/short` | Short protocol summary. |
 | `GET /api/looking-glass/routes/protocol/{name}` | Routes from a named peer. |
+| `GET /api/looking-glass/routes/peer/{peer}` | Routes by peer address. |
 | `GET /api/looking-glass/routes/table/{family}` | Best routes by address family. URL-encode the `/` in the family. |
 | `GET /api/looking-glass/routes/filtered/{name}` | Filtered routes per peer. |
+| `GET /api/looking-glass/routes/export/{name}` | Exported routes per peer. |
+| `GET /api/looking-glass/routes/noexport/{name}` | Non-exported routes per peer. |
+| `GET /api/looking-glass/routes/count/protocol/{name}` | Route count per protocol. |
+| `GET /api/looking-glass/routes/prefix` | Prefix lookup (via `?prefix=` query param). |
 | `GET /api/looking-glass/routes/search?prefix=X` | Prefix lookup across all peers. |
 
 Point Alice-LG at this API and you have a turn-key looking glass with no extra software in the path.

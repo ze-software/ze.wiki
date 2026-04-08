@@ -82,7 +82,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **EventDispatcher.** The plugin-facing bridge. Delivers events to subscribed plugins, routes commands back.
 
-**`fibkernel`.** The plugin that programs the Linux FIB through netlink.
+**`fib-kernel`.** The plugin that programs the Linux FIB through netlink.
 
 **Hub.** The TLS transport for plugin communication and fleet management. Named `server` blocks declare listeners; `client` blocks declare outbound connections.
 

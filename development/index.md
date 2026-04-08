@@ -13,6 +13,8 @@ This is the developer's section. The audience is people writing Go code in the Z
 - [RFC Implementation](rfc-implementation.md). How RFCs are tracked and implemented in Ze.
 - [Contributing](contributing.md). The contribution workflow, the CLA, and the spec-driven process.
 - [Claude Code](claude-code.md). The project-specific slash commands.
+- [Performance](performance.md). The ze-perf benchmark tool for BGP propagation latency.
+- [Mock Servers](mock-servers.md). The ze-test mock servers for functional testing.
 
 ## See also
 

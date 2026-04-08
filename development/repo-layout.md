@@ -96,7 +96,7 @@ internal/component/bgp/plugins/
 
 ### Infrastructure plugins
 
-`internal/plugins/` holds the non-BGP plugins: `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`.
+`internal/plugins/` holds the non-BGP plugins: `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`. These register under the user-facing names `fib-kernel`, `fib-p4`, `iface-dhcp`, and `sysrib` respectively; `ifacenetlink` is a backend for the `interface` component.
 
 ### Core
 

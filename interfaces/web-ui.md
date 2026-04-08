@@ -54,9 +54,15 @@ The URL pattern is verb-first and three-tier.
 | Config | `/config/set/<path>` | POST | Set a leaf value. |
 | Config | `/config/add/<path>` | POST | Create a list entry. |
 | Config | `/config/delete/<path>` | POST | Delete a leaf value. |
+| Config | `/config/add-form/` | GET | Add new entry overlay form. |
+| Config | `/config/changes` | GET | Commit bar HTML with pending change count. |
 | Config | `/config/commit/` | GET/POST | Diff and commit. |
 | Config | `/config/discard/` | POST | Discard pending changes. |
 | Config | `/config/compare/` | GET | Compare pending against committed. |
+| Config | `/config/diff` | GET | Diff modal with content. |
+| Config | `/config/diff-close` | GET | Closed diff modal (empty state). |
+| Fragment | `/fragment/detail` | GET | HTMX fragment for detail panel. |
+| SSE | `/events` | GET | SSE endpoint for real-time config change notifications. |
 | Admin | `/admin/<yang-path>` | GET/POST | Administrative commands. |
 | Auth | `/login` | POST | Login (no auth). |
 | Static | `/assets/` | GET | CSS, JS, images (no auth). |
@@ -95,9 +101,23 @@ Every page has a CLI bar at the bottom that takes the same grammar as the SSH sh
 | `show [path]` | Display config text at the current or given path. |
 | `top` / `up` | Navigate to root or up one level. |
 | `commit` / `discard` | Apply or abandon pending changes. |
+| `who` | List active web editing sessions. |
 | `help` | List available commands. |
 
 There is also a terminal mode for when you want a scrollback shell in the browser.
+
+## Admin command tree
+
+The `/admin/` tree exposes administrative RPCs through the same finder-style column navigation as the config tree. GET renders the navigation and command forms; POST executes the command. The tree is derived from the `ze-bgp-api` YANG RPCs.
+
+| Group | Subcommands |
+|---|---|
+| `peer` | `list`, `show`, `summary`, `capabilities`, `statistics`, `add`, `remove`, `teardown`, `clear-soft`, `flush` |
+| `route` | `update`, `borr`, `eorr`, `raw` |
+| `cache` | `list`, `retain`, `release`, `expire`, `forward` |
+| `system` | `commit`, `subscribe`, `unsubscribe`, `events` |
+
+Leaf commands (those with no sub-commands) render a parameter form in the detail panel. POST to `/admin/<group>/<command>` executes the command and returns the result.
 
 ## See also
 

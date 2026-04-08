@@ -25,7 +25,7 @@ It also runs the netlink multicast monitor that publishes bus events for every i
 ## Interactions
 
 - Loaded by the `iface` component when the `backend` leaf is `netlink` (the default on Linux).
-- `ifacedhcp` uses this plugin's address operations to install DHCP leases.
+- `iface-dhcp` uses this plugin's address operations to install DHCP leases.
 - The BGP reactor subscribes to the monitor's bus events.
 
 ## Source

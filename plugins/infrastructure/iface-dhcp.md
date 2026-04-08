@@ -34,7 +34,7 @@ Concurrent v4 and v6 on the same unit is supported. DHCPv6 Renew is not quite co
 
 ## Interactions
 
-- Uses `ifacenetlink` (the backend plugin) for address installation.
+- Uses `iface-netlink` (the backend) for address installation.
 - The BGP reactor subscribes to lease events and starts or stops listeners when addresses change.
 
 ## Source

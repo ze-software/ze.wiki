@@ -86,7 +86,7 @@ Tests run with the race detector enabled.
 
 | Feature | Notes |
 |---------|-------|
-| FIB and kernel integration | Ze does not program system routes via the built-in BGP engine today. A `fibkernel` plugin exists for programming the Linux FIB for interface-managed routes, but full BGP-to-FIB installation is not production quality. For now, treat Ze as a control-plane daemon like ExaBGP. |
+| FIB and kernel integration | Ze does not program system routes via the built-in BGP engine today. A `fib-kernel` plugin exists for programming the Linux FIB for interface-managed routes, but full BGP-to-FIB installation is not production quality. For now, treat Ze as a control-plane daemon like ExaBGP. |
 | BFD | Not implemented. NOTIFICATION subcode 10 is parsed but BFD sessions are not managed. |
 | BMP (RFC 7854) | Not implemented. No route collection export. |
 | MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis. |

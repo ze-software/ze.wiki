@@ -128,6 +128,94 @@ ze# peer upstream capabilities
 - Session bounces immediately after Established: check `peer <name> show` for capability mismatches and the log for the peer's NOTIFICATION code.
 - Session never makes it past Active: TCP is not getting through. Check `md5-password`, the source IP that `local { ip }` resolves to, and any `ttl-security` or firewall rules in the path.
 
+## Behavior
+
+The `behavior { }` container holds operational knobs that affect how Ze builds and sends UPDATEs for a peer. It can live at the group or peer level.
+
+```text
+behavior {
+    group-updates true;
+    manual-eor    false;
+    auto-flush    true;
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `group-updates` | boolean | `true` | Group UPDATE messages. When enabled, Ze batches NLRI that share the same path attributes into a single UPDATE rather than sending one UPDATE per prefix. |
+| `manual-eor` | boolean | — | Manual End-of-RIB. When set, Ze does not send EOR automatically after the initial table dump; you must trigger it from a plugin or the CLI. |
+| `auto-flush` | boolean | — | Auto-flush routes. When set, Ze flushes pending outbound updates to the peer immediately rather than waiting for the reactor loop. |
+
+## RIB tuning
+
+The `rib { }` container controls per-peer Adj-RIB storage and outbound batching.
+
+```text
+rib {
+    adj {
+        in  true;
+        out true;
+    }
+    out {
+        group-updates    true;
+        auto-commit-delay 0;
+        max-batch-size    0;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `adj { in }` | boolean | — | Maintain Adj-RIB-In for this peer. Required for `ze show rib routes received`. |
+| `adj { out }` | boolean | — | Maintain Adj-RIB-Out for this peer. Required for `ze show rib routes sent`. |
+| `out { group-updates }` | boolean | `true` | Group outbound updates (same as `behavior { group-updates }` but scoped to the RIB out path). |
+| `out { auto-commit-delay }` | uint32 (ms) | `0` | Delay in milliseconds before auto-committing a batch of outbound updates. `0` means commit immediately. |
+| `out { max-batch-size }` | int32 | `0` | Maximum number of updates per outbound batch. `0` means unlimited. |
+
+## Process content block
+
+The `process` binding connects a peer to an external plugin. The `content { }` sub-container inside `process` controls the encoding and filtering of events sent to the plugin.
+
+```text
+process my-plugin {
+    receive [ update state ];
+    send    [ update ];
+    content {
+        encoding json;
+        format   raw;
+        attribute minimal;
+    }
+}
+```
+
+| Leaf | Type | Description |
+|---|---|---|
+| `encoding` | string | Event encoding format (e.g. `json`, `text`). |
+| `format` | string | Event output format (e.g. `raw`). |
+| `attribute` | string | Attribute filter expression controlling which path attributes are included in events. |
+
+`receive` lists the event types the plugin wants to consume: `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `sent`, `negotiated`, and any plugin-registered types. `send` lists the message types the plugin may inject: `update`, `refresh`, `enhanced-refresh`.
+
+## Send hold time (RFC 9687)
+
+RFC 9687 introduces a send-side hold timer. If Ze cannot send a KEEPALIVE or UPDATE to a peer within `send-hold-time` seconds, it tears the session down. This protects against a peer that accepts TCP data but never reads from the socket.
+
+```text
+timer {
+    receive-hold-time 90;
+    send-hold-time    480;
+    connect-retry     120;
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `receive-hold-time` | uint16 | `90` | Standard hold time proposed in OPEN (RFC 4271). `0` or `3`-`65535`. |
+| `send-hold-time` | uint16 | `0` | Send-side hold timer (RFC 9687). Range: `0` or `480`-`65535`. `0` means auto: `max(480, 2x receive-hold-time)`. |
+| `connect-retry` | uint16 | `120` | Connect retry interval in seconds (RFC 4271 Section 8). |
+
+When `send-hold-time` is `0` (the default), Ze computes the effective value as `max(480, 2 * receive-hold-time)`. With the default `receive-hold-time` of 90, the effective send hold time is 480 seconds.
+
 ## See also
 
 - [Configuration overview](../overview.md) for the model and the commit workflow.
