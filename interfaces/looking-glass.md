@@ -103,8 +103,8 @@ When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastruc
 
 ## See also
 
-- [Web UI](interfaces/web-ui) for the authenticated, read-write surface.
-- [REST API](interfaces/rest-api) for the programmatic access path.
-- [Public Looking Glass blueprint](blueprints/public-looking-glass) for a complete deployment example.
+- [Web UI](web-ui) for the authenticated, read-write surface.
+- [REST API](rest-api) for the programmatic access path.
+- [Public Looking Glass blueprint](public-looking-glass) for a complete deployment example.
 
 > Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md) and [main/docs/features/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/looking-glass.md).

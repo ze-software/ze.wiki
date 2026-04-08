@@ -274,8 +274,8 @@ func main() {
 
 ## See also
 
-- [Handlers](plugin-development/handlers) for how the parsed config reaches your plugin.
-- [Go plugins](plugin-development/go-plugins) for the SDK surface.
+- [Handlers](handlers) for how the parsed config reaches your plugin.
+- [Go plugins](go-plugins) for the SDK surface.
 - [In-tree YANG schema guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md) for the long version.
 
 > Adapted from [main/docs/plugin-development/schema.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md).

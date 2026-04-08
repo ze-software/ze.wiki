@@ -83,8 +83,8 @@ make ze-doc-drift         # Detect docs that have drifted from the code
 
 ## See also
 
-- [Contributing](development/contributing) for what to do once you have a working build.
+- [Contributing](contributing) for what to do once you have a working build.
 - [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version.
-- [Plugin development](plugin-development/index) if you are extending Ze rather than modifying the core.
+- [Plugin development](plugin-development) if you are extending Ze rather than modifying the core.
 
 > Adapted from [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).

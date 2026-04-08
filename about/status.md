@@ -116,14 +116,14 @@ Nothing is stable. The configuration syntax, the JSON event format, the plugin I
 
 ## Should you use Ze today
 
-If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](about/why-ze) page has a fuller discussion of the trade-offs.
+If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](why-ze) page has a fuller discussion of the trade-offs.
 
 If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://codeberg.org/thomas-mangin/ze/issues) for anything that bites you.
 
 ## See also
 
-- [What is Ze](about/what-is-ze).
-- [Architecture](about/architecture).
-- [Comparison](reference/comparison) against other BGP daemons.
+- [What is Ze](what-is-ze).
+- [Architecture](architecture).
+- [Comparison](comparison) against other BGP daemons.
 
 > Adapted from [main/docs/guide/status.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/status.md) and [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).

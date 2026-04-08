@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This is the day-2 operator's quick reference for the `ze show` family. The full command list is in [reference/command-reference.md](reference/command-reference). What follows is the ten you will type the most.
+This is the day-2 operator's quick reference for the `ze show` family. The full command list is in [reference/command-reference.md](command-reference). What follows is the ten you will type the most.
 
 `ze show` is the read-only path. It cannot mutate state, which makes it the right thing to put in monitoring scripts and dashboards. The same commands work inside the interactive shell after `ze cli`, just without the `ze ` prefix.
 
@@ -81,8 +81,8 @@ The shell understands a small set of pipe operators borrowed from network OS she
 
 ## See also
 
-- [Monitoring](operation/monitoring) for live event streams and the auto-refreshing dashboard.
-- [Command reference](reference/command-reference) for every command and every flag.
-- [CLI reference](interfaces/cli) for the interactive shell, history, and tab completion.
+- [Monitoring](monitoring) for live event streams and the auto-refreshing dashboard.
+- [Command reference](command-reference) for every command and every flag.
+- [CLI reference](cli) for the interactive shell, history, and tab completion.
 
 > Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) and [main/docs/features/cli-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/cli-commands.md).

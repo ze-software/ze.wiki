@@ -14,14 +14,14 @@ ze schema show ze-bgp-conf
 ze schema methods ze-bgp-conf        # All RPCs with parameters
 ```
 
-See [Introspection](interfaces/introspection) for the full set of schema discovery commands.
+See [Introspection](introspection) for the full set of schema discovery commands.
 
 **The in-tree guide.** `main/docs/guide/configuration.md` is the hand-written version of the same material. It covers the common cases well. It is not exhaustive, but it is the fastest path to an answer for the common questions.
 
 ## See also
 
-- [Configuration overview](configuration/overview) for the model and the commit workflow.
-- [YANG model](configuration/yang-model) for how the schemas drive every surface.
-- [BGP peers](configuration/bgp/peers) for the per-peer reference.
-- [Introspection](interfaces/introspection) for the schema discovery commands.
+- [Configuration overview](overview) for the model and the commit workflow.
+- [YANG model](yang-model) for how the schemas drive every surface.
+- [BGP peers](peers) for the per-peer reference.
+- [Introspection](introspection) for the schema discovery commands.
 - [In-tree configuration guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) for the hand-written long form.

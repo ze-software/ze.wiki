@@ -168,7 +168,7 @@ ze cli -c "rib routes sent upstream1 ipv4/unicast"
 
 ## Known divergences
 
-A few things you will hit on the way. Most are documented on the [ExaBGP migration](first-steps/exabgp-migration) page and in the in-tree [exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+A few things you will hit on the way. Most are documented on the [ExaBGP migration](exabgp-migration) page and in the in-tree [exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
 
 - **Neighbor qualifier syntax.** ExaBGP supports `neighbor <ip> local-as <asn> announce route ...` for targeting specific sessions when multiple sessions to the same peer exist. Ze does not. Commands apply to every session matching the peer IP.
 - **Attribute ordering in UPDATE messages.** ExaBGP sorts attributes by type code. Ze uses RFC 4271 section 5 order. Both are RFC-compliant; wire captures will differ but semantics do not.
@@ -185,7 +185,7 @@ Once the setup is stable with the bridge, you can port the script to a native Ze
 - **The commit workflow.** If the script wants atomic multi-route updates, the commit window commands are not in the ExaBGP text protocol. Native plugins use them through the SDK.
 - **The cache commands.** `cache list`, `cache forward`, `cache release` are Ze-specific.
 
-The porting path depends on the script's language. For Python, the `ze_api` module in the test scripts is a starting point. For Go, `pkg/plugin/sdk` is the SDK. The [plugin development](plugin-development/index) section covers both.
+The porting path depends on the script's language. For Python, the `ze_api` module in the test scripts is a starting point. For Go, `pkg/plugin/sdk` is the SDK. The [plugin development](plugin-development) section covers both.
 
 The nice property of Ze's model is that you can do this porting one script at a time. The bridge keeps the unported scripts running. There is no flag day.
 
@@ -214,6 +214,6 @@ If all six are true, you are running on Ze.
 
 ## See also
 
-- [ExaBGP migration](first-steps/exabgp-migration) for the quick version.
+- [ExaBGP migration](exabgp-migration) for the quick version.
 - [In-tree exabgp-differences](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
-- [Plugin development](plugin-development/index) for porting the script.
+- [Plugin development](plugin-development) for porting the script.

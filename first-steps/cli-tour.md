@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon. You connect over SSH, you get tab completion driven by the YANG schema, and the workflow is the one you would expect from a JunOS or Cisco operator: you edit, you diff, you commit, and you can roll back. This page is the five-minute tour. The full reference lives at [interfaces/cli.md](interfaces/cli).
+The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon. You connect over SSH, you get tab completion driven by the YANG schema, and the workflow is the one you would expect from a JunOS or Cisco operator: you edit, you diff, you commit, and you can roll back. This page is the five-minute tour. The full reference lives at [interfaces/cli.md](cli).
 
 ## Connecting
 
@@ -77,8 +77,8 @@ For automation, the one-shot form is what you want. `ze cli -c` runs a single co
 
 ## Where to go next
 
-- The [web UI tour](first-steps/web-ui-tour) shows the same operations through a browser.
-- The [Configuration overview](configuration/overview) explains the YANG model that drives every prompt and form.
-- The [CLI reference](interfaces/cli) is the long version of this page.
+- The [web UI tour](web-ui-tour) shows the same operations through a browser.
+- The [Configuration overview](overview) explains the YANG model that drives every prompt and form.
+- The [CLI reference](cli) is the long version of this page.
 
 > Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md).

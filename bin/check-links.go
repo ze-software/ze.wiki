@@ -56,6 +56,17 @@ func main() {
 
 	var issues []issue
 
+	// Build a set of all page basenames (GitHub wiki resolves by name alone).
+	pageNames := map[string]bool{}
+	filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
+			return err
+		}
+		base := strings.TrimSuffix(filepath.Base(path), ".md")
+		pageNames[base] = true
+		return nil
+	})
+
 	// Pass 1: check all markdown links.
 	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
@@ -100,22 +111,27 @@ func main() {
 					continue
 				}
 
-				// Try resolving relative to file dir first, then wiki root.
-				candidates := []string{
-					filepath.Join(dir, target),
-					filepath.Join(dir, target+".md"),
-					filepath.Join(root, target),
-					filepath.Join(root, target+".md"),
-				}
-				found := false
-				for _, c := range candidates {
-					if _, err := os.Stat(c); err == nil {
-						found = true
-						break
+				// GitHub wiki resolves by basename. Check if target
+				// matches a known page name (with or without path).
+				base := filepath.Base(target)
+				if !pageNames[base] && !pageNames[target] {
+					// Also try file-relative and root-relative paths on disk.
+					candidates := []string{
+						filepath.Join(dir, target),
+						filepath.Join(dir, target+".md"),
+						filepath.Join(root, target),
+						filepath.Join(root, target+".md"),
 					}
-				}
-				if !found {
-					issues = append(issues, issue{rel, lineno, "BROKEN", m[1]})
+					found := false
+					for _, c := range candidates {
+						if _, err := os.Stat(c); err == nil {
+							found = true
+							break
+						}
+					}
+					if !found {
+						issues = append(issues, issue{rel, lineno, "BROKEN", m[1]})
+					}
 				}
 			}
 

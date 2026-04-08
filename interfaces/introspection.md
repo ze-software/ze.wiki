@@ -68,8 +68,8 @@ No other open-source network daemon is built this way.
 
 ## See also
 
-- [MCP](interfaces/mcp) for the AI-facing transport that consumes this surface.
-- [REST API](interfaces/rest-api) for the HTTP surface.
-- [Command reference](reference/command-reference) for the long list.
+- [MCP](mcp) for the AI-facing transport that consumes this surface.
+- [REST API](rest-api) for the HTTP surface.
+- [Command reference](command-reference) for the long list.
 
 > Adapted from [main/docs/features/introspection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) and [main/docs/features/ai-first.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/ai-first.md).

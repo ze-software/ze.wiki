@@ -141,9 +141,9 @@ func FuzzDecodeNLRI(f *testing.F) {
 
 ## See also
 
-- [Handlers](plugin-development/handlers) for the `On*` callbacks you will test.
-- [Commands](plugin-development/commands) for the command surface.
-- [Go plugins](plugin-development/go-plugins) for the SDK reference.
+- [Handlers](handlers) for the `On*` callbacks you will test.
+- [Commands](commands) for the command surface.
+- [Go plugins](go-plugins) for the SDK reference.
 - [In-tree testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md) for the full version.
 
 > Adapted from [main/docs/plugin-development/testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md).

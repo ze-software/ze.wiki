@@ -27,7 +27,7 @@ bgp {
 }
 ```
 
-Full reference on the [RPKI configuration page](configuration/rpki).
+Full reference on the [RPKI configuration page](rpki).
 
 ## Behaviour
 

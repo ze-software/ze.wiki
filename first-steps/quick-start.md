@@ -2,7 +2,7 @@
 
 You have a built `ze` binary. This page gets a BGP session up in about five minutes. By the end you will have a running daemon, one peer, one announced prefix, and a CLI that talks to the daemon over SSH.
 
-If you have not built Ze yet, read [Install](first-steps/install) first.
+If you have not built Ze yet, read [Install](install) first.
 
 ## Initialize credentials
 
@@ -124,8 +124,8 @@ bin/ze signal restart    # graceful restart with GR marker, preserves routes
 
 ## Next
 
-- [CLI Tour](first-steps/cli-tour) for the interactive editor.
-- [Web UI Tour](first-steps/web-ui-tour) for the browser.
-- [Configuration](configuration/index) when you want more than one peer.
+- [CLI Tour](cli-tour) for the interactive editor.
+- [Web UI Tour](web-ui-tour) for the browser.
+- [Configuration](configuration) when you want more than one peer.
 
 > Adapted from [main/docs/guide/quickstart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/quickstart.md).

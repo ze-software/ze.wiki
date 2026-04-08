@@ -41,8 +41,8 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 ## See also
 
-- [Building](development/building) for how to get a working binary first.
-- [Plugin development](plugin-development/index) if your contribution is a plugin rather than a core change.
+- [Building](building) for how to get a working binary first.
+- [Plugin development](plugin-development) if your contribution is a plugin rather than a core change.
 - [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) and [`.claude/rules/`](https://codeberg.org/thomas-mangin/ze/src/branch/main/.claude/rules) for the canonical rules.
 
 > Adapted from [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).

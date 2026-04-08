@@ -19,7 +19,7 @@ The rendering is entirely server-side. No JavaScript graph library, no GraphViz 
 
 ## Deploy the Looking Glass
 
-The topology graph is part of the Looking Glass, so the first step is the same as the [public Looking Glass blueprint](blueprints/public-looking-glass).
+The topology graph is part of the Looking Glass, so the first step is the same as the [public Looking Glass blueprint](public-looking-glass).
 
 ```text
 environment {
@@ -90,12 +90,12 @@ If there is no route, there is no graph. Add the upstream that carries it, or lo
 
 **Graph cut off at 100 nodes.** A pathological prefix with unusual AS-path structure can hit the 100-node cap. The graph shows the truncated version. There is no way to raise the cap from config today; the limit is a safety bound against resource exhaustion.
 
-**Slow ASN name decoration.** The topology graph looks up organisation names via Team Cymru DNS. Every ASN in the graph is one DNS lookup the first time it appears. If your DNS resolver is cold or slow, the first render is slow. Subsequent renders use the cache. See [system configuration](configuration/system) for the DNS tuning.
+**Slow ASN name decoration.** The topology graph looks up organisation names via Team Cymru DNS. Every ASN in the graph is one DNS lookup the first time it appears. If your DNS resolver is cold or slow, the first render is slow. Subsequent renders use the cache. See [system configuration](system) for the DNS tuning.
 
 **Public exposure.** The topology graph is the same read-only Looking Glass surface as the rest of `/lg/`. Exposing it publicly is fine (it shows no more than the rest of the Looking Glass) but it should still sit behind the same rate limiting as everything else in the Looking Glass.
 
 ## See also
 
-- [Looking Glass](interfaces/looking-glass) for the full interface reference.
-- [Public Looking Glass blueprint](blueprints/public-looking-glass) for deployment.
+- [Looking Glass](looking-glass) for the full interface reference.
+- [Public Looking Glass blueprint](public-looking-glass) for deployment.
 - [In-tree Looking Glass graph source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/lg) for the rendering code.

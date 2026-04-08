@@ -107,6 +107,6 @@ A few of the properties have knobs that matter in practice.
 
 ## See also
 
-- [Chaos testing index](chaos-testing/index) for the orchestrator overview.
-- [Scenarios](chaos-testing/scenarios) for the full flag reference.
-- [Property verification](chaos-testing/property-verification) for the property details.
+- [Chaos testing index](chaos-testing) for the orchestrator overview.
+- [Scenarios](scenarios) for the full flag reference.
+- [Property verification](property-verification) for the property details.

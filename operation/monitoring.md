@@ -65,8 +65,8 @@ The plugin gets each event through its `OnEvent` callback. The set of recognised
 
 ## See also
 
-- [Show commands](operation/show-commands) for the read-only snapshot view.
-- [Plugins](plugins/index) for the event-bus consumer model.
-- [Logging](operation/logging) for log levels and backends.
+- [Show commands](show-commands) for the read-only snapshot view.
+- [Plugins](plugins) for the event-bus consumer model.
+- [Logging](logging) for log levels and backends.
 
 > Adapted from [main/docs/guide/monitoring.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/monitoring.md).

@@ -140,8 +140,8 @@ The full list of named transformations is visible with `ze config migrate --list
 
 ## See also
 
-- [ExaBGP migration](first-steps/exabgp-migration) for the wider migration story, including the script bridge.
-- [Command reference](reference/command-reference) for every `ze config migrate` flag.
+- [ExaBGP migration](exabgp-migration) for the wider migration story, including the script bridge.
+- [Command reference](command-reference) for every `ze config migrate` flag.
 - [In-tree deprecated options](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md) for the authoritative version.
 
 > Adapted from [main/docs/deprecated-options.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md).

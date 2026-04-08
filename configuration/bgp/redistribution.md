@@ -4,7 +4,7 @@ Redistribution filters are how policy plugins attach to peers. A filter is a nam
 
 The filter framework is implemented; the specific filter set keeps growing. The mandatory filter is `rfc:otc` (RFC 9234 role OTC), which runs automatically when the role plugin is loaded. Default (non-mandatory) filters are `rfc:no-self-as` and `rfc:bogon-check`. User filters are explicit.
 
-The plugin-author side is documented on the [plugin development](plugin-development/index) pages. This page is for operators picking filters, not authors writing them.
+The plugin-author side is documented on the [plugin development](plugin-development) pages. This page is for operators picking filters, not authors writing them.
 
 ## A minimal example
 
@@ -119,14 +119,14 @@ This is why a route server with identical peers stays fast even with filters dec
 
 ## Writing your own filter
 
-Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development/index) for the general plugin surface and the in-tree [architecture reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/api/process-protocol.md) for the wire protocol.
+Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development) for the general plugin surface and the in-tree [architecture reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/api/process-protocol.md) for the wire protocol.
 
 ## See also
 
-- [Policies](configuration/bgp/policies) for the operator-facing view of what filters ship today.
-- [BGP Role](configuration/bgp/bgp-role) for the `rfc:otc` mandatory filter.
-- [RPKI](configuration/rpki) for the `bgp-rpki` plugin's validation chain.
-- [Plugin development](plugin-development/index) for writing your own filters.
+- [Policies](policies) for the operator-facing view of what filters ship today.
+- [BGP Role](configuration-bgp-role) for the `rfc:otc` mandatory filter.
+- [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.
+- [Plugin development](plugin-development) for writing your own filters.
 - [In-tree redistribution guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md) for the authoritative reference.
 
 > Adapted from [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).

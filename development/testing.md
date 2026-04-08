@@ -127,11 +127,11 @@ If all six are true, run `/ze-review-deep` in Claude Code and fix whatever it su
 
 ## See also
 
-- [Building](development/building) for the make targets that produce the binaries.
-- [Debugging](development/debugging) for what to do when a test fails.
-- [CI](development/ci) for what runs automatically on every PR.
-- [Performance](development/performance) for the ze-perf BGP propagation benchmark tool.
-- [Mock Servers](development/mock-servers) for the ze-test built-in mock servers used in functional tests.
+- [Building](building) for the make targets that produce the binaries.
+- [Debugging](debugging) for what to do when a test fails.
+- [CI](ci) for what runs automatically on every PR.
+- [Performance](performance) for the ze-perf BGP propagation benchmark tool.
+- [Mock Servers](mock-servers) for the ze-test built-in mock servers used in functional tests.
 - [In-tree functional tests](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) for the full `.ci` reference.
 
 > Adapted from [main/docs/functional-tests.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).

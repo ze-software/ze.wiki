@@ -2,7 +2,7 @@
 
 Ze turns a Linux server into a programmable network device. It speaks BGP, manages network interfaces, programs the kernel FIB, and serves one config tree over five operator surfaces: an SSH-accessible CLI, a web UI, a Birdwatcher-compatible Looking Glass, an MCP server for AI assistants, and a REST API. Everything beyond the supervisor is a plugin. Plugins can be Go modules compiled into the binary, or external processes written in any language that reads and writes lines.
 
-The engine itself has no knowledge of BGP. It is a supervisor that composes a message bus, a config provider, and a plugin manager. BGP is implemented as a subsystem that plugs into those pieces like any other protocol, which is how interface management and the FIB pipeline slot in later without touching the core. That is the whole point of the architecture, and it is described in more detail on the [architecture page](about/architecture).
+The engine itself has no knowledge of BGP. It is a supervisor that composes a message bus, a config provider, and a plugin manager. BGP is implemented as a subsystem that plugs into those pieces like any other protocol, which is how interface management and the FIB pipeline slot in later without touching the core. That is the whole point of the architecture, and it is described in more detail on the [architecture page](architecture).
 
 ## What Ze is not
 
@@ -10,7 +10,7 @@ Ze is not a router operating system. It does not ship a kernel, a shell, or a pa
 
 Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a multi-protocol routing suite either: Ze does BGP. OSPF, IS-IS, LDP, PIM, and BFD are not implemented. If you need those, use FRR.
 
-Ze is not production-ready. The core engine works, but there are no releases, zero production deployments, and the APIs and config syntax are unstable. The [status page](about/status) is the honest list of what works and what does not.
+Ze is not production-ready. The core engine works, but there are no releases, zero production deployments, and the APIs and config syntax are unstable. The [status page](status) is the honest list of what works and what does not.
 
 ## The headline features
 
@@ -22,7 +22,7 @@ The features are grouped by what they let you do, not by internal component name
 
 **Five operator surfaces over one config tree.** CLI, web UI, Looking Glass, MCP, and REST API all read and write the same tree through the same validators. An AI assistant using the MCP server sees the same schema as a human editing at the CLI.
 
-**Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing/index).
+**Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
 
 **Plugin ecosystem.** 32 built-in plugins cover the RIB, route server, graceful restart, RPKI, route refresh, Role (RFC 9234), and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself.
 
@@ -30,13 +30,13 @@ The features are grouped by what they let you do, not by internal component name
 
 Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp), written by the same author. The programmable model is the same: processes read structured events from stdin and write text commands to stdout. What changes is everything under the hood. Ze is written in Go instead of Python, is multithreaded, supports far more address families end to end, and has a typed plugin SDK for deeper integration than the line protocol allows.
 
-If you already run ExaBGP, `ze config migrate` converts most config files, and `ze exabgp plugin` runs your existing scripts unchanged through a bridge. The [ExaBGP migration guide](first-steps/exabgp-migration) is the right entry point.
+If you already run ExaBGP, `ze config migrate` converts most config files, and `ze exabgp plugin` runs your existing scripts unchanged through a bridge. The [ExaBGP migration guide](exabgp-migration) is the right entry point.
 
 ## See also
 
-- [Architecture](about/architecture) for the mental model.
-- [Status](about/status) for what works today.
-- [Quick start](first-steps/quick-start) to get a peer up in five minutes.
-- [Comparison](reference/comparison) against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
+- [Architecture](architecture) for the mental model.
+- [Status](status) for what works today.
+- [Quick start](quick-start) to get a peer up in five minutes.
+- [Comparison](comparison) against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
 
 > Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).

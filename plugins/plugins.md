@@ -96,8 +96,8 @@ When a plugin is disabled (respawn limit exceeded) its metrics are deleted rathe
 
 ## See also
 
-- [Plugin development](plugin-development/index) for writing your own.
-- [Configuration overview](configuration/overview) for how plugins bind to peers and receive events.
-- [Monitoring](operation/monitoring) for the event-stream surface plugins consume.
+- [Plugin development](plugin-development) for writing your own.
+- [Configuration overview](overview) for how plugins bind to peers and receive events.
+- [Monitoring](monitoring) for the event-stream surface plugins consume.
 
 > Adapted from [main/docs/features/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/plugins.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).

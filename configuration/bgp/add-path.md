@@ -108,12 +108,12 @@ Mixing ADD-PATH peers with non-ADD-PATH peers means you have two encoding contex
 
 ADD-PATH is particularly useful with the `bgp-rs` plugin. Without ADD-PATH, the route server can only forward one path per prefix to each client. With ADD-PATH, every received path is forwarded, which is what you want when the downstream routers should be making their own policy decisions.
 
-The combination is documented in the [route reflection page](configuration/bgp/route-reflection) and the [route server blueprint](blueprints/route-server-at-an-ixp) when that lands.
+The combination is documented in the [route reflection page](route-reflection) and the [route server blueprint](route-server-at-an-ixp) when that lands.
 
 ## See also
 
-- [BGP peers](configuration/bgp/peers) for the surrounding configuration.
-- [Address families](configuration/bgp/address-families) for the family list.
-- [Route reflection](configuration/bgp/route-reflection) for the route server model that pairs with ADD-PATH.
+- [BGP peers](peers) for the surrounding configuration.
+- [Address families](address-families) for the family list.
+- [Route reflection](route-reflection) for the route server model that pairs with ADD-PATH.
 
 > Adapted from [main/docs/guide/add-path.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/add-path.md).

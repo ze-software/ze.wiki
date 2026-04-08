@@ -81,7 +81,7 @@ The maintainer reviews contributions through Claude Code's `/ze-review-deep` wor
 /ze-review-docs                    # Check documentation
 ```
 
-The [Claude Code cheat sheet](development/claude-code) lists every command.
+The [Claude Code cheat sheet](claude-code) lists every command.
 
 ## The rules in `.claude/rules/`
 
@@ -103,9 +103,9 @@ The `.claude/patterns/` directory has the "how to add a thing" patterns: CLI com
 
 ## See also
 
-- [Contributing](development/contributing) for the contribution workflow.
-- [Building](development/building) for `make ze-verify` and the rest of the make targets.
-- [Claude Code](development/claude-code) for the project-specific slash commands.
+- [Contributing](contributing) for the contribution workflow.
+- [Building](building) for `make ze-verify` and the rest of the make targets.
+- [Claude Code](claude-code) for the project-specific slash commands.
 - [`main/CLAUDE.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) for the canonical rules pointer.
 
 > Adapted from [main/CLAUDE.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).

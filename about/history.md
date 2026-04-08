@@ -43,13 +43,13 @@ Some of those differences are intentional divergences rather than fixes. ExaBGP'
 
 Ze is pre-alpha. No releases, no production deployments, and the APIs and config syntax are explicitly not stable. The version number is `YY.MM.DD` based on the build date, which is the most honest thing a pre-release project can do.
 
-The things that work today: BGP session establishment, capability negotiation, route reception and forwarding across the full ExaBGP feature set, the plugin model, the YANG config tree, the atomic commit workflow, the five operator surfaces, the chaos testing framework, and the ExaBGP migration path. The [status](about/status) page is the honest current list of what works and what does not.
+The things that work today: BGP session establishment, capability negotiation, route reception and forwarding across the full ExaBGP feature set, the plugin model, the YANG config tree, the atomic commit workflow, the five operator surfaces, the chaos testing framework, and the ExaBGP migration path. The [status](status) page is the honest current list of what works and what does not.
 
 ## See also
 
-- [What is Ze](about/what-is-ze) for the five-minute introduction.
-- [Why Ze](about/why-ze) for the long-form "when to use it, when not to".
-- [Status](about/status) for the honest current state.
+- [What is Ze](what-is-ze) for the five-minute introduction.
+- [Why Ze](why-ze) for the long-form "when to use it, when not to".
+- [Status](status) for the honest current state.
 - [In-tree README](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) for the authoritative project statement.
 - [ExaBGP](https://github.com/Exa-Networks/exabgp) if you want to see where Ze started.
 

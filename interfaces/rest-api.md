@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The REST API is the surface you use when you want plain HTTP and you do not want SSH or MCP in the path. It is the same web server as the [Web UI](interfaces/web-ui) and the same auth: log in with HTTP Basic, set `Accept: application/json` (or `?format=json`), and every URL the browser uses returns structured data instead of HTML.
+The REST API is the surface you use when you want plain HTTP and you do not want SSH or MCP in the path. It is the same web server as the [Web UI](web-ui) and the same auth: log in with HTTP Basic, set `Accept: application/json` (or `?format=json`), and every URL the browser uses returns structured data instead of HTML.
 
 There is no separate "API server" with its own port, its own auth, or its own URL scheme. The web server does both. Content negotiation picks which surface you get.
 
@@ -26,7 +26,7 @@ Browser sessions live in cookies. API clients use HTTP Basic. The user database 
 
 ## URL structure
 
-The URL pattern is verb-first and three-tier, the same scheme described in the [Web UI](interfaces/web-ui) page.
+The URL pattern is verb-first and three-tier, the same scheme described in the [Web UI](web-ui) page.
 
 | Tier | Pattern | Method | Description |
 |---|---|---|---|
@@ -90,12 +90,12 @@ curl -ks -u admin:pw -X POST 'https://localhost:8443/admin/peer/192.168.1.1/tear
 
 ## Looking Glass API
 
-The Looking Glass exposes a separate, read-only Birdwatcher-compatible API at `/api/looking-glass/`. That is a different surface (different port, no auth, designed for public exposure) and it is documented on the [Looking Glass](interfaces/looking-glass) page. Use the looking glass API for public route lookup and Alice-LG integration; use the web URLs above for everything authenticated.
+The Looking Glass exposes a separate, read-only Birdwatcher-compatible API at `/api/looking-glass/`. That is a different surface (different port, no auth, designed for public exposure) and it is documented on the [Looking Glass](looking-glass) page. Use the looking glass API for public route lookup and Alice-LG integration; use the web URLs above for everything authenticated.
 
 ## See also
 
-- [Web UI](interfaces/web-ui) for the same URLs in a browser.
-- [MCP](interfaces/mcp) if you want a typed-tool surface for an AI assistant rather than raw HTTP.
-- [CLI](interfaces/cli) for the SSH-based equivalent.
+- [Web UI](web-ui) for the same URLs in a browser.
+- [MCP](mcp) if you want a typed-tool surface for an AI assistant rather than raw HTTP.
+- [CLI](cli) for the SSH-based equivalent.
 
 > Adapted from [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md), and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).

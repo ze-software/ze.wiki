@@ -137,7 +137,7 @@ This configuration does not show per-member filters. A real IX route server appl
 - **Community scrubbing.** Strip communities the IXP owns to prevent members from injecting control communities.
 - **RPKI Invalid dropping.** Already in this config via `invalid-action reject`.
 
-Those filters are implemented as policy plugins. The [redistribution](configuration/bgp/redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
+Those filters are implemented as policy plugins. The [redistribution](redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
 
 ## What could go wrong
 
@@ -155,9 +155,9 @@ Those filters are implemented as policy plugins. The [redistribution](configurat
 
 ## See also
 
-- [BGP peers](configuration/bgp/peers) for the peer reference.
-- [ADD-PATH](configuration/bgp/add-path) for the capability that makes the route server useful.
-- [Route reflection](configuration/bgp/route-reflection) for the deeper route server reference.
-- [BGP Role](configuration/bgp/bgp-role) for the RFC 9234 rs role.
-- [RPKI](configuration/rpki) for origin validation.
-- [Looking Glass](interfaces/looking-glass) for exposing the member-facing view.
+- [BGP peers](peers) for the peer reference.
+- [ADD-PATH](add-path) for the capability that makes the route server useful.
+- [Route reflection](route-reflection) for the deeper route server reference.
+- [BGP Role](configuration-bgp-role) for the RFC 9234 rs role.
+- [RPKI](rpki) for origin validation.
+- [Looking Glass](looking-glass) for exposing the member-facing view.

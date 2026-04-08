@@ -90,7 +90,7 @@ ze show warnings | json
 ze show errors   | json
 ```
 
-Full coverage is in [operational reports](operation/operational-reports).
+Full coverage is in [operational reports](operational-reports).
 
 ## Profiling with pprof
 
@@ -139,8 +139,8 @@ Commit the shrunk scenario as a test. The test stays in the suite even after you
 
 ## See also
 
-- [Testing](development/testing) for the test suites that run every time.
-- [Logging](operation/logging) for the operator view of logging.
+- [Testing](testing) for the test suites that run every time.
+- [Logging](logging) for the operator view of logging.
 - [In-tree debugging tools](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md) for the full reference.
 
 > Adapted from [main/docs/debugging-tools.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md).
