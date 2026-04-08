@@ -12,7 +12,7 @@ ze show peer upstream detail        # Read-only query, safe in scripts
 
 `ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script.
 
-A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `completion`). The rest go through the SSH server built into the Ze process.
+A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
 ## Connecting
 
@@ -44,7 +44,7 @@ del bgp peer <name>
 bgp summary
 ```
 
-The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a glob (`192.168.*.*`), or an exclusion (`!addr`, `!as65001`).
+The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!<IP>`), or a comma-separated list of IPs.
 
 ### Route and RIB commands
 
@@ -120,7 +120,7 @@ In `ze cli`, tab completion works on every position: command verbs, peer names, 
 | `ze signal status` | Dump daemon status. |
 | `ze signal quit` | Goroutine dump and exit. |
 
-The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` dumps status to stderr.
+The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged at Warn level via the structured logger, `SIGQUIT` dumps goroutines (mapped to `ze signal quit`).
 
 ## See also
 

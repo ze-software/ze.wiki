@@ -6,7 +6,7 @@ Every field in Ze comes from a YANG schema. The CLI prompts, the web UI forms, t
 
 The schemas are split between the engine and the plugins.
 
-**Engine schemas.** Under `main/internal/component/config/yang/modules/`. These define the top-level containers (`bgp`, `system`, `environment`, `telemetry`), the ze-specific extensions (`ze:required`, `ze:suggest`, `ze:decorate`), and the cross-cutting types.
+**Engine schemas.** Each top-level container lives in its own component directory: BGP at `internal/component/bgp/schema/`, system at `internal/component/config/system/schema/`, environment at `internal/component/hub/schema/`, telemetry at `internal/component/telemetry/schema/`. These define the top-level containers (`bgp`, `system`, `environment`, `telemetry`), the ze-specific extensions (`ze:required`, `ze:suggest`, `ze:decorate`), and the cross-cutting types.
 
 **Subsystem schemas.** Each subsystem has its own schema directory. The BGP subsystem has one under `main/internal/component/bgp/schema/`, and each BGP plugin has its own under `main/internal/component/bgp/plugins/<plugin>/schema/`. Interface management has one under `main/internal/component/iface/schema/`. The web UI has one. The system block has one.
 
@@ -32,21 +32,21 @@ The output of `ze schema show` is the same YANG text that lives in the source fi
 The YANG path and the config path are the same thing, with minor syntactic adjustments.
 
 ```text
-YANG:    /bgp/peer[name='upstream']/timer/hold-time
-CLI:     bgp peer upstream timer hold-time
-File:    bgp { peer upstream { timer { hold-time 180; } } }
-URL:     /show/bgp/peer/upstream/timer/hold-time
+YANG:    /bgp/peer[name='upstream']/timer/receive-hold-time
+CLI:     bgp peer upstream timer receive-hold-time
+File:    bgp { peer upstream { timer { receive-hold-time 180; } } }
+URL:     /show/bgp/peer/upstream/timer/receive-hold-time
 ```
 
 The file format is hierarchical with curly-brace containers. The CLI flattens the path with spaces. The web URL uses slashes. All three resolve to the same YANG node.
 
-When `ze schema show` shows you a `container`, a file-format block is the way to write it: `foo { ... }`. A `list` is the same but keyed, so every entry takes a key: `list peer { key name; }` becomes `peer <name> { ... }` in the file. A `leaf` is a single value: `leaf hold-time { type uint16; }` becomes `hold-time <value>;`.
+When `ze schema show` shows you a `container`, a file-format block is the way to write it: `foo { ... }`. A `list` is the same but keyed, so every entry takes a key: `list peer { key name; }` becomes `peer <name> { ... }` in the file. A `leaf` is a single value: `leaf receive-hold-time { type uint16; }` becomes `receive-hold-time <value>;`.
 
 ## The ze extensions
 
 Ze adds a small set of YANG extensions on top of the standard types. The ones you will see most are `ze:required`, `ze:suggest`, and `ze:decorate`.
 
-**`ze:required`.** Marks a leaf that must have a value after inheritance is resolved. The BGP peer's `remote/ip`, `remote/as`, and `local/as` all carry this extension. Validation runs at `ze config validate`, at editor commit, and at daemon startup. A missing required field rejects the commit with a message that names the field.
+**`ze:required`.** Marks a leaf that must have a value after inheritance is resolved. The BGP peer's `connection/remote/ip`, `session/asn/local`, and `session/asn/remote` all carry this extension. Validation runs at `ze config validate`, at editor commit, and at daemon startup. A missing required field rejects the commit with a message that names the field.
 
 **`ze:suggest`.** Marks a leaf that is not mandatory but should be offered in the web UI creation form with inherited defaults. Used for fields that have a sensible default but that operators typically override per peer.
 
@@ -116,8 +116,8 @@ The `backup` endpoint uses the `timeout` default of 30 because it does not set i
 ## When validation fails
 
 ```text
-ze# set bgp peer upstream timer hold-time 2
-error: leaf 'hold-time': value 2 out of range (expected 0 or 3..65535)
+ze# set bgp peer upstream timer receive-hold-time 2
+error: leaf 'receive-hold-time': value 2 out of range (expected 0 or 3..65535)
 
 ze# set bgp peer upstream remote ip 300.0.0.1
 error: leaf 'ip': '300.0.0.1' is not a valid IPv4 address

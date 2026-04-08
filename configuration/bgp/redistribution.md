@@ -2,7 +2,7 @@
 
 Redistribution filters are how policy plugins attach to peers. A filter is a named entry point (`<plugin>:<filter>`) that the plugin declares at stage 1 of startup. You reference it under `redistribution { import [...] export [...] }` on a peer, a group, or the BGP globals. The engine runs the chain on every received or forwarded UPDATE.
 
-The filter framework is implemented; the specific filter set keeps growing. Mandatory filters (`loop`, RFC 9234 `role` OTC) run automatically when their plugins are loaded. User filters are explicit.
+The filter framework is implemented; the specific filter set keeps growing. The mandatory filter is `rfc:otc` (RFC 9234 role OTC), which runs automatically when the role plugin is loaded. Default (non-mandatory) filters are `rfc:no-self-as` and `rfc:bogon-check`. User filters are explicit.
 
 The plugin-author side is documented on the [plugin development](../../plugin-development/index.md) pages. This page is for operators picking filters, not authors writing them.
 
@@ -28,7 +28,7 @@ bgp {
 }
 ```
 
-The effective chain for `customer-a` on import is `rpki:validate -> community:scrub`. On export it is `aspath:prepend -> community:mark-customer-a`. Mandatory filters (`rfc:otc`, `rfc:loop`) run first on both sides, before any user filter.
+The effective chain for `customer-a` on import is `rpki:validate -> community:scrub`. On export it is `aspath:prepend -> community:mark-customer-a`. The mandatory filter (`rfc:otc`) and default filters (`rfc:no-self-as`, `rfc:bogon-check`) run first on both sides, before any user filter.
 
 ## Filter syntax
 
@@ -66,7 +66,7 @@ Chains are cumulative across config levels. The effective chain for a peer is th
 If the BGP globals declare `rpki:validate`, the group declares `community:scrub`, and the peer declares `aspath:prepend`, the effective import chain for that peer is:
 
 ```text
-[rfc:otc] -> [rfc:loop] -> rpki:validate -> community:scrub -> aspath:prepend
+[rfc:otc] -> [rfc:no-self-as] -> [rfc:bogon-check] -> rpki:validate -> community:scrub -> aspath:prepend
 ```
 
 Mandatory filters are always in brackets in this notation because you cannot remove them.

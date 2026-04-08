@@ -141,7 +141,7 @@ Start the daemon:
 
 ```bash
 ze init
-ze start ze.conf
+ze ze.conf
 ```
 
 Watch the peers come up:

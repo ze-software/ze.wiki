@@ -16,7 +16,7 @@ Ze decodes every common address family and every common path attribute. `ze bgp 
 
 ### Route server with custom policy
 
-Ze separates the engine from policy. The engine handles the FSM, the wire parsing, and message forwarding. Plugins handle RIB storage, best-path selection, route reflection, and Graceful Restart. Policy decisions are not constrained by a built-in filter language: you write policy in Go as a plugin, in Python as an external process, or in anything else that speaks the line protocol.
+Ze separates the engine from policy. The engine handles the FSM, the wire parsing, and message forwarding. Plugins handle RIB storage, best-path selection, route-server forwarding, and Graceful Restart. Policy decisions are not constrained by a built-in filter language: you write policy in Go as a plugin, in Python as an external process, or in anything else that speaks the line protocol.
 
 For IX operators who need policy that goes beyond prefix lists and AS-path regex (integration with member databases, real-time RPKI feeds, custom business rules), Ze's plugin model is more flexible than any built-in filter language.
 
@@ -76,7 +76,7 @@ Ze is primarily developed by one person, with AI-assisted implementation. ExaBGP
 
 ### The plugin architecture
 
-Ze's most distinctive design choice is also its most controversial: the RIB, best-path selection, Graceful Restart, and route reflection are plugins, not part of the engine.
+Ze's most distinctive design choice is also its most controversial: the RIB, best-path selection, Graceful Restart, and route-server forwarding are plugins, not part of the engine.
 
 **The upside.** Any of them can be replaced, extended, or written in another language. The engine stays a minimal BGP speaker. New behaviour lands without touching the engine. External plugins run as separate processes, so a plugin crash does not kill the daemon.
 

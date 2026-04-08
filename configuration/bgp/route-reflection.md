@@ -7,10 +7,7 @@ Route reflection (the iBGP case, RFC 4456) uses the same plugin configured diffe
 ## A minimal route server
 
 ```text
-plugin {
-    external rs         { run "ze plugin bgp-rs";        encoder json; }
-    external adj-rib-in { run "ze plugin bgp-adj-rib-in"; encoder json; }
-}
+`bgp-rs` and `bgp-adj-rib-in` are internal plugins loaded automatically.
 
 bgp {
     peer client-a {
@@ -19,8 +16,8 @@ bgp {
 
         family { ipv4/unicast { prefix { maximum 1000000; } } }
 
-        process rs         { receive [ update ]; send [ update ] }
-        process adj-rib-in { receive [ update state ] }
+        process bgp-rs         { receive [ update ]; send [ update ] }
+        process bgp-adj-rib-in { receive [ update state ] }
     }
 
     peer client-b {
@@ -29,13 +26,13 @@ bgp {
 
         family { ipv4/unicast { prefix { maximum 1000000; } } }
 
-        process rs         { receive [ update ]; send [ update ] }
-        process adj-rib-in { receive [ update state ] }
+        process bgp-rs         { receive [ update ]; send [ update ] }
+        process bgp-adj-rib-in { receive [ update state ] }
     }
 }
 ```
 
-Every peer gets both plugin bindings. `rs` does the forwarding. `adj-rib-in` stores the received routes so they can be replayed when a peer reconnects.
+Every peer gets both plugin bindings. `bgp-rs` does the forwarding. `bgp-adj-rib-in` stores the received routes so they can be replayed when a peer reconnects.
 
 ## The forward-all model
 
@@ -51,7 +48,7 @@ This is the fast path and the reason a route server with many identically-config
 
 ## Forwarding workers and congestion
 
-Each destination peer has its own long-lived forwarding worker goroutine with a buffered channel. When a destination peer is slower than the update rate, the channel absorbs short bursts (default capacity 64 items). If the channel fills, items go into a per-worker overflow buffer, and the worker fires a congestion event visible in the logs and in Prometheus.
+Each destination peer has its own long-lived forwarding worker goroutine with a buffered channel. When a destination peer is slower than the update rate, the channel absorbs short bursts (default capacity 4096 items). If the channel fills, items go into a per-worker overflow buffer, and the worker fires a congestion event visible in the logs and in Prometheus.
 
 The overflow uses a two-tier pool. Per-peer pools (64 slots) absorb steady-state traffic. A shared MixedBufMux pool, auto-sized from peer prefix maximums or overridable via `ze.fwd.pool.size`, bounds overflow memory across every peer. Routes are never dropped: missing a route update is worse than using extra memory. When a peer catches up and the channel drains below 25%, congestion clears.
 
@@ -77,9 +74,9 @@ This is what gives RFC 4724-style recovery semantics at the route server layer: 
 
 ## The plugin bindings in detail
 
-**`rs` plugin.** Needs `receive [ update ]` (so it sees routes coming in) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
+**`bgp-rs` plugin.** Needs `receive [ update ]` (so it sees routes coming in) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
 
-**`adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
+**`bgp-adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
 
 ## Cache commands
 

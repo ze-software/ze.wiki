@@ -36,7 +36,7 @@ The URL pattern is verb-first and three-tier, the same scheme described in the [
 | Config | `/config/set/<path>` | POST | Set a leaf value. |
 | Config | `/config/add/<path>` | POST | Create a list entry. |
 | Config | `/config/delete/<path>` | POST | Delete a leaf value. |
-| Config | `/config/commit/` | POST | Commit pending changes. |
+| Config | `/config/commit/` | GET/POST | GET shows diff page, POST applies changes. |
 | Config | `/config/discard/` | POST | Discard pending changes. |
 | Config | `/config/compare/` | GET | Compare pending against committed. |
 | Admin | `/admin/<yang-path>` | POST | Administrative commands. |

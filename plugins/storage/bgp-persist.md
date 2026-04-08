@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-On-disk RIB persistence across daemon restarts. Paired with Graceful Restart for binary upgrades without dropping forwarding state.
+In-memory sent-route cache with replay on peer reconnect. Tracks routes sent to each peer and replays them via `cache-forward` commands when the peer comes back up, reducing convergence time.
 
 ## Category
 
@@ -15,21 +15,21 @@ plugin {
 }
 ```
 
-`bgp-persist` is not bound to peers. It subscribes to the RIB event stream and writes snapshots to disk on its own schedule.
+`bgp-persist` is not bound to peers. It subscribes to sent UPDATE events and tracks which routes have been advertised to each peer.
 
 ## Behaviour
 
-The plugin writes periodic snapshots of the RIB to the Ze blob storage. On daemon start, if a snapshot exists and Ze is restarting rather than starting fresh (the GR marker file is present), the RIB is loaded from the snapshot before any peer session is established. Peers reconnecting with Graceful Restart see the pre-existing forwarding state and do not experience a black-hole window.
+The plugin maintains an in-memory `ribOut` map that records every route sent to each peer, keyed by peer address, address family, and prefix. When a route is withdrawn, the corresponding entry is removed. When a peer goes down, the `ribOut` for that peer is preserved.
 
-The snapshot is a serialised version of the best-path selection output, not the raw per-peer Adj-RIB-Ins. That means a persist-restore cycle preserves the routes you were actually forwarding, not the full multi-path view.
+When a peer reconnects and sends its OPEN, the plugin replays the stored routes back to the peer using `cache-forward` commands. This lets the peer converge faster because it receives the previously-advertised routes without waiting for the full best-path computation and advertisement cycle to complete.
 
-Binary upgrades that combine `bgp-persist` with `bgp-gr` work like this: `ze signal restart` writes the GR marker and tears the daemon down with GR semantics. The peers hold their side of the routes. You replace the binary. `ze start` reads the persist snapshot and the GR marker, restores the RIB from disk, and the peers reconnect into a pre-populated state.
+The plugin does not write to disk. The `ribOut` state lives entirely in memory and is lost if the daemon process exits. For forwarding-state preservation across restarts, pair this plugin with `bgp-gr` (Graceful Restart).
 
 ## Interactions
 
-- `bgp-rib` is the source of truth the plugin snapshots.
-- `bgp-gr` is what makes the combination useful: without GR on the wire, peers drop their side of the routes during the restart window.
-- The Ze blob storage (`database.zefs`) holds the snapshot files.
+- Subscribes to sent UPDATE events to populate the `ribOut` map.
+- Replays routes to reconnecting peers via `cache-forward` commands.
+- `bgp-gr` complements this plugin: GR preserves forwarding state on the wire side during restarts, while `bgp-persist` speeds up convergence after a peer session reset.
 
 ## Source
 

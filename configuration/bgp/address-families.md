@@ -55,16 +55,9 @@ The "Encode" and "Decode" columns are worth reading carefully. BGP-LS, MVPN, and
 
 ## Enabling a plugin-provided family
 
-Load the plugin, then list the family under `peer { family { } }`.
+All NLRI plugins are internal and loaded automatically. List the family under `peer { family { } }`.
 
 ```text
-plugin {
-    external nlri-evpn {
-        run "ze plugin bgp-nlri-evpn";
-        encoder json;
-    }
-}
-
 bgp {
     peer upstream {
         remote { ip 10.0.0.1; as 65001; }

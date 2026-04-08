@@ -1,20 +1,18 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze's CI runs the same Make targets that you run locally. `make ze-ci` is the full pre-merge check and it exists specifically so that "works locally" and "passes CI" are the same statement. The CI matrix is in the repo under `.github/workflows/` (CI configuration moves around, so the live definition is authoritative).
+Ze's CI runs the same Make targets that you run locally. `make ze-ci` is the CI check and it exists specifically so that "works locally" and "passes CI" are the same statement. The CI configuration is not currently stored in the repository (it is managed externally).
 
 This page covers what actually runs when you push a branch, what to expect, and what to do when it fails.
 
 ## What runs
 
-The CI matrix exercises four things in parallel.
+`make ze-ci` runs three things: lint, unit tests, and build.
 
-**Lint and build.** `make ze-lint` and `make build`. If the lint fails, nothing else runs. If the build fails, nothing else runs.
+**Lint.** `make ze-lint`. If the lint fails, nothing else runs.
 
 **Unit tests.** `make ze-unit-test`. Fast. If this fails, the rest of the pipeline still runs because unit test failures often point at orthogonal bugs.
 
-**Functional tests.** `make ze-functional-test`. The `.ci` suite under `test/`.
-
-**Fuzz tests.** `make ze-fuzz-test`. A short-duration pass of every fuzz target, enough to catch regressions in the seed corpus.
+**Build.** `make build`. Verifies that the binaries compile cleanly.
 
 ## What does not run in CI automatically
 
@@ -58,11 +56,11 @@ A test that passes nine out of ten times is a bug, not a flake. Find the race, f
 
 ## `make ze-verify` vs `make ze-ci`
 
-These are close but not identical. `ze-verify` is the pre-commit target you run on your development machine. It is optimised for the iteration loop: fast, informative, skips slow suites. `ze-ci` is the full matrix the CI runs. It is thorough, and it runs fuzz and other targets that `ze-verify` skips.
+These are close but not identical. `ze-verify` is the more thorough pre-commit target you run on your development machine: it runs lint, unit tests, functional tests, and ExaBGP tests. `ze-ci` is lighter: it runs lint, unit tests, and build. Use `ze-verify` to catch more problems before submission; `ze-ci` is the quick sanity check that CI runs.
 
 ```bash
-make ze-verify        # Pre-commit check, run on every save
-make ze-ci            # Full CI matrix, run before submitting
+make ze-verify        # Thorough pre-commit check: lint, unit, functional, ExaBGP
+make ze-ci            # CI check: lint, unit tests, build
 ```
 
 `make ze-verify-changed` is the finest-grained iteration target: it only runs `ze-verify` on the packages your branch has touched. Use it on every save during development.

@@ -39,7 +39,7 @@ The most common flags, in the order you usually reach for them:
 | `--families <list>` | Comma-separated families to negotiate. |
 | `--chaos-rate <0-1>` | Per-operation fault probability. |
 | `--convergence-deadline <dur>` | Deadline for the convergence property check. |
-| `--properties <list>` | Which property validators to run. `all` runs all five. |
+| `--properties <list>` | Which property validators to run. `all` runs all of them. |
 | `--event-log <file>` | Record the run as an NDJSON event log. |
 | `--replay <file>` | Replay a recorded event log. |
 | `--shrink <file>` | Reduce a recorded run to its minimal reproduction. |
@@ -74,14 +74,15 @@ The shrunk scenario is what you put in the test suite.
 
 ## Properties
 
-`--properties all` validates four protocol-level invariants while the run is happening. You can also list them individually.
+`--properties all` validates five protocol-level invariants while the run is happening. You can also list them individually.
 
 | Property | What it checks |
 |---|---|
-| `convergence` | Every route reaches every peer that should see it, despite the faults. |
-| `consistency` | The RIB matches the peers' adj-RIB-out after recovery. |
-| `no-data-loss` | Every update is eventually delivered. |
-| `graceful-degradation` | Sessions restart cleanly after a critical fault. |
+| `convergence-deadline` | Every route reaches every peer that should see it within the deadline, despite the faults. |
+| `route-consistency` | The RIB matches the peers' adj-RIB-out after recovery. |
+| `no-duplicate-routes` | No peer receives duplicate announcements for the same prefix. |
+| `hold-timer-enforcement` | Hold timers are enforced correctly under fault conditions. |
+| `message-ordering` | Messages are delivered in the correct order. |
 
 `ze-chaos --properties list` shows the current list from the running binary. Adding a property in the code makes it appear here automatically.
 
@@ -104,7 +105,7 @@ The `--chaos-rate` flag controls how often any of these trigger. `0.0` means nev
 The honest list.
 
 - **Deterministic repro of a failing test.** `--in-process --seed <N> --replay failing.ndjson`.
-- **Fast CI smoke test.** `--in-process --seed <fixed>` with a short duration and `--properties convergence`.
+- **Fast CI smoke test.** `--in-process --seed <fixed>` with a short duration and `--properties convergence-deadline`.
 - **Exercising the real network path before a release.** Real-network mode, longer duration, `--properties all`.
 - **Hunting a specific bug.** Record with `--event-log`, fail, shrink, commit the shrunk scenario as a test.
 

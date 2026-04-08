@@ -14,7 +14,7 @@ The operator workflow is the same one a JunOS or Cisco IOS user already knows.
 
 ```text
 ze# edit bgp peer upstream            # Drop into the peer subtree
-ze[bgp peer upstream]# set timer hold-time 180
+ze[bgp peer upstream]# set timer receive-hold-time 180
 ze[bgp peer upstream]# top
 ze# diff                              # See your pending changes
 ze# commit                            # Apply atomically
@@ -22,7 +22,7 @@ ze# commit                            # Apply atomically
 
 `diff` shows your draft against the committed tree. `commit` runs the schema validators, then applies your draft as one atomic change. If validation fails, nothing is applied: your draft is still there for you to fix.
 
-`rollback 1` undoes the last commit. The archive holds every committed config, so `rollback 5` is also legal, and `show archive` lists what is available. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed`. It applies the change, starts a rollback timer, and reverts unless you type `commit confirm` again before the timer expires.
+`rollback 1` undoes the last commit. The archive holds every committed config, so `rollback 5` is also legal, and `show archive` lists what is available. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed`. It applies the change, starts a rollback timer, and reverts unless you type `confirm` before the timer expires.
 
 `discard` throws away your draft if you change your mind before committing.
 

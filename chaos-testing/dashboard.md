@@ -9,7 +9,7 @@ The chaos dashboard is a live web UI for `ze-chaos`. It shows peers, routes, con
 The dashboard is built into `ze-chaos` and exposed on a local HTTP port.
 
 ```bash
-ze-chaos --web 9000 --seed 42 --peers 40 --duration 5m | ./bin/ze -
+ze-chaos --web :9000 --seed 42 --peers 40 --duration 5m | ./bin/ze -
 ```
 
 Open `http://localhost:9000/` in a browser. No authentication, no TLS. The dashboard is for local operator use during a run, not for remote exposure.
@@ -55,7 +55,7 @@ Each tab is an HTMX fragment loaded on demand. Five tabs.
 
 ## Property verification at a glance
 
-The property badges in the sidebar are the first thing to look at. A run where all five badges stay green the whole way through is a run that passed. A run where a badge flips red partway through is a run that found a bug, and the badge is the starting point for the investigation.
+The property badges in the sidebar are the first thing to look at. A run where all badges stay green the whole way through is a run that passed. A run where a badge flips red partway through is a run that found a bug, and the badge is the starting point for the investigation.
 
 Click the red badge to expand the violation detail. The detail card names the property, the peer involved, the event that triggered the failure, and the timestamp. From there, pause the run, open the peer detail pane for the affected peer, and look at the event timeline.
 

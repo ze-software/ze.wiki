@@ -48,14 +48,15 @@ ze-chaos --shrink  run.ndjson
 
 ## Properties
 
-`ze-chaos --properties all` validates four protocol-level invariants while it is running.
+`ze-chaos --properties all` validates five protocol-level invariants while it is running.
 
 | Property | What it checks |
 |---|---|
-| Convergence | Every route reaches every peer that should see it, despite the faults. |
-| State consistency | The RIB matches the peers' adj-RIB-out after recovery. |
-| No data loss | Updates are eventually delivered. |
-| Graceful degradation | Sessions restart cleanly after a critical fault. |
+| Convergence deadline | Every route reaches every peer that should see it within the deadline, despite the faults. |
+| Route consistency | The RIB matches the peers' adj-RIB-out after recovery. |
+| No duplicate routes | No peer receives duplicate announcements for the same prefix. |
+| Hold timer enforcement | Hold timers are enforced correctly under fault conditions. |
+| Message ordering | Messages are delivered in the correct order. |
 
 Use `--convergence-deadline 5s` to set the deadline for the convergence check.
 

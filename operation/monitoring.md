@@ -21,12 +21,11 @@ ze cli monitor event
 The raw firehose. Filter it before it overwhelms you.
 
 ```bash
-ze cli monitor event peer upstream include update direction received
-ze cli monitor event include state              # Just up and down
-ze cli monitor event exclude keepalive          # Everything except heartbeats
+ze cli monitor event peer upstream event update direction received
+ze cli monitor event event state                # Just up and down
 ```
 
-The filters compose. `peer` narrows to one peer, `include` and `exclude` work on event type, and `direction received` or `direction sent` narrows to one side of the conversation. The recognised event types are `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, and `rpki`.
+The filters compose. `peer <selector>` narrows to one peer, `event <type>[,<type>]` selects which event types to include, and `direction received` or `direction sent` narrows to one side of the conversation. There is no exclude capability; you specify which types to include via `event`. The recognised event types are `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, and `rpki`.
 
 For scripts, pipe the stream through `| json` and parse it. Every event uses the same envelope: a `peer` block, a `message` block with `id`, `direction`, and `type`, and the per-event payload (`update` carries `next-hop`, `as-path`, `local-preference`, and the per-family NLRI lists; `state` carries the new FSM state).
 

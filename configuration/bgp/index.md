@@ -10,7 +10,7 @@ The BGP subtree of the config. Most of what you do day to day will be peers, cap
 - [ADD-PATH](add-path.md). Multi-path advertisement (RFC 7911).
 - [Graceful Restart](graceful-restart.md). GR (RFC 4724) and Long-Lived GR (RFC 9494).
 - [BGP Role](bgp-role.md). RFC 9234 role enforcement and OTC filtering.
-- [Route Reflection](route-reflection.md). Ze as an RFC 7947 route server.
+- [Route Server](route-reflection.md). Ze as an RFC 7947 route server.
 - [Route Injection](route-injection.md). Text, hex, and base64 UPDATE commands from CLI, scripts, or plugins.
 - [Redistribution](redistribution.md). The filter chain model and how to attach policy plugins.
 

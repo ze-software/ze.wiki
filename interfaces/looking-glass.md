@@ -31,13 +31,14 @@ When the `looking-glass` block is absent, the server does not start and no resou
 
 ## The web UI
 
-The HTMX UI lives at `http://<host>:<port>/lg/`. It is a single-page tab layout with HTMX fragment swaps. Three tabs cover the operator's needs.
+The HTMX UI lives at `http://<host>:<port>/lg/`. It is a single-page tab layout with HTMX fragment swaps. Two navigation tabs plus Help cover the operator's needs.
 
 | Tab | URL | What it shows |
 |---|---|---|
 | Peers | `/lg/peers` | All peers with state, ASN names from Team Cymru, and route counts. Live SSE updates. |
-| Lookup | `/lg/lookup` | Prefix or IP lookup with the AS path topology graph rendered inline. |
 | Search | `/lg/search` | Unified search by prefix, AS path pattern, or community. |
+
+`/lg/lookup` is a legacy redirect to `/lg/search`.
 
 Per-peer routes are reachable at `/lg/peer/{address}`, route detail at `/lg/route/detail`.
 

@@ -6,7 +6,7 @@ This page covers what the current policy surface looks like, how the chain is bu
 
 ## Loop detection is on by default
 
-Ze runs a loop filter (`loop`) on every ingress by default. You do not configure it; it is a mandatory filter that runs before any user-declared filter and cannot be overridden. It checks:
+Ze runs two default filters on every ingress: `rfc:no-self-as` and `rfc:bogon-check`. You do not configure them; they run before any user-declared filter. They check:
 
 - The local ASN in the AS_PATH (AS_SEQUENCE or AS_SET), per RFC 4271 section 9.
 - The local Router ID as `ORIGINATOR_ID` on iBGP sessions, per RFC 4456 section 8.
@@ -20,23 +20,23 @@ When the `role` plugin is loaded and a peer has a `role { import <role> }` decla
 
 The Role filter is mandatory for peers that have a role declared. See [BGP Role](bgp-role.md) for the full reference.
 
-## Community filtering with `filter-community`
+## Community filtering with `bgp-filter-community`
 
-`filter-community` is a user filter for tagging, stripping, and matching communities (standard, large, extended). A typical use:
+`bgp-filter-community` is a user filter for tagging, stripping, and matching communities (standard, large, extended). A typical use:
 
 ```text
 bgp {
     peer customer {
         remote { ip 10.0.0.1; as 65001; }
         redistribution {
-            import [ community:scrub ]
-            export [ community:mark-customer ]
+            import [ bgp-filter-community:scrub ]
+            export [ bgp-filter-community:mark-customer ]
         }
     }
 }
 ```
 
-The exact named filters `community:scrub`, `community:mark-customer`, and so on come from the plugin's config (which you author to match your own community policy). The in-tree plugin ships with a small set of examples and the [plugin reference](../../plugins/index.md) has the full list.
+The exact named filters `bgp-filter-community:scrub`, `bgp-filter-community:mark-customer`, and so on come from the plugin's config (which you author to match your own community policy). The in-tree plugin ships with a small set of examples and the [plugin reference](../../plugins/index.md) has the full list.
 
 ## Prefix list and AS-path regex matching
 
@@ -72,7 +72,7 @@ Because the destination peer is different on every egress, the same underlying c
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop`), RFC 9234 role enforcement (`role`), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`filter-community`), custom policy through external plugins.
+**What works well today.** Loop detection (`rfc:no-self-as`), bogon checking (`rfc:bogon-check`), RFC 9234 role enforcement (`role`), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), custom policy through external plugins.
 
 **What does not.** Prefix list matching with `ge`/`le`, AS-path regex, named policy definitions, a DSL. If any of these are load-bearing for your deployment, Ze is the wrong answer today.
 

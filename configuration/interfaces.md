@@ -90,8 +90,10 @@ interface {
         mac-address 00:1a:2b:3c:4d:5e;
         unit 0 {
             dhcp {
-                v4 true;
-                v6 true;
+                enabled true;
+            }
+            dhcpv6 {
+                enabled true;
             }
         }
     }
@@ -109,19 +111,18 @@ interface {
     bridge fabric {
         mac-address 00:1a:2b:3c:4d:60;
         stp true;
+        member [ port1 port2 ];
     }
     ethernet port1 {
         mac-address 00:11:22:33:44:55;
-        bridge      fabric;
     }
     ethernet port2 {
         mac-address 00:11:22:33:44:56;
-        bridge      fabric;
     }
 }
 ```
 
-Member ports refer to the bridge by its Ze name, not by the OS name.
+Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name.
 
 ## Per-interface tuning
 
@@ -129,15 +130,15 @@ A handful of per-interface sysctls are exposed as config leaves.
 
 | Leaf | Covers |
 |---|---|
-| `ip-forwarding` | IPv4 forwarding. |
+| `ipv4 { forwarding }` | IPv4 forwarding. |
 | `arp-filter`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
-| `proxy-arp` | Proxy ARP. |
-| `ipv6-autoconf` | SLAAC on the interface. |
+| `ipv4 { proxy-arp }` | Proxy ARP. |
+| `ipv6 { autoconf }` | SLAAC on the interface. |
 | `accept-ra` | 0, 1, or 2. |
-| `ipv6-forwarding` | IPv6 forwarding. |
-| `rpf` | Source validation. |
+| `ipv6 { forwarding }` | IPv6 forwarding. |
+| `rp-filter` | Source validation. |
 
-Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...` via sysfs.
+Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...` via procfs.
 
 ## Traffic mirroring
 

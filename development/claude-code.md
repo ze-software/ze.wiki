@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/commands/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
+Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
 
 The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).
 

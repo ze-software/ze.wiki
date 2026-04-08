@@ -25,13 +25,10 @@ bgp {
 
 ## Behaviour
 
-Encode and decode both VPN address families. Routes carry a Route Distinguisher (RD) and MPLS labels in addition to the prefix. The plugin handles the wire encoding for RD, labels, and the rest of the VPN NLRI shape.
-
-The plugin depends on `bgp-nlri-labeled` for the label-stack encoding logic.
+Encode and decode both VPN address families. Routes carry a Route Distinguisher (RD) and MPLS labels in addition to the prefix. The plugin handles the wire encoding for RD, labels, and the rest of the VPN NLRI shape. Label handling is built into the VPN plugin itself.
 
 ## Interactions
 
-- Depends on `bgp-nlri-labeled` for the label encoding.
 - Supports both encode and decode: you can send and receive VPN routes.
 - Pairs with `bgp-nlri-rtc` (Route Target Constrain) for scalable filtering, when that plugin is loaded.
 

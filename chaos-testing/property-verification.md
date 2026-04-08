@@ -10,16 +10,17 @@ A property is a function that receives every event from the reporter and maintai
 
 The function signature is stable: a property is a `report.Consumer` with an extra "violations" output. This means properties plug into the same event fan-out as the terminal dashboard, the JSON log, the Prometheus exporter, and the web dashboard. Everyone sees the same events.
 
-## The four day-one properties
+## The five day-one properties
 
 `ze-chaos --properties all` enables every property. The list today.
 
 | Property | What it asserts |
 |---|---|
-| `convergence` | Every route that should reach a peer eventually reaches it, within the convergence deadline. |
-| `consistency` | The RIB and every peer's Adj-RIB-Out agree after recovery. |
-| `no-data-loss` | Every announced update is eventually delivered. Withdrawn updates clear cleanly. |
-| `graceful-degradation` | Sessions restart cleanly after a critical fault, without corrupting state. |
+| `convergence-deadline` | Every route that should reach a peer eventually reaches it, within the convergence deadline. |
+| `route-consistency` | The RIB and every peer's Adj-RIB-Out agree after recovery. |
+| `no-duplicate-routes` | No peer receives duplicate announcements for the same prefix. |
+| `hold-timer-enforcement` | Hold timers are enforced correctly under fault conditions. |
+| `message-ordering` | Messages are delivered in the correct order. |
 
 `ze-chaos --properties list` shows the current list from the running binary. Adding a property in code makes it appear here automatically, because the list is built from the registration and not from a static file.
 
@@ -28,7 +29,7 @@ The function signature is stable: a property is a `report.Consumer` with an extr
 A few of the properties take parameters. The most common is the convergence deadline.
 
 ```bash
-ze-chaos --properties convergence --convergence-deadline 5s
+ze-chaos --properties convergence-deadline --convergence-deadline 5s
 ```
 
 Convergence uses the deadline as the upper bound on how long a route can take to reach every expected peer. A longer deadline catches fewer bugs but is more realistic for runs with high fault rates; a shorter deadline catches more bugs but produces false positives under heavy chaos. The default is tuned for `--chaos-rate 0.1`.

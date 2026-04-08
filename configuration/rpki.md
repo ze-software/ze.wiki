@@ -4,18 +4,9 @@ Ze validates received BGP routes against RPKI ROA data. Invalid routes are rejec
 
 ## A minimal setup
 
-```text
-plugin {
-    external rpki {
-        run "ze plugin bgp-rpki";
-        encoder json;
-    }
-    external adj-rib-in {
-        run "ze plugin bgp-adj-rib-in";
-        encoder json;
-    }
-}
+`bgp-rpki` and `bgp-adj-rib-in` are internal plugins loaded automatically.
 
+```text
 bgp {
     rpki {
         cache-server 192.0.2.1 {
@@ -29,13 +20,13 @@ bgp {
 
         family { ipv4/unicast { prefix { maximum 1000000; } } }
 
-        process rpki        { receive [ update ] }
-        process adj-rib-in  { receive [ update state ] }
+        process bgp-rpki        { receive [ update ] }
+        process bgp-adj-rib-in  { receive [ update state ] }
     }
 }
 ```
 
-`rpki` must be bound to the peer with `process rpki { receive [ update ] }`. `adj-rib-in` must be bound with `process adj-rib-in { receive [ update state ] }`. `adj-rib-in` is what holds routes pending validation.
+`bgp-rpki` must be bound to the peer with `process bgp-rpki { receive [ update ] }`. `bgp-adj-rib-in` must be bound with `process bgp-adj-rib-in { receive [ update state ] }`. `bgp-adj-rib-in` is what holds routes pending validation.
 
 ## Configuration reference
 
@@ -68,14 +59,14 @@ The order is deterministic and the same on every UPDATE.
 
 1. Ze connects to the configured RTR cache servers and downloads the VRPs.
 2. A BGP UPDATE arrives from a peer.
-3. `adj-rib-in` stores the route as "pending".
+3. `bgp-adj-rib-in` stores the route as "pending".
 4. `rpki` extracts the origin AS (the rightmost AS in the final AS_SEQUENCE segment).
 5. For each NLRI prefix in the UPDATE, `rpki` looks up covering VRPs and computes the validation state.
 6. Valid and NotFound routes are promoted to "installed". Invalid routes are discarded (or logged, depending on policy).
 
 ## Fail-open safety
 
-If the `rpki` plugin does not respond within `validation-timeout` seconds (default 30), pending routes are automatically promoted. This prevents route black-holing when the RPKI infrastructure is down.
+If the `bgp-rpki` plugin does not respond within `validation-timeout` seconds (default 30), pending routes are automatically promoted. This prevents route black-holing when the RPKI infrastructure is down.
 
 If every RTR cache server disconnects, the existing VRP cache is retained until a connection is re-established. Routes continue to be validated against the last known good cache. The failure mode is graceful: a cache outage does not immediately invalidate everything.
 
@@ -108,7 +99,7 @@ Example output:
 
 ## RPKI events
 
-The `rpki` plugin emits validation events that other plugins can subscribe to. A plugin that subscribes to `rpki direction received` receives a JSON event for each validated UPDATE.
+The `bgp-rpki` plugin emits validation events that other plugins can subscribe to. A plugin that subscribes to `bgp-rpki direction received` receives a JSON event for each validated UPDATE.
 
 ```json
 {
@@ -143,9 +134,9 @@ plugin {
 bgp {
     peer upstream {
         process my-consumer   { receive [ update-rpki ] }
-        process rpki          { receive [ update ] }
-        process rpki-decorator{ receive [ update rpki ] }
-        process adj-rib-in    { receive [ update state ] }
+        process bgp-rpki          { receive [ update ] }
+        process rpki-decorator    { receive [ update rpki ] }
+        process bgp-adj-rib-in    { receive [ update state ] }
     }
 }
 ```
@@ -168,7 +159,7 @@ ze-test rpki --port 3323
 
 ## Without RPKI
 
-When the `rpki` plugin is not loaded, routes flow directly into `adj-rib-in` with zero overhead. No pending state, no validation delay. The validation gate only activates when the `rpki` plugin sends `adj-rib-in enable-validation` during startup.
+When the `bgp-rpki` plugin is not loaded, routes flow directly into `bgp-adj-rib-in` with zero overhead. No pending state, no validation delay. The validation gate only activates when the `bgp-rpki` plugin sends `bgp-adj-rib-in enable-validation` during startup.
 
 ## Troubleshooting
 
@@ -177,7 +168,7 @@ When the `rpki` plugin is not loaded, routes flow directly into `adj-rib-in` wit
 | Routes delayed 30 seconds then accepted | RTR cache server unreachable. | Check connectivity, verify the port. |
 | All routes Invalid | Wrong cache server data, or origin AS mismatch. | Check `rpki roa`, verify VRP coverage. |
 | No VRPs loaded | RTR session not established. | Check `rpki status`, verify the cache server is running. |
-| Routes accepted without validation | The `rpki` plugin is not bound to the peer. | Add `process rpki { receive [ update ] }` to the peer config. |
+| Routes accepted without validation | The `bgp-rpki` plugin is not bound to the peer. | Add `process bgp-rpki { receive [ update ] }` to the peer config. |
 
 ## See also
 

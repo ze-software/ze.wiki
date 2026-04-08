@@ -18,7 +18,7 @@ interface {
 
 ## Behaviour
 
-The plugin implements the 33-method `Backend` interface that `iface` uses to manipulate interfaces: create, delete, bring up, bring down, add address, remove address, rename, configure a sysctl, enable STP, add a bridge member, set up traffic mirroring, and so on. Every operation goes through the Go `vishvananda/netlink` library and talks to the kernel directly.
+The plugin implements the 34-method `Backend` interface that `iface` uses to manipulate interfaces: create, delete, bring up, bring down, add address, remove address, configure a sysctl, enable STP, add a bridge member, set up traffic mirroring, and so on. Every operation goes through the Go `vishvananda/netlink` library and talks to the kernel directly.
 
 It also runs the netlink multicast monitor that publishes bus events for every interface and address change, which is how the BGP reactor, the DHCP plugin, and the rest of the system react to link and address transitions.
 

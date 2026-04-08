@@ -7,10 +7,7 @@ The operator story is on the [upgrade and restart](../../operation/upgrade-and-r
 ## The short version
 
 ```text
-plugin {
-    external gr  { run "ze plugin bgp-gr";  encoder json; }
-    external rib { run "ze plugin bgp-rib"; encoder json; }
-}
+`bgp-gr` and `bgp-rib` are internal plugins loaded automatically.
 
 bgp {
     peer upstream {
@@ -20,22 +17,22 @@ bgp {
                 restart-time 120;
             }
         }
-        process gr  { receive [ state eor ] }
-        process rib { receive [ state ]; send [ update ] }
+        process bgp-gr  { receive [ state eor ] }
+        process bgp-rib { receive [ state ]; send [ update ] }
     }
 }
 ```
 
-The `bgp-gr` plugin needs to see peer state changes (to know when the session dropped) and EOR markers (to know when the new session has converged). The `bgp-rib` plugin needs state and the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency.
+The `bgp-gr` plugin needs to see peer state changes (to know when the session dropped) and EOR markers (to know when the new session has converged). The `bgp-rib` plugin needs state and the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both are internal plugins and do not need a `plugin { external }` block.
 
 ## Configuration reference
 
 | Path | Type | Default | Description |
 |---|---|---|---|
 | `graceful-restart/restart-time` | uint16 | 120 | Seconds to hold stale routes during restart. Range 0 to 4095. |
-| `graceful-restart/mode` | enum | none | `require`: reject peers that do not advertise the GR capability. |
-| `graceful-restart/disable` | presence | none | Disable GR for this peer. |
 | `graceful-restart/long-lived-stale-time` | uint32 | none | LLGR period per family in seconds. Range 0 to 16777215. |
+
+The `graceful-restart` container uses YANG `presence`, so to disable GR for a peer, simply omit the `graceful-restart` container.
 
 A typical starting point:
 

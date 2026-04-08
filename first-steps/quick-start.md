@@ -12,7 +12,7 @@ Ze runs an SSH server on localhost for every CLI call. This keeps the control pl
 bin/ze init
 ```
 
-The prompt asks for a username, a password, an SSH host (defaults to `127.0.0.1`), and a port (defaults to `2222`). Passwords are stored bcrypt-hashed in Ze's local database.
+The prompt asks for a username, a password, an SSH host (defaults to `127.0.0.1`), a port (defaults to `2222`), and an instance name (defaults to the hostname). Passwords are stored bcrypt-hashed in Ze's local database.
 
 You can script this:
 
@@ -80,7 +80,7 @@ Always validate before starting:
 bin/ze config validate example.conf
 ```
 
-You should see `configuration valid (1 peer, 1 plugin)`. Then start the daemon:
+You should see `configuration valid: example.conf` (add `-v` to see peer and plugin counts). Then start the daemon:
 
 ```bash
 bin/ze example.conf

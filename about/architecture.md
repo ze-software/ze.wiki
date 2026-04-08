@@ -8,13 +8,13 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The Supervisor** (`internal/component/engine/`) owns the startup and shutdown sequence. It creates the bus, the config provider, and the plugin manager, then starts subsystems. It has no protocol knowledge of its own. Adding a new protocol later does not require touching the engine.
 
-**The Bus** (`internal/component/bus/`) is a content-agnostic pub/sub backbone. Topics are hierarchical with `/` separators, subscriptions match on prefixes, and payloads are opaque `[]byte` (JSON for the FIB pipeline, nil for simple notifications). The bus is used for cross-component signals that do not need to be strongly typed. Hot-path BGP data does not go through the bus.
+**The Bus** (`pkg/ze/eventbus.go`) is a content-agnostic pub/sub backbone. Topics use flat `(namespace, eventType)` pairs, and payloads are opaque strings (JSON for the FIB pipeline, empty for simple notifications). The bus is used for cross-component signals that do not need to be strongly typed. Hot-path BGP data does not go through the bus.
 
 **The ConfigProvider** is the single authority for the config tree. A YANG-parsed tree is pushed in via `SetRoot()`. Subsystems and plugins read their own slice of the tree out, by path. SIGHUP triggers a re-parse and a `SetRoot()`, which is how add-remove-update-a-peer at runtime works without a restart.
 
 **The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest.
 
-BGP itself is a subsystem (`internal/component/bgp/subsystem/`) that plugs into those four components the same way any other protocol does. Interface management (`iface`) and the FIB (`sysrib`, `fibkernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`iface`) and the FIB (`sysrib`, `fibkernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 
@@ -28,7 +28,7 @@ The BGP subsystem is the part that most operators think of as "Ze". It is built 
 
 **The Reactor** (`internal/component/bgp/reactor/`) is the event loop and BGP message cache. Every received UPDATE gets a `message-id` and is cached as `WireUpdate + metadata`, so that plugins can ask to forward or withdraw by id later without paying the parse cost again.
 
-**The EventDispatcher** (`internal/component/bgp/server/`) is the plugin-facing bridge. Internal plugins receive a `*rpc.StructuredEvent` via DirectBridge, which is a pointer to the cached `WireUpdate`, not a JSON round-trip. External plugins receive formatted JSON text on a pipe, with base64-encoded wire bytes inside. The format negotiation happens once at handshake.
+**The EventDispatcher** (`internal/component/bgp/server/`) is the plugin-facing bridge. Internal plugins receive a `*rpc.StructuredEvent` via DirectBridge, which is a `*RawMessage` containing the cached `WireUpdate`, not a JSON round-trip. External plugins receive formatted JSON text on a pipe, with base64-encoded wire bytes inside. The format negotiation happens once at handshake.
 
 ## How a BGP UPDATE flows
 

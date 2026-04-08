@@ -8,7 +8,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 **Specs drive the work.** No code without a spec. The spec is written under `plan/` before any code is written, and it defines what "done" looks like. The maintainer reviews specs before implementation starts.
 
-**`make ze-verify` must pass before submission.** That target runs the linter, the unit suite, the functional suite, and the fuzz suite. If any of them fails, the patch is not ready.
+**`make ze-verify` must pass before submission.** That target runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
 
 **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
@@ -50,7 +50,7 @@ make ze-lint
 
 **Unit tests are cheap.** Every public function has unit tests.
 
-**Functional tests are `.ci` files.** Expected wire bytes, expected exit codes, expected log lines. The `.ci` format is documented under `test/README.md`.
+**Functional tests are `.ci` files.** Expected wire bytes, expected exit codes, expected log lines. The `.ci` format is documented under `docs/functional-tests.md`.
 
 **Fuzz every external-input parser.** If your code reads bytes from a peer, a script, or the network, it has a fuzz harness in the same package.
 

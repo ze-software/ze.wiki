@@ -25,7 +25,7 @@ bgp {
 
 ## Behaviour
 
-The plugin decodes BGP-LS NLRI (AFI 16, SAFI 71 and 72), covering node, link, and prefix types with 40 TLV decoders. Received BGP-LS routes are surfaced through the event stream as structured JSON, which is useful for building topology visualisers, traffic-engineering controllers, and route analytics.
+The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link, and prefix types with 40 TLV decoders. Received BGP-LS routes are surfaced through the event stream as structured JSON, which is useful for building topology visualisers, traffic-engineering controllers, and route analytics.
 
 **Encoding is not implemented.** Ze cannot send BGP-LS routes. If you need to originate BGP-LS updates, Ze is not the answer.
 

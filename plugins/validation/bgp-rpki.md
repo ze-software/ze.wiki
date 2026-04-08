@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-RPKI origin validation via the RTR protocol (RFC 6810, RFC 8210). Connects to RTR cache servers, downloads Validated ROA Payloads, and applies the RFC 6811 validation algorithm to received routes.
+RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210). Connects to RTR cache servers, downloads Validated ROA Payloads, and applies the RFC 6811 validation algorithm to received routes.
 
 ## Category
 

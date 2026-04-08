@@ -36,7 +36,7 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `ze-analyse` | MRT and RIB analysis. |
 | `ze-test` | Functional test driver. |
 
-`make build` produces all five under `bin/`. `make ze` produces just the daemon.
+`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf` target. `make ze` produces just the daemon.
 
 ## internal
 
@@ -56,14 +56,18 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `lg/` | The Looking Glass server and the AS path graph renderer. |
 | `mcp/` | The MCP server. |
 | `iface/` | Interface management via netlink. |
-| `dns/` | The built-in DNS resolver. |
+| `resolve/dns/` | The built-in DNS resolver (under `resolve/`). |
+| `resolve/` | DNS and other resolution backends. |
 | `telemetry/` | Prometheus metrics. |
-| `bus/` | The content-agnostic pub/sub backbone. |
+| `cmd/` | Command dispatch and execution. |
+| `command/` | CLI command definitions. |
 | `engine/` | The supervisor. |
 | `hub/` | Plugin TLS transport and fleet management. |
 | `plugin/` | Plugin lifecycle, registry, process manager. |
 | `managed/` | Managed-mode client. |
 | `authz/` | Authorisation. |
+
+The EventBus interface is defined in `pkg/ze/eventbus.go`, not in a separate component directory.
 
 ### BGP plugins
 
@@ -127,7 +131,7 @@ In-tree documentation. The wiki adapts from here but does not replace it. Subdir
 
 ## test
 
-Functional test fixtures, organised by category (`encode/`, `parse/`, `plugin/`, `reload/`, `api/`, `peer/`, `editor/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner. `ze-test` consumes them.
+Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`, `hub/`, `integration/`, `internet/`, `interop/`, `managed/`, `parse/`, `perf/`, `plugin/`, `reload/`, `scripts/`, `stress/`, `ui/`, `web/`, `exabgp/`, `exabgp-compat/`, `chaos-web/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner. `ze-test` consumes them.
 
 ## scripts
 

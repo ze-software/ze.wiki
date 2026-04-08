@@ -8,7 +8,7 @@ Running Ze is the same as running any other Unix daemon with one small twist: SS
 ze init
 ```
 
-`ze init` is interactive. It prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222`. The database (`database.zefs`) is created with a bcrypt-hashed password and an auto-generated ED25519 host key. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
+`ze init` is interactive. It prompts for a username, a password, an SSH host, an SSH port, and a name (instance name). Defaults are `127.0.0.1:2222`. The database (`database.zefs`) is created with bcrypt-hashed credentials; the ED25519 host key is auto-generated on first daemon start. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
 
 If you genuinely need to re-initialise (credentials lost, database corrupted, fresh start on the same host), stop the daemon first and then use `--force`.
 
@@ -17,7 +17,7 @@ ze signal stop
 ze init --force
 ```
 
-`--force` moves the old database to `database.zefs.replaced-<date>` as a backup before creating a new one. It only works interactively. Piped stdin is rejected for safety.
+`--force` moves the old database to `database.zefs.replaced-<date>` as a backup before creating a new one. The data can come from piped stdin; only the confirmation "Type 'yes' to proceed" requires a terminal (either stdin if it is a terminal, or `/dev/tty` if stdin is a pipe).
 
 ## Starting the daemon
 
@@ -59,7 +59,7 @@ ze signal reload                  # Re-parse the on-disk config and apply
 
 This is the hot-reload path. It re-parses the config, hands the new tree to the config provider, and every subsystem reconfigures in place. Peers get added, removed, or updated without restarting the daemon. If a change forces a session reset (you changed a capability the peer cannot renegotiate, you moved the local IP, you changed authentication), Ze tells you which sessions will bounce before it bounces them.
 
-The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` dumps status to stderr. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
+The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged via the structured logger at Warn level. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
 
 ## Under systemd
 

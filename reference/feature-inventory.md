@@ -46,9 +46,9 @@ Static addressing, DHCP client, interface monitoring, and make-before-break migr
 | Surface | Transport | Auth |
 |---|---|---|
 | CLI | SSH, port 2222 by default. | User database with bcrypt passwords, ED25519 host key. |
-| Web UI | HTTPS, port 8443 by default. | Same user database. Session cookies for browsers, Basic Auth for API clients. |
-| Looking Glass | HTTP or HTTPS on its own port (8443 by default, separate from the web UI). | None. Read-only by design. |
-| MCP | HTTP on `127.0.0.1:8080` by default. | Optional bearer token. |
+| Web UI | HTTPS, port 3443 by default. | Same user database. Session cookies for browsers, Basic Auth for API clients. |
+| Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). | None. Read-only by design. |
+| MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. |
 | REST API | Same HTTPS server as the web UI, content-negotiated by `Accept` header. | Same user database. |
 
 ## Plugins
@@ -58,12 +58,12 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](.
 | Category | Plugins |
 |---|---|
 | Storage | `bgp-rib`, `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs`, `bgp-watchdog`, `bgp-healthcheck`, `filter-community`, `loop`, `role`. |
+| Policy | `bgp-rs`, `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `loop`, `bgp-role`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
 | Validation | `bgp-rpki`, `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp`, `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Infrastructure | `iface`, `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`. |
+| Infrastructure | `iface`, `fib-kernel`, `fib-p4`, `iface-dhcp`, `sysrib`. |
 
 ## Observability
 
@@ -85,7 +85,7 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](.
 | Orchestrator | `ze-chaos` runs mock peers, validates protocol properties, and records runs to NDJSON. |
 | Dashboard | Live HTMX web dashboard with peer table, property badges, and interactive controls. |
 | Event logs | Record, replay, and shrink failing runs. |
-| Properties | Convergence, state consistency, no data loss, graceful degradation. |
+| Properties | Convergence deadline, route consistency, no duplicate routes, hold timer enforcement, message ordering. |
 
 ## Developer surfaces
 

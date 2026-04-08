@@ -9,7 +9,7 @@ Ze does not have a separate management daemon. Every CLI access goes through the
 ```bash
 ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command
-ze show peer upstream detail        # Read-only query, safe in scripts
+ze show peer upstream show           # Read-only query, safe in scripts
 ```
 
 The interactive shell (`ze cli`) is what you use day to day. `ze show` is the read-only path you put in monitoring scripts and dashboards because it cannot mutate state.

@@ -24,7 +24,7 @@ The features are grouped by what they let you do, not by internal component name
 
 **Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](../chaos-testing/index.md).
 
-**Plugin ecosystem.** 21 built-in plugins cover the RIB, route server, graceful restart, RPKI, route refresh, Role (RFC 9234), and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself.
+**Plugin ecosystem.** 32 built-in plugins cover the RIB, route server, graceful restart, RPKI, route refresh, Role (RFC 9234), and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself.
 
 ## How Ze relates to ExaBGP
 

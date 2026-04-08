@@ -55,7 +55,7 @@ There are two ways to react when the probe goes DOWN, and picking between them i
 
 **MED mode** (`withdraw-on-down false`, the default). Routes are always announced, but the MED changes. `up-metric` when UP, `down-metric` when DOWN, `disabled-metric` when DISABLED. Upstream routers prefer the lowest MED, so traffic shifts gracefully without a withdrawal. This is the right choice when you want soft failover rather than a hard withdrawal.
 
-Both modes attach the same `watchdog { name <group>; withdraw true; }` to the route under `peer { update { } }`. The `withdraw true` toggle is evaluated per watchdog group, not per probe, so multiple probes feeding the same group compose cleanly.
+In withdraw mode, the route carries `watchdog { name <group>; withdraw true; }`. In MED mode, the route carries `watchdog { name <group>; withdraw false; }`. The `withdraw` toggle is evaluated per watchdog group, not per probe, so multiple probes feeding the same group compose cleanly.
 
 ## Virtual IP management
 

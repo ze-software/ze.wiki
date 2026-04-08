@@ -11,7 +11,7 @@ Six steps, end to end.
 1. **Build the config.** Use the target production config, with the mock peer's details substituted in for the real peer.
 2. **Run `ze-chaos` as the peer.** Point it at the production config and let it drive the session.
 3. **Run the test with a fixed seed.** Deterministic fault injection.
-4. **Validate properties.** `--properties all` to check convergence, consistency, no data loss, and graceful degradation.
+4. **Validate properties.** `--properties all` to check convergence deadline, route consistency, no duplicate routes, hold timer enforcement, and message ordering.
 5. **Shrink any failure.** `--shrink` on the recorded NDJSON to get a minimal reproduction.
 6. **Commit the shrunk scenario.** The test stays in the suite after you fix the bug.
 
@@ -38,19 +38,21 @@ ze ze.conf
 
 `--chaos-rate 0.1` is the default fault probability. Ten percent of operations are candidate fault points. Tune this to your use case: 0.01 for a stability soak, 0.3 for aggressive stress.
 
-`--properties all` turns on every validator: convergence, state consistency, no-data-loss, graceful-degradation.
+`--properties all` turns on every validator: convergence-deadline, route-consistency, no-duplicate-routes, hold-timer-enforcement, message-ordering.
 
 `--event-log run.ndjson` captures every event so you can replay the run later.
 
 ## What the properties check
 
-**Convergence.** Every route that should reach the mock peer does reach it within the deadline, despite the faults. A failure here usually means the reactor dropped an update or the forwarding pool congested enough to miss one.
+**Convergence deadline.** Every route that should reach the mock peer does reach it within the deadline, despite the faults. A failure here usually means the reactor dropped an update or the forwarding pool congested enough to miss one.
 
-**Consistency.** After recovery, the RIB matches the mock peer's Adj-RIB-Out. A failure here usually means an ordering bug in the recovery path.
+**Route consistency.** After recovery, the RIB matches the mock peer's Adj-RIB-Out. A failure here usually means an ordering bug in the recovery path.
 
-**No data loss.** Every announced update is eventually delivered. Withdrawn updates clear cleanly. A failure here usually means a race between withdrawal and announcement.
+**No duplicate routes.** No peer receives duplicate announcements for the same prefix. A failure here usually means a race between withdrawal and announcement.
 
-**Graceful degradation.** Sessions restart cleanly after a critical fault. A failure here usually means the FSM left state behind.
+**Hold timer enforcement.** Hold timers are enforced correctly under fault conditions. A failure here usually means the FSM is not tracking timers properly.
+
+**Message ordering.** Messages are delivered in the correct order. A failure here usually means an ordering bug in the event pipeline.
 
 ## When a run fails
 
@@ -87,10 +89,11 @@ The smoke target runs in seconds and catches regressions in the happy path. The 
 
 A few of the properties have knobs that matter in practice.
 
-- `convergence`: the `--convergence-deadline` flag caps how long a route can take to reach every expected peer. Tighten it to catch slow convergence; relax it if your scenario includes heavy fault rates that naturally extend convergence.
-- `consistency`: no knobs. Fails on state divergence regardless of the rate.
-- `no-data-loss`: no knobs. Checks every announced and withdrawn update.
-- `graceful-degradation`: checks that sessions restart cleanly. If your scenario includes long-duration faults, make sure the duration is long enough for a restart cycle to complete.
+- `convergence-deadline`: the `--convergence-deadline` flag caps how long a route can take to reach every expected peer. Tighten it to catch slow convergence; relax it if your scenario includes heavy fault rates that naturally extend convergence.
+- `route-consistency`: no knobs. Fails on state divergence regardless of the rate.
+- `no-duplicate-routes`: no knobs. Checks every announced prefix for duplicates.
+- `hold-timer-enforcement`: checks that hold timers fire correctly under fault conditions.
+- `message-ordering`: checks that messages are delivered in the correct order.
 
 ## What could go wrong
 

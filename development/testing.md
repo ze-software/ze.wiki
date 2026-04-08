@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has four test suites: unit, functional, fuzz, and chaos. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs all four when you are ready to submit.
+Ze has four test suites: unit, functional, fuzz, and chaos. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit.
 
 ## The suites, in order
 
@@ -10,7 +10,7 @@ Ze has four test suites: unit, functional, fuzz, and chaos. You run them through
 
 **Fuzz tests.** Go fuzz targets, one per external-input parser. Peer wire input, config files, command-line arguments, plugin JSON, and every other input from outside the trust boundary has a fuzz harness. `make ze-fuzz-test` runs them in a loop.
 
-**Chaos tests.** Deterministic, seed-driven fault injection orchestrated by `ze-chaos`. Validates protocol-level invariants under fault. `make ze-chaos-test` runs the unit and functional chaos suites.
+**Chaos tests.** Deterministic, seed-driven fault injection orchestrated by `ze-chaos`. Validates protocol-level invariants under fault. `make ze-chaos-test` runs the unit and functional chaos suites, and chaos web tests.
 
 ## The Make targets
 
@@ -23,10 +23,10 @@ make ze-plugin-test             # Plugin behavior functional tests
 make ze-reload-test             # Reload-path functional tests
 make ze-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
-make ze-fuzz-one <target>       # A single fuzz target, longer run
-make ze-chaos-test              # Unit + functional chaos
-make ze-test                    # Unit + functional combined
-make ze-verify                  # Everything above, pre-submission
+make ze-fuzz-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
+make ze-chaos-test              # Unit + functional chaos, and chaos web tests
+make ze-test                    # Lint, unit, functional, ExaBGP, and fuzz combined
+make ze-verify                  # Lint, unit, functional, and ExaBGP, pre-submission
 make ze-verify-changed          # Same as ze-verify, only on packages your branch touched
 make ze-interop-test            # Docker interop against FRR, BIRD, GoBGP
 make ze-live-test               # Live BGP tests
@@ -93,12 +93,12 @@ func FuzzParseWireUpdate(f *testing.F) {
 
     f.Fuzz(func(t *testing.T, data []byte) {
         // Must not panic, must not infinite-loop.
-        _, _ = wire.ParseUpdate(data)
+        _, _ = wireu.ParseUpdate(data)
     })
 }
 ```
 
-The seed corpus lives under `testdata/fuzz/<target>/`. Adding a known-bad input that used to crash the parser keeps the regression covered.
+Fuzz seeds are defined inline in fuzz test functions. Adding a known-bad input that used to crash the parser keeps the regression covered.
 
 ## Interop testing
 
@@ -106,7 +106,7 @@ The interop suite runs Ze against FRR, BIRD, and GoBGP in Docker containers and 
 
 ## Live testing
 
-`make ze-live-test` runs tests against real BGP sessions (RPKI caches, public looking glasses). It requires network access and external services that may be unavailable. It is optional for development and mandatory before a release.
+`make ze-live-test` runs tests against real RPKI caches (stayrtr container). It requires network access and external services that may be unavailable. It is optional for development and mandatory before a release.
 
 ## Coverage
 

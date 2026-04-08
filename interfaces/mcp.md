@@ -24,16 +24,16 @@ The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only 
 
 ## The tools
 
-A few of the tools have hand-written wrappers. The rest are generated from the command registry at runtime, so any new YANG command or plugin command appears as a typed MCP tool with no code changes.
+Only `ze_execute` has a hand-written wrapper. The remaining tools (`ze_announce`, `ze_withdraw`, `ze_peers`, `ze_peer_control`, `ze_commands`) are auto-generated from the command registry at runtime, so any new YANG command or plugin command appears as a typed MCP tool with no code changes.
 
 | Tool | Description |
 |---|---|
-| `ze_announce` | Announce routes with typed parameters: origin, next-hop, communities, prefixes. |
-| `ze_withdraw` | Withdraw routes. |
-| `ze_peers` | Peer state, ASN, uptime. Returns structured JSON. |
-| `ze_peer_control` | Teardown, pause, resume, flush a peer. |
-| `ze_execute` | Run any CLI command. The escape hatch. |
-| `ze_commands` | List all available daemon commands. |
+| `ze_execute` | Run any CLI command. The escape hatch. Hand-written wrapper. |
+| `ze_announce` | Announce routes with typed parameters: origin, next-hop, communities, prefixes. Auto-generated. |
+| `ze_withdraw` | Withdraw routes. Auto-generated. |
+| `ze_peers` | Peer state, ASN, uptime. Returns structured JSON. Auto-generated. |
+| `ze_peer_control` | Teardown, pause, resume, flush a peer. Auto-generated. |
+| `ze_commands` | List all available daemon commands. Auto-generated. |
 
 `ze_execute` is the part that turns "structured tools for the common cases" into "full daemon control": anything you can do at `ze cli` or `ze cli -c`, the assistant can do here. Route management, RIB queries, peer lifecycle, configuration commits, cache operations, event subscription, schema discovery: all of it.
 

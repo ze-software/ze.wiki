@@ -39,7 +39,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-21 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
+32 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
 
 | Plugin | Status |
 |--------|--------|
@@ -73,10 +73,10 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 | Type | Count |
 |------|-------|
-| Unit test functions | 18,000+ |
-| Functional test files (.ci) | 417 |
-| Fuzz targets | 121 |
-| Linters | 26 |
+| Unit test functions | ~8,000 |
+| Functional test files (.ci) | 559 |
+| Fuzz targets | 41 |
+| Linters | 28 |
 
 Tests run with the race detector enabled.
 
@@ -95,7 +95,7 @@ Tests run with the race detector enabled.
 | Dynamic neighbors | Every peer must be explicitly configured. |
 | Private AS removal | Not implemented. |
 | AIGP | Plugin exists as a capability. The metric is not consumed in best-path selection. |
-| Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 is not supported. |
+| Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
 | gRPC API | Not implemented. Ze uses a custom text command protocol over Unix sockets, plus a REST API. |
 | Auto plugin discovery | Plugins must be declared in the config. |
 | Multi-instance | One daemon per config file. |

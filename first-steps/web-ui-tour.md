@@ -9,14 +9,14 @@ The web UI is the same engine as the CLI with a different surface on top. It rea
 The web server is part of the Ze daemon. You start it with the `--web` flag or by enabling it in the config.
 
 ```bash
-ze start --web 8443
+ze start --web 3443
 ```
 
 By default Ze generates a self-signed ECDSA P-256 certificate on first start. That is fine for a local trial. Put a real certificate in front of it before you expose the port. There is a `--insecure-web` flag for development that skips authentication, but it forces the listener back to `127.0.0.1` so you cannot accidentally publish an unauthenticated UI.
 
 ## Logging in
 
-Open `https://<host>:8443/`. Unauthenticated requests get a login form. You log in with the same username and password you would use over SSH, because the web server uses the same user database. On success Ze sets a session cookie that is `Secure`, `HttpOnly`, and `SameSite=Strict`, and one user has one session at a time. Logging in from a second browser invalidates the first.
+Open `https://<host>:3443/`. Unauthenticated requests get a login form. You log in with the same username and password you would use over SSH, because the web server uses the same user database. On success Ze sets a session cookie that is `Secure`, `HttpOnly`, and `SameSite=Strict`, and one user has one session at a time. Logging in from a second browser invalidates the first.
 
 For automation that prefers raw HTTP over MCP or SSH, every URL accepts `?format=json` or an `Accept: application/json` header, and API clients authenticate with HTTP Basic.
 

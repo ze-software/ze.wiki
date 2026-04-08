@@ -16,7 +16,7 @@ A few of the rules in `.claude/rules/` shape every contribution and are worth kn
 
 - **TDD.** Tests are written before the implementation. The test exists, fails for the right reason, then the implementation makes it pass.
 - **Specs drive the work.** No code without a spec. This is not bureaucracy, it is the only way the project stays coherent under heavy AI-assisted development.
-- **`make ze-verify` must pass before submission.** That target runs the lint, the unit suite, the functional suite, and the fuzz suite. If any of them fail, the patch is not ready.
+- **`make ze-verify` must pass before submission.** That target runs the lint, the unit suite, the functional suite, and the ExaBGP suite. If any of them fail, the patch is not ready.
 - **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
 ## Licence and the CLA

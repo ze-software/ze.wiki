@@ -40,7 +40,7 @@ environment {
         enabled true;
         server main {
             ip   0.0.0.0;
-            port 8443;
+            port 3443;
         }
     }
 }
@@ -58,7 +58,7 @@ environment {
         enabled true;
         server main {
             ip   0.0.0.0;
-            port 8443;
+            port 3443;
         }
     }
 }
@@ -151,7 +151,7 @@ system {
 }
 ```
 
-Used by `ze update bgp peer * prefix`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors.
+Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors.
 
 ## See also
 

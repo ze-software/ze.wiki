@@ -40,7 +40,7 @@ If any required field is missing the validators reject the commit with a message
 
 The same `peer` block works for eBGP, iBGP, and route reflector clients. The difference is in the values, not in the syntax. eBGP is `local { as }` and `remote { as }` set to different ASNs. iBGP is the same ASN on both sides. A route reflector client adds the `cluster-id` and the reflector-side configuration described in the in-tree route reflection guide.
 
-A peer can be passive (`local { connect false; }`), accept-only (`remote { accept true; }`), or both. The defaults initiate outbound and accept inbound, which is what you want for a normal eBGP session.
+A peer can be passive (`connection { local { connect false; } }`), accept-only (`remote { accept true; }`), or both. The defaults initiate outbound and accept inbound, which is what you want for a normal eBGP session.
 
 ## Capabilities
 
@@ -52,11 +52,11 @@ capability {
     route-refresh;                       # RFC 2918
     extended-message;                    # RFC 8654, 65535-byte messages
     graceful-restart { restart-time 120; }
-    role provider;                       # RFC 9234 BGP Role
 }
+role { import provider; }                # RFC 9234 BGP Role
 ```
 
-`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` is what keeps the RIB across a daemon restart and pairs with the `bgp-persist` plugin for the disk side. The `role` capability is RFC 9234 and the values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
+`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` is what keeps the RIB across a daemon restart and pairs with the `bgp-persist` plugin for the disk side. The `role` is configured at the peer level (not inside `capability`) as `role { import <role>; }`, and the values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
 
 ## Address families
 
@@ -84,19 +84,20 @@ Prefix limits are mandatory and are enforced per family per peer.
 | `teardown` | `true` | Tear down on exceed. Set `false` to warn-only and drop further NLRIs in the family. |
 | `idle-timeout` | `0` | Seconds before automatic reconnect after a teardown. `0` means no reconnect. |
 
-`ze update bgp peer * prefix` queries PeeringDB for each peer's ASN and updates the maximums automatically with a configurable margin. Review the change with `ze config diff` and commit it like any other edit.
+`ze resolve peeringdb max-prefix <ASN>` queries PeeringDB for each peer's ASN and updates the maximums automatically with a configurable margin. Review the change with `ze config diff` and commit it like any other edit.
 
 ## Authentication and TTL
 
 ```text
 peer upstream {
-    md5-password "shared-secret";
-    outgoing-ttl 255;
-    ttl-security 254;
+    connection {
+        md5 { password "shared-secret"; }
+        ttl { set 255; max 254; }
+    }
 }
 ```
 
-`md5-password` enables TCP MD5 (RFC 2385). `outgoing-ttl` and `ttl-security` together implement RFC 5082 GTSM. TCP-AO is not implemented.
+`connection { md5 { password } }` enables TCP MD5 (RFC 2385). `connection { ttl { set; max; } }` together implement RFC 5082 GTSM. TCP-AO is not implemented.
 
 ## Verification
 

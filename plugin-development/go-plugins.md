@@ -85,7 +85,8 @@ After ready, the runtime callbacks are the ones that matter.
 |---|---|---|
 | `OnEvent` | `func(string) error` | A BGP event is delivered to the plugin. |
 | `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status, data string, err error)` | A command from another surface targets this plugin. |
-| `OnEncodeNLRI` / `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI codec request for a registered family. |
+| `OnEncodeNLRI` | `func(family string, args []string) (string, error)` | NLRI encode request for a registered family. |
+| `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI decode request for a registered family. |
 | `OnConfigVerify` | `func([]ConfigSection) error` | Engine asks the plugin to validate a candidate config (reload time). |
 | `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. |
 | `OnValidateOpen` | `func(*ValidateOpenInput) *ValidateOpenOutput` | Plugin can accept or reject a peer's OPEN. |

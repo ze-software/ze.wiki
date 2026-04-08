@@ -13,7 +13,7 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 | **[Try Ze](first-steps/quick-start.md)** | First peer up in five minutes. |
 | **[Install](first-steps/install.md)** | Build from source, container, or binary. |
 | **[Configure](configuration/overview.md)** | YANG model, atomic commits, rollback, hot reload. |
-| **[Plugins](plugins/index.md)** | The 25 plugins shipped in-tree, by category. |
+| **[Plugins](plugins/index.md)** | The 32 plugins shipped in-tree, by category. |
 | **[Automate](interfaces/mcp.md)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
 | **[Contribute](development/contributing.md)** | Build it, test it, send a patch. |
 

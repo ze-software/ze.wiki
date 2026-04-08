@@ -8,7 +8,10 @@ ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixin
 
 ```text
 capability {
-    add-path send/receive;
+    add-path {
+        send true;
+        receive true;
+    }
 }
 ```
 
@@ -35,7 +38,10 @@ bgp {
         local  { ip 10.0.0.254; as 65000; }
 
         capability {
-            add-path send/receive;
+            add-path {
+                send true;
+                receive true;
+            }
         }
 
         family {
@@ -59,8 +65,9 @@ Each family can be configured with a direction (`send`, `receive`, or `send/rece
 | Mode | Meaning |
 |---|---|
 | `enable` (default) | Negotiate ADD-PATH if the peer supports it. |
-| `require` | Reject the peer if it does not support ADD-PATH. |
 | `disable` | Do not negotiate ADD-PATH for this family. |
+| `require` | Reject the peer if it does not support ADD-PATH. |
+| `refuse` | Reject the peer if it advertises ADD-PATH for this family. |
 
 ```text
 add-path {

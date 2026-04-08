@@ -68,7 +68,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 
 | Plugin | Description |
 |---|---|
-| `iface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
+| `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
 | `fibkernel` | Programs the Linux FIB through netlink. |
 | `fibp4` | Experimental P4 dataplane. |
 | `ifacedhcp` | DHCP client for managed interfaces. |

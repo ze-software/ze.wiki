@@ -18,7 +18,7 @@ cd ze
 make build
 ```
 
-That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test driver), `bin/ze-chaos` (the chaos orchestrator), `bin/ze-analyse`, and regenerates `docs/comparison.html` from the markdown source. The version is injected via `ldflags` from the current date in the form `YY.MM.DD`.
+That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test driver), `bin/ze-chaos` (the chaos orchestrator), and `bin/ze-analyse`, and regenerates `docs/comparison.html` from the markdown source. `bin/ze-perf` is not included; build it separately with `make ze-perf`. The version is injected via `ldflags` from the current date in the form `YY.MM.DD`.
 
 If you only want the daemon, the per-binary target is faster.
 
@@ -46,13 +46,13 @@ The Makefile splits tests into a few targets so you can run only what you need.
 | `make ze-unit-test` | Go unit tests for everything except `cmd/ze-chaos`. |
 | `make ze-functional-test` | Functional tests against a built `bin/ze`. |
 | `make ze-fuzz-test` | All fuzz tests. |
-| `make ze-chaos-test` | Unit and functional chaos suites. |
-| `make ze-test` | Unit and functional combined. |
-| `make ze-verify` | The full pre-commit check: lint, unit, functional, fuzz. |
-| `make ze-ci` | The full CI matrix. |
+| `make ze-chaos-test` | Unit and functional chaos suites, and chaos web tests. |
+| `make ze-test` | Lint, unit, functional, ExaBGP, and fuzz combined. |
+| `make ze-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
+| `make ze-ci` | Lint, unit tests, and build. |
 | `make ze-verify-changed` | Run `ze-verify` only on packages touched in your branch. |
 
-`ze-verify` is the one that must pass before you submit a patch. The CI runs `ze-ci` which is the same checks against a clean tree.
+`ze-verify` is the one that must pass before you submit a patch. `ze-ci` is a lighter target (lint, unit tests, and build) used in CI.
 
 ## Test parallelism
 
@@ -66,7 +66,7 @@ Everything that comes out of the build lands in `bin/`.
 bin/ze            # daemon, CLI, and the SSH server
 bin/ze-test       # functional test driver
 bin/ze-chaos      # chaos orchestrator
-bin/ze-analyse    # static analysis helper
+bin/ze-analyse    # MRT and RIB analysis tool
 ```
 
 ## Other useful targets
@@ -75,7 +75,7 @@ bin/ze-analyse    # static analysis helper
 make help                 # The full list of targets and a one-line description for each
 make generate             # Regenerate plugin imports
 make ze-lint              # Run the linter pass
-make ze-perf              # Run the performance suite
+make ze-perf              # Build `bin/ze-perf`. Run benchmarks with `make ze-perf-bench`
 make ze-spec-status       # Spec status report
 make ze-command-list      # Generated command list
 make ze-doc-drift         # Detect docs that have drifted from the code

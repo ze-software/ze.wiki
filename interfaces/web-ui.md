@@ -9,7 +9,7 @@ The web UI is the same engine as the CLI with a different surface. It reads and 
 The web server is part of the Ze daemon. You enable it from the command line or in the config.
 
 ```bash
-ze start --web 8443
+ze start --web 3443
 ```
 
 ```text
@@ -18,7 +18,7 @@ environment {
         enabled true;
         server main {
             ip   0.0.0.0;
-            port 8443;
+            port 3443;
         }
     }
 }
@@ -37,7 +37,7 @@ Browser sessions go through `/login`. On success, Ze sets a `ze-session` cookie 
 API clients use HTTP Basic. Send `Accept: application/json` (or append `?format=json` to the URL) and Ze authenticates the request without creating a session.
 
 ```bash
-curl -k -u admin:password https://localhost:8443/show/bgp/?format=json
+curl -k -u admin:password https://localhost:3443/show/bgp/?format=json
 ```
 
 Every authenticated response carries the security headers you would expect: HSTS (`max-age=63072000`), `Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.

@@ -62,6 +62,11 @@
     - [bgp-rs](plugins/policy/bgp-rs.md)
     - [bgp-filter-community](plugins/policy/bgp-filter-community.md)
     - [bgp-role](plugins/policy/bgp-role.md)
+- Core
+    - [bgp](plugins/core/bgp.md)
+    - [bgp-healthcheck](plugins/core/bgp-healthcheck.md)
+    - [interface](plugins/core/interface.md)
+    - [loop](plugins/core/loop.md)
 - Resilience
     - [bgp-gr](plugins/resilience/bgp-gr.md)
     - [bgp-watchdog](plugins/resilience/bgp-watchdog.md)
@@ -85,10 +90,9 @@
     - [bgp-nlri-rtc](plugins/address-families/bgp-nlri-rtc.md)
     - [bgp-nlri-mup](plugins/address-families/bgp-nlri-mup.md)
 - Infrastructure
-    - [fibkernel](plugins/infrastructure/fibkernel.md)
-    - [fibp4](plugins/infrastructure/fibp4.md)
-    - [ifacedhcp](plugins/infrastructure/ifacedhcp.md)
-    - [ifacenetlink](plugins/infrastructure/ifacenetlink.md)
+    - [fib-kernel](plugins/infrastructure/fib-kernel.md)
+    - [fib-p4](plugins/infrastructure/fib-p4.md)
+    - [iface-dhcp](plugins/infrastructure/iface-dhcp.md)
     - [sysrib](plugins/infrastructure/sysrib.md)
 
 **[Plugin Development](plugin-development/index.md)**

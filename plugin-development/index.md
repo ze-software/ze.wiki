@@ -6,7 +6,7 @@ There are two paths and you should pick one before you start writing code.
 
 ## Go plugins
 
-A Go plugin lives in the Ze repo, registers itself in `internal/plugins/`, and is compiled into the binary. The engine wires it up directly. Latency is the lowest of any path, the type system catches most mistakes at compile time, and it has access to the in-process Go SDK without going through a serialisation layer.
+A Go plugin lives in the Ze repo and is compiled into the binary. Infrastructure plugins (such as `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, and `sysrib`) register in `internal/plugins/`, while BGP plugins register in `internal/component/bgp/plugins/`. The engine wires it up directly. Latency is the lowest of any path, the type system catches most mistakes at compile time, and it has access to the in-process Go SDK without going through a serialisation layer.
 
 You write a Go plugin when:
 

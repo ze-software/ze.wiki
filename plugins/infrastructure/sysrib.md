@@ -24,7 +24,7 @@ Admin distances match the values every other routing daemon uses.
 
 | Protocol | Admin distance |
 |---|---|
-| Static | 1 |
+| Static | 10 |
 | eBGP | 20 |
 | iBGP | 200 |
 

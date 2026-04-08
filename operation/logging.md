@@ -47,9 +47,9 @@ Environment beats config file. Every notation is equivalent: `ze.log.bgp.fsm`, `
 ### At runtime
 
 ```bash
-ze cli -c "bgp log set bgp.fsm debug"
-ze cli -c "bgp log set bgp.reactor info"
-ze cli -c "bgp log levels"          # show current levels
+ze cli -c "log set bgp.fsm debug"
+ze cli -c "log set bgp.reactor info"
+ze cli -c "log levels"              # show current levels
 ```
 
 Runtime changes are the highest precedence. They last for the life of the process. On restart, the daemon falls back to the config file and environment.
@@ -113,19 +113,17 @@ Setting a parent level applies to every child. `ze.log.bgp.reactor=debug` turns 
 
 When you set overlapping things, the resolution order is:
 
-1. Environment variable, most specific first (`ZE_LOG_BGP_FSM`).
-2. Environment variable, parent (`ZE_LOG_BGP`).
-3. Environment variable, base (`ZE_LOG`).
-4. Config file, most specific (`bgp.fsm debug`).
-5. Config file, base (`level warn`).
-6. Default (`warn`).
+1. Runtime CLI changes (highest precedence, lasts for the life of the process).
+2. Environment variables (override config globally).
+3. Config file.
+4. Default (`warn`).
 
 ## Inspecting what is set
 
 ```bash
 ze env list -v                      # every env var with current values
 ze env get ze.log                   # details for one variable
-ze cli -c "bgp log levels"          # runtime levels on the running daemon
+ze cli -c "log levels"              # runtime levels on the running daemon
 ```
 
 ## See also

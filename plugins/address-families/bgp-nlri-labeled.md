@@ -27,11 +27,8 @@ bgp {
 
 Encode and decode labelled unicast NLRIs. Each route carries one or more MPLS labels in the NLRI prefix, plus the IPv4 or IPv6 prefix itself. The plugin handles the label-stack encoding and decoding for both single and multi-label routes.
 
-This is the family the `bgp-nlri-vpn` plugin depends on for its label encoding. If you load `bgp-nlri-vpn`, you also need `bgp-nlri-labeled`.
-
 ## Interactions
 
-- `bgp-nlri-vpn` depends on this plugin for the label encoding logic.
 - Supports both encode and decode.
 
 ## Source

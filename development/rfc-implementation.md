@@ -10,8 +10,10 @@ RFCs tracked by Ze live under `main/rfc/` in the repo.
 
 ```text
 main/rfc/
-├── index.md            # Master index of tracked RFCs with status
+├── README.md           # Master index of tracked RFCs with status
 ├── short/              # Short extracts of load-bearing RFC sections
+├── drafts/             # Draft RFC tracking
+├── full/               # Full RFC text references
 └── ...
 ```
 
@@ -29,7 +31,7 @@ Every RFC implementation in Ze follows the same five steps.
 
 4. **Code.** The implementation goes in the appropriate component. Every non-trivial decision cites the RFC section in the code comment: `// RFC 4271 §9.1.2.2: route selection` and so on. This is what lets reviewers verify the code against the RFC without reading both cover to cover.
 
-5. **Register in `rfc/index.md`.** Once the implementation lands, the master index is updated. The RFC moves from "not started" or "partial" to "complete", the location of the code is recorded, and any deviations from the RFC are documented explicitly.
+5. **Register in `rfc/README.md`.** Once the implementation lands, the master index is updated. The RFC moves from "not started" or "partial" to "complete", the location of the code is recorded, and any deviations from the RFC are documented explicitly.
 
 ## What "complete" means
 
@@ -66,7 +68,7 @@ The short extract plus the code comments plus the tests should be enough for mos
 
 ## When a new RFC appears
 
-Step zero of implementing a new RFC in Ze is to add it to `rfc/index.md` as "not started", before any spec is written. This serves two purposes. It makes the RFC visible in the project inventory (`make ze-inventory` reads the index), and it forces the question "is this RFC actually worth implementing in Ze" to be answered explicitly.
+Step zero of implementing a new RFC in Ze is to add it to `rfc/README.md` as "not started", before any spec is written. This serves two purposes. It makes the RFC visible in the project inventory (`make ze-inventory` reads the index), and it forces the question "is this RFC actually worth implementing in Ze" to be answered explicitly.
 
 Not every RFC makes it past this step. If the answer is "no, not yet", the RFC stays in the index as "not started" with a rationale, and the project has a documented reason.
 
@@ -79,4 +81,4 @@ Claude Code has a project-specific slash command, `/ze-rfc`, that generates an i
 - [Contributing](contributing.md) for the spec-first contribution workflow.
 - [Coding standards](coding-standards.md) for the TDD rule.
 - [Claude Code](claude-code.md) for the slash commands.
-- `main/rfc/index.md` and `main/.claude/rules/rfc-compliance.md` for the canonical rules.
+- `main/rfc/README.md` and `main/.claude/rules/rfc-compliance.md` for the canonical rules.
