@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-echo "Pushing to GitHub (github master)..."
-git push github master
+echo "Pushing to GitHub (github branch → master)..."
+git push github github:master
 
-echo "Pushing to Codeberg (origin master:main)..."
-git push origin master:main
+echo "Pushing to Codeberg (codeberg branch → main)..."
+git push origin codeberg:main
 
 echo "Done."
