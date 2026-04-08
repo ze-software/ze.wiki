@@ -4,8 +4,8 @@ This section is the starting point if you have never heard of Ze, or if you have
 
 ## Pages
 
-- [What is Ze](what-is-ze). A five-minute read. What the project is, what it is not, and how it relates to ExaBGP.
-- [Why Ze](why-ze). The longer form: when Ze is the right tool, when it is the wrong tool, and the honest trade-offs.
-- [Architecture](architecture). The mental model: a content-agnostic supervisor, a pub/sub bus, a config provider, a plugin manager, and a BGP subsystem that is itself a plugin.
-- [History](history). Where Ze came from: ExaBGP, the AI-assisted rewrite, and what changed.
-- [Status](status). What works and what does not. Read this before you try to use Ze for anything real.
+- [What is Ze](about/what-is-ze). A five-minute read. What the project is, what it is not, and how it relates to ExaBGP.
+- [Why Ze](about/why-ze). The longer form: when Ze is the right tool, when it is the wrong tool, and the honest trade-offs.
+- [Architecture](about/architecture). The mental model: a content-agnostic supervisor, a pub/sub bus, a config provider, a plugin manager, and a BGP subsystem that is itself a plugin.
+- [History](about/history). Where Ze came from: ExaBGP, the AI-assisted rewrite, and what changed.
+- [Status](about/status). What works and what does not. Read this before you try to use Ze for anything real.

@@ -140,8 +140,8 @@ Per-field length limits (source 64, code 64, subject 256, message 1024, detail 1
 
 ## See also
 
-- [Show commands](show-commands) for the rest of the day-2 read-only surface.
-- [Monitoring](monitoring) for the live event stream and the Prometheus endpoint.
-- [Logging](logging) for log levels, which are separate from the report bus.
+- [Show commands](operation/show-commands) for the rest of the day-2 read-only surface.
+- [Monitoring](operation/monitoring) for the live event stream and the Prometheus endpoint.
+- [Logging](operation/logging) for log levels, which are separate from the report bus.
 
 > Adapted from [main/docs/guide/operational-reports.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operational-reports.md).

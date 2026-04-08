@@ -126,6 +126,6 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 ## See also
 
-- [Comparison](comparison) for the per-feature matrix against other BGP daemons.
-- [Feature inventory](feature-inventory) for the list of what Ze can do today.
-- [Architecture](../about/architecture) for the mental model behind the Ze-specific terms.
+- [Comparison](reference/comparison) for the per-feature matrix against other BGP daemons.
+- [Feature inventory](reference/feature-inventory) for the list of what Ze can do today.
+- [Architecture](about/architecture) for the mental model behind the Ze-specific terms.

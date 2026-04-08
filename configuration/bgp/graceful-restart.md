@@ -2,7 +2,7 @@
 
 Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a BGP session preserve forwarding state across a restart of one side, instead of dropping every route and waiting for reconvergence. Ze implements both through the `bgp-gr` plugin, which pairs with `bgp-rib` for the in-memory side and (optionally) `bgp-persist` for the disk side.
 
-The operator story is on the [upgrade and restart](../../operation/upgrade-and-restart) page. This page is the configuration reference.
+The operator story is on the [upgrade and restart](operation/upgrade-and-restart) page. This page is the configuration reference.
 
 ## The short version
 
@@ -147,8 +147,8 @@ When GR is not configured, or when the peer does not advertise the capability, r
 
 ## See also
 
-- [Upgrade and restart](../../operation/upgrade-and-restart) for the operator workflow around GR and LLGR.
-- [Plugins: resilience](../../plugins/index#resilience) for `bgp-gr` and `bgp-route-refresh`.
+- [Upgrade and restart](operation/upgrade-and-restart) for the operator workflow around GR and LLGR.
+- [Plugins: resilience](plugins/index#resilience) for `bgp-gr` and `bgp-route-refresh`.
 - [In-tree GR guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md) for the authoritative reference.
 
 > Adapted from [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).

@@ -100,10 +100,21 @@ func main() {
 					continue
 				}
 
-				resolved := filepath.Join(dir, target)
-				_, err1 := os.Stat(resolved)
-				_, err2 := os.Stat(resolved + ".md")
-				if os.IsNotExist(err1) && os.IsNotExist(err2) {
+				// Try resolving relative to file dir first, then wiki root.
+				candidates := []string{
+					filepath.Join(dir, target),
+					filepath.Join(dir, target+".md"),
+					filepath.Join(root, target),
+					filepath.Join(root, target+".md"),
+				}
+				found := false
+				for _, c := range candidates {
+					if _, err := os.Stat(c); err == nil {
+						found = true
+						break
+					}
+				}
+				if !found {
 					issues = append(issues, issue{rel, lineno, "BROKEN", m[1]})
 				}
 			}

@@ -151,9 +151,9 @@ The project-specific Claude Code rules, patterns, and slash commands. `.claude/r
 
 ## See also
 
-- [Building](building) for the make targets.
-- [Contributing](contributing) for the contribution workflow.
-- [Coding standards](coding-standards) for the rules that land inside files.
+- [Building](development/building) for the make targets.
+- [Contributing](development/contributing) for the contribution workflow.
+- [Coding standards](development/coding-standards) for the rules that land inside files.
 - `main/CLAUDE.md` for the canonical repo map.
 
 > Adapted from [main/CLAUDE.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md).

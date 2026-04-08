@@ -128,8 +128,8 @@ ze cli -c "log levels"              # runtime levels on the running daemon
 
 ## See also
 
-- [Starting and stopping](starting-and-stopping) for the `-d` debug shortcut.
-- [Operational reports](operational-reports) for `show warnings` and `show errors` (which are not log lines).
-- [Command reference](../reference/command-reference) for every `ze env` subcommand.
+- [Starting and stopping](operation/starting-and-stopping) for the `-d` debug shortcut.
+- [Operational reports](operation/operational-reports) for `show warnings` and `show errors` (which are not log lines).
+- [Command reference](reference/command-reference) for every `ze env` subcommand.
 
 > Adapted from [main/docs/guide/logging.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/logging.md).

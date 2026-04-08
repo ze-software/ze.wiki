@@ -172,8 +172,8 @@ When the `bgp-rpki` plugin is not loaded, routes flow directly into `bgp-adj-rib
 
 ## See also
 
-- [Overview](overview) for the surrounding config model.
-- [BGP peers](bgp/peers) for the peer-level settings.
-- [Plugins](../plugins/index) for `bgp-rpki` and `bgp-rpki-decorator`.
+- [Overview](configuration/overview) for the surrounding config model.
+- [BGP peers](configuration/bgp/peers) for the peer-level settings.
+- [Plugins](plugins/index) for `bgp-rpki` and `bgp-rpki-decorator`.
 
 > Adapted from [main/docs/guide/rpki.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/rpki.md).

@@ -76,8 +76,8 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 ## See also
 
-- [What is Ze](what-is-ze) for the product pitch.
-- [Status](status) for what actually works.
-- [Plugin development](../plugin-development/index) for writing your own.
+- [What is Ze](about/what-is-ze) for the product pitch.
+- [Status](about/status) for what actually works.
+- [Plugin development](plugin-development/index) for writing your own.
 
 > Adapted from [main/docs/architecture/overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md), [main/docs/architecture/core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md), and [main/docs/architecture/system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md).

@@ -85,7 +85,7 @@ container system {
 
 ## How profiles are assigned to users
 
-Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
+Profiles are associated with user accounts in the system user database. User management is covered in [system.md](configuration/system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
 
 ## The `run` and `edit` sections
 
@@ -197,6 +197,6 @@ system {
 
 ## See also
 
-- [System](system) for user management and SSH configuration.
-- [Overview](overview) for the surrounding config model.
-- [Editor workflow](editor-workflow) for how configuration changes are committed.
+- [System](configuration/system) for user management and SSH configuration.
+- [Overview](configuration/overview) for the surrounding config model.
+- [Editor workflow](configuration/editor-workflow) for how configuration changes are committed.

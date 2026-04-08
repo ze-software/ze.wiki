@@ -121,6 +121,6 @@ A few things are worth not publishing.
 
 ## See also
 
-- [Looking Glass reference](../interfaces/looking-glass) for the full interface reference.
-- [System configuration](../configuration/system) for the `looking-glass` block.
+- [Looking Glass reference](interfaces/looking-glass) for the full interface reference.
+- [System configuration](configuration/system) for the `looking-glass` block.
 - [In-tree Looking Glass guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).

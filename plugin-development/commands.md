@@ -112,9 +112,9 @@ The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP).
 
 ## See also
 
-- [Handlers](handlers) for the full `OnExecuteCommand` signature.
-- [Go plugins](go-plugins) for the surrounding SDK.
-- [Interfaces: CLI](../interfaces/cli) for the operator side of the pipe.
+- [Handlers](plugin-development/handlers) for the full `OnExecuteCommand` signature.
+- [Go plugins](plugin-development/go-plugins) for the surrounding SDK.
+- [Interfaces: CLI](interfaces/cli) for the operator side of the pipe.
 - [In-tree commands reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/commands.md) for the full version.
 
 > Adapted from [main/docs/plugin-development/commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/commands.md).

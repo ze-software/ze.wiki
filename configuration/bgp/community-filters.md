@@ -179,7 +179,7 @@ In this configuration:
 
 ## See also
 
-- [BGP policies](policies) for the broader policy framework.
-- [BGP peers](peers) for peer and group configuration.
-- [Plugin: bgp-filter-community](../../plugins/policy/bgp-filter-community) for the plugin internals.
-- [Overview](../overview) for the surrounding config model.
+- [BGP policies](configuration/bgp/policies) for the broader policy framework.
+- [BGP peers](configuration/bgp/peers) for peer and group configuration.
+- [Plugin: bgp-filter-community](plugins/policy/bgp-filter-community) for the plugin internals.
+- [Overview](configuration/overview) for the surrounding config model.

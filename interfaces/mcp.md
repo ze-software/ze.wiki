@@ -65,7 +65,7 @@ Drop the file into the assistant's context and the assistant can pick the right 
 ## See also
 
 - [Introspection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) (in-tree) for `ze help --ai` and the schema discovery surfaces.
-- [REST API](rest-api) if you would rather drive Ze with plain HTTP.
-- [CLI](cli) for the human-facing equivalent.
+- [REST API](interfaces/rest-api) if you would rather drive Ze with plain HTTP.
+- [CLI](interfaces/cli) for the human-facing equivalent.
 
 > Adapted from [main/docs/features/mcp-integration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/mcp-integration.md).

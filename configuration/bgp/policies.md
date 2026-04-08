@@ -2,7 +2,7 @@
 
 Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map. Policy is a composition of plugins, assembled from a list of named filters in the `redistribution { import [...] export [...] }` block. This is a deliberate design choice: plugins can be written in Go or in any external language, and the engine stays out of the policy business.
 
-This page covers what the current policy surface looks like, how the chain is built, and what the shipping plugins provide. The filter API itself is documented under [redistribution](redistribution); this page is for operators picking policy, not authors writing it.
+This page covers what the current policy surface looks like, how the chain is built, and what the shipping plugins provide. The filter API itself is documented under [redistribution](configuration/bgp/redistribution); this page is for operators picking policy, not authors writing it.
 
 ## Loop detection is on by default
 
@@ -18,7 +18,7 @@ Routes that fail any check are silently treated as withdrawn. No NOTIFICATION, t
 
 When the `role` plugin is loaded and a peer has a `role { import <role> }` declaration, the RFC 9234 Role filter runs on both ingress and egress. On receipt, it marks the route as a leak if the OTC attribute is present and the peer role does not allow it. On send, it stamps OTC with the local ASN for peers that are customer, route-server-client, or peer (as opposed to provider or route-server).
 
-The Role filter is mandatory for peers that have a role declared. See [BGP Role](bgp-role) for the full reference.
+The Role filter is mandatory for peers that have a role declared. See [BGP Role](configuration/bgp/bgp-role) for the full reference.
 
 ## Community filtering with `bgp-filter-community`
 
@@ -36,7 +36,7 @@ bgp {
 }
 ```
 
-The exact named filters `bgp-filter-community:scrub`, `bgp-filter-community:mark-customer`, and so on come from the plugin's config (which you author to match your own community policy). The in-tree plugin ships with a small set of examples and the [plugin reference](../../plugins/index) has the full list.
+The exact named filters `bgp-filter-community:scrub`, `bgp-filter-community:mark-customer`, and so on come from the plugin's config (which you author to match your own community policy). The in-tree plugin ships with a small set of examples and the [plugin reference](plugins/index) has the full list.
 
 ## Prefix list and AS-path regex matching
 
@@ -58,7 +58,7 @@ Every filter chain has the same shape:
 
 The chains are cumulative. A peer inherits the BGP-level chain plus its group's chain plus its own. Each filter in the chain sees the previous filter's output, and each one can accept, reject, or modify. A reject short-circuits the chain.
 
-A filter that modifies an attribute writes into a `ModAccumulator`, which is lazy: if no modification happens, no copy of the wire bytes is allocated. This is the engine's copy-on-need story, described in [Architecture](../../about/architecture).
+A filter that modifies an attribute writes into a `ModAccumulator`, which is lazy: if no modification happens, no copy of the wire bytes is allocated. This is the engine's copy-on-need story, described in [Architecture](about/architecture).
 
 ## Ingress vs egress, when it matters
 
@@ -78,10 +78,10 @@ The honest picture of what the shipping policy surface covers.
 
 ## See also
 
-- [Redistribution](redistribution) for the filter chain configuration syntax.
-- [BGP Role](bgp-role) for RFC 9234.
-- [RPKI](../rpki) for origin validation.
+- [Redistribution](configuration/bgp/redistribution) for the filter chain configuration syntax.
+- [BGP Role](configuration/bgp/bgp-role) for RFC 9234.
+- [RPKI](configuration/rpki) for origin validation.
 - [In-tree plugins guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/plugins.md) for the full plugin list.
-- [Architecture](../../about/architecture) for the egress copy-on-need story.
+- [Architecture](about/architecture) for the egress copy-on-need story.
 
 > Adapted from [main/docs/guide/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/plugins.md), [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md), and [main/docs/features/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/plugins.md).

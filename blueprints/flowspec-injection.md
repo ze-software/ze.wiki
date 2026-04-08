@@ -110,7 +110,7 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 ## See also
 
-- [Address families](../configuration/bgp/address-families) for the FlowSpec capability.
-- [Route injection](../configuration/bgp/route-injection) for the command syntax.
-- [Plugins: address families](../plugins/index#address-families) for `bgp-nlri-flowspec`.
+- [Address families](configuration/bgp/address-families) for the FlowSpec capability.
+- [Route injection](configuration/bgp/route-injection) for the command syntax.
+- [Plugins: address families](plugins/index#address-families) for `bgp-nlri-flowspec`.
 - [In-tree FlowSpec family source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.

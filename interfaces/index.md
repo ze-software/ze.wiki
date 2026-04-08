@@ -6,13 +6,13 @@ The five are an interactive CLI over SSH, a browser-based web UI, a public Looki
 
 ## Pages
 
-- [CLI](cli). The interactive shell over SSH. Tab completion, pipe operators, edit/diff/commit/rollback.
-- [Web UI](web-ui). HTTPS, Finder-style column navigation, per-user draft sessions, integrated CLI bar.
-- [Looking Glass](looking-glass). Public, read-only peer dashboard and route lookup with a server-side SVG topology graph. Birdwatcher-compatible API for Alice-LG.
-- [MCP](mcp). The Model Context Protocol server. Typed tools auto-generated from the command registry, plus `ze_execute` for arbitrary commands.
-- [REST API](rest-api). HTTPS-based programmatic access. Same auth as the web UI.
+- [CLI](interfaces/cli). The interactive shell over SSH. Tab completion, pipe operators, edit/diff/commit/rollback.
+- [Web UI](interfaces/web-ui). HTTPS, Finder-style column navigation, per-user draft sessions, integrated CLI bar.
+- [Looking Glass](interfaces/looking-glass). Public, read-only peer dashboard and route lookup with a server-side SVG topology graph. Birdwatcher-compatible API for Alice-LG.
+- [MCP](interfaces/mcp). The Model Context Protocol server. Typed tools auto-generated from the command registry, plus `ze_execute` for arbitrary commands.
+- [REST API](interfaces/rest-api). HTTPS-based programmatic access. Same auth as the web UI.
 
 ## See also
 
-- [CLI tour](../first-steps/cli-tour) and [Web UI tour](../first-steps/web-ui-tour) for the five-minute introductions.
-- [Configuration overview](../configuration/overview) for the model these surfaces share.
+- [CLI tour](first-steps/cli-tour) and [Web UI tour](first-steps/web-ui-tour) for the five-minute introductions.
+- [Configuration overview](configuration/overview) for the model these surfaces share.

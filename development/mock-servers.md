@@ -58,4 +58,4 @@ Reads Ze commands from stdin (one per line), sends each via MCP `ze_execute` to 
 
 ## See also
 
-- [Testing](testing) for the full test suite overview and Make targets.
+- [Testing](development/testing) for the full test suite overview and Make targets.

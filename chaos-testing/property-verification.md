@@ -58,7 +58,7 @@ The rules of thumb, from the existing code:
 
 ## See also
 
-- [Scenarios](scenarios) for how to configure and run property-validated scenarios.
-- [Dashboard](dashboard) for the live view of property state during a run.
+- [Scenarios](chaos-testing/scenarios) for how to configure and run property-validated scenarios.
+- [Dashboard](chaos-testing/dashboard) for the live view of property state during a run.
 - [In-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) for the current authoritative reference.
 - `main/internal/chaos/validation/property.go` in the repo for the `Property` interface.

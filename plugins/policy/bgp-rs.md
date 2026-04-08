@@ -25,7 +25,7 @@ bgp {
 }
 ```
 
-See [route reflection](../../configuration/bgp/route-reflection) for the full reference.
+See [route reflection](configuration/bgp/route-reflection) for the full reference.
 
 ## Behaviour
 

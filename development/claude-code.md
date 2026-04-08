@@ -102,8 +102,8 @@ The commands assume a working tree. They do not push to a remote, they do not fo
 
 ## See also
 
-- [Contributing](contributing) for the surrounding contribution workflow.
-- [Coding standards](coding-standards) for the rules the commands enforce.
+- [Contributing](development/contributing) for the surrounding contribution workflow.
+- [Coding standards](development/coding-standards) for the rules the commands enforce.
 - [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) for the canonical version.
 
 > Adapted from [main/docs/claude-code-cheatsheet.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).

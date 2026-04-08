@@ -76,8 +76,8 @@ If you are doing a real upgrade in front of customers, the order is this.
 
 ## See also
 
-- [Configuration overview](../configuration/overview) for hot reload and the commit workflow.
-- [Plugins](../plugins/index) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
-- [Monitoring](monitoring) to watch the restart in real time.
+- [Configuration overview](configuration/overview) for hot reload and the commit workflow.
+- [Plugins](plugins/index) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
+- [Monitoring](operation/monitoring) to watch the restart in real time.
 
 > Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).

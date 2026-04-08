@@ -104,7 +104,7 @@ family {
 
 The `warning` defaults to 90% of `maximum` when not set. When the received prefix count crosses the warning threshold upward, the BGP reactor pushes a `bgp/prefix-threshold` warning onto the operational report bus, which shows up in `ze show warnings` and on the CLI login banner. When the count crosses the maximum, the session is torn down with NOTIFICATION Cease/MaxPrefixes (subcode 1) unless `teardown false` is set.
 
-See [peers](peers) for the full prefix limit reference.
+See [peers](configuration/bgp/peers) for the full prefix limit reference.
 
 ## Extended next-hop
 
@@ -123,8 +123,8 @@ This is what you want when you need IPv4 forwarding over an IPv6-only peering se
 
 ## See also
 
-- [BGP peers](peers) for the surrounding peer configuration.
-- [Plugins: address families](../../plugins/index#address-families) for the per-plugin reference.
+- [BGP peers](configuration/bgp/peers) for the surrounding peer configuration.
+- [Plugins: address families](plugins/index#address-families) for the per-plugin reference.
 - [In-tree BGP protocol features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) for the full authoritative table.
 
 > Adapted from [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

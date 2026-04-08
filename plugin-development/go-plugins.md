@@ -1,8 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](yang-schema), [Handlers](handlers), [Commands](commands), and [Testing](testing) for the deeper material, or the [in-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the authoritative reference.
+This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](plugin-development/yang-schema), [Handlers](plugin-development/handlers), [Commands](plugin-development/commands), and [Testing](plugin-development/testing) for the deeper material, or the [in-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the authoritative reference.
 
-Read the [plugin development index](index) first if you want the trade-off between the Go path and the external path. This page assumes you have already picked Go.
+Read the [plugin development index](plugin-development/index) first if you want the trade-off between the Go path and the external path. This page assumes you have already picked Go.
 
 ## A minimal plugin
 
@@ -139,8 +139,8 @@ The `receive` list is the set of base events the plugin wants. Plugins can also 
 
 ## See also
 
-- [Plugin development index](index) for the trade-off between Go and external plugins.
-- [Plugins](../plugins/index) for the catalogue of plugins already shipped.
+- [Plugin development index](plugin-development/index) for the trade-off between Go and external plugins.
+- [Plugins](plugins/index) for the catalogue of plugins already shipped.
 - The [Go example plugin](https://codeberg.org/thomas-mangin/ze/src/branch/main/examples/plugin/go) for a complete worked example.
 
 > Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).

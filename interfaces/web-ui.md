@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The web UI is the same engine as the CLI with a different surface. It reads and writes the same config tree, runs the same YANG validators, and uses the same user database. This is the long version of the [Web UI tour](../first-steps/web-ui-tour).
+The web UI is the same engine as the CLI with a different surface. It reads and writes the same config tree, runs the same YANG validators, and uses the same user database. This is the long version of the [Web UI tour](first-steps/web-ui-tour).
 
 ![Ze Web UI](../images/web-ui.png)
 
@@ -121,8 +121,8 @@ Leaf commands (those with no sub-commands) render a parameter form in the detail
 
 ## See also
 
-- [Web UI tour](../first-steps/web-ui-tour) for the five-minute version.
-- [CLI](cli) for the same operations through SSH.
-- [Configuration overview](../configuration/overview) for the model both surfaces share.
+- [Web UI tour](first-steps/web-ui-tour) for the five-minute version.
+- [CLI](interfaces/cli) for the same operations through SSH.
+- [Configuration overview](configuration/overview) for the model both surfaces share.
 
 > Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).

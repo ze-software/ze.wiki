@@ -21,7 +21,7 @@ bgp {
 }
 ```
 
-Full configuration reference on the [BGP Role](../../configuration/bgp/bgp-role) configuration page.
+Full configuration reference on the [BGP Role](configuration/bgp/bgp-role) configuration page.
 
 ## Behaviour
 

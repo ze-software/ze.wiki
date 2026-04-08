@@ -218,8 +218,8 @@ When `send-hold-time` is `0` (the default), Ze computes the effective value as `
 
 ## See also
 
-- [Configuration overview](../overview) for the model and the commit workflow.
-- [Quick start](../../first-steps/quick-start) for the shortest path to a session.
-- [ExaBGP migration](../../first-steps/exabgp-migration) if you are converting an existing config.
+- [Configuration overview](configuration/overview) for the model and the commit workflow.
+- [Quick start](first-steps/quick-start) for the shortest path to a session.
+- [ExaBGP migration](first-steps/exabgp-migration) if you are converting an existing config.
 
 > Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) and [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md).

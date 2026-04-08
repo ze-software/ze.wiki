@@ -26,7 +26,7 @@ bgp {
 }
 ```
 
-See the [Healthcheck operator guide](../../operation/healthcheck) for the full configuration reference, FSM details, hook execution, IP management, and worked examples.
+See the [Healthcheck operator guide](operation/healthcheck) for the full configuration reference, FSM details, hook execution, IP management, and worked examples.
 
 ## Behaviour
 
@@ -44,6 +44,6 @@ Each configured probe runs a shell command at a fixed interval. After a configur
 
 ## See also
 
-- [Healthcheck operator guide](../../operation/healthcheck)
-- [bgp-watchdog](../resilience/bgp-watchdog)
-- [bgp](bgp)
+- [Healthcheck operator guide](operation/healthcheck)
+- [bgp-watchdog](plugins/resilience/bgp-watchdog)
+- [bgp](plugins/core/bgp)

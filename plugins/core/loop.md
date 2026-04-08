@@ -32,5 +32,5 @@ The filter operates directly on the wire-format UPDATE payload with zero-copy at
 
 ## See also
 
-- [bgp](bgp)
-- [Plugin index](../index)
+- [bgp](plugins/core/bgp)
+- [Plugin index](plugins/index)

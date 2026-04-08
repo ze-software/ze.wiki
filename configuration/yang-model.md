@@ -130,9 +130,9 @@ Every validation error names the path and the specific rule that was violated. T
 
 ## See also
 
-- [Overview](overview) for the commit workflow.
-- [Introspection](../interfaces/introspection) for the `ze schema` command surface.
-- [Plugin development: YANG schema](../plugin-development/yang-schema) for authoring a schema.
-- [Configuration reference](../reference/configuration-reference) for the per-field reference pointers.
+- [Overview](configuration/overview) for the commit workflow.
+- [Introspection](interfaces/introspection) for the `ze schema` command surface.
+- [Plugin development: YANG schema](plugin-development/yang-schema) for authoring a schema.
+- [Configuration reference](reference/configuration-reference) for the per-field reference pointers.
 
 > Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) and [main/docs/architecture/config/](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/config).
