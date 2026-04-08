@@ -1,0 +1,145 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Route injection is one of the two things Ze was built for. You announce routes at runtime from a script, from the CLI, or from a plugin, and Ze sends them to the peers you selected. The mechanism is the same whether the source is a human typing at `ze cli` or a Python process reading events from stdin.
+
+Three wire formats are supported for UPDATE commands: text (human readable), hex (wire-level), and base64 (compact). Text is what you use day to day. Hex and base64 are for debugging, replay, and scripts that already produce wire bytes.
+
+## Text format
+
+```bash
+ze cli -c "peer upstream update text \
+    origin igp \
+    nhop 192.168.1.1 \
+    local-preference 200 \
+    as-path [ 65001 65002 ] \
+    community [ 65000:100 no-export ] \
+    nlri ipv4/unicast add 10.0.0.0/24 10.0.1.0/24"
+```
+
+Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on attributes. `add` and `del` are NLRI-only operations (announce versus withdraw).
+
+### Attribute keywords
+
+| Keyword | Example |
+|---|---|
+| `origin` | `origin igp`, `origin egp`, `origin incomplete` |
+| `nhop` | `nhop 192.168.1.1` or `nhop self` |
+| `med` | `med 100` |
+| `local-preference` | `local-preference 200` |
+| `as-path` | `as-path [ 65000 65001 ]` |
+| `community` | `community [ 65000:100 no-export ]` |
+| `large-community` | `large-community [ 65000:1:1 ]` |
+| `extended-community` | `extended-community [ rt:65000:100 ]` |
+
+### Well-known communities
+
+`no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
+
+### Next-hop self
+
+`nhop self` resolves to the local bind address of each destination peer at wire time. This is usually what you want on route servers and iBGP next-hop-self configurations.
+
+### NLRI operations
+
+`add` and `del` are MP_REACH and MP_UNREACH respectively.
+
+```text
+nlri ipv4/unicast add 10.0.0.0/24 10.0.1.0/24    # Announce prefixes
+nlri ipv4/unicast del 10.0.2.0/24                # Withdraw prefix
+nlri ipv4/unicast eor                            # End-of-RIB marker
+```
+
+Multiple families in one command:
+
+```text
+nlri ipv4/unicast add 10.0.0.0/24 \
+nlri ipv6/unicast add 2001:db8::/32
+```
+
+## Hex format
+
+Wire-encoded bytes. Use this for replay or for scripts that already have the bytes.
+
+```bash
+ze cli -c "peer upstream update hex \
+    attr set 40010100400200400304c0a80101 \
+    nhop set c0a80101 \
+    nlri ipv4/unicast add 180a0000"
+```
+
+## Base64 format
+
+Compact alternative to hex.
+
+```bash
+ze cli -c "peer upstream update b64 \
+    attr set QAEBAAQDAsCoBQE= \
+    nlri ipv4/unicast add GAoAAA=="
+```
+
+## Peer selectors
+
+Routes are sent to peers matching a selector. Every selector that applies to a route command is the same shape as the one `peer list` takes.
+
+| Selector | Example | Effect |
+|---|---|---|
+| `*` | `peer *` | Every peer. |
+| Name | `peer upstream` | One peer by its configured name. |
+| IP | `peer 10.0.0.1` | One peer by IP. |
+| Glob | `peer 192.168.*.*` | Every peer matching the pattern. |
+| Exclusion | `peer !10.0.0.1` | Every peer except this one. |
+| ASN | `peer as65001` | Every peer with this remote ASN. |
+
+`peer * update text ...` announces the route to every established session. `peer !upstream update text ...` announces it to every session except the one named `upstream`.
+
+## Commit workflow for atomic batches
+
+When you need to announce several routes as one transaction, the commit workflow is what you want. Start a named window, add routes, end the window. Every route in the window is sent together.
+
+```bash
+ze cli -c "commit start my-batch"
+ze cli -c "peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24"
+ze cli -c "peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.1.0/24"
+ze cli -c "commit end my-batch"
+```
+
+`commit end` is the point at which the updates actually go out on the wire. `commit rollback <name>` discards the window without sending anything. `commit eor <name>` sends an End-of-RIB marker for the window.
+
+The commit workflow is the right tool for announcing a group of routes together, for draining and re-announcing a customer's routes, and for any operation where the "many routes in flight, some sent, some not" state is unacceptable.
+
+## From plugins
+
+External plugins send routes through the SDK `UpdateRoute` call. The command string is the same text command you would type at the CLI.
+
+Python, through the `ze_api` SDK:
+
+```python
+from ze_api import API
+
+api = API()
+# ... 5-stage startup ...
+api.send("peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24")
+```
+
+Go, through the SDK:
+
+```go
+p.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24")
+```
+
+The selector in the SDK is the second argument (`"*"` here). The command string starts with `update` because the plugin is already scoped to "a route injection command".
+
+## From the MCP server
+
+The MCP server exposes a typed `ze_announce` tool that is the same mechanism with a structured API. An AI assistant calls `ze_announce` with `origin`, `next-hop`, `communities`, `prefixes`, and the peer selector, and the server translates the call into the same text command internally.
+
+See [MCP](../../interfaces/mcp.md) for the full tool surface.
+
+## See also
+
+- [BGP peers](peers.md) for the surrounding peer configuration.
+- [MCP](../../interfaces/mcp.md) for the AI-facing tool surface.
+- [CLI](../../interfaces/cli.md) for the pipe operators you can chain with these commands.
+- [In-tree route injection guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
+
+> Adapted from [main/docs/guide/route-injection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).

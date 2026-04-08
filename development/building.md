@@ -1,0 +1,90 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Building Ze from source is a single command if you have Go 1.25 and a working C toolchain on the path. The Makefile is the source of truth for every other build target, and `make help` lists them all. This page is the short version.
+
+## Prerequisites
+
+You need Go 1.25 or newer. The repo lives at `codeberg.org/thomas-mangin/ze` (the canonical development host) and mirrors to GitHub.
+
+```bash
+go version    # 1.25 or newer
+git clone https://codeberg.org/thomas-mangin/ze.git
+cd ze
+```
+
+## The shortest path
+
+```bash
+make build
+```
+
+That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test driver), `bin/ze-chaos` (the chaos orchestrator), `bin/ze-analyse`, and regenerates `docs/comparison.html` from the markdown source. The version is injected via `ldflags` from the current date in the form `YY.MM.DD`.
+
+If you only want the daemon, the per-binary target is faster.
+
+```bash
+make ze        # bin/ze only
+make chaos     # bin/ze-chaos only
+make test      # bin/ze-test only
+make analyse   # bin/ze-analyse only
+```
+
+## Build tags
+
+Compile-time features live in `ZE_TAGS`. The `maprib` tag swaps the default BART trie RIB for a Go map implementation, useful for benchmarking.
+
+```bash
+ZE_TAGS=maprib make ze
+```
+
+## Tests
+
+The Makefile splits tests into a few targets so you can run only what you need.
+
+| Target | What it runs |
+|---|---|
+| `make ze-unit-test` | Go unit tests for everything except `cmd/ze-chaos`. |
+| `make ze-functional-test` | Functional tests against a built `bin/ze`. |
+| `make ze-fuzz-test` | All fuzz tests. |
+| `make ze-chaos-test` | Unit and functional chaos suites. |
+| `make ze-test` | Unit and functional combined. |
+| `make ze-verify` | The full pre-commit check: lint, unit, functional, fuzz. |
+| `make ze-ci` | The full CI matrix. |
+| `make ze-verify-changed` | Run `ze-verify` only on packages touched in your branch. |
+
+`ze-verify` is the one that must pass before you submit a patch. The CI runs `ze-ci` which is the same checks against a clean tree.
+
+## Test parallelism
+
+The Makefile caps test parallelism at half the available cores so a `make ze-verify` does not pin every core on the box. If you want to override that, set `GOMAXPROCS` directly. The Go test cache lives in `tmp/go-cache` rather than `TMPDIR` because Unix socket tests can hit the path-length limit on `/tmp`.
+
+## Build outputs
+
+Everything that comes out of the build lands in `bin/`.
+
+```text
+bin/ze            # daemon, CLI, and the SSH server
+bin/ze-test       # functional test driver
+bin/ze-chaos      # chaos orchestrator
+bin/ze-analyse    # static analysis helper
+```
+
+## Other useful targets
+
+```bash
+make help                 # The full list of targets and a one-line description for each
+make generate             # Regenerate plugin imports
+make ze-lint              # Run the linter pass
+make ze-perf              # Run the performance suite
+make ze-spec-status       # Spec status report
+make ze-command-list      # Generated command list
+make ze-doc-drift         # Detect docs that have drifted from the code
+```
+
+## See also
+
+- [Contributing](contributing.md) for what to do once you have a working build.
+- [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version.
+- [Plugin development](../plugin-development/index.md) if you are extending Ze rather than modifying the core.
+
+> Adapted from [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).

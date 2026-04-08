@@ -1,0 +1,117 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Running Ze is the same as running any other Unix daemon with one small twist: SSH credentials must exist before the daemon can expose its CLI. The first time you install Ze, you run `ze init` once to create the credentials, and after that you treat the process like any other long-running service.
+
+## The first run
+
+```bash
+ze init
+```
+
+`ze init` is interactive. It prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222`. The database (`database.zefs`) is created with a bcrypt-hashed password and an auto-generated ED25519 host key. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
+
+If you genuinely need to re-initialise (credentials lost, database corrupted, fresh start on the same host), stop the daemon first and then use `--force`.
+
+```bash
+ze signal stop
+ze init --force
+```
+
+`--force` moves the old database to `database.zefs.replaced-<date>` as a backup before creating a new one. It only works interactively. Piped stdin is rejected for safety.
+
+## Starting the daemon
+
+```bash
+ze start                          # Start from the database
+ze <config-file>                  # Start with an explicit config file
+ze -d <config-file>               # Start with debug logging
+```
+
+The useful flags are all listed in the [command reference](../reference/command-reference.md). The short version:
+
+| Flag | Purpose |
+|---|---|
+| `-d`, `--debug` | Shorthand for `ze.log=debug` and `ze.log.relay=debug`. |
+| `-f <file>` | Use filesystem storage instead of the blob database. |
+| `--plugin <name>` | Load an extra plugin at start. Repeatable. |
+| `--pprof <addr:port>` | Start the pprof HTTP profiler. |
+| `--chaos-seed <N>` | Deterministic chaos testing. `0` disables with zero overhead. |
+| `--web <port>`, `--mcp <port>` | Start the web UI and the MCP server on specific ports. |
+
+## Stopping
+
+```bash
+ze signal stop                    # Graceful stop, no GR marker
+ze signal restart                 # Graceful stop WITH GR marker, for restart
+```
+
+`ze signal stop` tears down every session with NOTIFICATION Cease (`code 6, subcode 2`, Administrative Shutdown) and shuts the daemon down cleanly. Peers drop the routes. Use it when you want to stop, not when you want to replace the binary.
+
+`ze signal restart` is the one you want for binary upgrades. It does the same shutdown but writes the GR marker file on the way out, so when you start the daemon again, peers that negotiated Graceful Restart hold their routes during the handover. The full story is in [Upgrade and restart](upgrade-and-restart.md).
+
+Both commands exit non-zero on failure. `1` means the daemon is not running. `2` means no SSH credentials (you forgot `ze init`). `4` means delivery failed for another reason.
+
+## Reloading
+
+```bash
+ze signal reload                  # Re-parse the on-disk config and apply
+```
+
+This is the hot-reload path. It re-parses the config, hands the new tree to the config provider, and every subsystem reconfigures in place. Peers get added, removed, or updated without restarting the daemon. If a change forces a session reset (you changed a capability the peer cannot renegotiate, you moved the local IP, you changed authentication), Ze tells you which sessions will bounce before it bounces them.
+
+The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` dumps status to stderr. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
+
+## Under systemd
+
+```ini
+[Unit]
+Description=Ze BGP Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ze /etc/ze/config.conf
+ExecReload=/usr/local/bin/ze signal reload
+ExecStop=/usr/local/bin/ze signal stop
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+StandardError=journal
+SyslogIdentifier=ze
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Initialise credentials before you enable the unit.
+
+```bash
+sudo ze init
+sudo systemctl enable --now ze
+```
+
+`LimitNOFILE=65535` matters: Ze can hold a lot of file descriptors under load. Letting the systemd default cap you at 1024 is a common reason a large deployment drops sessions.
+
+## Health checks
+
+```bash
+ze status                         # Liveness, 0 = running, 1 = not
+```
+
+`ze status` dials the SSH port without completing the handshake. It is cheap enough to run from a systemd watchdog or a load-balancer TCP probe. For a deeper check, go through the CLI.
+
+```bash
+ze cli -c "peer list"             # Brief peer list
+ze cli -c "bgp summary"           # Per-peer state and uptime
+```
+
+If you want a dedicated service healthcheck that drives route announcement and withdrawal from a shell command, that is a different feature. See [healthcheck](healthcheck.md).
+
+## See also
+
+- [Upgrade and restart](upgrade-and-restart.md) for binary upgrades without dropping sessions.
+- [Command reference](../reference/command-reference.md) for every flag and every exit code.
+- [Logging](logging.md) for how to turn the noise up or down.
+
+> Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).

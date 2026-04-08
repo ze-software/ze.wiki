@@ -1,46 +1,44 @@
-# Ze: a different take on networking
+> **Unreviewed draft.** This wiki was authored in bulk and has not been reviewed. Expect inaccuracies. File corrections on the [issue tracker](https://codeberg.org/thomas-mangin/ze/issues).
+>
+> **Pre-Alpha.** APIs and config syntax will change without notice. The core BGP engine works; many advanced features are incomplete.
 
-Ze is a programmable network engine written in Go, built as the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). At its core, Ze is a content-agnostic event bus -- BGP is a component, everything else is a plugin.
+**Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, REST). Everything beyond the engine is a plugin, in Go or any other language.
 
-- Network OS workflow: CLI, SSH, Web UI -- one interface for humans, machines, and AI
-- YANG-modeled configuration with hot reconfiguration, rollback, and commit confirmed
-- Plugin architecture: 25 plugins, each self-contained with YANG schemas
-- AI-ready: MCP transport, `ze help --ai`, self-describing commands
-- ExaBGP compatibility: `ze config migrate` converts your existing setup
-- AGPL-3.0, hosted on [Codeberg](https://codeberg.org/thomas-mangin/ze)
+Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existing ExaBGP scripts run unchanged through the bridge plugin, and `ze config migrate` converts ExaBGP config files.
 
-Ze is still under heavy development, but if you're an ExaBGP user, give it a try -- your existing scripts and configs work with `ze exabgp plugin` and `ze config migrate`.
+## Where to start
 
-## CLI
+| | |
+|---|---|
+| **[Try Ze](first-steps/quick-start.md)** | First peer up in five minutes. |
+| **[Install](first-steps/install.md)** | Build from source, container, or binary. |
+| **[Configure](configuration/overview.md)** | YANG model, atomic commits, rollback, hot reload. |
+| **[Plugins](plugins/index.md)** | The 25 plugins shipped in-tree, by category. |
+| **[Automate](interfaces/mcp.md)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
+| **[Contribute](development/contributing.md)** | Build it, test it, send a patch. |
 
-Interactive config editor with tab completion driven by YANG schemas. Network OS workflow: edit, diff, commit, rollback.
+## What Ze looks like
+
+The interactive CLI, with YANG-driven completion and a network OS workflow (edit, diff, commit, rollback).
 
 ![Ze CLI](images/cli.png)
 
-## Web Interface
-
-HTTPS interface with macOS Finder-style column navigation. Every UI element generated from YANG schemas. Per-user draft sessions with inline diff review.
+The web UI, with macOS Finder-style column navigation and per-user draft sessions.
 
 ![Ze Web UI](images/web-ui.png)
 
-## Looking Glass
+The built-in Looking Glass, with live peer dashboard, route search, and a server-side SVG topology graph.
 
-Built-in public looking glass with live peer dashboard and route lookup.
+![Looking Glass peers](images/looking-glass-peers.png)
 
-![Looking Glass - Peers](images/looking-glass-peers.png)
+## Coming from ExaBGP
 
-Route search with AS path topology graph (server-side SVG, Sugiyama layout, pure Go). Birdwatcher-compatible REST API for Alice-LG integration.
+If you run ExaBGP today, the [ExaBGP migration guide](first-steps/exabgp-migration.md) is the right entry point. `ze config migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](blueprints/exabgp-migration-walkthrough.md) is the worked example end to end.
 
-![Looking Glass - Route Search](images/looking-glass-route-search.png)
+## Why Ze exists
 
-## Chaos Testing
+Read [What is Ze](about/what-is-ze.md) for the five-minute version. The [comparison page](reference/comparison.md) lines Ze up against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
 
-`ze-chaos` is a chaos testing orchestrator with a web dashboard for convergence tracking and property verification.
+## Project
 
-![Chaos Dashboard](images/chaos-dashboard-overview.png)
-
-![Convergence Histogram](images/chaos-dashboard-convergence.png)
-
-## Presentation
-
-A [presentation](https://thomas.mangin.com/data/html/net-manchester-2026-04-presentation.html) about Ze was given at net:manchester in April 2026.
+[AGPL-3.0](https://codeberg.org/thomas-mangin/ze/src/branch/main/LICENSE). Source on [Codeberg](https://codeberg.org/thomas-mangin/ze). Community on [Discord](https://discord.gg/ykJb8meS4). A [presentation](https://thomas.mangin.com/data/html/net-manchester-2026-04-presentation.html) given at net:manchester in April 2026.

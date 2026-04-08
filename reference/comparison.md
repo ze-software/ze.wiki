@@ -1,0 +1,79 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+This page summarises how Ze lines up against the other open-source BGP daemons. The full feature matrix (over 100 rows across address families, protocol features, policy, security, monitoring, API, operations, and best-path selection) is in the in-tree [comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md). The maintainer keeps it up to date and the rendered HTML version is built from the same markdown source. What follows is the wiki view: short, opinionated, and pointed at the questions an operator asks before picking a daemon.
+
+The in-tree page carries this disclaimer and so does this one: every project listed below is under active development. Verify against the project's own documentation before making decisions. The numbers and "Yes / No / Partial" cells are accurate as of the date the in-tree page was last updated, not as of the day you are reading this.
+
+## The cast
+
+| Project | Language | License | Primary interface | First release |
+|---|---|---|---|---|
+| **Ze** | Go | AGPL-3.0 | CLI (`ze`) over SSH | 2026 |
+| BIRD 3 | C | GPL-2.0+ | CLI (`birdc`) | 2024 (multithreaded) |
+| BIRD 2 | C | GPL-2.0+ | CLI (`birdc`) | 1998 |
+| FRR | C | GPL-2.0 | CLI (`vtysh`) | 2017 |
+| GoBGP | Go | Apache-2.0 | gRPC | 2014 |
+| OpenBGPd | C | ISC | CLI (`bgpctl`) | 2004 |
+| ExaBGP | Python | BSD-3-Clause | CLI + API | 2010 |
+| bio-rd | Go | Apache-2.0 | gRPC | 2018 |
+| rustbgpd | Rust | MIT | gRPC | 2026 |
+| RustyBGP | Rust | Apache-2.0 | gRPC | 2019 |
+| freeRtr | Java | Free | CLI (telnet/SSH) | 2012 |
+
+Maturity, in plain English: BIRD 2/3, FRR, GoBGP, ExaBGP, OpenBGPd, and freeRtr are production. bio-rd and rustbgpd target IXPs and SDN controllers and are niche or pre-release. RustyBGP is experimental. Ze is pre-release.
+
+## Where Ze fits
+
+Ze targets the same niche as ExaBGP: programmable BGP. It exists to be the daemon you reach for when you need external processes to react to BGP events, when you need to inject routes from a script, when you need a plugin SDK, or when you want BGP to be one event source on a bus that other things can subscribe to.
+
+The architectural lever Ze pulls that no other daemon in the table pulls is the plugin model. Ze is a generic event bus and supervisor with BGP implemented as plugins on top. The plugin SDK is exposed both for in-tree Go plugins and for external processes in any language. The address-family list, the storage backends, the policy filters, RPKI, and the FIB integration are all plugins, which means they can be added, swapped, or replaced without modifying the engine.
+
+The other lever is the YANG-modeled config. Every CLI prompt, every web UI form, every validation message, and every MCP tool is generated from the same YANG schemas. The atomic commit workflow (edit, diff, commit, rollback, commit confirmed with auto-rollback) is the kind of operator surface a JunOS user expects. No other open-source daemon ships that workflow.
+
+## What Ze has that the others do not
+
+A short list, all from the in-tree comparison.
+
+- **Plugin SDK.** No other open-source BGP daemon in the table has one.
+- **YANG-modeled config end to end.** FRR has partial YANG. The rest have none.
+- **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
+- **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, REST API.
+- **Schema discovery from the CLI.** `ze help --ai`.
+- **Built-in PeeringDB integration** for prefix limits.
+- **Built-in Team Cymru ASN-name decoration** in the web UI and Looking Glass.
+- **Chaos testing framework as a first-class citizen** with deterministic replay.
+- **MCP server** for AI assistants. The structured-tools surface for `ze_announce`, `ze_withdraw`, `ze_peers`, and the auto-generated tools from the command registry.
+- **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
+- **Update groups, automatic.** Cross-peer UPDATE building deduplication. FRR has it but with explicit peer-group assignment.
+
+## What Ze does not have
+
+A short list, equally honest.
+
+- **No FIB integration in the engine.** `fibkernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
+- **No BMP (RFC 7854) and no MRT dump (RFC 6396).** Most other daemons have them.
+- **No prefix `ge`/`le` matching, no AS-path regex.** The policy story is "external plugin filters" rather than a built-in policy language. If you want a custom filter language, BIRD's is best in class.
+- **No ASPA verification.** Not implemented.
+- **No confederation (RFC 5065).** Not implemented. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
+- **No BFD integration.** Not implemented.
+- **No Docker image.** You build from source.
+- **No production deployments.** Pre-alpha, no releases.
+- **Best-path selection is missing AIGP and is partial on multipath.**
+- **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.
+
+## Quick "if you want X, use Y"
+
+- **A full routing stack with kernel FIB, OSPF, IS-IS, BFD, and a long production history**: FRR.
+- **An IXP route server at the largest scale, with a powerful filter language**: BIRD 3.
+- **An API-first BGP daemon with the broadest AFI/SAFI coverage**: GoBGP.
+- **A security-focused, lean, OpenBSD-heritage daemon**: OpenBGPd.
+- **A pure route injector and event bus to build automation around, in production today**: ExaBGP.
+- **A full router OS with its own dataplane, BGP, OSPF, IS-IS, RIP, EIGRP, LDP, RSVP-TE**: freeRtr.
+
+## See also
+
+- [In-tree comparison](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md) for the full feature matrix.
+- [What is Ze](../about/what-is-ze.md) for the five-minute introduction.
+- [Why Ze](../about/why-ze.md) for the long-form "when to use it, when not to".
+
+> Adapted from [main/docs/comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md).

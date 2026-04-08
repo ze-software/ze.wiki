@@ -1,0 +1,117 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+A chaos scenario in Ze is a configuration of `ze-chaos`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers. You build one by combining `ze-chaos` command-line flags, and you can save and replay the exact fault sequence through event logs.
+
+This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).
+
+## The two running modes
+
+`ze-chaos` has two modes, and the choice matters because they target different kinds of bugs.
+
+**Real-network mode.** `ze-chaos` runs mock peers over real TCP sockets against a real `ze` binary. Slower than in-process, but it exercises the kernel network path, which is where a handful of Ze's known edge cases live.
+
+```bash
+ze-chaos --ze ./bin/ze --seed 42 --peers 8 --duration 60s | ./bin/ze -
+```
+
+`ze-chaos` writes the Ze config to stdout and the diagnostics to stderr, so the pipe feeds the config directly into the daemon. If you prefer a file:
+
+```bash
+ze-chaos --config-out chaos.conf --seed 42 --peers 8
+ze chaos.conf
+```
+
+**In-process mode.** Mock network, virtual clock, fully deterministic. This is the mode you want in CI: it is fast, it does not need root, and it produces the same fault sequence on every run.
+
+```bash
+ze-chaos --in-process --seed 42 --duration 30s
+```
+
+## Building a scenario
+
+The most common flags, in the order you usually reach for them:
+
+| Flag | Purpose |
+|---|---|
+| `--seed <N>` | PRNG seed. Same seed plus same rate equals same fault sequence. |
+| `--peers <N>` | Number of mock peers. |
+| `--duration <dur>` | How long the run lasts. |
+| `--families <list>` | Comma-separated families to negotiate. |
+| `--chaos-rate <0-1>` | Per-operation fault probability. |
+| `--convergence-deadline <dur>` | Deadline for the convergence property check. |
+| `--properties <list>` | Which property validators to run. `all` runs all five. |
+| `--event-log <file>` | Record the run as an NDJSON event log. |
+| `--replay <file>` | Replay a recorded event log. |
+| `--shrink <file>` | Reduce a recorded run to its minimal reproduction. |
+
+A full-family deterministic run that validates all properties and records everything:
+
+```bash
+ze-chaos --in-process --seed 42 --duration 60s \
+         --peers 8 --families ipv4/unicast,ipv6/unicast \
+         --chaos-rate 0.2 \
+         --properties all \
+         --convergence-deadline 5s \
+         --event-log run.ndjson
+```
+
+## Replay and shrink
+
+A failing run from the event log can be replayed deterministically. The same seed and the same event stream reproduce the same failure every time.
+
+```bash
+ze-chaos --replay run.ndjson
+```
+
+When a failing run is too long to debug, shrink it. The shrinker repeatedly removes events and replays the result to find the smallest subset that still reproduces the failure. The output is a new NDJSON file with the minimal reproduction.
+
+```bash
+ze-chaos --shrink run.ndjson > minimal.ndjson
+ze-chaos --replay minimal.ndjson
+```
+
+The shrunk scenario is what you put in the test suite.
+
+## Properties
+
+`--properties all` validates four protocol-level invariants while the run is happening. You can also list them individually.
+
+| Property | What it checks |
+|---|---|
+| `convergence` | Every route reaches every peer that should see it, despite the faults. |
+| `consistency` | The RIB matches the peers' adj-RIB-out after recovery. |
+| `no-data-loss` | Every update is eventually delivered. |
+| `graceful-degradation` | Sessions restart cleanly after a critical fault. |
+
+`ze-chaos --properties list` shows the current list from the running binary. Adding a property in the code makes it appear here automatically.
+
+## Fault categories
+
+The faults `ze-chaos` knows how to inject are grouped into five categories.
+
+| Category | Examples |
+|---|---|
+| Network I/O | Connection failures, partial writes, read timeouts. |
+| Wire parsing | Malformed messages, truncated packets. |
+| FSM | Invalid state transitions, unexpected messages. |
+| Route processing | Dropped updates, corrupted NLRI. |
+| Event delivery | Lost messages, out-of-order events. |
+
+The `--chaos-rate` flag controls how often any of these trigger. `0.0` means never. `1.0` means every operation. `0.1` (the default) is the one you want for a reasonable balance between stress and progress.
+
+## When to use which
+
+The honest list.
+
+- **Deterministic repro of a failing test.** `--in-process --seed <N> --replay failing.ndjson`.
+- **Fast CI smoke test.** `--in-process --seed <fixed>` with a short duration and `--properties convergence`.
+- **Exercising the real network path before a release.** Real-network mode, longer duration, `--properties all`.
+- **Hunting a specific bug.** Record with `--event-log`, fail, shrink, commit the shrunk scenario as a test.
+
+## See also
+
+- [Chaos testing index](index.md) for the why and the overall shape.
+- [Dashboard](dashboard.md) for the live web UI that watches runs in real time.
+- [Property verification](property-verification.md) for what the invariants actually check.
+
+> Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).

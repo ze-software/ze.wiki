@@ -1,0 +1,72 @@
+> **Pre-Alpha.** This page describes behavior that may change.
+
+This is the plugin author's section. The audience is different from the operator section: you are writing code that registers with the engine, reacts to events, and possibly emits events of its own. Read the [Plugins](../plugins/index.md) overview first if you want context on what kinds of plugins already exist.
+
+There are two paths and you should pick one before you start writing code.
+
+## Go plugins
+
+A Go plugin lives in the Ze repo, registers itself in `internal/plugins/`, and is compiled into the binary. The engine wires it up directly. Latency is the lowest of any path, the type system catches most mistakes at compile time, and it has access to the in-process Go SDK without going through a serialisation layer.
+
+You write a Go plugin when:
+
+- You are extending Ze's BGP behaviour and want the plugin shipped with the binary.
+- You need the lowest latency possible (`fibkernel`, the RIB, the route selection policy).
+- You want compile-time type checking.
+
+[Go plugins](go-plugins.md) is the next page.
+
+## External plugins
+
+An external plugin is a separate process. Ze launches it, sets a small set of environment variables, and the plugin connects back over a single TLS connection (or stdin/stdout for the standalone debug case) and speaks the line protocol. Languages do not matter: any language that can read and write text and parse JSON can implement an external plugin.
+
+You write an external plugin when:
+
+- You want a language other than Go.
+- You want crash isolation (the plugin can die without taking the daemon down).
+- You want to ship and version it independently of Ze.
+- You are migrating an ExaBGP process script through the bridge.
+
+The [External plugins](external-plugins.md) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) is the canonical reference.
+
+## What both kinds can do
+
+Whichever path you pick, the capabilities are the same.
+
+- Receive BGP events (UPDATE, OPEN, peer state, NOTIFICATION, EOR, RPKI) as JSON.
+- Provide commands callable from the CLI, the API, MCP, and other plugins.
+- Encode and decode NLRI for custom address families.
+- Extend the configuration tree with their own YANG schemas.
+- Verify or apply config diffs at reload time.
+- Inject capabilities into outgoing OPEN messages.
+- Validate incoming OPEN messages.
+- Emit events that other plugins consume.
+- Dispatch commands through the engine to other plugins.
+
+## The 5-stage startup protocol
+
+Whichever surface a plugin uses, the startup is the same five-stage handshake.
+
+1. **declare-registration**: the plugin tells the engine which families, commands, and schemas it provides.
+2. **configure**: the engine sends the plugin its configuration sections.
+3. **declare-capabilities**: the plugin tells the engine which BGP capabilities to inject into OPEN messages.
+4. **share-registry**: the engine shares the full command registry with the plugin.
+5. **ready**: the plugin enters its runtime event loop.
+
+After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. Shutdown is `bye`.
+
+## Pages
+
+- [Go plugins](go-plugins.md). Skeleton, registration, lifecycle, schema, handlers, tests.
+- [External plugins](external-plugins.md). Wire protocol, startup flow, writing one in another language.
+- [YANG schema](yang-schema.md). Authoring a schema for a plugin.
+- [Handlers](handlers.md). The `On*` callbacks the SDK gives you.
+- [Commands](commands.md). Declaring and serving commands.
+- [Testing](testing.md). `net.Pipe` test pair, fuzz targets, functional tests.
+
+## See also
+
+- [Plugins](../plugins/index.md) for the catalogue of plugins shipped in-tree.
+- [In-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the deeper material.
+
+> Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).
