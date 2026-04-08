@@ -174,7 +174,7 @@ rib {
 
 ## Process content block
 
-The `process` binding connects a peer to an external plugin. The `content { }` sub-container inside `process` controls the encoding and filtering of events sent to the plugin.
+The `process` binding connects a peer to a plugin (built-in or external). The `content { }` sub-container inside `process` controls the encoding and filtering of events sent to the plugin.
 
 ```text
 process my-plugin {

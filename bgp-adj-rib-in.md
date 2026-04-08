@@ -10,7 +10,7 @@ Storage.
 
 ```text
 plugin {
-    external adj-rib-in { run "ze plugin bgp-adj-rib-in"; encoder json; }
+    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
 }
 
 bgp {

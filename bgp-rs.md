@@ -12,8 +12,8 @@ Bound per peer alongside `bgp-adj-rib-in` for replay on reconnect.
 
 ```text
 plugin {
-    external rs         { run "ze plugin bgp-rs";         encoder json; }
-    external adj-rib-in { run "ze plugin bgp-adj-rib-in"; encoder json; }
+    external rs         { use bgp-rs;         encoder json; }
+    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
 }
 
 bgp {

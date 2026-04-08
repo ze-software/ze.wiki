@@ -36,11 +36,11 @@ Two eBGP sessions upstream, one eBGP session downstream. Ze enforces:
 
 ```text
 plugin {
-    external rib         { run "ze plugin bgp-rib";         encoder json; }
-    external adj-rib-in  { run "ze plugin bgp-adj-rib-in";  encoder json; }
-    external rpki        { run "ze plugin bgp-rpki";        encoder json; }
-    external role        { run "ze plugin bgp-role";        encoder json; }
-    external gr          { run "ze plugin bgp-gr";          encoder json; }
+    external rib         { use bgp-rib;         encoder json; }
+    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
+    external rpki        { use bgp-rpki;        encoder json; }
+    external role        { use bgp-role;        encoder json; }
+    external gr          { use bgp-gr;          encoder json; }
 }
 
 system {

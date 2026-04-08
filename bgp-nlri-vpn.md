@@ -10,7 +10,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-vpn { run "ze plugin bgp-nlri-vpn"; encoder json; }
+    external nlri-vpn { use bgp-nlri-vpn; encoder json; }
 }
 
 bgp {

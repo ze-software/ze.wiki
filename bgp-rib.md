@@ -12,7 +12,7 @@ Load the plugin and bind it to peers.
 
 ```text
 plugin {
-    external rib { run "ze plugin bgp-rib"; encoder json; }
+    external rib { use bgp-rib; encoder json; }
 }
 
 bgp {

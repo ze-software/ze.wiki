@@ -126,7 +126,7 @@ Instead of receiving separate UPDATE and RPKI events, subscribe to merged `updat
 ```text
 plugin {
     external rpki-decorator {
-        run "ze plugin bgp-rpki-decorator";
+        use bgp-rpki-decorator;
         encoder json;
     }
 }

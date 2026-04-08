@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external hostname { run "ze plugin bgp-hostname"; encoder json; }
+    external hostname { use bgp-hostname; encoder json; }
 }
 
 system {

@@ -10,7 +10,7 @@ Policy.
 
 ```text
 plugin {
-    external filter-community { run "ze plugin bgp-filter-community"; encoder json; }
+    external filter-community { use bgp-filter-community; encoder json; }
 }
 
 bgp {

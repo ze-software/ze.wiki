@@ -29,7 +29,7 @@ Save this as `example.conf`:
 ```
 plugin {
     external rib {
-        run "ze.bgp-rib"
+        use bgp-rib
     }
 }
 

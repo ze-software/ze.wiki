@@ -10,8 +10,8 @@ Storage.
 
 ```text
 plugin {
-    external persist { run "ze plugin bgp-persist"; encoder json; }
-    external rib     { run "ze plugin bgp-rib";     encoder json; }
+    external persist { use bgp-persist; encoder json; }
+    external rib     { use bgp-rib;     encoder json; }
 }
 ```
 

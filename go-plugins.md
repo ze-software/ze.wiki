@@ -108,7 +108,7 @@ After startup, the plugin can call back into the engine through methods on the `
 
 ## Configuration in the Ze tree
 
-Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { external <name> { run "..." } }` declaration that the engine uses to launch the binary.
+Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { external <name> { use <plugin-name> } }` declaration. Built-in plugins use the `use` keyword; external process plugins use `run`.
 
 ```text
 plugin {

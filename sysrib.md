@@ -10,7 +10,7 @@ Infrastructure.
 
 ```text
 plugin {
-    external sysrib { run "ze plugin sysrib"; encoder json; }
+    external sysrib { use sysrib; encoder json; }
 }
 ```
 

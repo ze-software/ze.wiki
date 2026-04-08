@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external llnh { run "ze plugin bgp-llnh"; encoder json; }
+    external llnh { use bgp-llnh; encoder json; }
 }
 
 bgp {

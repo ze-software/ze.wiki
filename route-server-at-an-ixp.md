@@ -26,10 +26,10 @@ Every member has one session with the route server. The route server has no best
 
 ```text
 plugin {
-    external rs          { run "ze plugin bgp-rs";          encoder json; }
-    external adj-rib-in  { run "ze plugin bgp-adj-rib-in";  encoder json; }
-    external rpki        { run "ze plugin bgp-rpki";        encoder json; }
-    external role        { run "ze plugin bgp-role";        encoder json; }
+    external rs          { use bgp-rs;          encoder json; }
+    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
+    external rpki        { use bgp-rpki;        encoder json; }
+    external role        { use bgp-role;        encoder json; }
 }
 
 system {

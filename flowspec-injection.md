@@ -14,8 +14,8 @@ What ships does not include a high-level "construct a FlowSpec rule from a human
 
 ```text
 plugin {
-    external nlri-flowspec { run "ze plugin bgp-nlri-flowspec"; encoder json; }
-    external rib           { run "ze plugin bgp-rib";           encoder json; }
+    external nlri-flowspec { use bgp-nlri-flowspec; encoder json; }
+    external rib           { use bgp-rib;           encoder json; }
 }
 
 bgp {

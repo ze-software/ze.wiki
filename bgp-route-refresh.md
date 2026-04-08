@@ -12,7 +12,7 @@ Load the plugin and enable the capability.
 
 ```text
 plugin {
-    external route-refresh { run "ze plugin bgp-route-refresh"; encoder json; }
+    external route-refresh { use bgp-route-refresh; encoder json; }
 }
 
 bgp {

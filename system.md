@@ -181,12 +181,19 @@ environment {
 
 The `server` list works the same as the web and looking-glass listeners: each entry has a `name`, an `ip` (default `0.0.0.0`), and a `port` (default `2222`). You can define more than one listener if you need to bind to multiple addresses.
 
-## External plugins
+## Plugin configuration
 
-External plugins are child processes that Ze spawns and supervises. Each entry lives under `plugin { external { } }`.
+Plugins are declared under `plugin { external { } }`. Use `use` for built-in plugins and `run` for external process plugins.
 
 ```text
 plugin {
+    # Built-in plugin (in-process, lowest latency)
+    external rib {
+        use      bgp-rib;
+        encoder  json;
+    }
+
+    # External plugin (separate process, any language)
     external my-filter {
         run      "/usr/local/bin/my-filter --json";
         encoder  json;
@@ -199,9 +206,10 @@ plugin {
 | Leaf | Type | Description |
 |---|---|---|
 | `name` | string (1..64) | Plugin name (the list key). |
-| `run` | string | Command line to execute (with arguments). |
-| `encoder` | enum: `json`, `text` | Event encoding format sent to the process. |
-| `respawn` | boolean | Respawn the process if it exits. |
+| `use` | string | Built-in plugin name. Mutually exclusive with `run`. |
+| `run` | string | Command line to execute (external process). Mutually exclusive with `use`. |
+| `encoder` | enum: `json`, `text` | Event encoding format. |
+| `respawn` | boolean | Respawn the process if it exits (external only). |
 | `timeout` | string | Startup timeout (e.g. `10s`, `1m`). |
 
 See [External plugins](external-plugins) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
