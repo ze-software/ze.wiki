@@ -64,7 +64,7 @@ The pprof listener is restricted to loopback addresses for safety. It does not s
 
 ## What metrics are exposed
 
-The Prometheus endpoint exports counters and gauges covering BGP sessions, prefix counts, message rates, RPKI validation states, plugin health, and system resource usage. The full catalogue of metric names and their meanings is documented in [operation/monitoring.md](../operation/monitoring.md).
+The Prometheus endpoint exports counters and gauges covering BGP sessions, prefix counts, message rates, RPKI validation states, plugin health, and system resource usage. The full catalogue of metric names and their meanings is documented in [operation/monitoring.md](../operation/monitoring).
 
 A quick test:
 
@@ -92,6 +92,6 @@ telemetry {
 
 ## See also
 
-- [Overview](overview.md) for the surrounding config model.
-- [Monitoring](../operation/monitoring.md) for the full list of exposed metrics.
-- [System](system.md) for listener configuration patterns.
+- [Overview](overview) for the surrounding config model.
+- [Monitoring](../operation/monitoring) for the full list of exposed metrics.
+- [System](system) for listener configuration patterns.

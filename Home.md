@@ -10,12 +10,12 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 
 | | |
 |---|---|
-| **[Try Ze](first-steps/quick-start.md)** | First peer up in five minutes. |
-| **[Install](first-steps/install.md)** | Build from source, container, or binary. |
-| **[Configure](configuration/overview.md)** | YANG model, atomic commits, rollback, hot reload. |
-| **[Plugins](plugins/index.md)** | The 32 plugins shipped in-tree, by category. |
-| **[Automate](interfaces/mcp.md)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
-| **[Contribute](development/contributing.md)** | Build it, test it, send a patch. |
+| **[Try Ze](first-steps/quick-start)** | First peer up in five minutes. |
+| **[Install](first-steps/install)** | Build from source, container, or binary. |
+| **[Configure](configuration/overview)** | YANG model, atomic commits, rollback, hot reload. |
+| **[Plugins](plugins/index)** | The 32 plugins shipped in-tree, by category. |
+| **[Automate](interfaces/mcp)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
+| **[Contribute](development/contributing)** | Build it, test it, send a patch. |
 
 ## What Ze looks like
 
@@ -33,11 +33,11 @@ The built-in Looking Glass, with live peer dashboard, route search, and a server
 
 ## Coming from ExaBGP
 
-If you run ExaBGP today, the [ExaBGP migration guide](first-steps/exabgp-migration.md) is the right entry point. `ze config migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](blueprints/exabgp-migration-walkthrough.md) is the worked example end to end.
+If you run ExaBGP today, the [ExaBGP migration guide](first-steps/exabgp-migration) is the right entry point. `ze config migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](blueprints/exabgp-migration-walkthrough) is the worked example end to end.
 
 ## Why Ze exists
 
-Read [What is Ze](about/what-is-ze.md) for the five-minute version. The [comparison page](reference/comparison.md) lines Ze up against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
+Read [What is Ze](about/what-is-ze) for the five-minute version. The [comparison page](reference/comparison) lines Ze up against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
 
 ## Project
 

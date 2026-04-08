@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This is the long version of "what is this for, should I care". It covers what Ze is good at, what it is bad at, and the honest trade-offs you take when you pick it. If you want the five-minute version, read [What is Ze](what-is-ze.md). If you want the per-feature comparison against every other open-source BGP daemon, read [comparison](../reference/comparison.md).
+This is the long version of "what is this for, should I care". It covers what Ze is good at, what it is bad at, and the honest trade-offs you take when you pick it. If you want the five-minute version, read [What is Ze](what-is-ze). If you want the per-feature comparison against every other open-source BGP daemon, read [comparison](../reference/comparison).
 
 ## When Ze is the right tool
 
@@ -22,7 +22,7 @@ For IX operators who need policy that goes beyond prefix lists and AS-path regex
 
 ### ExaBGP migration
 
-`ze config migrate` converts ExaBGP configuration files. `ze exabgp plugin` runs existing ExaBGP processes with Ze as the BGP engine. If you have ExaBGP deployments today and you want multithreading, broader address-family support, or the plugin ecosystem, Ze is a migration path that does not require rewriting your scripts. The [ExaBGP migration guide](../first-steps/exabgp-migration.md) is the operational entry point.
+`ze config migrate` converts ExaBGP configuration files. `ze exabgp plugin` runs existing ExaBGP processes with Ze as the BGP engine. If you have ExaBGP deployments today and you want multithreading, broader address-family support, or the plugin ecosystem, Ze is a migration path that does not require rewriting your scripts. The [ExaBGP migration guide](../first-steps/exabgp-migration) is the operational entry point.
 
 ### Wire-level protocol tooling
 
@@ -44,7 +44,7 @@ Ze has never been released. The test coverage is extensive (thousands of unit te
 
 ### You need features Ze does not have
 
-See the [comparison page](../reference/comparison.md) for the full matrix.
+See the [comparison page](../reference/comparison) for the full matrix.
 
 | Missing feature | Impact | Alternative |
 |---|---|---|
@@ -117,9 +117,9 @@ The cost is that every new RPC requires hand-writing a handler on both sides, an
 
 ## See also
 
-- [What is Ze](what-is-ze.md) for the five-minute version.
-- [Architecture](architecture.md) for the mental model.
-- [Status](status.md) for what actually works today.
-- [Comparison](../reference/comparison.md) for the line-by-line feature matrix.
+- [What is Ze](what-is-ze) for the five-minute version.
+- [Architecture](architecture) for the mental model.
+- [Status](status) for what actually works today.
+- [Comparison](../reference/comparison) for the line-by-line feature matrix.
 
 > Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md).

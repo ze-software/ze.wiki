@@ -163,8 +163,8 @@ ze-chaos --seed 42 --peers 8 --metrics :9090 --pprof :6060
 
 ## See also
 
-- [Chaos testing index](index.md) for the why and the overall shape.
-- [Dashboard](dashboard.md) for the live web UI that watches runs in real time.
-- [Property verification](property-verification.md) for what the invariants actually check.
+- [Chaos testing index](index) for the why and the overall shape.
+- [Dashboard](dashboard) for the live web UI that watches runs in real time.
+- [Property verification](property-verification) for what the invariants actually check.
 
 > Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).

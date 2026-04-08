@@ -4,16 +4,16 @@ Blueprints are end-to-end worked examples. Each one covers a real deployment sce
 
 ## Pages
 
-- [Route server at an IXP](route-server-at-an-ixp.md). Run Ze as an IXP route server. Topology, peer config, route server policy, Looking Glass exposure, RPKI integration.
-- [Transit edge with RPKI](transit-edge-with-rpki.md). A transit-customer edge router with RPKI validation, BGP Role enforcement, and prefix limits.
-- [Public Looking Glass](public-looking-glass.md). Stand up a public Looking Glass for your AS, with TLS, a reverse proxy, and Alice-LG integration.
-- [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough.md). A complete worked migration of a non-trivial ExaBGP setup, end to end.
-- [FlowSpec Injection](flowspec-injection.md). Inject BGP FlowSpec rules from a script for DDoS mitigation.
-- [Chaos-Tested Peering](chaos-tested-peering.md). Set up a peering session and verify it survives a battery of chaos scenarios.
-- [AS Path Topology](as-path-topology.md). Use the Looking Glass topology graph to visualise a real network's AS paths.
+- [Route server at an IXP](route-server-at-an-ixp). Run Ze as an IXP route server. Topology, peer config, route server policy, Looking Glass exposure, RPKI integration.
+- [Transit edge with RPKI](transit-edge-with-rpki). A transit-customer edge router with RPKI validation, BGP Role enforcement, and prefix limits.
+- [Public Looking Glass](public-looking-glass). Stand up a public Looking Glass for your AS, with TLS, a reverse proxy, and Alice-LG integration.
+- [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough). A complete worked migration of a non-trivial ExaBGP setup, end to end.
+- [FlowSpec Injection](flowspec-injection). Inject BGP FlowSpec rules from a script for DDoS mitigation.
+- [Chaos-Tested Peering](chaos-tested-peering). Set up a peering session and verify it survives a battery of chaos scenarios.
+- [AS Path Topology](as-path-topology). Use the Looking Glass topology graph to visualise a real network's AS paths.
 
 ## See also
 
-- [First Steps](../first-steps/index.md) for the shortest path from a fresh install to a working first peer.
-- [Configuration overview](../configuration/overview.md) for the underlying model every blueprint builds on.
-- [Operation](../operation/index.md) for the day-2 surface.
+- [First Steps](../first-steps/index) for the shortest path from a fresh install to a working first peer.
+- [Configuration overview](../configuration/overview) for the underlying model every blueprint builds on.
+- [Operation](../operation/index) for the day-2 surface.

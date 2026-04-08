@@ -4,11 +4,11 @@ This section takes you from an empty Linux box to a Ze daemon with its first BGP
 
 ## Pages
 
-- [Install](install.md). Build Ze from source, check the binary works, understand the prerequisites.
-- [Quick Start](quick-start.md). Set up credentials, write a minimal config, start the daemon, verify the peer.
-- [ExaBGP Migration](exabgp-migration.md). Convert an existing ExaBGP config with `ze config migrate` and run unconverted process scripts through the bridge.
-- [CLI Tour](cli-tour.md). Five minutes with the interactive config editor: edit, diff, commit, rollback.
-- [Web UI Tour](web-ui-tour.md). Five minutes with the browser editor: login, navigate the column view, commit a change.
+- [Install](install). Build Ze from source, check the binary works, understand the prerequisites.
+- [Quick Start](quick-start). Set up credentials, write a minimal config, start the daemon, verify the peer.
+- [ExaBGP Migration](exabgp-migration). Convert an existing ExaBGP config with `ze config migrate` and run unconverted process scripts through the bridge.
+- [CLI Tour](cli-tour). Five minutes with the interactive config editor: edit, diff, commit, rollback.
+- [Web UI Tour](web-ui-tour). Five minutes with the browser editor: login, navigate the column view, commit a change.
 
 ## What you should know before you start
 
@@ -16,10 +16,10 @@ Ze is a programmable BGP engine, not a network distro. It runs as a single daemo
 
 Ze is pre-alpha. The core BGP engine works and a long list of advanced features do too, but some corners are incomplete and both the config syntax and the APIs can still change. Do not put this in production.
 
-If you are evaluating Ze against ExaBGP, the short version is: configs convert with one command, unconverted plugins still run through a bridge, and the wire differences are documented. See [ExaBGP Migration](exabgp-migration.md).
+If you are evaluating Ze against ExaBGP, the short version is: configs convert with one command, unconverted plugins still run through a bridge, and the wire differences are documented. See [ExaBGP Migration](exabgp-migration).
 
 ## See also
 
-- [About Ze](../about/index.md) for the what and why.
-- [Configuration](../configuration/index.md) once you want more than a single peer.
-- [Operation](../operation/index.md) for day-2 commands.
+- [About Ze](../about/index) for the what and why.
+- [Configuration](../configuration/index) once you want more than a single peer.
+- [Operation](../operation/index) for day-2 commands.

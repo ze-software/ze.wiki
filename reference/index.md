@@ -4,14 +4,14 @@ The reference section is where you look when you need an exact answer. Not "how 
 
 ## Pages
 
-- [Command reference](command-reference.md). Every shell and runtime command. The long one.
-- [Feature inventory](feature-inventory.md). The list of what Ze does today, grouped by area.
-- [Comparison](comparison.md). Ze against FRR, BIRD, GoBGP, OpenBGPd, ExaBGP, and the rest of the open-source BGP daemons.
-- [Configuration reference](configuration-reference.md). Pointers to `ze schema show` and the in-tree YANG schemas for per-field detail.
-- [Deprecated options](deprecated-options.md). Legacy v2 syntax and what it maps to today.
-- [Glossary](glossary.md). BGP terms, Ze-specific terms, and ExaBGP terms.
+- [Command reference](command-reference). Every shell and runtime command. The long one.
+- [Feature inventory](feature-inventory). The list of what Ze does today, grouped by area.
+- [Comparison](comparison). Ze against FRR, BIRD, GoBGP, OpenBGPd, ExaBGP, and the rest of the open-source BGP daemons.
+- [Configuration reference](configuration-reference). Pointers to `ze schema show` and the in-tree YANG schemas for per-field detail.
+- [Deprecated options](deprecated-options). Legacy v2 syntax and what it maps to today.
+- [Glossary](glossary). BGP terms, Ze-specific terms, and ExaBGP terms.
 
 ## See also
 
-- [Operation: show commands](../operation/show-commands.md) for the day-2 quick reference, not the full list.
+- [Operation: show commands](../operation/show-commands) for the day-2 quick reference, not the full list.
 - [In-tree docs](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs) for material kept in the main repo.

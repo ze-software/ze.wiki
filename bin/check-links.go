@@ -101,7 +101,9 @@ func main() {
 				}
 
 				resolved := filepath.Join(dir, target)
-				if _, err := os.Stat(resolved); os.IsNotExist(err) {
+				_, err1 := os.Stat(resolved)
+				_, err2 := os.Stat(resolved + ".md")
+				if os.IsNotExist(err1) && os.IsNotExist(err2) {
 					issues = append(issues, issue{rel, lineno, "BROKEN", m[1]})
 				}
 			}

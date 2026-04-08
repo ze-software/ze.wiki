@@ -90,6 +90,6 @@ make ze-chaos            # Build the orchestrator
 
 - [In-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) for the long version.
 - [Chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
-- [Development: building](../development/building.md) for the make targets that wire chaos into the test suite.
+- [Development: building](../development/building) for the make targets that wire chaos into the test suite.
 
 > Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).

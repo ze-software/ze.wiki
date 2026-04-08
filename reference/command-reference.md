@@ -86,7 +86,7 @@ ze cli -c "peer list"      # One-shot command, exits after
 ze show peer list          # Read-only query, safe in scripts
 ```
 
-The interactive shell lives in [Interfaces: CLI](../interfaces/cli.md). The day-2 operator quick reference for `ze show` lives in [Operation: show commands](../operation/show-commands.md).
+The interactive shell lives in [Interfaces: CLI](../interfaces/cli). The day-2 operator quick reference for `ze show` lives in [Operation: show commands](../operation/show-commands).
 
 ## Runtime commands (inside the shell)
 
@@ -270,8 +270,8 @@ Both `show warnings` and `show errors` query the in-process report bus. The logi
 
 ## See also
 
-- [Operation: show commands](../operation/show-commands.md) for the operator's day-2 cheat sheet.
-- [Interfaces: CLI](../interfaces/cli.md) for the long version of the interactive shell.
+- [Operation: show commands](../operation/show-commands) for the operator's day-2 cheat sheet.
+- [Interfaces: CLI](../interfaces/cli) for the long version of the interactive shell.
 - [In-tree command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) for the canonical, full version.
 
 > Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md).

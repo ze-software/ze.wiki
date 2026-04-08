@@ -160,8 +160,8 @@ fib {
 
 ## See also
 
-- [BGP peers](bgp/peers.md) for the peer-level configuration.
-- [Plugins](../plugins/index.md) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-p4` reference.
+- [BGP peers](bgp/peers) for the peer-level configuration.
+- [Plugins](../plugins/index) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-p4` reference.
 - [In-tree route selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) for the full best-path detail.
 
 > Adapted from [main/docs/architecture/route-selection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md).

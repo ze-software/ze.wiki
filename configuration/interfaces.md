@@ -171,7 +171,7 @@ A few things you would expect on a more mature network OS are not in Ze. The hon
 ## See also
 
 - [In-tree interfaces feature page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) for the capability matrix.
-- [Operation: command reference](../reference/command-reference.md) for `ze interface` and `ze show interface`.
-- [FIB](fib.md) for how routes reach the kernel forwarding table after interfaces are configured.
+- [Operation: command reference](../reference/command-reference) for `ze interface` and `ze show interface`.
+- [FIB](fib) for how routes reach the kernel forwarding table after interfaces are configured.
 
 > Adapted from [main/docs/features/interfaces.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

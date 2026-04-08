@@ -54,11 +54,11 @@ Or leave it in `bin/ze` and run it from there. Ze does not assume a specific ins
 
 ## Running as a service
 
-There is no bundled systemd unit. Write a plain unit that execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](../operation/starting-and-stopping.md) page has an example unit.
+There is no bundled systemd unit. Write a plain unit that execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](../operation/starting-and-stopping) page has an example unit.
 
 ## What next
 
-- [Quick Start](quick-start.md). Initialize credentials, write a config, bring up a peer.
-- If you are coming from ExaBGP, read [ExaBGP Migration](exabgp-migration.md) first.
+- [Quick Start](quick-start). Initialize credentials, write a config, bring up a peer.
+- If you are coming from ExaBGP, read [ExaBGP Migration](exabgp-migration) first.
 
 > Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).

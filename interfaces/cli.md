@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The CLI is a network OS shell, not a Unix wrapper. You connect over SSH, you get tab completion driven by the YANG schema, and the workflow is the one operators of JunOS or Cisco IOS already know: edit, diff, commit, rollback. This is the long version of the [CLI tour](../first-steps/cli-tour.md).
+The CLI is a network OS shell, not a Unix wrapper. You connect over SSH, you get tab completion driven by the YANG schema, and the workflow is the one operators of JunOS or Cisco IOS already know: edit, diff, commit, rollback. This is the long version of the [CLI tour](../first-steps/cli-tour).
 
 ## The three entry points
 
@@ -28,7 +28,7 @@ ze cli
 
 ## Commands
 
-The full list lives in [reference/command-reference.md](../reference/command-reference.md). The most-used groups are these.
+The full list lives in [reference/command-reference.md](../reference/command-reference). The most-used groups are these.
 
 ### Peer commands
 
@@ -124,9 +124,9 @@ The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and 
 
 ## See also
 
-- [CLI tour](../first-steps/cli-tour.md) for the five-minute version.
-- [Show commands](../operation/show-commands.md) for the operator's day-2 quick reference.
-- [Command reference](../reference/command-reference.md) for the long list.
-- [Web UI](web-ui.md) for the same operations through a browser.
+- [CLI tour](../first-steps/cli-tour) for the five-minute version.
+- [Show commands](../operation/show-commands) for the operator's day-2 quick reference.
+- [Command reference](../reference/command-reference) for the long list.
+- [Web UI](web-ui) for the same operations through a browser.
 
 > Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), and [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).

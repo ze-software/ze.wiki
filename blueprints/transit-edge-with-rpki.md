@@ -170,8 +170,8 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 ## See also
 
-- [BGP peers](../configuration/bgp/peers.md) for the peer reference.
-- [RPKI](../configuration/rpki.md) for the full origin validation reference.
-- [BGP Role](../configuration/bgp/bgp-role.md) for RFC 9234.
-- [Graceful Restart](../configuration/bgp/graceful-restart.md) for the restart-time story.
-- [Operational reports](../operation/operational-reports.md) for `ze show warnings` and `ze show errors`.
+- [BGP peers](../configuration/bgp/peers) for the peer reference.
+- [RPKI](../configuration/rpki) for the full origin validation reference.
+- [BGP Role](../configuration/bgp/bgp-role) for RFC 9234.
+- [Graceful Restart](../configuration/bgp/graceful-restart) for the restart-time story.
+- [Operational reports](../operation/operational-reports) for `ze show warnings` and `ze show errors`.

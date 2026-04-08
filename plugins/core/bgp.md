@@ -46,7 +46,7 @@ Configuration changes use a three-phase transaction protocol (verify, apply, rol
 
 ## See also
 
-- [Plugin index](../index.md)
-- [bgp-healthcheck](bgp-healthcheck.md)
-- [bgp-rib](../storage/bgp-rib.md)
-- [bgp-gr](../resilience/bgp-gr.md)
+- [Plugin index](../index)
+- [bgp-healthcheck](bgp-healthcheck)
+- [bgp-rib](../storage/bgp-rib)
+- [bgp-gr](../resilience/bgp-gr)

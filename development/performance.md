@@ -77,5 +77,5 @@ The `test/perf/` directory contains the Docker-based benchmark infrastructure. I
 
 ## See also
 
-- [Testing](testing.md) for the full test suite overview.
-- [Building](building.md) for the Make targets that produce the binaries.
+- [Testing](testing) for the full test suite overview.
+- [Building](building) for the Make targets that produce the binaries.

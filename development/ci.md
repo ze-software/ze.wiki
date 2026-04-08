@@ -86,8 +86,8 @@ If none of those fix it, ask the maintainer. It is often faster than debugging C
 
 ## See also
 
-- [Building](building.md) for the Make targets.
-- [Testing](testing.md) for what the test targets actually do.
-- [Contributing](contributing.md) for the pre-submission checklist.
+- [Building](building) for the Make targets.
+- [Testing](testing) for what the test targets actually do.
+- [Contributing](contributing) for the pre-submission checklist.
 
 > Adapted from [main/docs/ci-test-coverage.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ci-test-coverage.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).

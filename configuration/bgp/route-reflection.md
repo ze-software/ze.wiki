@@ -38,7 +38,7 @@ Every peer gets both plugin bindings. `bgp-rs` does the forwarding. `bgp-adj-rib
 
 The route server forwards every received route to every other peer. There is no best-path selection. This is RFC 7947 and it is what IXP members expect: the IXP is a transparent bus that propagates routes between members, and the members run their own policy.
 
-The combination of the route server model and ADD-PATH is what lets every downstream make its own best-path decision. Without ADD-PATH, you can only forward one path per prefix to each client. With ADD-PATH, every path is available. See [add-path](add-path.md).
+The combination of the route server model and ADD-PATH is what lets every downstream make its own best-path decision. Without ADD-PATH, you can only forward one path per prefix to each client. With ADD-PATH, every path is available. See [add-path](add-path).
 
 ## Zero-copy forwarding
 
@@ -102,9 +102,9 @@ The `bgp-rs` plugin handles the route server case. Ze does not implement a route
 
 ## See also
 
-- [ADD-PATH](add-path.md) for the capability that makes route servers useful.
-- [BGP peers](peers.md) for the surrounding peer configuration.
-- [Plugins: storage](../../plugins/index.md#storage) for `bgp-rs` and `bgp-adj-rib-in`.
-- [Route server blueprint](../../blueprints/route-server-at-an-ixp.md) for an end-to-end worked example.
+- [ADD-PATH](add-path) for the capability that makes route servers useful.
+- [BGP peers](peers) for the surrounding peer configuration.
+- [Plugins: storage](../../plugins/index#storage) for `bgp-rs` and `bgp-adj-rib-in`.
+- [Route server blueprint](../../blueprints/route-server-at-an-ixp) for an end-to-end worked example.
 
 > Adapted from [main/docs/guide/route-reflection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-reflection.md).

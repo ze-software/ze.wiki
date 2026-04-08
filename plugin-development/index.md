@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This is the plugin author's section. The audience is different from the operator section: you are writing code that registers with the engine, reacts to events, and possibly emits events of its own. Read the [Plugins](../plugins/index.md) overview first if you want context on what kinds of plugins already exist.
+This is the plugin author's section. The audience is different from the operator section: you are writing code that registers with the engine, reacts to events, and possibly emits events of its own. Read the [Plugins](../plugins/index) overview first if you want context on what kinds of plugins already exist.
 
 There are two paths and you should pick one before you start writing code.
 
@@ -14,7 +14,7 @@ You write a Go plugin when:
 - You need the lowest latency possible (`fib-kernel`, the RIB, the route selection policy).
 - You want compile-time type checking.
 
-[Go plugins](go-plugins.md) is the next page.
+[Go plugins](go-plugins) is the next page.
 
 ## External plugins
 
@@ -27,7 +27,7 @@ You write an external plugin when:
 - You want to ship and version it independently of Ze.
 - You are migrating an ExaBGP process script through the bridge.
 
-The [External plugins](external-plugins.md) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) is the canonical reference.
+The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) is the canonical reference.
 
 ## What both kinds can do
 
@@ -57,16 +57,16 @@ After ready, the engine can `deliver-batch` (BGP events) and `execute-command` t
 
 ## Pages
 
-- [Go plugins](go-plugins.md). Skeleton, registration, lifecycle, schema, handlers, tests.
-- [External plugins](external-plugins.md). Wire protocol, startup flow, writing one in another language.
-- [YANG schema](yang-schema.md). Authoring a schema for a plugin.
-- [Handlers](handlers.md). The `On*` callbacks the SDK gives you.
-- [Commands](commands.md). Declaring and serving commands.
-- [Testing](testing.md). `net.Pipe` test pair, fuzz targets, functional tests.
+- [Go plugins](go-plugins). Skeleton, registration, lifecycle, schema, handlers, tests.
+- [External plugins](external-plugins). Wire protocol, startup flow, writing one in another language.
+- [YANG schema](yang-schema). Authoring a schema for a plugin.
+- [Handlers](handlers). The `On*` callbacks the SDK gives you.
+- [Commands](commands). Declaring and serving commands.
+- [Testing](testing). `net.Pipe` test pair, fuzz targets, functional tests.
 
 ## See also
 
-- [Plugins](../plugins/index.md) for the catalogue of plugins shipped in-tree.
+- [Plugins](../plugins/index) for the catalogue of plugins shipped in-tree.
 - [In-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the deeper material.
 
 > Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).

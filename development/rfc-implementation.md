@@ -78,7 +78,7 @@ Claude Code has a project-specific slash command, `/ze-rfc`, that generates an i
 
 ## See also
 
-- [Contributing](contributing.md) for the spec-first contribution workflow.
-- [Coding standards](coding-standards.md) for the TDD rule.
-- [Claude Code](claude-code.md) for the slash commands.
+- [Contributing](contributing) for the spec-first contribution workflow.
+- [Coding standards](coding-standards) for the TDD rule.
+- [Claude Code](claude-code) for the slash commands.
 - `main/rfc/README.md` and `main/.claude/rules/rfc-compliance.md` for the canonical rules.

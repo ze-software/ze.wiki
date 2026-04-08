@@ -73,7 +73,7 @@ A short list, equally honest.
 ## See also
 
 - [In-tree comparison](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md) for the full feature matrix.
-- [What is Ze](../about/what-is-ze.md) for the five-minute introduction.
-- [Why Ze](../about/why-ze.md) for the long-form "when to use it, when not to".
+- [What is Ze](../about/what-is-ze) for the five-minute introduction.
+- [Why Ze](../about/why-ze) for the long-form "when to use it, when not to".
 
 > Adapted from [main/docs/comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md).

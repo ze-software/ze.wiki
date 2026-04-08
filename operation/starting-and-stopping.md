@@ -27,7 +27,7 @@ ze <config-file>                  # Start with an explicit config file
 ze -d <config-file>               # Start with debug logging
 ```
 
-The useful flags are all listed in the [command reference](../reference/command-reference.md). The short version:
+The useful flags are all listed in the [command reference](../reference/command-reference). The short version:
 
 | Flag | Purpose |
 |---|---|
@@ -47,7 +47,7 @@ ze signal restart                 # Graceful stop WITH GR marker, for restart
 
 `ze signal stop` tears down every session with NOTIFICATION Cease (`code 6, subcode 2`, Administrative Shutdown) and shuts the daemon down cleanly. Peers drop the routes. Use it when you want to stop, not when you want to replace the binary.
 
-`ze signal restart` is the one you want for binary upgrades. It does the same shutdown but writes the GR marker file on the way out, so when you start the daemon again, peers that negotiated Graceful Restart hold their routes during the handover. The full story is in [Upgrade and restart](upgrade-and-restart.md).
+`ze signal restart` is the one you want for binary upgrades. It does the same shutdown but writes the GR marker file on the way out, so when you start the daemon again, peers that negotiated Graceful Restart hold their routes during the handover. The full story is in [Upgrade and restart](upgrade-and-restart).
 
 Both commands exit non-zero on failure. `1` means the daemon is not running. `2` means no SSH credentials (you forgot `ze init`). `4` means delivery failed for another reason.
 
@@ -106,12 +106,12 @@ ze cli -c "peer list"             # Brief peer list
 ze cli -c "bgp summary"           # Per-peer state and uptime
 ```
 
-If you want a dedicated service healthcheck that drives route announcement and withdrawal from a shell command, that is a different feature. See [healthcheck](healthcheck.md).
+If you want a dedicated service healthcheck that drives route announcement and withdrawal from a shell command, that is a different feature. See [healthcheck](healthcheck).
 
 ## See also
 
-- [Upgrade and restart](upgrade-and-restart.md) for binary upgrades without dropping sessions.
-- [Command reference](../reference/command-reference.md) for every flag and every exit code.
-- [Logging](logging.md) for how to turn the noise up or down.
+- [Upgrade and restart](upgrade-and-restart) for binary upgrades without dropping sessions.
+- [Command reference](../reference/command-reference) for every flag and every exit code.
+- [Logging](logging) for how to turn the noise up or down.
 
 > Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).

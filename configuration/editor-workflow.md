@@ -2,7 +2,7 @@
 
 The config editor is the piece of Ze that turns "edit a text file and hope" into the network-OS workflow operators actually expect. You edit in a draft session, you run `diff` to see what you are about to change, you `commit` atomically, and you `rollback` if you were wrong. `commit confirmed` is the safety net for changes that might lock you out.
 
-This page covers the operational workflow: the commands, the draft-session model, the five operations, and the rollback story. The underlying YANG model is on [YANG model](yang-model.md). The archive story (how every committed config is kept) is on [Archive and rollback](archive-and-rollback.md).
+This page covers the operational workflow: the commands, the draft-session model, the five operations, and the rollback story. The underlying YANG model is on [YANG model](yang-model). The archive story (how every committed config is kept) is on [Archive and rollback](archive-and-rollback).
 
 ## Starting the editor
 
@@ -76,7 +76,7 @@ ze# rollback 1
 Rolled back to revision N-1.
 ```
 
-`rollback <N>` restores the tree to N commits ago. `rollback 1` is "undo the last commit". `rollback 5` jumps back five commits. The archive keeps every committed version and `show archive` lists what is available. See [Archive and rollback](archive-and-rollback.md) for the archive model.
+`rollback <N>` restores the tree to N commits ago. `rollback 1` is "undo the last commit". `rollback 5` jumps back five commits. The archive keeps every committed version and `show archive` lists what is available. See [Archive and rollback](archive-and-rollback) for the archive model.
 
 ## Commit confirmed
 
@@ -130,9 +130,9 @@ Everything described above is available in the web UI too. The Finder-style colu
 
 ## See also
 
-- [Overview](overview.md) for the surrounding model.
-- [Archive and rollback](archive-and-rollback.md) for how revisions are stored and retrieved.
-- [YANG model](yang-model.md) for what drives the validators.
-- [CLI tour](../first-steps/cli-tour.md) for the five-minute introduction.
+- [Overview](overview) for the surrounding model.
+- [Archive and rollback](archive-and-rollback) for how revisions are stored and retrieved.
+- [YANG model](yang-model) for what drives the validators.
+- [CLI tour](../first-steps/cli-tour) for the five-minute introduction.
 
 > Adapted from [main/docs/guide/config-editor.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-editor.md).

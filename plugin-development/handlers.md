@@ -175,9 +175,9 @@ p.OnBye(func(reason string) {
 
 ## See also
 
-- [Go plugins](go-plugins.md) for the overall SDK surface.
-- [YANG schema](yang-schema.md) for the schema that defines `ConfigSection`.
-- [Commands](commands.md) for declaring commands that `OnExecuteCommand` handles.
+- [Go plugins](go-plugins) for the overall SDK surface.
+- [YANG schema](yang-schema) for the schema that defines `ConfigSection`.
+- [Commands](commands) for declaring commands that `OnExecuteCommand` handles.
 - [In-tree handlers reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md) for the long version.
 
 > Adapted from [main/docs/plugin-development/handlers.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md).

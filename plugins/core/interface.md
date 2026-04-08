@@ -58,6 +58,6 @@ The interface model follows a JunOS-style two-layer design: physical interface p
 
 ## See also
 
-- [iface-netlink](../infrastructure/iface-netlink.md)
-- [iface-dhcp](../infrastructure/iface-dhcp.md)
-- [Plugin index](../index.md)
+- [iface-netlink](../infrastructure/iface-netlink)
+- [iface-dhcp](../infrastructure/iface-dhcp)
+- [Plugin index](../index)

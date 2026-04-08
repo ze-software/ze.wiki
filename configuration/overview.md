@@ -48,8 +48,8 @@ The BGP subtree uses three levels: `bgp { }` globals, `bgp { group { } }` defaul
 
 ## See also
 
-- [BGP peers](bgp/peers.md) for the per-peer settings.
-- [CLI tour](../first-steps/cli-tour.md) for the operator workflow in five minutes.
-- [Web UI tour](../first-steps/web-ui-tour.md) for the same operations through a browser.
+- [BGP peers](bgp/peers) for the per-peer settings.
+- [CLI tour](../first-steps/cli-tour) for the operator workflow in five minutes.
+- [Web UI tour](../first-steps/web-ui-tour) for the same operations through a browser.
 
 > Adapted from [main/docs/features/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/configuration.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

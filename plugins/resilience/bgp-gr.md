@@ -28,7 +28,7 @@ bgp {
 }
 ```
 
-Full reference on the [Graceful Restart configuration page](../../configuration/bgp/graceful-restart.md).
+Full reference on the [Graceful Restart configuration page](../../configuration/bgp/graceful-restart).
 
 ## Behaviour
 

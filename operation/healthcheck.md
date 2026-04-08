@@ -122,8 +122,8 @@ Ze's healthcheck replaces the ExaBGP `healthcheck.py` program. A few things chan
 
 ## See also
 
-- [Operational reports](operational-reports.md) for `show warnings` and `show errors`.
-- [Monitoring](monitoring.md) for the Prometheus endpoint that exposes probe state as a metric.
-- [BGP peers](../configuration/bgp/peers.md) for the surrounding peer configuration.
+- [Operational reports](operational-reports) for `show warnings` and `show errors`.
+- [Monitoring](monitoring) for the Prometheus endpoint that exposes probe state as a metric.
+- [BGP peers](../configuration/bgp/peers) for the surrounding peer configuration.
 
 > Adapted from [main/docs/guide/healthcheck.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/healthcheck.md).

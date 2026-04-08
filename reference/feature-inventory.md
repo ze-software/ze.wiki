@@ -6,7 +6,7 @@ The in-tree [`docs/features.md`](https://codeberg.org/thomas-mangin/ze/src/branc
 
 ## BGP protocol
 
-See [BGP peers](../configuration/bgp/peers.md) for the configuration surface and the [comparison page](comparison.md) for the per-feature breakdown against other daemons.
+See [BGP peers](../configuration/bgp/peers) for the configuration surface and the [comparison page](comparison) for the per-feature breakdown against other daemons.
 
 | Area | Detail |
 |---|---|
@@ -53,7 +53,7 @@ Static addressing, DHCP client, interface monitoring, and make-before-break migr
 
 ## Plugins
 
-The list of built-in plugins, grouped by category. Full reference in [plugins](../plugins/index.md).
+The list of built-in plugins, grouped by category. Full reference in [plugins](../plugins/index).
 
 | Category | Plugins |
 |---|---|
@@ -110,9 +110,9 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](.
 
 ## See also
 
-- [Comparison](comparison.md) for how these features line up against other BGP daemons.
-- [What is Ze](../about/what-is-ze.md) for the narrative view.
-- [Status](../about/status.md) for what actually works today.
+- [Comparison](comparison) for how these features line up against other BGP daemons.
+- [What is Ze](../about/what-is-ze) for the narrative view.
+- [Status](../about/status) for what actually works today.
 - [In-tree features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) for the authoritative list.
 
 > Adapted from [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).

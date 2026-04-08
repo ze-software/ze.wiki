@@ -66,7 +66,7 @@ environment {
 
 The Looking Glass runs on its own port, separate from the web UI. It is read-only and unauthenticated by design. TLS is optional (`tls true`).
 
-See [looking-glass](../interfaces/looking-glass.md) for the deeper reference.
+See [looking-glass](../interfaces/looking-glass) for the deeper reference.
 
 ## MCP listener
 
@@ -98,7 +98,7 @@ environment {
 }
 ```
 
-`level` is the base level for every subsystem. The per-subsystem leaves override it. Backends are `stderr` (default), `stdout`, or `syslog` (with a `destination`). Full coverage in [logging](../operation/logging.md).
+`level` is the base level for every subsystem. The per-subsystem leaves override it. Backends are `stderr` (default), `stdout`, or `syslog` (with a `destination`). Full coverage in [logging](../operation/logging).
 
 ## DNS resolver
 
@@ -204,7 +204,7 @@ plugin {
 | `respawn` | boolean | Respawn the process if it exits. |
 | `timeout` | string | Startup timeout (e.g. `10s`, `1m`). |
 
-See [External plugins](../plugin-development/external-plugins.md) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
+See [External plugins](../plugin-development/external-plugins) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
 
 ## Environment tuning
 
@@ -291,9 +291,9 @@ Protocol-level BGP environment knob.
 
 ## See also
 
-- [Overview](overview.md) for the surrounding config model.
-- [Editor workflow](editor-workflow.md) for the commit workflow.
-- [Logging](../operation/logging.md) for the log surface.
-- [Looking Glass](../interfaces/looking-glass.md), [Web UI](../interfaces/web-ui.md), [MCP](../interfaces/mcp.md) for the operator surfaces these blocks configure.
+- [Overview](overview) for the surrounding config model.
+- [Editor workflow](editor-workflow) for the commit workflow.
+- [Logging](../operation/logging) for the log surface.
+- [Looking Glass](../interfaces/looking-glass), [Web UI](../interfaces/web-ui), [MCP](../interfaces/mcp) for the operator surfaces these blocks configure.
 
 > Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

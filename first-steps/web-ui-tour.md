@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The web UI is the same engine as the CLI with a different surface on top. It reads and writes the same config tree, validates against the same YANG schemas, and uses the same user database for authentication. If you can do something at the CLI, you can do it in the browser. This page is the five-minute tour. The full reference lives at [interfaces/web-ui.md](../interfaces/web-ui.md).
+The web UI is the same engine as the CLI with a different surface on top. It reads and writes the same config tree, validates against the same YANG schemas, and uses the same user database for authentication. If you can do something at the CLI, you can do it in the browser. This page is the five-minute tour. The full reference lives at [interfaces/web-ui.md](../interfaces/web-ui).
 
 ![Ze Web UI](../images/web-ui.png)
 
@@ -46,8 +46,8 @@ There is also a terminal mode for when you want a scrollback shell in the browse
 
 ## Where to go next
 
-- The [CLI tour](cli-tour.md) shows the same operations through SSH.
-- [Configuration overview](../configuration/overview.md) explains the model both surfaces share.
-- The [web UI reference](../interfaces/web-ui.md) is the long version of this page.
+- The [CLI tour](cli-tour) shows the same operations through SSH.
+- [Configuration overview](../configuration/overview) explains the model both surfaces share.
+- The [web UI reference](../interfaces/web-ui) is the long version of this page.
 
 > Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).

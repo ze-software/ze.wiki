@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-An external plugin is a separate process. Ze launches it, sets a handful of environment variables, and the plugin connects back over a single TLS connection and speaks the plugin protocol. Any language that can read and write lines and parse JSON can implement one. The choice to go external (rather than in-tree Go) is the subject of the [plugin development index](index.md); this page covers the wire protocol and the startup flow.
+An external plugin is a separate process. Ze launches it, sets a handful of environment variables, and the plugin connects back over a single TLS connection and speaks the plugin protocol. Any language that can read and write lines and parse JSON can implement one. The choice to go external (rather than in-tree Go) is the subject of the [plugin development index](index); this page covers the wire protocol and the startup flow.
 
 ## The wire format
 
@@ -94,8 +94,8 @@ A Python implementation that mirrors the ExaBGP programmable model would read ev
 
 ## See also
 
-- [Plugin development index](index.md) for when to pick external over in-tree Go.
-- [Go plugins](go-plugins.md) for the SDK-driven path.
+- [Plugin development index](index) for when to pick external over in-tree Go.
+- [Go plugins](go-plugins) for the SDK-driven path.
 - [In-tree plugin protocol reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) for the full wire protocol and every RPC.
 
 > Adapted from [main/docs/plugin-development/protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md).

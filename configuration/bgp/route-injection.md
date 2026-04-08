@@ -133,13 +133,13 @@ The selector in the SDK is the second argument (`"*"` here). The command string 
 
 The MCP server exposes a typed `ze_announce` tool that is the same mechanism with a structured API. An AI assistant calls `ze_announce` with `origin`, `next-hop`, `communities`, `prefixes`, and the peer selector, and the server translates the call into the same text command internally.
 
-See [MCP](../../interfaces/mcp.md) for the full tool surface.
+See [MCP](../../interfaces/mcp) for the full tool surface.
 
 ## See also
 
-- [BGP peers](peers.md) for the surrounding peer configuration.
-- [MCP](../../interfaces/mcp.md) for the AI-facing tool surface.
-- [CLI](../../interfaces/cli.md) for the pipe operators you can chain with these commands.
+- [BGP peers](peers) for the surrounding peer configuration.
+- [MCP](../../interfaces/mcp) for the AI-facing tool surface.
+- [CLI](../../interfaces/cli) for the pipe operators you can chain with these commands.
 - [In-tree route injection guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
 
 > Adapted from [main/docs/guide/route-injection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
