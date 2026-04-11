@@ -24,7 +24,8 @@ bgp {
             export [ aspath:prepend ];
         }
         peer customer-a {
-            remote { ip 10.0.0.1; as 65001; }
+            connection { remote { ip 10.0.0.1; } }
+            session    { asn { remote 65001; } }
             filter {
                 export [ community:mark-customer-a ];
             }

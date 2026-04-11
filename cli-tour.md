@@ -27,7 +27,8 @@ ixp        192.0.2.42      65010    ESTABLISHED
 
 ze# peer upstream show
 peer upstream {
-    remote { ip 10.0.0.1; as 65001; }
+    connection { remote { ip 10.0.0.1; } }
+    session    { asn { remote 65001; } }
     state established
     uptime 2h13m
     capabilities [ four-octet-asn add-path route-refresh ]

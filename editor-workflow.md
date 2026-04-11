@@ -39,9 +39,9 @@ ze[bgp peer upstream]# delete md5-password
 ```text
 ze# show bgp peer upstream
 peer upstream {
-    remote { ip 10.0.0.1; as 65001; }
-    local  { as 65000; }
-    timer  { hold-time 180; }
+    connection { remote { ip 10.0.0.1; } }
+    session    { asn { local 65000; remote 65001; } }
+    timer      { hold-time 180; }
     ...
 }
 ```
@@ -80,7 +80,7 @@ Rolled back to revision N-1.
 
 ## Editing list entries
 
-Beyond `set` and `delete`, the editor has three verbs for manipulating list entries and ordered leaf-lists: `insert`, `rename`, and the pair `deactivate` / `activate`.
+Beyond `set` and `delete`, the editor has four verbs for manipulating list entries and ordered leaf-lists: `insert`, `rename`, `copy`, and the pair `deactivate` / `activate`.
 
 ### `insert` for ordered leaf-lists
 
@@ -91,19 +91,31 @@ ze# insert bgp peer upstream filter import aspath:prepend last
 ze# insert bgp peer upstream filter import community:scrub after rpki:validate
 ```
 
-`insert` places a value into an ordered leaf-list at a specific position. The four position tokens are `first`, `last`, `before <value>`, and `after <value>`. Duplicate values are rejected. Positions that reference a value not in the list are rejected.
+`insert` places a value into an ordered leaf-list at a specific position. The four position tokens are `first`, `last`, `before <ref>`, and `after <ref>`. Positions that reference a value not in the list are rejected.
+
+**Ambiguity gotcha.** A value literally named `first`, `last`, `before`, or `after` collides with the position keywords. Quote the value if you are inserting one of those.
 
 The canonical use case is the filter chain on a peer (see [route filters](redistribution)), but the verb works on any YANG leaf-list marked as ordered.
 
 ### `rename` for list entries
 
 ```text
-ze# rename bgp peer old-name new-name
+ze# rename bgp peer old-name to new-name
 ```
 
-`rename` changes the key of an existing list entry in place, keeping every leaf and every child container attached. This is the right verb for re-labelling a peer, a group, or any other named list entry without recreating it from scratch. A `rename` of a peer preserves the session state and the statistics that hang off the old key.
+`rename` changes the key of an existing list entry in place, keeping every leaf and every child container attached, and preserving the entry's position in the list order. The syntax is JunOS-style: `rename <path> <old-key> to <new-key>` — the `to` keyword is mandatory and fixes ambiguity when a list key is literally `to`.
 
-`rename` rejects attempts to overwrite an existing entry: if `new-name` already exists, the command fails and the draft is unchanged.
+`rename` rejects attempts to overwrite an existing entry: if `new-key` already exists, the command fails and the draft is unchanged.
+
+Note that `rename` is a config-tree operation. What happens to runtime state (session state, statistics) on a live peer is up to how the reactor reconciles the post-commit config against the running peer set — do not assume the daemon treats the post-rename peer as identical to the pre-rename one. Use `rename` during preparatory config edits, not as a way to rename a session mid-flight.
+
+### `copy` for list entries
+
+```text
+ze# copy bgp peer template-peer to new-peer
+```
+
+`copy` is the mirror of `rename`: it creates a new list entry at `<dst-key>` that is a deep copy of `<src-key>`, leaving the source intact. Useful for spinning up a new peer off a template without retyping every leaf. Same `to` keyword syntax as `rename`.
 
 ### `deactivate` and `activate`
 
@@ -140,8 +152,9 @@ Full list of editor commands:
 |---|---|
 | `set <path> <value>` | Set a configuration value. |
 | `delete <path>` | Delete a value or a subtree. |
-| `insert <path> <value> <position>` | Insert into an ordered leaf-list at `first`, `last`, `before <v>`, or `after <v>`. |
-| `rename <path> <new-key>` | Rename a list entry in place, preserving all children. |
+| `insert <path> <value> <position>` | Insert into an ordered leaf-list at `first`, `last`, `before <ref>`, or `after <ref>`. |
+| `rename <path> <old-key> to <new-key>` | Rename a list entry in place, preserving all children and position. |
+| `copy <path> <src-key> to <dst-key>` | Deep-copy a list entry to a new key. |
 | `deactivate <path> <value>` | Mark a leaf-list value as inactive (adds `inactive:` prefix). |
 | `activate <path> <value>` | Re-activate a deactivated leaf-list value. |
 | `show` | Display the current configuration. |

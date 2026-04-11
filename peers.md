@@ -169,7 +169,7 @@ session {
         ipv4/unicast {
             prefix { maximum 1000000; }
             default-originate true;
-            # default-originate-filter leaf-pass;   # optional gate
+            # default-originate-filter <filter-name>;   # optional gate
         }
     }
 }
@@ -346,7 +346,7 @@ peer upstream {
 ze# peer upstream capabilities
 ```
 
-`ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers. `ze show uptime` reports session uptime for every peer in one shot.
+`ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
 
 ## Common problems
 

@@ -94,7 +94,7 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 
 | Group | Command examples |
 |---|---|
-| Peers | `peer list`, `peer * show`, `peer <sel> teardown <code>`, `peer <sel> capabilities`, `peer <sel> statistics`, `peer <sel> pause`, `peer <sel> resume`, `peer <sel> clear soft`, `peer <sel> borr <family>`, `peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `peer <sel> flush`, `set bgp peer <name> with <config>`, `set bgp peer <name> save`, `del bgp peer <name>`, `bgp summary`, `show uptime` |
+| Peers | `peer list`, `peer * show`, `peer <sel> teardown <code>`, `peer <sel> capabilities`, `peer <sel> statistics`, `peer <sel> pause`, `peer <sel> resume`, `peer <sel> clear soft`, `peer <sel> borr <family>`, `peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `peer <sel> flush`, `set bgp peer <name> with <config>`, `set bgp peer <name> save`, `del bgp peer <name>`, `bgp summary` |
 | Interfaces | `show interface`, `show interface brief`, `show interface <name>`, `show interface <name> counters` |
 | Connectivity tests | `resolve ping <target>`, `resolve ping --source <addr> --count <N> --size <bytes> <target>`, `resolve traceroute <target>`, `resolve traceroute --source <addr> <target>` |
 | Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `rib routes [scope] [filters...]`, `rib show best [filters...] [terminal]`, `rib show best status`, `rib clear in <selector>`, `rib clear out <selector> [family]`, `rib inject <peer> <family> <prefix>`, `rib withdraw <peer> <family> <prefix>` |
@@ -104,7 +104,7 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| Daemon | `daemon shutdown`, `route-refresh <family>`, `who`, `help`, `command-list`, `command-help <name>` |
+| Daemon | `daemon shutdown`, `route-refresh <family>`, `show uptime`, `show version`, `who`, `help`, `command-list`, `command-help <name>` |
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!addr`), or a comma-separated list.
 

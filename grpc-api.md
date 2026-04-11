@@ -62,11 +62,11 @@ Sessions are owned by the authenticated user — another user cannot touch a ses
 
 ## Authentication
 
-Same Bearer model as [REST](rest-api#authentication). Pass the token in the `authorization` metadata key on every RPC:
+Same Bearer model as [REST](rest-api#authentication). Pass the token in the `authorization` metadata key on every RPC. A minimal Python client (with stubs generated from `ze.proto`):
 
 ```python
 import grpc
-from ze.api.v1 import ze_pb2, ze_pb2_grpc
+import ze_pb2, ze_pb2_grpc     # from protoc output
 
 channel = grpc.insecure_channel("localhost:50051")
 stub = ze_pb2_grpc.ZeServiceStub(channel)
@@ -77,6 +77,8 @@ resp = stub.Execute(
     metadata=metadata,
 )
 ```
+
+The exact import path for `ze_pb2` depends on how you run `protoc` — `--python_out=.` puts it at the repo root, `--python_out=gen/` puts it under `gen/`, and so on. Generated names come from the proto filename (`ze.proto` → `ze_pb2`), not from the `ze.api.v1` proto package.
 
 Three auth modes, in precedence order:
 

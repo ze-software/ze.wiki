@@ -9,12 +9,12 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 ```bash
 ze show peer list                 # Brief peer list with state
 ze show bgp summary               # The BGP summary table
-ze show uptime                    # Uptime for every peer at a glance
 ze show peer <name> detail        # Everything about one peer
 ze show peer <name> capabilities  # Negotiated capabilities for one peer
 ze show rib routes received <peer> [family]
 ze show rib routes sent <peer> [family]
-ze show interface brief           # Interface state one-liner (all interfaces)
+ze show interface brief           # One-line-per-interface summary
+ze show uptime                    # Daemon start time and running duration
 ze show rpki status               # RTR sessions and VRP counts
 ze show warnings                  # Active operational warnings
 ze show errors                    # Recent error events
@@ -47,15 +47,9 @@ NEIGHBOR        AS       UP        STATE          PFXRCVD
 
 ## uptime
 
-`ze show uptime` reports session uptime for every peer in one shot. Useful when the question is "which sessions bounced overnight" and you do not want to read fifty peer-detail blocks.
+`ze show uptime` reports when the daemon started and how long it has been running. Two fields: `start-time` (RFC 3339) and `uptime` (duration string). Useful after a graceful restart or reload to confirm the process came up when you expected.
 
-```text
-$ ze show uptime
-NAME       STATE          UPTIME
-upstream   ESTABLISHED    2h13m
-ixp        ESTABLISHED    18d4h
-backup     CONNECT        -
-```
+For per-peer uptime, use `peer list` or `bgp summary`, which both show the per-session uptime in their tables.
 
 ## peer <name> detail
 
@@ -72,20 +66,12 @@ ze show rib routes received upstream | match 192.0.2 | no-more
 
 ## interface brief
 
-`ze show interface brief` is the one-liner view of every interface and its state. Drop the `brief` to get the long form. Add a name to focus on one interface; add `counters` to include the RX/TX counter block.
+`ze show interface brief` is the one-liner-per-interface view: name, state, MTU, and the first address. Drop `brief` to get the full interface dump (every address, counters, kernel attributes). Add a name to focus on one interface. Add `counters` after the name to get just the RX/TX statistics block for that interface. The long form returns structured JSON; pipe through `| table` or `| json` as needed.
 
-```text
-$ ze show interface brief
-NAME     STATE    MTU    IPv4              IPv6
-lo       up       65536  127.0.0.1/8       ::1/128
-eth0     up       1500   10.0.0.254/24     fe80::...
-eth1     down     1500   -                 -
-
-$ ze show interface eth0 counters
-eth0 counters {
-    rx { bytes 9 183 742 packets 18 914 }
-    tx { bytes 4 318 005 packets  9 321 }
-}
+```bash
+ze show interface brief             # all interfaces, compact
+ze show interface eth0              # one interface, full detail
+ze show interface eth0 counters     # one interface, counters only
 ```
 
 ## Connectivity tests: resolve ping, resolve traceroute
