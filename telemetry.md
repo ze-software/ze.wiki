@@ -64,7 +64,12 @@ The pprof listener is restricted to loopback addresses for safety. It does not s
 
 ## What metrics are exposed
 
-The Prometheus endpoint exports counters and gauges covering BGP sessions, prefix counts, message rates, RPKI validation states, plugin health, and system resource usage. The full catalogue of metric names and their meanings is documented in [operation/monitoring.md](monitoring).
+The Prometheus endpoint exports counters and gauges from two layers:
+
+- **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilisation, per-peer overflow depth, system resource usage. These ship with the core binary.
+- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
+
+Metric names follow the `ze_{scope}_{subject}_{detail}` convention. Counters end in `_total`, gauges do not. The plugin authoring side is documented under [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics). The full catalogue of exposed metrics is in [operation/monitoring.md](monitoring).
 
 A quick test:
 

@@ -106,6 +106,50 @@ After startup, the plugin can call back into the engine through methods on the `
 | `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
 | `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
 
+## Prometheus metrics
+
+A Go plugin that wants to expose Prometheus metrics declares a `ConfigureMetrics` callback in its `Registration`. The engine calls it with a `metrics.Registry` before `RunEngine`. The plugin uses the registry to register counters and gauges, then holds them in package-level state:
+
+```go
+import "codeberg.org/thomas-mangin/ze/internal/core/metrics"
+
+var metricsPtr atomic.Pointer[pluginMetrics]
+
+type pluginMetrics struct {
+    peersUp    metrics.Gauge
+    routesSent metrics.Counter
+}
+
+func SetMetricsRegistry(reg metrics.Registry) {
+    metricsPtr.Store(&pluginMetrics{
+        peersUp:    reg.Gauge("ze_myplugin_peers_up",
+                              "Peers currently up."),
+        routesSent: reg.Counter("ze_myplugin_routes_sent_total",
+                                "Routes sent by this plugin."),
+    })
+}
+```
+
+Then in `pluginSetup`:
+
+```go
+reg := registry.Registration{
+    Name: "my-plugin",
+    // ...
+    ConfigureMetrics: func(reg any) {
+        if r, ok := reg.(metrics.Registry); ok {
+            SetMetricsRegistry(r)
+        }
+    },
+}
+```
+
+Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's own metrics. No second scrape target, no separate exporter.
+
+**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`, `persist`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
+
+**Shipped examples.** The in-tree plugins `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
+
 ## Configuration in the Ze tree
 
 Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { external <name> { use <plugin-name> } }` declaration. Built-in plugins use the `use` keyword; external process plugins use `run`.
