@@ -1,8 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Redistribution filters are how policy plugins attach to peers. A filter is a named entry point (`<plugin>:<filter>`) that the plugin declares at stage 1 of startup. You reference it under `redistribution { import [...] export [...] }` on a peer, a group, or the BGP globals. The engine runs the chain on every received or forwarded UPDATE.
+Route filters let plugins act on BGP UPDATEs as they move through the daemon. Filters attach on import (ingress) and export (egress), per peer, per group, or globally. You reference them by name in a `filter { import/export }` block, and you define the tunable instances themselves under `bgp { policy { } }`. The engine runs the chain on every received or forwarded UPDATE.
 
-The filter framework is implemented; the specific filter set keeps growing. The mandatory filter is `rfc:otc` (RFC 9234 role OTC), which runs automatically when the role plugin is loaded. Default (non-mandatory) filters are `rfc:no-self-as` and `rfc:bogon-check`. User filters are explicit.
+> **Renamed from "redistribution".** This page used to describe a `redistribution { import/export }` block. Both the block name and the default-filter naming changed. See [Migrating from redistribution](#migrating-from-redistribution) at the bottom.
 
 The plugin-author side is documented on the [plugin development](plugin-development) pages. This page is for operators picking filters, not authors writing them.
 
@@ -10,112 +10,189 @@ The plugin-author side is documented on the [plugin development](plugin-developm
 
 ```text
 bgp {
-    redistribution {
-        import [ rpki:validate ]
+    policy {
+        loop-detection no-self-as {
+            allow-own-as 0;
+        }
+    }
+    filter {
+        import [ no-self-as rpki:validate ];
     }
     group customers {
-        redistribution {
-            import [ community:scrub ]
-            export [ aspath:prepend ]
+        filter {
+            import [ community:scrub ];
+            export [ aspath:prepend ];
         }
         peer customer-a {
             remote { ip 10.0.0.1; as 65001; }
-            redistribution {
-                export [ community:mark-customer-a ]
+            filter {
+                export [ community:mark-customer-a ];
             }
         }
     }
 }
 ```
 
-The effective chain for `customer-a` on import is `rpki:validate -> community:scrub`. On export it is `aspath:prepend -> community:mark-customer-a`. The mandatory filter (`rfc:otc`) and default filters (`rfc:no-self-as`, `rfc:bogon-check`) run first on both sides, before any user filter.
+Two things happen in this config:
 
-## Filter syntax
+1. The `bgp/policy` block defines **filter instances**. Here, `loop-detection no-self-as` is an instance of the built-in `loop-detection` filter type with a tuning leaf. External plugin filters like `rpki:validate` or `community:scrub` do not need a `policy` entry, because the plugin itself declares them at startup.
+2. The `filter { import/export }` blocks **reference** filter instances by name, and the chains are cumulative from global to group to peer.
 
-Every filter is referenced as `<plugin>:<filter>`.
+The effective import chain for `customer-a` is `no-self-as -> rpki:validate -> community:scrub`. The effective export chain is `aspath:prepend -> community:mark-customer-a`.
 
-- `<plugin>` is the name of the plugin that declared the filter in its stage-1 `declare-registration`.
-- `<filter>` is the name the plugin gave the filter at declaration time.
+## Filter types vs filter instances
 
-Filters are declared with a direction (`import`, `export`, or both), a list of attributes they want to receive, and a failure mode. Operators only see the references; the declarations live in the plugin.
+This is the biggest conceptual change from the old redistribution model.
 
-## Filter categories
+- A **filter type** is a YANG list under `bgp/policy` marked with the `ze:filter` extension. Built-in types ship with Ze. External plugins add new types via YANG `augment`. The type defines the configurable leaves.
+- A **filter instance** is a named entry in that list. You pick the name. You tune the leaves. Each instance is then referenceable by that name in any `filter { import/export }` chain.
 
-The framework distinguishes three kinds of filters.
+You can create multiple instances of the same type with different tunings. For example, one `loop-detection strict { allow-own-as 0; }` for transit peers and another `loop-detection relaxed { allow-own-as 3; }` for an AS-confederation member, and reference each from the peers that need it.
 
-| Category | Behaviour | Visible in config | Example |
+External plugin filters use the `<plugin>:<filter>` naming (`rpki:validate`, `community:scrub`). Those come from the plugin's stage-1 `declare-registration` call, not from a `policy` block.
+
+## Built-in filter types
+
+### loop-detection
+
+Configures the BGP loop-detection that runs on every received UPDATE. Loop detection itself is always on, with sensible defaults (reject on the first AS match, cluster ID equal to Router ID). You only need a `loop-detection` entry if you want to tune those defaults or make the check visible in the filter chain.
+
+| Leaf | Type | Default | Purpose |
 |---|---|---|---|
-| Mandatory | Always on, cannot be overridden. | No. | `rfc:otc` (RFC 9234 role filtering). |
-| Default | On by default, can be overridden. | No (override via a user filter). | `rfc:no-self-as` (loop prevention). |
-| User | Only when explicitly configured. | Yes. | `rpki:validate`, `community:scrub`. |
+| `allow-own-as` | 0 – 10 | 0 | How many times the local ASN may already appear in AS_PATH before the route is rejected. `0` is RFC 4271 Section 9 behaviour. |
+| `cluster-id` | IPv4 address | Router ID | Override the cluster ID used for CLUSTER_LIST loop detection (RFC 4456 Section 8). If `session/cluster-id` is set on the peer, the two are kept in sync automatically. |
 
-Mandatory and default filters do not appear in config. What you see in the config is only the user-level chain.
+Checks performed on every received UPDATE:
 
-## How the chain resolves
+1. **AS loop** — local ASN in AS_PATH (all sessions, RFC 4271 Section 9).
+2. **Originator-ID loop** — `ORIGINATOR_ID == local Router ID` (iBGP only, RFC 4456 Section 8).
+3. **Cluster-list loop** — local Router ID (or `cluster-id`) in CLUSTER_LIST (iBGP only, RFC 4456 Section 8).
 
-Chains are cumulative across config levels. The effective chain for a peer is the concatenation of the mandatory filters, the default filters, the BGP-level user chain, the group's user chain, and the peer's user chain, in that order.
+When any check fires, the UPDATE is rejected. The AS-loop threshold is tunable via `allow-own-as`.
 
-| Level | Merge rule |
-|---|---|
-| Mandatory | Always first, implicit. |
-| Default | After mandatory, implicit. |
-| `bgp { redistribution }` | Base user chain. |
-| `group { redistribution }` | Appended to the BGP chain. |
-| `peer { redistribution }` | Appended to the group chain. |
+## External plugin filters
 
-If the BGP globals declare `rpki:validate`, the group declares `community:scrub`, and the peer declares `aspath:prepend`, the effective import chain for that peer is:
+External plugin filters are declared by the plugin at stage 1 of startup with a direction (`import`, `export`, or both), a list of attributes they want to receive, and a failure mode. Operators only see the references in config. The declarations live in the plugin.
+
+You reference them as `<plugin>:<filter>`, for example:
 
 ```text
-[rfc:otc] -> [rfc:no-self-as] -> [rfc:bogon-check] -> rpki:validate -> community:scrub -> aspath:prepend
+filter { import [ rpki:validate community:scrub ]; }
 ```
 
-Mandatory filters are always in brackets in this notation because you cannot remove them.
+## The default chain
 
-## Overriding a default filter
+Some filters are auto-populated into every peer's import chain without being named. Today the only defaults come from `loop-detection` entries: if you define `loop-detection no-self-as { ... }` in `bgp/policy`, that name is prepended to every peer's import chain unless already referenced (explicitly or as `inactive:`). If you do not define any `loop-detection` entry at all, no default name shows up in the chain, but loop detection itself still runs with built-in defaults.
 
-A user filter can declare that it overrides a specific default filter. When the user filter is present on a peer, the overridden default is removed from that peer's chain. Mandatory filters cannot be overridden.
+Default names always run before any user filter in the chain.
+
+## Deactivating a default filter
+
+Sometimes you need to turn a default filter off on one peer, for example to accept your own ASN on a specific session. There are two equivalent ways.
+
+**In the config**, prefix the filter name with `inactive:` in the import list:
 
 ```text
-peer special {
-    remote { ip 10.0.0.2; as 65002; }
-    redistribution {
-        import [ allow-own-as:relaxed ]
+bgp {
+    peer special {
+        filter {
+            import [ inactive:no-self-as ];
+        }
     }
 }
 ```
 
-If `allow-own-as:relaxed` declares `overrides: ["rfc:no-self-as"]`, then `rfc:no-self-as` is removed from this peer's chain, and Ze stops rejecting routes that carry the local ASN in the AS_PATH. Every other peer still has `rfc:no-self-as`, because the override is local.
+**In the CLI editor**, use `deactivate` / `activate` on the individual list entry:
 
-This is the mechanism for "I need to accept my own ASN on this one session for a specific reason". Use it sparingly.
+```text
+deactivate bgp peer special filter import no-self-as
+activate   bgp peer special filter import no-self-as
+```
+
+Both forms leave every other peer's chain untouched. For `loop-detection` specifically, deactivation also suppresses the in-process loop check for that peer — not just the filter-chain reference.
+
+## Chain order
+
+Chains are cumulative across config levels:
+
+| Level | Merge rule |
+|---|---|
+| Default filters | Auto-populated first (e.g. `loop-detection` entries). |
+| `bgp { filter }` | Base user chain. |
+| `group { filter }` | Appended to the BGP chain. |
+| `peer { filter }` | Appended to the group chain. |
+
+If the BGP globals declare `[ rpki:validate ]`, the group declares `[ community:scrub ]`, and the peer declares `[ aspath:prepend ]`, the effective import chain for that peer is:
+
+```text
+no-self-as -> rpki:validate -> community:scrub -> aspath:prepend
+```
+
+To insert a filter at a specific position rather than appending, use `insert` in the CLI editor:
+
+```text
+insert filter import reject-bogons before rpki:validate
+insert filter import new-filter last
+```
+
+`insert` accepts `first`, `last`, `before <name>`, and `after <name>` positions.
 
 ## Filter responses
 
-Every filter, on every invocation, returns one of three responses.
+Every filter call returns one of three responses.
 
 | Response | Meaning |
 |---|---|
-| `accept` | Pass the update through unchanged. |
-| `reject` | Drop the update. The chain short-circuits: no subsequent filter runs. |
-| `modify` | Change specific attributes. |
+| `accept` | Pass the UPDATE through unchanged. |
+| `reject` | Drop the UPDATE. The chain short-circuits: no subsequent filter runs. |
+| `modify` | Change specific attributes (delta only). |
 
-On `modify`, the filter returns only the changed fields (delta only). The engine uses dirty tracking to re-encode only the modified attributes into the wire bytes. When the filter returns `accept` with no changes, nothing is re-encoded.
+On `modify`, the filter returns only the changed fields. The engine uses wire-level dirty tracking to re-encode only the touched attributes into the wire bytes. When a filter returns `accept` with no changes, nothing is re-encoded.
 
 ## Failure handling
 
-Each filter declares its failure mode at stage 1. Failure means the plugin did not respond within the timeout, or the IPC returned an error.
+Each filter plugin declares its failure mode at stage 1. Failure means an IPC timeout or an explicit error from the plugin.
 
 | Mode | Behaviour on failure |
 |---|---|
-| `reject` | Fail-closed. The update is dropped. |
-| `accept` | Fail-open. The update passes through. |
+| `reject` | Fail-closed. The UPDATE is dropped. |
+| `accept` | Fail-open. The UPDATE passes through. |
 
-The plugin author picks based on the security semantics of the filter. An RPKI validator that fails closed would reject everything if the cache becomes unreachable; an RPKI validator that fails open would accept unvalidated routes. Neither is universally right. The decision lives with the plugin.
+The plugin author picks based on the filter's security semantics. An RPKI validator that fails closed rejects everything when the cache becomes unreachable. An RPKI validator that fails open accepts unvalidated routes. Neither is universally right. The decision lives with the plugin.
 
 ## Copy-on-need on egress
 
-This is where the filter framework interacts with Ze's zero-copy architecture. On the egress side, a filter writes attribute modifications into a `ModAccumulator` that is lazy: if nothing writes to it, no copy of the wire bytes is allocated. A destination peer with no egress-modifying filters gets the cached bytes unchanged when the source and destination share an encoding context.
+This is where the filter framework interacts with Ze's zero-copy architecture. On the egress side, a filter writes attribute modifications into a `ModAccumulator` that is lazy: if nothing writes to it, no copy of the wire bytes is allocated. A destination peer with no egress-modifying filters receives the cached bytes unchanged when the source and destination share an encoding context.
 
 This is why a route server with identical peers stays fast even with filters declared: the filters run, but they do not allocate when they do not modify.
+
+## Migrating from redistribution
+
+If you previously wrote:
+
+```text
+bgp {
+    redistribution {
+        import [ rpki:validate ]
+    }
+}
+```
+
+the new equivalent is:
+
+```text
+bgp {
+    filter {
+        import [ rpki:validate ]
+    }
+}
+```
+
+External plugin filter references (`<plugin>:<filter>` like `rpki:validate` or `community:scrub`) carry over unchanged. What changes is:
+
+- **Block name.** `redistribution { ... }` becomes `filter { ... }`.
+- **Loop-detection naming.** The old hardcoded default filter names (`rfc:no-self-as`, `rfc:bogon-check`) are gone. Loop detection is now surfaced as the `loop-detection` filter type under `bgp/policy`; you get the same behaviour by default without writing any config, and you tune it by adding a `loop-detection <name> { ... }` entry.
+- **Mandatory / default / user categories collapsed.** There are now only *default* filters (auto-populated from `loop-detection` entries) and *user* filters (explicit in `filter { import/export }`).
 
 ## Writing your own filter
 
@@ -124,9 +201,9 @@ Writing a filter plugin is the same as writing any Ze plugin, except that the pl
 ## See also
 
 - [Policies](policies) for the operator-facing view of what filters ship today.
-- [BGP Role](configuration-bgp-role) for the `rfc:otc` mandatory filter.
+- [BGP Role](configuration-bgp-role) for RFC 9234 role enforcement.
 - [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.
 - [Plugin development](plugin-development) for writing your own filters.
-- [In-tree redistribution guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md) for the authoritative reference.
+- [In-tree filter guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md) for the authoritative reference.
 
 > Adapted from [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).
