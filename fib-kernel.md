@@ -28,6 +28,20 @@ Three operational behaviours worth knowing about:
 
 **Multi-path.** When `sysrib` hands the plugin a multi-path entry (multiple equal-cost next hops for the same prefix), `fib-kernel` installs it as a kernel multi-path route. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
 
+## Metrics
+
+Registered via `ConfigureMetrics`.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_fibkernel_routes_installed` | gauge | Ze-installed kernel routes currently present. |
+| `ze_fibkernel_route_installs_total` | counter | Routes successfully added to the kernel. |
+| `ze_fibkernel_route_updates_total` | counter | Routes successfully replaced in the kernel. |
+| `ze_fibkernel_route_removals_total` | counter | Routes successfully removed from the kernel. |
+| `ze_fibkernel_errors_total{operation}` | counter | Backend operation failures, labelled by operation. |
+
+See [plugin metrics](go-plugins#prometheus-metrics).
+
 ## Interactions
 
 - `sysrib` is the upstream source for every route installation.

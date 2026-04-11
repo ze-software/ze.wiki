@@ -37,6 +37,18 @@ The plugin holds routes in the `bgp-adj-rib-in` validation gate while it compute
 
 The plugin emits `rpki` events that other plugins can subscribe to. `bgp-rpki-decorator` consumes those events and produces merged `update-rpki` events that combine the UPDATE and the validation state in one envelope.
 
+## Metrics
+
+Registered via `ConfigureMetrics` on the plugin registration.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_rpki_vrps_cached` | gauge | VRPs currently in the ROA cache. |
+| `ze_rpki_sessions_active` | gauge | Active RTR cache sessions. |
+| `ze_rpki_validation_outcomes_total{result}` | counter | RPKI validation outcomes, labelled by `result` (valid / invalid / notfound). |
+
+See [plugin metrics](go-plugins#prometheus-metrics).
+
 ## Interactions
 
 - `bgp-adj-rib-in` provides the validation gate.

@@ -30,6 +30,18 @@ Admin distances match the values every other routing daemon uses.
 
 The plugin publishes selection change events for `fib-kernel` (or `fib-p4`) to install into the actual forwarding table.
 
+## Metrics
+
+Registered via `ConfigureMetrics`.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_systemrib_routes_best` | gauge | Current system-wide best-route count. |
+| `ze_systemrib_route_changes_total{action}` | counter | Best-path changes emitted, labelled by `action`. |
+| `ze_systemrib_events_received_total` | counter | Protocol RIB events received. |
+
+See [plugin metrics](go-plugins#prometheus-metrics).
+
 ## Interactions
 
 - Consumes best-path change events from `bgp-rib`.

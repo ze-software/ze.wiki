@@ -25,6 +25,18 @@ When a peer reconnects and sends its OPEN, the plugin replays the stored routes 
 
 The plugin does not write to disk. The `ribOut` state lives entirely in memory and is lost if the daemon process exits. For forwarding-state preservation across restarts, pair this plugin with `bgp-gr` (Graceful Restart).
 
+## Metrics
+
+Registered via `ConfigureMetrics` on the plugin registration.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_persist_routes_stored` | gauge | Routes currently held in the in-memory `ribOut`. |
+| `ze_persist_peers_tracked` | gauge | Peers with stored state. |
+| `ze_persist_route_replays_total` | counter | Replay events triggered on peer reconnect. |
+
+See [plugin metrics](go-plugins#prometheus-metrics).
+
 ## Interactions
 
 - Subscribes to sent UPDATE events to populate the `ribOut` map.

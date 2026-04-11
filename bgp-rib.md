@@ -17,8 +17,9 @@ plugin {
 
 bgp {
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        process rib { receive [ update state ]; send [ update ] }
+        connection { remote { ip 10.0.0.1; } }
+        session    { asn { remote 65001; } }
+        process rib { receive [ update state ]; send [ update ]; }
     }
 }
 ```
@@ -30,6 +31,28 @@ bgp {
 `bgp-rib` stores routes per prefix per family and runs RFC 4271 section 9.1.2 best-path selection when multiple paths exist for a prefix. The output is a single best path per prefix that gets fed to `sysrib` for cross-protocol admin-distance selection and then to `fib-kernel` for kernel installation. The best-path order is LOCAL_PREF, AS_PATH length, ORIGIN, MED (same neighbour AS only), eBGP over iBGP, IGP cost (not implemented), lowest router-id, lowest peer address.
 
 The plugin also handles the RIB half of Graceful Restart: holding stale routes during a peer restart, clearing them on EOR, and purging any that did not come back.
+
+### Route replay on reconnect
+
+The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
+
+## Metrics
+
+Registered via `ConfigureMetrics`. Includes both route counts and attribute-pool statistics.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_rib_routes_in_total` | gauge | Total Adj-RIB-In route count across all peers. |
+| `ze_rib_routes_out_total` | gauge | Total Adj-RIB-Out route count across all peers. |
+| `ze_rib_routes_in{peer}` | gauge | Adj-RIB-In route count per peer. |
+| `ze_rib_routes_out{peer}` | gauge | Adj-RIB-Out route count per peer. |
+| `ze_rib_route_inserts_total{peer,family}` | counter | Routes inserted into Adj-RIB-In. |
+| `ze_rib_route_withdrawals_total{peer,family}` | counter | Routes withdrawn from Adj-RIB-In. |
+| `ze_attr_pool_intern_total{pool}` | gauge | Total `Intern()` calls per attribute pool. |
+| `ze_attr_pool_dedup_hits_total{pool}` | gauge | `Intern()` dedup hits per pool. |
+| `ze_attr_pool_slots_used{pool}` | gauge | Active slots per pool. |
+
+See [plugin metrics](go-plugins#prometheus-metrics).
 
 ## Interactions
 

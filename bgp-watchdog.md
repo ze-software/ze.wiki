@@ -30,6 +30,18 @@ The plugin tracks a set of named watchdog groups. Each route attached to a group
 
 Multiple routes can share the same watchdog group. The group flips once, and every attached route updates together.
 
+## Metrics
+
+Registered via `ConfigureMetrics` on the plugin registration. All are on the main Prometheus endpoint.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ze_watchdog_peers_up` | gauge | Watchdog peers with established sessions. |
+| `ze_watchdog_route_announcements_total` | counter | Watchdog routes announced to peers. |
+| `ze_watchdog_route_withdrawals_total` | counter | Watchdog routes withdrawn from peers. |
+
+See [plugin metrics](go-plugins#prometheus-metrics) for the registration pattern.
+
 ## Interactions
 
 - `bgp-healthcheck` drives watchdog groups from shell-command probes.
