@@ -9,6 +9,7 @@
 
 **[First Steps](first-steps)**
 - [Install](install)
+- [Appliance](appliance)
 - [Quick Start](quick-start)
 - [ExaBGP Migration](exabgp-migration)
 - [CLI Tour](cli-tour)
@@ -33,7 +34,7 @@
     - [BGP Role](configuration-bgp-role)
     - [Route Reflection](route-reflection)
     - [Route Injection](route-injection)
-    - [Redistribution](redistribution)
+    - [Route Filters](redistribution)
 
 **[Operation](operation)**
 - [Starting and Stopping](starting-and-stopping)
@@ -51,6 +52,7 @@
 - [Looking Glass](looking-glass)
 - [MCP](mcp)
 - [REST API](rest-api)
+- [gRPC API](grpc-api)
 - [Introspection](introspection)
 
 **[Plugins](plugins)**

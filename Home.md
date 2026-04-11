@@ -2,7 +2,7 @@
 >
 > **Pre-Alpha.** APIs and config syntax will change without notice. The core BGP engine works; many advanced features are incomplete.
 
-**Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, REST). Everything beyond the engine is a plugin, in Go or any other language.
+**Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, REST/gRPC). Everything beyond the engine is a plugin, in Go or any other language. A [gokrazy VM appliance](appliance) build is also available for locked-down, single-purpose deployments.
 
 Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existing ExaBGP scripts run unchanged through the bridge plugin, and `ze config migrate` converts ExaBGP config files.
 

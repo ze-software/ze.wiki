@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze turns a Linux server into a programmable network device. It speaks BGP, manages network interfaces, programs the kernel FIB, and serves one config tree over five operator surfaces: an SSH-accessible CLI, a web UI, a Birdwatcher-compatible Looking Glass, an MCP server for AI assistants, and a REST API. Everything beyond the supervisor is a plugin. Plugins can be Go modules compiled into the binary, or external processes written in any language that reads and writes lines.
+Ze turns a Linux server into a programmable network device. It speaks BGP, manages network interfaces, programs the kernel FIB, and serves one config tree over five operator surfaces: an SSH-accessible CLI, a web UI, a Birdwatcher-compatible Looking Glass, an MCP server for AI assistants, and a REST + gRPC API (both transports share one engine). Everything beyond the supervisor is a plugin. Plugins can be Go modules compiled into the binary, or external processes written in any language that reads and writes lines.
 
 The engine itself has no knowledge of BGP. It is a supervisor that composes a message bus, a config provider, and a plugin manager. BGP is implemented as a subsystem that plugs into those pieces like any other protocol, which is how interface management and the FIB pipeline slot in later without touching the core. That is the whole point of the architecture, and it is described in more detail on the [architecture page](architecture).
 
@@ -20,7 +20,7 @@ The features are grouped by what they let you do, not by internal component name
 
 **YANG-modeled configuration with atomic commits.** Every config field, every CLI prompt, and every web UI form is driven by a YANG schema. Edits happen in a per-user draft session. You run `diff`, `commit`, and if needed `rollback`, or `commit confirmed` with an auto-rollback timer. No daemon restart.
 
-**Five operator surfaces over one config tree.** CLI, web UI, Looking Glass, MCP, and REST API all read and write the same tree through the same validators. An AI assistant using the MCP server sees the same schema as a human editing at the CLI.
+**Five operator surfaces over one config tree.** CLI, web UI, Looking Glass, MCP, and the REST + gRPC API all read and write the same tree through the same validators. REST and gRPC share one API engine — the same commands, the same output, different wire formats. An AI assistant using the MCP server sees the same schema as a human editing at the CLI.
 
 **Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
 
