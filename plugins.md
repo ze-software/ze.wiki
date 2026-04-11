@@ -94,6 +94,8 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+
 ## See also
 
 - [Plugin development](plugin-development) for writing your own.
