@@ -12,17 +12,43 @@ The plugin is loaded automatically when a `bgp` configuration block is present.
 
 ```text
 bgp {
+    router-id 10.0.0.1;
+    session { asn { local 65000; } }
+
     peer upstream {
-        router-id     10.0.0.1;
-        local-as      65000;
-        peer-as       65001;
-        local-address 10.0.0.1;
-        peer-address  10.0.0.2;
+        connection {
+            remote { ip 10.0.0.2; }
+            local  { ip 10.0.0.1; }
+        }
+        session {
+            asn { remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000000; } } }
+        }
     }
 }
 ```
 
-The `bgp` config root triggers loading. `FatalOnConfigError` is set, so the daemon exits if the BGP configuration is invalid.
+The `bgp` config root triggers loading. `FatalOnConfigError` is set, so the daemon exits if the BGP configuration is invalid. For the full peer surface (session policy, capabilities, filters, address families, authentication) see [Peers](peers).
+
+## Multipath
+
+`bgp/multipath/` configures equal-cost multipath (ECMP) across BGP paths.
+
+```text
+bgp {
+    multipath {
+        maximum-paths  4;
+        relax-as-path  false;
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `maximum-paths` | uint16 (1–256) | `1` | Maximum number of equal-cost paths installed in the FIB for the same prefix. `1` disables multipath. |
+| `relax-as-path` | boolean | `false` | When `true`, AS-path length must match but the content does not have to. Equivalent to `bgp bestpath as-path multipath-relax` on other vendors. When `false`, multipath requires identical AS-path length and content. |
+
+Multipath operates on the post-best-path selection output: after best-path picks one winner, any additional paths that tie on the usual comparison attributes (up to `maximum-paths`) are also installed for forwarding.
 
 ## Behaviour
 
