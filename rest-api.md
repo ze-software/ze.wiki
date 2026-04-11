@@ -1,101 +1,220 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The REST API is the surface you use when you want plain HTTP and you do not want SSH or MCP in the path. It is the same web server as the [Web UI](web-ui) and the same auth: log in with HTTP Basic, set `Accept: application/json` (or `?format=json`), and every URL the browser uses returns structured data instead of HTML.
+The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON. It is a dedicated server that you enable explicitly, separate from the interactive [Web UI](web-ui). REST and [gRPC](grpc-api) share one engine, so they produce identical results and support the same commands — pick the transport your client prefers.
 
-There is no separate "API server" with its own port, its own auth, or its own URL scheme. The web server does both. Content negotiation picks which surface you get.
+## Enabling the server
 
-## Getting a JSON response
+In YANG config:
 
-```bash
-curl -k -u admin:password \
-     https://localhost:8443/show/bgp/?format=json
+```text
+environment {
+    api-server {
+        rest {
+            enabled true;
+            server { ip 0.0.0.0; port 8081; }
+        }
+    }
+}
 ```
 
-The two ways to ask for JSON are equivalent.
+Or via environment variable:
 
-| Method | Effect |
-|---|---|
-| `?format=json` query parameter | Wins over the `Accept` header. |
-| `Accept: application/json` | Used when `text/html` is not also present. |
+```text
+ze.api-server.rest.enabled=true
+ze.api-server.rest.listen=0.0.0.0:8081
+```
 
-Default is HTML. The browser path and the API path are the same URLs through the same handlers.
+Environment variables win over YANG. Default listen is `0.0.0.0:8081`.
+
+Once running, hit it with `curl`:
+
+```bash
+curl http://localhost:8081/api/v1/commands
+curl -X POST http://localhost:8081/api/v1/execute \
+     -H "Content-Type: application/json" \
+     -d '{"command":"bgp summary"}'
+```
+
+Interactive docs (Swagger UI) are at `http://localhost:8081/api/v1/docs`.
 
 ## Authentication
 
-Browser sessions live in cookies. API clients use HTTP Basic. The user database is the same as the SSH server, so `ze init` and the user accounts you set up there work for the API too. Basic Auth requests do not create a session, which means automated scripts do not eat session slots.
+Three modes, in precedence order:
 
-## URL structure
+| Mode | How to enable | How clients authenticate |
+|---|---|---|
+| Per-user (recommended) | Run `ze init` to create the zefs user database. | `Authorization: Bearer username:password` |
+| Single token | Set `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `Authorization: Bearer <secret>` |
+| No auth | Leave both unset. | No header required. |
 
-The URL pattern is verb-first and three-tier, the same scheme described in the [Web UI](web-ui) page.
+Per-user mode uses the same user list as SSH and the Web UI, so a user created with `ze init` can log in to all three surfaces. Each request authenticates as a specific user, and the dispatcher enforces per-user authorization.
 
-| Tier | Pattern | Method | Description |
-|---|---|---|---|
-| View | `/show/<yang-path>` | GET | Read-only config tree view. |
-| View | `/monitor/<yang-path>` | GET | Same as `/show` with auto-polling. |
-| Config | `/config/edit/<path>` | GET | Editable config tree. |
-| Config | `/config/set/<path>` | POST | Set a leaf value. |
-| Config | `/config/add/<path>` | POST | Create a list entry. |
-| Config | `/config/delete/<path>` | POST | Delete a leaf value. |
-| Config | `/config/add-form/` | GET | Add new entry form (HTML). |
-| Config | `/config/changes` | GET | Pending change count and commit bar state. |
-| Config | `/config/commit/` | GET/POST | GET shows diff page, POST applies changes. |
-| Config | `/config/discard/` | POST | Discard pending changes. |
-| Config | `/config/compare/` | GET | Compare pending against committed. |
-| Config | `/config/diff` | GET | Diff modal with content. |
-| Config | `/config/diff-close` | GET | Closed diff modal (empty state). |
-| Fragment | `/fragment/detail` | GET | Detail panel fragment. |
-| SSE | `/events` | GET | SSE stream for real-time config change notifications. |
-| Admin | `/admin/<yang-path>` | GET/POST | GET returns command tree (JSON), POST executes command. |
+On startup, Ze prints the active auth mode:
 
-The verb is in the URL. The HTTP method is the verb on that URL. POST bodies carry the value, the entry to add, or the parameters of an admin command.
-
-## A few useful one-liners
-
-```bash
-# All peers, JSON
-curl -ks -u admin:pw https://localhost:8443/show/bgp/peer/?format=json
-
-# Detail for one peer
-curl -ks -u admin:pw https://localhost:8443/show/bgp/peer/upstream/?format=json
-
-# Set a leaf value
-curl -ks -u admin:pw -X POST \
-     -d 'value=180' \
-     'https://localhost:8443/config/set/bgp/peer/upstream/timer/hold-time'
-
-# Commit
-curl -ks -u admin:pw -X POST 'https://localhost:8443/config/commit/'
+```text
+API auth mode: per-user (1 users from zefs)
 ```
 
-The diff before commit is `GET /config/compare/`. The current draft state is `GET /config/changes`.
+If neither per-user nor token is configured, Ze warns loudly:
 
-## Admin command tree
+```text
+warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or initialize zefs
+```
 
-The `/admin/` tree is available via REST with JSON content negotiation. GET with `?format=json` returns the command tree structure; POST executes a command and returns the result as JSON with `command`, `output`, and `error` fields.
+Do not run with no auth on anything reachable from the network.
 
-| Group | Subcommands |
+## Command execution
+
+The core endpoints are uniform — any command exposed by the dispatcher (BGP, RIB, config, plugins, ops) is reachable through them.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/commands` | List all commands with metadata. |
+| `GET` | `/api/v1/commands/{path}` | Describe one command, e.g. `/bgp/summary`. |
+| `POST` | `/api/v1/execute` | Execute any command. |
+| `GET` | `/api/v1/execute/stream?command=...` | Stream command output via Server-Sent Events. |
+| `GET` | `/api/v1/complete?partial=...` | Tab completion (future). |
+
+`POST /api/v1/execute` body:
+
+```json
+{
+  "command": "bgp rib routes",
+  "params": {"family": "ipv4/unicast"}
+}
+```
+
+Response:
+
+```json
+{
+  "status": "done",
+  "data": { ... }
+}
+```
+
+### Convenience routes
+
+These map to the generic `execute` endpoint internally. The data they return is identical to the equivalent `execute` call.
+
+| Method | Path | Maps to |
+|---|---|---|
+| `GET` | `/api/v1/peers` | `bgp summary` |
+| `GET` | `/api/v1/peers/{name}` | `peer {name} detail` |
+| `DELETE` | `/api/v1/peers/{name}` | `peer {name} teardown` |
+| `POST` | `/api/v1/peers/{name}/refresh` | `peer {name} refresh` |
+| `GET` | `/api/v1/rib/{family}` | `rib routes {family}` |
+| `GET` | `/api/v1/rib/{family}/best` | `rib best {family}` |
+| `GET` | `/api/v1/system/version` | `show version` |
+| `GET` | `/api/v1/system/status` | `daemon status` |
+| `POST` | `/api/v1/system/reload` | `daemon reload` |
+
+### Streaming
+
+`/api/v1/execute/stream?command=...` opens a Server-Sent Events stream for commands that keep producing output (for example, `peer monitor` or `subscribe`). Each chunk is one SSE event with a JSON payload. Close the connection to stop the stream.
+
+## Config editing
+
+Config changes go through explicit sessions, same model as the CLI editor: enter a session, modify the candidate, diff, commit.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/config/running` | Current running config. |
+| `POST` | `/api/v1/config/sessions` | Start a candidate session. Returns `{"session-id": "..."}`. |
+| `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":"bgp.router-id","value":"10.0.0.1"}`. |
+| `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path. |
+| `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes. |
+| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes. |
+| `DELETE` | `/api/v1/config/sessions/{id}` | Discard the session. |
+
+Sessions are owned by the authenticated user. A different user cannot touch a session they did not create (the server returns 403). Idle sessions expire after 30 minutes.
+
+## OpenAPI and Swagger UI
+
+| Path | Purpose |
 |---|---|
-| `peer` | `list`, `show`, `summary`, `capabilities`, `statistics`, `add`, `remove`, `teardown`, `clear-soft`, `flush` |
-| `route` | `update`, `borr`, `eorr`, `raw` |
-| `cache` | `list`, `retain`, `release`, `expire`, `forward` |
-| `system` | `commit`, `subscribe`, `unsubscribe`, `events` |
+| `/api/v1/openapi.json` | OpenAPI 3.1 specification, generated from YANG on first request. |
+| `/api/v1/docs` | Interactive Swagger UI. Assets are vendored (Swagger UI 5.32.2), so the page works offline. |
 
-```bash
-# List admin command groups
-curl -ks -u admin:pw 'https://localhost:8443/admin/?format=json'
+The OpenAPI spec is generated lazily on the first request so it captures every plugin command registered during startup, including external plugins that register late.
 
-# Execute a peer teardown
-curl -ks -u admin:pw -X POST 'https://localhost:8443/admin/peer/192.168.1.1/teardown?format=json'
+## TLS
+
+TLS is configured via YANG. Both cert and key must be set:
+
+```text
+environment {
+    api-server {
+        rest {
+            enabled true;
+            tls-cert "/etc/ze/server.pem";
+            tls-key  "/etc/ze/server.key";
+        }
+    }
+}
 ```
 
-## Looking Glass API
+Minimum TLS version is 1.2. When TLS is configured, the server listens HTTPS on the configured port.
 
-The Looking Glass exposes a separate, read-only Birdwatcher-compatible API at `/api/looking-glass/`. That is a different surface (different port, no auth, designed for public exposure) and it is documented on the [Looking Glass](looking-glass) page. Use the looking glass API for public route lookup and Alice-LG integration; use the web URLs above for everything authenticated.
+## CORS
+
+For browser clients on a different origin, allow the origin explicitly:
+
+```text
+environment {
+    api-server {
+        rest {
+            enabled true;
+            cors-origin "https://dashboard.example.com";
+        }
+    }
+}
+```
+
+Preflight `OPTIONS` requests are handled automatically.
+
+## Input validation
+
+Both REST and gRPC validate command input against shell-injection style confusion before it reaches the dispatcher:
+
+- URL path segments (peer name, RIB family) reject whitespace and control characters.
+- `execute` `params` map keys and values reject whitespace.
+- Config session IDs must match the hex format returned by the `sessions` endpoint.
+
+These checks prevent tokenizer confusion when user-supplied strings flow into dispatcher command strings.
+
+## Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `ze.api-server.rest.enabled` | `false` | Enable the REST API server. |
+| `ze.api-server.rest.listen` | `0.0.0.0:8081` | REST listen address. |
+| `ze.api-server.grpc.enabled` | `false` | Enable the [gRPC](grpc-api) API server. |
+| `ze.api-server.grpc.listen` | `0.0.0.0:50051` | gRPC listen address. |
+| `ze.api-server.token` | (empty) | Single bearer token (if per-user auth is not wanted). |
+
+Env vars override YANG. This makes it easy to start the API server for test setups without editing config.
+
+## REST or gRPC?
+
+The transports are functionally equivalent. Pick based on the client:
+
+| Feature | REST | [gRPC](grpc-api) |
+|---|---|---|
+| Discovery | OpenAPI 3.1 + Swagger UI | gRPC reflection + grpcurl |
+| Streaming | Server-Sent Events | server-stream RPC |
+| Browser support | Yes (with CORS) | Needs grpc-web proxy |
+| Tooling | `curl`, any HTTP client | `grpcurl`, any gRPC client |
+| Wire format | JSON | Protobuf (smaller) |
+| Transport security | TLS 1.2+ | TLS 1.2+ (built-in) |
+
+Use REST when the client is a browser, a shell script, or anything that already speaks HTTP. Use gRPC when you want typed clients (Python, Go, Rust) against a proto schema, or when streaming efficiency matters.
 
 ## See also
 
-- [Web UI](web-ui) for the same URLs in a browser.
+- [gRPC API](grpc-api) for the typed-RPC version of everything on this page.
+- [Web UI](web-ui) for the interactive browser surface (separate server, cookie sessions).
+- [CLI](cli) for the SSH command shell.
 - [MCP](mcp) if you want a typed-tool surface for an AI assistant rather than raw HTTP.
-- [CLI](cli) for the SSH-based equivalent.
 
-> Adapted from [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md), and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).
+> Adapted from [main/docs/guide/api.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/api.md).
