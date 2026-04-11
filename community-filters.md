@@ -143,13 +143,13 @@ bgp {
         }
 
         peer customer-a {
-            remote { ip 10.0.0.1; as 65001; }
-            local  { as 65000; ip 10.0.0.2; }
+            connection { remote { ip 10.0.0.1; } local { ip 10.0.0.2; } }
+            session    { asn { local 65000; remote 65001; } }
         }
 
         peer customer-b {
-            remote { ip 10.0.0.3; as 65002; }
-            local  { as 65000; ip 10.0.0.4; }
+            connection { remote { ip 10.0.0.3; } local { ip 10.0.0.4; } }
+            session    { asn { local 65000; remote 65002; } }
         }
     }
 
@@ -164,8 +164,8 @@ bgp {
         }
 
         peer rs1 {
-            remote { ip 10.100.0.1; as 65500; }
-            local  { as 65000; ip 10.100.0.2; }
+            connection { remote { ip 10.100.0.1; } local { ip 10.100.0.2; } }
+            session    { asn { local 65000; remote 65500; } }
         }
     }
 }

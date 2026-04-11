@@ -29,8 +29,8 @@ neighbor 192.0.2.1 {
 
 ```text
 peer upstream1 {
-    remote { ip 192.0.2.1; as 65001; }
-    local  { as 65000; }
+    connection { remote { ip 192.0.2.1; } }
+    session    { asn { local 65000; remote 65001; } }
 }
 ```
 
@@ -111,7 +111,8 @@ capability {
 }
 
 peer upstream1 {
-    remote { ip 192.0.2.1; as 65001; }
+    connection { remote { ip 192.0.2.1; } }
+    session    { asn { remote 65001; } }
     operational {     # parsed, ignored
         # ...
     }

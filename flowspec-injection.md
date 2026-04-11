@@ -20,23 +20,25 @@ plugin {
 
 bgp {
     router-id 10.0.0.100;
-    local { as 65000; }
+    session { asn { local 65000; } }
 
     peer upstream-flowspec {
-        remote { ip 10.0.0.1; as 65001; }
-        local  { ip 10.0.0.100; }
-
-        capability {
-            asn4;
-            route-refresh;
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.100; }
         }
-
-        family {
-            ipv4/unicast { prefix { maximum 1000; } }
-            ipv4/flow    { prefix { maximum 1000; } }
+        session {
+            asn { remote 65001; }
+            capability {
+                asn4;
+                route-refresh;
+            }
+            family {
+                ipv4/unicast { prefix { maximum 1000; } }
+                ipv4/flow    { prefix { maximum 1000; } }
+            }
         }
-
-        process rib { receive [ update state ]; send [ update ] }
+        process rib { receive [ update state ]; send [ update ]; }
     }
 }
 ```

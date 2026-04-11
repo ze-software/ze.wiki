@@ -7,15 +7,18 @@ BGP Role (RFC 9234) prevents route leaks by declaring the business relationship 
 ```text
 bgp {
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        local  { ip 10.0.0.2; as 65000; }
-
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.2; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000000; } } }
+        }
         role {
             import customer;
             strict true;
         }
-
-        family { ipv4/unicast { prefix { maximum 1000000; } } }
     }
 }
 ```

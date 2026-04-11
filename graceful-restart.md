@@ -11,14 +11,17 @@ The operator story is on the [upgrade and restart](upgrade-and-restart) page. Th
 
 bgp {
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        capability {
-            graceful-restart {
-                restart-time 120;
+        connection { remote { ip 10.0.0.1; } }
+        session {
+            asn { remote 65001; }
+            capability {
+                graceful-restart {
+                    restart-time 120;
+                }
             }
         }
-        process bgp-gr  { receive [ state eor ] }
-        process bgp-rib { receive [ state ]; send [ update ] }
+        process bgp-gr  { receive [ state eor ]; }
+        process bgp-rib { receive [ state ]; send [ update ]; }
     }
 }
 ```

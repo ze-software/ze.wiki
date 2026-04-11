@@ -24,14 +24,17 @@ GR is configured under each peer's `capability` block.
 
 ```text
 peer upstream {
-    remote { ip 10.0.0.1; as 65001; }
-    capability {
-        graceful-restart {
-            restart-time 120;            # seconds, 0 to 4095
+    connection { remote { ip 10.0.0.1; } }
+    session {
+        asn { remote 65001; }
+        capability {
+            graceful-restart {
+                restart-time 120;        # seconds, 0 to 4095
+            }
         }
     }
-    process gr  { receive [ state eor ] }
-    process rib { receive [ state ]; send [ update ] }
+    process gr  { receive [ state eor ]; }
+    process rib { receive [ state ]; send [ update ]; }
 }
 ```
 

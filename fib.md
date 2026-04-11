@@ -17,9 +17,12 @@ This page covers the operational and configuration side. The deep architecture l
 ```text
 bgp {
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        family { ipv4/unicast { prefix { maximum 1000000; } } }
-        process rib { receive [ update state ]; send [ update ] }
+        connection { remote { ip 10.0.0.1; } }
+        session {
+            asn { remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000000; } } }
+        }
+        process rib { receive [ update state ]; send [ update ]; }
     }
 }
 ```

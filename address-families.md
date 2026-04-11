@@ -17,10 +17,13 @@ Enable them under `peer { family { } }`:
 
 ```text
 peer upstream {
-    remote { ip 10.0.0.1; as 65001; }
-    family {
-        ipv4/unicast { prefix { maximum 1000000; } }
-        ipv6/unicast { prefix { maximum 200000; } }
+    connection { remote { ip 10.0.0.1; } }
+    session {
+        asn { remote 65001; }
+        family {
+            ipv4/unicast { prefix { maximum 1000000; } }
+            ipv6/unicast { prefix { maximum 200000; } }
+        }
     }
 }
 ```
@@ -60,10 +63,13 @@ All NLRI plugins are internal and loaded automatically. List the family under `p
 ```text
 bgp {
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        family {
-            ipv4/unicast { prefix { maximum 1000000; } }
-            l2vpn/evpn   { prefix { maximum 10000;   } }
+        connection { remote { ip 10.0.0.1; } }
+        session {
+            asn { remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                l2vpn/evpn   { prefix { maximum 10000;   } }
+            }
         }
     }
 }

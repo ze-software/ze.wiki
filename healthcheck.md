@@ -15,7 +15,8 @@ bgp {
         }
     }
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
+        connection { remote { ip 10.0.0.1; } }
+        session    { asn { remote 65001; } }
         update {
             attribute { origin igp; next-hop self; }
             nlri      { ipv4/unicast add 10.0.0.1/32; }

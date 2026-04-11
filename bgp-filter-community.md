@@ -10,25 +10,26 @@ Policy.
 
 ```text
 plugin {
-    external filter-community { use bgp-filter-community; encoder json; }
+    external community { use bgp-filter-community; encoder json; }
 }
 
 bgp {
     peer customer {
-        remote { ip 10.0.0.1; as 65001; }
-        redistribution {
-            import [ community:scrub ]
-            export [ community:mark-customer ]
+        connection { remote { ip 10.0.0.1; } }
+        session    { asn { remote 65001; } }
+        filter {
+            import [ community:scrub ];
+            export [ community:mark-customer ];
         }
     }
 }
 ```
 
-The specific filter names (`community:scrub`, `community:mark-customer`, and so on) come from the plugin's own configuration. Each named filter is a rule the plugin registers at stage 1 of startup.
+The `external community` block is the operator-chosen alias for the `bgp-filter-community` plugin, and the alias is what appears in filter references as `community:<filter-name>`. The specific filter names (`community:scrub`, `community:mark-customer`, and so on) come from the plugin's own configuration: each named filter is a rule the plugin registers at stage 1 of startup.
 
 ## Behaviour
 
-The plugin runs as a filter in the `redistribution { import | export }` chain. On every UPDATE, it inspects the configured community types and either accepts, rejects, or modifies the route based on the rule.
+The plugin runs as a filter in the peer's `filter { import | export }` chain. On every UPDATE, it inspects the configured community types and either accepts, rejects, or modifies the route based on the rule.
 
 Three common patterns the plugin supports out of the box:
 
@@ -40,7 +41,7 @@ The plugin writes modifications into the egress `ModAccumulator`, which is lazy:
 
 ## Interactions
 
-- Filters are declared under `redistribution { import | export }` using the `<plugin>:<filter>` syntax.
+- Filters are referenced under `filter { import | export }` using the `<plugin>:<filter>` syntax. See [Route filters](redistribution).
 - The plugin runs alongside any other filter plugins in the chain.
 
 ## Source

@@ -80,16 +80,18 @@ After running the migrate command without `--dry-run`, the output in `ze.conf` l
 ```text
 bgp {
     router-id 10.0.0.100;
-    local { as 65000; }
+    session { asn { local 65000; } }
 
     peer upstream1 {
-        remote { ip 10.0.0.1; as 65001; }
-        local  { ip 10.0.0.100; }
-        timer  { hold-time 90; }
-
-        family {
-            ipv4/unicast { prefix { maximum 10000; } }
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.100; }
         }
+        session {
+            asn { remote 65001; }
+            family { ipv4/unicast { prefix { maximum 10000; } } }
+        }
+        timer { hold-time 90; }
 
         process inject-routes {
             receive [ parsed update ]
@@ -102,13 +104,15 @@ bgp {
     }
 
     peer upstream2 {
-        remote { ip 10.0.0.2; as 65002; }
-        local  { ip 10.0.0.100; }
-        timer  { hold-time 90; }
-
-        family {
-            ipv4/unicast { prefix { maximum 10000; } }
+        connection {
+            remote { ip 10.0.0.2; }
+            local  { ip 10.0.0.100; }
         }
+        session {
+            asn { remote 65002; }
+            family { ipv4/unicast { prefix { maximum 10000; } } }
+        }
+        timer { hold-time 90; }
 
         process inject-routes {
             receive [ parsed update ]

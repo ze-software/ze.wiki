@@ -34,19 +34,24 @@ Per-family settings override the global `capability { add-path }`. Use this when
 ```text
 bgp {
     peer client-a {
-        remote { ip 10.0.0.1; as 65001; }
-        local  { ip 10.0.0.254; as 65000; }
-
-        capability {
-            add-path {
-                send true;
-                receive true;
-            }
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.254; }
         }
+        session {
+            asn { local 65000; remote 65001; }
 
-        family {
-            ipv4/unicast { prefix { maximum 1000000; } }
-            ipv6/unicast { prefix { maximum 200000; } }
+            capability {
+                add-path {
+                    send true;
+                    receive true;
+                }
+            }
+
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv6/unicast { prefix { maximum 200000; } }
+            }
         }
     }
 }

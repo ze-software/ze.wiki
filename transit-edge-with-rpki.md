@@ -49,7 +49,7 @@ system {
 
 bgp {
     router-id 10.0.0.100;
-    local { as 65000; }
+    session { asn { local 65000; } }
 
     rpki {
         cache-server 10.0.0.50 { port 323; }
@@ -57,61 +57,65 @@ bgp {
     }
 
     group transit {
-        capability {
-            asn4;
-            route-refresh;
-            graceful-restart { restart-time 120; }
+        session {
+            capability {
+                asn4;
+                route-refresh;
+                graceful-restart { restart-time 120; }
+            }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv6/unicast { prefix { maximum 200000;  } }
+            }
         }
         role {
             import customer;
             strict true;
         }
-        family {
-            ipv4/unicast { prefix { maximum 1000000; } }
-            ipv6/unicast { prefix { maximum 200000;  } }
-        }
-        process rib         { receive [ update state ]; send [ update ] }
-        process adj-rib-in  { receive [ update state ] }
-        process rpki        { receive [ update ] }
-        process gr          { receive [ state eor ] }
+        process rib         { receive [ update state ]; send [ update ]; }
+        process adj-rib-in  { receive [ update state ]; }
+        process rpki        { receive [ update ]; }
+        process gr          { receive [ state eor ]; }
     }
 
     group customers {
-        capability {
-            asn4;
-            route-refresh;
-            graceful-restart { restart-time 120; }
+        session {
+            capability {
+                asn4;
+                route-refresh;
+                graceful-restart { restart-time 120; }
+            }
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+                ipv6/unicast { prefix { maximum 10000; } }
+            }
         }
         role {
             import provider;
             strict false;
         }
-        family {
-            ipv4/unicast { prefix { maximum 10000; } }
-            ipv6/unicast { prefix { maximum 10000; } }
-        }
-        process rib         { receive [ update state ]; send [ update ] }
-        process adj-rib-in  { receive [ update state ] }
-        process rpki        { receive [ update ] }
-        process gr          { receive [ state eor ] }
+        process rib         { receive [ update state ]; send [ update ]; }
+        process adj-rib-in  { receive [ update state ]; }
+        process rpki        { receive [ update ]; }
+        process gr          { receive [ state eor ]; }
     }
 
     peer transit-a {
         inherit transit;
-        remote { ip 10.0.0.1; as 64501; }
-        local  { ip 10.0.0.100; }
+        connection { remote { ip 10.0.0.1; } local { ip 10.0.0.100; } }
+        session    { asn { remote 64501; } }
     }
 
     peer transit-b {
         inherit transit;
-        remote { ip 10.0.0.2; as 64502; }
-        local  { ip 10.0.0.100; }
+        connection { remote { ip 10.0.0.2; } local { ip 10.0.0.100; } }
+        session    { asn { remote 64502; } }
     }
 
     peer customer-x {
         inherit customers;
-        remote { ip 10.0.1.1; as 65100; }
-        local  { ip 10.0.1.100; }
+        connection { remote { ip 10.0.1.1; } local { ip 10.0.1.100; } }
+        session    { asn { remote 65100; } }
     }
 }
 ```

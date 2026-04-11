@@ -38,7 +38,7 @@ system {
 
 bgp {
     router-id 192.0.2.254;
-    local { as 65000; }
+    session { asn { local 65000; } }
 
     rpki {
         cache-server 192.0.2.100 { port 323; }
@@ -46,41 +46,43 @@ bgp {
     }
 
     group members {
-        capability {
-            asn4;
-            route-refresh;
-            add-path send/receive;
-            graceful-restart { restart-time 120; }
+        session {
+            capability {
+                asn4;
+                route-refresh;
+                add-path send/receive;
+                graceful-restart { restart-time 120; }
+            }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv6/unicast { prefix { maximum 200000;  } }
+            }
         }
         role {
             import rs;
             strict false;
         }
-        family {
-            ipv4/unicast { prefix { maximum 1000000; } }
-            ipv6/unicast { prefix { maximum 200000;  } }
-        }
-        process rs          { receive [ update ]; send [ update ] }
-        process adj-rib-in  { receive [ update state ] }
-        process rpki        { receive [ update ] }
+        process rs          { receive [ update ]; send [ update ]; }
+        process adj-rib-in  { receive [ update state ]; }
+        process rpki        { receive [ update ]; }
     }
 
     peer member-a {
         inherit members;
-        remote { ip 192.0.2.1; as 65001; }
-        local  { ip 192.0.2.254; }
+        connection { remote { ip 192.0.2.1; } local { ip 192.0.2.254; } }
+        session    { asn { remote 65001; } }
     }
 
     peer member-b {
         inherit members;
-        remote { ip 192.0.2.2; as 65002; }
-        local  { ip 192.0.2.254; }
+        connection { remote { ip 192.0.2.2; } local { ip 192.0.2.254; } }
+        session    { asn { remote 65002; } }
     }
 
     peer member-c {
         inherit members;
-        remote { ip 192.0.2.3; as 65003; }
-        local  { ip 192.0.2.254; }
+        connection { remote { ip 192.0.2.3; } local { ip 192.0.2.254; } }
+        session    { asn { remote 65003; } }
     }
 }
 ```

@@ -18,9 +18,10 @@ plugin {
 
 bgp {
     peer client-a {
-        remote { ip 10.0.0.1; as 65001; }
-        process rs         { receive [ update ]; send [ update ] }
-        process adj-rib-in { receive [ update state ] }
+        connection { remote { ip 10.0.0.1; } }
+        session    { asn { remote 65001; } }
+        process rs         { receive [ update ]; send [ update ]; }
+        process adj-rib-in { receive [ update state ]; }
     }
 }
 ```
