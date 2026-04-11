@@ -29,6 +29,20 @@ make test      # bin/ze-test only
 make analyse   # bin/ze-analyse only
 ```
 
+## Protocol buffer toolchain
+
+Regenerating the gRPC API stubs requires `protoc`, `protoc-gen-go`, and `protoc-gen-go-grpc` on the PATH. These are only needed if you edit `api/proto/*.proto`; the committed generated Go files are enough for a normal build.
+
+```bash
+make ze-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
+```
+
+`protoc` itself is not a Go tool, so install it from your system package manager (`brew install protobuf`, `apt install protobuf-compiler`, etc.) or from the [protocol buffers release page](https://github.com/protocolbuffers/protobuf/releases). After `ze-setup` finishes, `make generate` regenerates the proto stubs. See [gRPC API](grpc-api) for the resulting service surface.
+
+## Gokrazy VM appliance
+
+`make ze-gokrazy-deps` and `make ze-gokrazy` build a bootable x86_64 VM image with Ze as its only application. The first target fetches the Linux kernel, gokrazy init, and serial-busybox packages into the Go module cache (one-time, ~42 MB). The second target cross-compiles Ze and assembles the image. `make ze-gokrazy-run` boots the result in QEMU for testing. The full appliance build walkthrough is on the [appliance](appliance) page.
+
 ## Build tags
 
 Compile-time features live in `ZE_TAGS`. The `maprib` tag swaps the default BART trie RIB for a Go map implementation, useful for benchmarking.
