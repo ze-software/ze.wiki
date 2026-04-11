@@ -37,7 +37,7 @@ A short list, all from the in-tree comparison.
 - **Plugin SDK.** No other open-source BGP daemon in the table has one.
 - **YANG-modeled config end to end.** Plugins extend the YANG tree with their own schemas. FRR has partial YANG. The rest have none.
 - **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
-- **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, REST API.
+- **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, and REST + gRPC (both share one API engine).
 - **Schema discovery from the CLI.** `ze help --ai` — all features of the CLI available via command line for AI.
 - **Built-in SSH server over TLS.** Only the configuration is stored on disk; credentials live in blob storage.
 - **Built-in PeeringDB integration** for prefix limits.
@@ -59,7 +59,7 @@ A short list, equally honest.
 - **No BFD integration.** Not implemented.
 - **No Docker image.** You build from source.
 - **No production deployments.** Pre-alpha, no releases.
-- **Best-path selection is missing AIGP and is partial on multipath.**
+- **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.
 - **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.
 
 ## Quick "if you want X, use Y"

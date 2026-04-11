@@ -49,7 +49,8 @@ Static addressing, DHCP client, interface monitoring, and make-before-break migr
 | Web UI | HTTPS, port 3443 by default. | Same user database. Session cookies for browsers, Basic Auth for API clients. |
 | Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). | None. Read-only by design. |
 | MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. |
-| REST API | Same HTTPS server as the web UI, content-negotiated by `Accept` header. | Same user database. |
+| REST API | Dedicated HTTP(S) server on port 8081 by default, `/api/v1/execute`, `/api/v1/commands`, typed config sessions, Swagger UI. | Bearer per-user or single token. |
+| gRPC API | Dedicated server on port 50051 by default, `ze.api.v1.ZeService` + `ze.api.v1.ZeConfigService`, server reflection, built-in TLS. | Bearer metadata (same tokens as REST). |
 
 ## Plugins
 
