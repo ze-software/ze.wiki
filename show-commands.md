@@ -9,10 +9,12 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 ```bash
 ze show peer list                 # Brief peer list with state
 ze show bgp summary               # The BGP summary table
+ze show uptime                    # Uptime for every peer at a glance
 ze show peer <name> detail        # Everything about one peer
 ze show peer <name> capabilities  # Negotiated capabilities for one peer
 ze show rib routes received <peer> [family]
 ze show rib routes sent <peer> [family]
+ze show interface brief           # Interface state one-liner (all interfaces)
 ze show rpki status               # RTR sessions and VRP counts
 ze show warnings                  # Active operational warnings
 ze show errors                    # Recent error events
@@ -43,6 +45,18 @@ NEIGHBOR        AS       UP        STATE          PFXRCVD
 10.0.0.2     65001    -         CONNECT               -
 ```
 
+## uptime
+
+`ze show uptime` reports session uptime for every peer in one shot. Useful when the question is "which sessions bounced overnight" and you do not want to read fifty peer-detail blocks.
+
+```text
+$ ze show uptime
+NAME       STATE          UPTIME
+upstream   ESTABLISHED    2h13m
+ixp        ESTABLISHED    18d4h
+backup     CONNECT        -
+```
+
 ## peer <name> detail
 
 Everything Ze knows about one session, including capability negotiation, families, prefix counters, and timer state. Use it the moment a peer behaves oddly.
@@ -55,6 +69,43 @@ The Adj-RIB-In and Adj-RIB-Out, filterable by peer and family. Pipe through `| m
 ze show rib routes received upstream ipv4/unicast | count
 ze show rib routes received upstream | match 192.0.2 | no-more
 ```
+
+## interface brief
+
+`ze show interface brief` is the one-liner view of every interface and its state. Drop the `brief` to get the long form. Add a name to focus on one interface; add `counters` to include the RX/TX counter block.
+
+```text
+$ ze show interface brief
+NAME     STATE    MTU    IPv4              IPv6
+lo       up       65536  127.0.0.1/8       ::1/128
+eth0     up       1500   10.0.0.254/24     fe80::...
+eth1     down     1500   -                 -
+
+$ ze show interface eth0 counters
+eth0 counters {
+    rx { bytes 9 183 742 packets 18 914 }
+    tx { bytes 4 318 005 packets  9 321 }
+}
+```
+
+## Connectivity tests: resolve ping, resolve traceroute
+
+`ze resolve ping` and `ze resolve traceroute` wrap the host's `ping` / `traceroute` and make them available inside the shell (and over the API) without needing a separate shell account on the router.
+
+```bash
+ze resolve ping 10.0.0.1
+ze resolve ping --source 192.0.2.1 --count 5 --size 1500 10.0.0.1
+ze resolve traceroute 10.0.0.1
+ze resolve traceroute --source 192.0.2.1 10.0.0.1
+```
+
+| Flag | Subcommand | Purpose |
+|---|---|---|
+| `--source <addr>` | both | Bind to a specific local address. |
+| `--count <N>` | `ping` | Number of probes. |
+| `--size <bytes>` | `ping` | Payload size. |
+
+`ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use context-based cancellation under the hood so they cannot stall the dispatcher indefinitely. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
 ## rpki status, warnings, errors
 

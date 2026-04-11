@@ -78,6 +78,44 @@ Rolled back to revision N-1.
 
 `rollback <N>` restores the tree to N commits ago. `rollback 1` is "undo the last commit". `rollback 5` jumps back five commits. The archive keeps every committed version and `show archive` lists what is available. See [Archive and rollback](archive-and-rollback) for the archive model.
 
+## Editing list entries
+
+Beyond `set` and `delete`, the editor has three verbs for manipulating list entries and ordered leaf-lists: `insert`, `rename`, and the pair `deactivate` / `activate`.
+
+### `insert` for ordered leaf-lists
+
+```text
+ze# insert bgp peer upstream filter import rpki:validate first
+ze# insert bgp peer upstream filter import reject-bogons before rpki:validate
+ze# insert bgp peer upstream filter import aspath:prepend last
+ze# insert bgp peer upstream filter import community:scrub after rpki:validate
+```
+
+`insert` places a value into an ordered leaf-list at a specific position. The four position tokens are `first`, `last`, `before <value>`, and `after <value>`. Duplicate values are rejected. Positions that reference a value not in the list are rejected.
+
+The canonical use case is the filter chain on a peer (see [route filters](redistribution)), but the verb works on any YANG leaf-list marked as ordered.
+
+### `rename` for list entries
+
+```text
+ze# rename bgp peer old-name new-name
+```
+
+`rename` changes the key of an existing list entry in place, keeping every leaf and every child container attached. This is the right verb for re-labelling a peer, a group, or any other named list entry without recreating it from scratch. A `rename` of a peer preserves the session state and the statistics that hang off the old key.
+
+`rename` rejects attempts to overwrite an existing entry: if `new-name` already exists, the command fails and the draft is unchanged.
+
+### `deactivate` and `activate`
+
+```text
+ze# deactivate bgp peer special filter import no-self-as
+ze# activate   bgp peer special filter import no-self-as
+```
+
+`deactivate` marks a specific value in a leaf-list as inactive, without removing it. The result in the committed config is the value with an `inactive:` prefix. `activate` clears the prefix. Neither verb reorders the list.
+
+The main use is suppressing a default filter on one peer without disturbing its order in the chain — see [route filters — deactivating a default filter](redistribution#deactivating-a-default-filter).
+
 ## Commit confirmed
 
 ```text
@@ -102,6 +140,10 @@ Full list of editor commands:
 |---|---|
 | `set <path> <value>` | Set a configuration value. |
 | `delete <path>` | Delete a value or a subtree. |
+| `insert <path> <value> <position>` | Insert into an ordered leaf-list at `first`, `last`, `before <v>`, or `after <v>`. |
+| `rename <path> <new-key>` | Rename a list entry in place, preserving all children. |
+| `deactivate <path> <value>` | Mark a leaf-list value as inactive (adds `inactive:` prefix). |
+| `activate <path> <value>` | Re-activate a deactivated leaf-list value. |
 | `show` | Display the current configuration. |
 | `show <path>` | Display a specific subtree. |
 | `diff` | Show uncommitted changes. |
