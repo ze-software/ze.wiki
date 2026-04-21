@@ -39,7 +39,16 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
 
-Static addressing, DHCP client, interface monitoring, and make-before-break migration with `ze interface migrate`.
+Static addressing, DHCP client (with route/DNS/NTP discovery), interface monitoring, make-before-break migration with `ze interface migrate`, route-priority for configurable DHCP route metric, and IPv6 default route management from Router Advertisements.
+
+Additional interface types added since the initial release:
+
+| Interface type | Notes |
+|---|---|
+| `tunnel` (gre, gretap, ipip, sit, ip6gre, ip6gretap, ip6tnl) | Full tunnel family support via netlink. |
+| `wireguard` | WireGuard encrypted tunnels with peer reconciliation on reload. |
+
+VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
 
 ## Operator surfaces
 
@@ -58,13 +67,92 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 
 | Category | Plugins |
 |---|---|
-| Storage | `bgp-rib`, `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs`, `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `loop`, `bgp-role`. |
+| Storage | `bgp-rib` (N-way multipath best-path), `bgp-adj-rib-in`, `bgp-persist`. |
+| Policy | `bgp-rs`, `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-route-modify`, `bgp-redistribute`, `loop`, `bgp-role`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
 | Validation | `bgp-rpki`, `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp`, `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
+| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Infrastructure | `iface`, `fib-kernel`, `fib-p4`, `iface-dhcp`, `sysrib`. |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG), `firewall` (nftables), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907). |
+| Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host`, `vpp`. |
+
+## BFD
+
+Bidirectional Forwarding Detection (RFC 5880/5881/5882/5883). Sub-second failure detection.
+
+| Feature | Detail |
+|---|---|
+| Single-hop (RFC 5881) | GTSM TTL=255, SO_BINDTODEVICE, per-session timers. |
+| Multi-hop (RFC 5883) | UDP 4784, min-TTL gate, loopback peering. |
+| Authentication (RFC 5880 S6.7) | Keyed MD5, meticulous keyed MD5, keyed SHA1, meticulous keyed SHA1. |
+| Echo mode (RFC 5880 S6.4) | Single-hop only, async slow-down. |
+| BGP peer opt-in | `bfd { }` inside `bgp peer connection`. RFC 9384 Cease subcode 10 on BFD Down. |
+| Named profiles | Bundles of timer and feature parameters, shared across sessions. |
+| Standalone sessions | Pinned sessions for gateway or tunnel monitoring. |
+| Prometheus metrics | `ze_bfd_sessions`, `ze_bfd_transitions_total`, `ze_bfd_detection_expired_total`, `ze_bfd_tx_packets_total`, `ze_bfd_rx_packets_total`. |
+
+## BMP
+
+BGP Monitoring Protocol (RFC 7854) in both directions.
+
+| Feature | Detail |
+|---|---|
+| Receiver | Accepts BMP feeds from routers. Parses all 7 message types. Configurable listener endpoints. |
+| Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
+| Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
+| CLI | `ze bmp sessions`, `ze bmp peers`, `ze bmp collectors`. |
+
+## L2TP/PPP
+
+Native L2TPv2 (RFC 2661) BNG subsystem.
+
+| Feature | Detail |
+|---|---|
+| Tunnel FSM | SCCRQ/SCCRP/SCCCN handshake, CHAP-MD5 tunnel auth, tie-breaker resolution. |
+| Session FSM | ICRQ/ICRP/ICCN, OCRQ/OCRP, CDN/WEN/SLI. |
+| PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
+| Kernel data plane | `l2tp_ppp` via netlink. |
+| Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
+| CLI | `show l2tp tunnels/sessions/statistics`, `l2tp tunnel/session teardown`. |
+
+## Firewall and traffic control
+
+| Feature | Detail |
+|---|---|
+| Firewall | Stateful packet filtering with nftables backend. Expression lowering, conntrack. |
+| Traffic control | Per-interface queueing disciplines. HTB, TBF, FQ, netem (tc backend). Policers (VPP backend). |
+| Backend gate | Commit-time rejection of unsupported features via `ze:backend` YANG extension. |
+| CLI | `show firewall`, `show traffic-control`, `clear` verb. |
+
+## VPP data plane
+
+| Feature | Detail |
+|---|---|
+| Process lifecycle | Startup, crash recovery (exponential backoff), DPDK NIC binding, GoVPP connection. |
+| FIB programming | `fib-vpp` installs best routes via GoVPP binary API. Replays RIB on reconnect. |
+| Interface backend | GoVPP-backed lifecycle, addressing, bridge, monitor via `interface { backend vpp; }`. |
+| Telemetry | Per-interface rx/tx counters, per-node clocks, system vector rates via stats segment. |
+| External mode | `vpp.external true` for systemd-managed or container VPP. |
+
+## Authentication
+
+| Feature | Detail |
+|---|---|
+| Local users | Multi-user YANG login, bcrypt passwords, ED25519 host key. `ze passwd` command. |
+| TACACS+ (RFC 8907) | PAP authentication, priv-lvl mapping to local authz profiles, accounting. Local bcrypt fallback. |
+| AAA chain | Pluggable backend registry (VFS-shaped). TACACS+ priority 100, local bcrypt priority 200. |
+| Junos format | `$9$` encrypted passwords supported in config. |
+
+## System
+
+| Feature | Detail |
+|---|---|
+| NTP client | System clock synchronization with clock readiness gate for interfaces. |
+| Sysctl profiles | Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. Three-layer precedence. |
+| Host inventory | Hardware inventory library, `show host` CLI surface. |
+| System reboot | `system reboot` for gokrazy/Linux appliances. |
+| Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. |
 
 ## Observability
 

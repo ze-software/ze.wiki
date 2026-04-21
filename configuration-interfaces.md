@@ -33,6 +33,8 @@ interface {
 | `bridge` | Yes | Bridge interface. STP optional. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
+| `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
+| `wireguard` | No | WireGuard encrypted tunnel with peer reconciliation. |
 
 ## Name and MAC binding
 
@@ -164,14 +166,107 @@ Each phase has a rollback path, so a failure during migration does not leave the
 ze interface migrate --from uplink.0 --to new-uplink.0 --address 10.0.0.1/24 --timeout 30s
 ```
 
+## Tunnel interfaces
+
+Ze supports GRE, IPIP, SIT, and IP6TNL tunnel families via netlink.
+
+```text
+interface {
+    tunnel gre-to-dc2 {
+        type gretap;
+        mac-address 00:1a:2b:3c:4d:70;
+        local  192.0.2.1;
+        remote 198.51.100.1;
+        unit 0 {
+            address 10.255.0.1/30;
+        }
+    }
+    tunnel sit-v6over4 {
+        type sit;
+        local  192.0.2.1;
+        remote 198.51.100.2;
+        unit 0 {
+            address fd00::1/64;
+        }
+    }
+}
+```
+
+| Type | Description |
+|------|-------------|
+| `gre` | GRE point-to-point tunnel. |
+| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac-address`. |
+| `ipip` | IPv4-in-IPv4 tunnel. |
+| `sit` | IPv6-in-IPv4 tunnel. |
+| `ip6gre` | GRE over IPv6. |
+| `ip6gretap` | GRE L2 over IPv6. Requires `mac-address`. |
+| `ip6tnl` | IPv6-in-IPv6 tunnel. |
+
+## WireGuard interfaces
+
+WireGuard interfaces are configured under `interface { wireguard <name> { ... } }`. Ze manages the interface via `wgctrl` and reconciles peers on config reload.
+
+```text
+interface {
+    wireguard wg0 {
+        private-key "<base64 key>";
+        listen-port 51820;
+        peer remote-site {
+            public-key "<base64 key>";
+            endpoint 198.51.100.1:51820;
+            allowed-ips [ 10.0.0.0/24 fd00::/64 ];
+            persistent-keepalive 25;
+        }
+        unit 0 {
+            address 10.10.0.1/24;
+            address fd00::1/64;
+        }
+    }
+}
+```
+
+Peers are reconciled on `commit`: added peers are created, removed peers are deleted, changed peers are updated in place. Interface deletion during reconciliation is also handled.
+
+## Route priority
+
+The `route-priority` leaf on a unit controls the metric applied to routes learned from DHCP or other dynamic sources on that interface. Lower values mean higher priority.
+
+```text
+unit 0 {
+    dhcp { enabled true; }
+    route-priority 100;
+}
+```
+
+## VPP interface backend
+
+When VPP is configured, interfaces can use the VPP backend instead of netlink:
+
+```text
+interface {
+    backend vpp;
+}
+```
+
+The VPP backend manages interface lifecycle (create, delete, admin up/down, MTU), addressing, bridge port membership, and monitoring via GoVPP. See [VPP](vpp) for the full data plane story.
+
+## IPv6 Router Advertisements
+
+Ze manages IPv6 default routes from Router Advertisements. When an interface has `accept-ra` enabled, RA-derived default routes are installed and removed as advertisements arrive and expire.
+
+## Interface scanning
+
+The `ze interface scan` command discovers all OS interfaces via netlink and reports them, useful for initial setup and troubleshooting.
+
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, GRE and IPIP tunnels, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg, offloads), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg, offloads), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 
 - [In-tree interfaces feature page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) for the capability matrix.
 - [Operation: command reference](command-reference) for `ze interface` and `ze show interface`.
 - [FIB](fib) for how routes reach the kernel forwarding table after interfaces are configured.
+- [VPP](vpp) for the VPP data plane integration.
 
 > Adapted from [main/docs/features/interfaces.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

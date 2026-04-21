@@ -36,7 +36,7 @@ The `fib-kernel` plugin exists but the FIB story is not on par with FRR or BIRD.
 
 ### You need a full routing suite
 
-Ze does BGP. It does not do OSPF, IS-IS, LDP, PIM, BFD, or the MPLS control plane. If you need multi-protocol routing, FRR is the only open-source option with full coverage.
+Ze does BGP, BFD, and L2TP. It does not do OSPF, IS-IS, LDP, PIM, or the MPLS control plane. If you need multi-protocol routing, FRR is the only open-source option with full coverage.
 
 ### You need proven production stability
 
@@ -48,9 +48,7 @@ See the [comparison page](comparison) for the full matrix.
 
 | Missing feature | Impact | Alternative |
 |---|---|---|
-| BMP (RFC 7854) | No BMP collector export. | rustbgpd, BIRD 3, FRR, GoBGP. |
-| MRT dump (RFC 6396) | No route archival in the standard format. | rustbgpd, BIRD 3, FRR, GoBGP. |
-| BFD | No sub-second failure detection, only the hold timer. | BIRD 3, FRR. |
+| MRT dump writing (RFC 6396) | No route archival in the standard format. Reading works via `ze-analyse`. | rustbgpd, BIRD 3, FRR, GoBGP. |
 | Dynamic neighbors | Every peer must be explicitly configured. | BIRD 3, FRR, GoBGP. |
 | Confederation (RFC 5065) | No large-ISP confederation deployments. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
 | Private AS removal | Route servers cannot strip private ASNs. | rustbgpd, BIRD 3, FRR, GoBGP, OpenBGPd. |

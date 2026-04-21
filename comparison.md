@@ -46,17 +46,22 @@ A short list, all from the in-tree comparison.
 - **MCP server** for AI assistants. The structured-tools surface for `ze_announce`, `ze_withdraw`, `ze_peers`, and the auto-generated tools from the command registry.
 - **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
 - **Update groups, automatic.** Cross-peer UPDATE building and deduplication without explicit peer-group assignment.
+- **BFD with authentication and echo mode (RFC 5880/5881/5882/5883).** Sub-second failure detection with BGP peer opt-in, keyed SHA1/MD5 auth, Prometheus metrics.
+- **BMP receiver and sender (RFC 7854, RFC 8671).** Accepts feeds from routers and streams to collectors. Adj-RIB-Out support.
+- **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, subscriber route redistribution.
+- **VPP data plane integration.** Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, interface management, stats telemetry.
+- **Firewall and traffic control.** nftables and VPP backends with commit-time capability checks.
+- **TACACS+ AAA (RFC 8907).** SSH authentication with priv-lvl mapping, accounting, local bcrypt fallback.
+- **Built-in route filters.** AS-path regex, community match, prefix filter, route attribute modifier, all as plugins.
 
 ## What Ze does not have
 
 A short list, equally honest.
 
 - **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
-- **No BMP (RFC 7854) and no MRT dump (RFC 6396).** Most other daemons have them.
-- **No prefix `ge`/`le` matching, no AS-path regex.** The policy story is "external plugin filters" rather than a built-in policy language. If you want a custom filter language, BIRD's is best in class.
+- **No MRT dump for writing (RFC 6396).** Reading works via `ze-analyse`. Most other daemons can write MRT.
 - **No ASPA verification.** Not implemented.
 - **No confederation (RFC 5065).** Not implemented. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
-- **No BFD integration.** Not implemented.
 - **No Docker image.** You build from source.
 - **No production deployments.** Pre-alpha, no releases.
 - **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.

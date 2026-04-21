@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The FIB pipeline in Ze takes BGP best-path output and programs the Linux kernel forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` does cross-protocol admin-distance selection, and `fib-kernel` programs the kernel via netlink with the `RTPROT_ZE=250` protocol identifier.
+The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Two FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, and `fib-vpp` programs VPP's FIB via the GoVPP binary API. Both can run side by side.
 
 This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) in the main repo.
 

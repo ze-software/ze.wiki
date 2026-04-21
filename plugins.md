@@ -25,9 +25,14 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 
 | Plugin | Description |
 |---|---|
-| `bgp-rs` | Route server: client-to-client reflection per RFC 7947. |
+| `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. |
+| `bgp-rr` | Route reflector per RFC 4456, as an alternative to the route server forward-all model. |
 | `bgp-filter-community` | Community tag and strip filter (standard, large, extended). |
+| `bgp-filter-prefix` | Per-prefix modify path for multi-prefix updates. |
+| `bgp-filter-aspath` | AS-path regex filter. |
+| `bgp-route-modify` | Route attribute modifier on import/export. |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
+| `bgp-redistribute` | Cross-protocol route advertising (L2TP subscriber routes into BGP). |
 
 ## Resilience
 
@@ -71,16 +76,38 @@ The IPv4 and IPv6 unicast and multicast families are part of the engine. Everyth
 
 Run `ze --plugins` to list every plugin compiled into the binary you are running.
 
+## Protocol
+
+| Plugin | Description |
+|---|---|
+| `bfd` | Bidirectional Forwarding Detection (RFC 5880/5881/5882/5883). Echo mode, keyed SHA1/MD5 auth, BGP peer opt-in. See [BFD](bfd). |
+| `bgp-bmp` | BGP Monitoring Protocol (RFC 7854). Receiver and sender with Adj-RIB-Out (RFC 8671). See [BMP](bmp). |
+
+## Subsystems
+
+| Plugin | Description |
+|---|---|
+| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
+| `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
+| `traffic-control` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
+| `ntp` | NTP client for system clock synchronization with clock readiness gate. |
+| `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
+| `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
+
 ## Infrastructure
 
 | Plugin | Description |
 |---|---|
 | `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
 | `fib-kernel` | Programs the Linux FIB through netlink. |
+| `fib-vpp` | Programs the VPP FIB through GoVPP binary API. See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
-| `iface-dhcp` | DHCP client for managed interfaces. |
-| `iface-netlink` | Netlink-driven interface manager. |
-| `sysrib` | System RIB shared between protocols. |
+| `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
+| `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
+| `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
+| `sysrib` | System RIB shared between protocols, with unified Loc-RIB. |
+| `host` | Hardware inventory library and `show host` surface. |
+| `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
 
 ## Plugin health metrics
 

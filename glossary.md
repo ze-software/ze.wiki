@@ -16,7 +16,9 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **BGP-LS.** BGP Link State. RFC 7752. Carries IGP topology over BGP.
 
-**BMP.** BGP Monitoring Protocol. RFC 7854. Ze does not implement BMP.
+**BFD.** Bidirectional Forwarding Detection. RFC 5880/5881/5882/5883. Sub-second liveness detection. Ze implements BFD as a plugin with authentication, echo mode, and BGP peer opt-in. See [BFD](bfd).
+
+**BMP.** BGP Monitoring Protocol. RFC 7854. Ze implements BMP as both a receiver and sender, with Adj-RIB-Out support (RFC 8671). See [BMP](bmp).
 
 **Capability.** A feature advertised during OPEN that both peers must support for it to be used. ADD-PATH, 4-byte ASN, Graceful Restart, Route Refresh, and BGP Role are the common ones.
 

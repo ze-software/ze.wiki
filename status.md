@@ -39,12 +39,13 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-32 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
+Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
 
 | Plugin | Status |
 |--------|--------|
-| bgp-rib (route storage, best-path) | Working |
+| bgp-rib (route storage, best-path, N-way multipath) | Working |
 | bgp-rs (route server, forward-all with zero-copy) | Working |
+| bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
 | bgp-rpki (RTR client, origin validation, fail-open) | Working |
 | bgp-adj-rib-in (raw hex replay) | Working |
@@ -54,28 +55,67 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 | bgp-llnh (link-local next hop) | Working |
 | bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
+| bgp-healthcheck (service healthcheck) | Working |
+| bgp-bmp (RFC 7854, receiver and sender) | Working |
+| bgp-filter-community (tag/strip) | Working |
+| bgp-filter-prefix (per-prefix modify) | Working |
+| bgp-filter-aspath (AS-path regex) | Working |
+| bgp-route-modify (attribute modifier) | Working |
+| bgp-redistribute (cross-protocol route advertising) | Working |
+| bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
 | All nine NLRI plugins | Working, decode and encode |
+
+### Beyond BGP
+
+| Subsystem | Status |
+|-----------|--------|
+| L2TP/PPP (RFC 2661, BNG) | Working. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. |
+| Firewall (nftables backend) | Working. Stateful firewall rules, conntrack, expression lowering. |
+| Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. |
+| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. |
+| NTP client | Working. System clock synchronization, clock readiness gate. |
+| Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
+| TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
+| Host inventory | Working. Hardware inventory library, `show host` surface. |
 
 ### Infrastructure
 
 | Area | Status |
 |------|--------|
-| YANG configuration and validation | Working. Unknown keys rejected with suggestions. |
-| Interactive config editor | Working. Tab completion, rollback, live validation. |
+| YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
+| Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
 | SSH-based CLI | Working. Interactive and single-command modes. |
+| REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
+| gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
 | Hierarchical logging | Working. Per-subsystem levels, runtime changes. |
+| Named service listeners | Working. Web, SSH, MCP, LG, REST, gRPC, telemetry all support multiple named endpoints with port conflict detection. |
+| Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
 | ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
 | Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. |
+| System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
+
+### Interface management
+
+| Feature | Status |
+|---------|--------|
+| Ethernet, veth, bridge, dummy, loopback | Working. Netlink backend on Linux. |
+| WireGuard interfaces | Working. Config parsing, wgctrl backend, reconciliation, reload. |
+| Tunnel interfaces (GRE, IPIP, SIT, IP6TNL) | Working. Full family support via netlink. |
+| DHCP client | Working. Config-driven, route/DNS/NTP discovery, route-priority metric. |
+| IPv6 default routes (RA) | Working. Router Advertisement default route management. |
+| VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
+| Link-state route failover | Working. Metric-based failover on link down. |
+| `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
 
 ### Test suite
 
 | Type | Count |
 |------|-------|
-| Unit test functions | ~8,000 |
-| Functional test files (.ci) | 559 |
-| Fuzz targets | 41 |
+| Unit test functions | 18,000+ |
+| Functional test files (.ci) | 700+ |
+| Fuzz targets | 121 |
 | Linters | 28 |
 
 Tests run with the race detector enabled.
@@ -86,17 +126,17 @@ Tests run with the race detector enabled.
 
 | Feature | Notes |
 |---------|-------|
-| FIB and kernel integration | Ze does not program system routes via the built-in BGP engine today. A `fib-kernel` plugin exists for programming the Linux FIB for interface-managed routes, but full BGP-to-FIB installation is not production quality. For now, treat Ze as a control-plane daemon like ExaBGP. |
-| BFD | Not implemented. NOTIFICATION subcode 10 is parsed but BFD sessions are not managed. |
-| BMP (RFC 7854) | Not implemented. No route collection export. |
-| MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis. |
+| MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
 | Confederation (RFC 5065) | Not implemented. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
 | ASPA verification | Not implemented. RPKI origin validation only. |
 | Dynamic neighbors | Every peer must be explicitly configured. |
 | Private AS removal | Not implemented. |
 | AIGP | Plugin exists as a capability. The metric is not consumed in best-path selection. |
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
-| gRPC API | Not implemented. Ze uses a custom text command protocol over Unix sockets, plus a REST API. |
+| Demand mode BFD | Not implemented. Rarely deployed. |
+| Seamless BFD (RFC 7880) | Not implemented. |
+| BMP Loc-RIB (RFC 9069) | Not yet wired. Best-path events exist but are not connected to BMP. |
+| BMP Route Mirroring (sender) | Not implemented on the sender side. |
 | Auto plugin discovery | Plugins must be declared in the config. |
 | Multi-instance | One daemon per config file. |
 
