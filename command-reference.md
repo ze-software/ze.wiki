@@ -277,7 +277,6 @@ ze show host thermal             # Temperature sensors
 ze show host storage             # Disk, SMART health
 ze show host kernel              # Kernel version, modules
 ze show host all                 # Everything
-ze show host --text [section]    # Human-readable summary
 ```
 
 ## ze appliance

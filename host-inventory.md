@@ -14,7 +14,6 @@ show host thermal          # Temperature sensors
 show host storage          # Disk capacity, SMART health, wear level
 show host kernel           # Kernel version, loaded modules
 show host all              # All sections combined
-show host --text [section] # Human-readable summary
 ```
 
 ## Prometheus metrics
