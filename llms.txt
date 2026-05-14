@@ -37,9 +37,12 @@
 - [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the `iface` component, backed by pure netlink.
 - [BFD](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [FIB](https://codeberg.org/thomas-mangin/ze/wiki/fib): The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table.
+- [Static Routes](https://codeberg.org/thomas-mangin/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
+- [Policy Routing](https://codeberg.org/thomas-mangin/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
 - [Firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze includes a firewall subsystem with an nftables backend for stateful packet filtering.
 - [Traffic Control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic-control { }` YANG section.
 - [L2TP/PPP](https://codeberg.org/thomas-mangin/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
+- [PPPoE](https://codeberg.org/thomas-mangin/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
 - [VPP Data Plane](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [RPKI](https://codeberg.org/thomas-mangin/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
 - [TACACS+ AAA](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present.
@@ -117,11 +120,14 @@
 - [bfd](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [bgp-bmp](https://codeberg.org/thomas-mangin/ze/wiki/bmp): Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feeds from routers) and as a **sender** (streaming state to collectors).
 - [l2tp](https://codeberg.org/thomas-mangin/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
+- [pppoe](https://codeberg.org/thomas-mangin/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
 - [firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze includes a firewall subsystem with an nftables backend for stateful packet filtering.
 - [traffic-control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic-control { }` YANG section.
 - [ntp](https://codeberg.org/thomas-mangin/ze/wiki/ntp): Ze includes an NTP client plugin for system clock synchronization.
 - [sysctl](https://codeberg.org/thomas-mangin/ze/wiki/sysctl): Ze includes a sysctl plugin that manages kernel parameters with named profiles.
 - [tacacs](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present.
+- [static-routes](https://codeberg.org/thomas-mangin/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
+- [policy-routes](https://codeberg.org/thomas-mangin/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
 - [fib-kernel](https://codeberg.org/thomas-mangin/ze/wiki/fib-kernel): Programs the Linux kernel forwarding table via netlink.
 - [fib-vpp](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [fib-p4](https://codeberg.org/thomas-mangin/ze/wiki/fib-p4): Experimental P4 dataplane backend.

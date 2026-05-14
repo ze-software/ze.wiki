@@ -18,6 +18,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | NOTIFICATION handling | Working. All standard codes including the RFC 9003 shutdown communication. |
 | Keepalive and hold timer | Working. |
 | TCP MD5 authentication | Working on Linux and FreeBSD. Not available on macOS (kernel limitation). |
+| UPDATE coalescing | Working. Consecutive IPv4 unicast UPDATEs with identical attributes are merged. |
 
 ### Address families
 
@@ -43,8 +44,8 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 
 | Plugin | Status |
 |--------|--------|
-| bgp-rib (route storage, best-path, N-way multipath) | Working |
-| bgp-rs (route server, forward-all with zero-copy) | Working |
+| bgp-rib (route storage, best-path, N-way multipath, multi-source protocol IDs) | Working |
+| bgp-rs (route server, reactor-native forwarding with direct TCP write) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
 | bgp-rpki (RTR client, origin validation, fail-open) | Working |
@@ -56,7 +57,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
-| bgp-bmp (RFC 7854, receiver and sender) | Working |
+| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
 | bgp-filter-community (tag/strip) | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
 | bgp-filter-aspath (AS-path regex) | Working |
@@ -69,32 +70,39 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 
 | Subsystem | Status |
 |-----------|--------|
-| L2TP/PPP (RFC 2661, BNG) | Working. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. |
-| Firewall (nftables backend) | Working. Stateful firewall rules, conntrack, expression lowering. |
+| L2TP/PPP (RFC 2661, BNG) | Working. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. |
+| PPPoE (RFC 2516) | Working. Access concentrator, AC-Cookie, PADI rate limiting, shared PPP driver with L2TP. |
+| Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. |
-| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. |
+| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. MPLS label programming from labeled unicast. |
+| Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
+| Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
+| Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
-| Host inventory | Working. Hardware inventory library, `show host` surface. |
+| Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
 
 ### Infrastructure
 
 | Area | Status |
 |------|--------|
 | YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
-| Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. |
+| Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. Deactivate/activate on containers and leaves. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
-| SSH-based CLI | Working. Interactive and single-command modes. |
+| SSH-based CLI | Working. Interactive and single-command modes. Per-user SSH public key authentication. |
 | REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
 | gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
-| Hierarchical logging | Working. Per-subsystem levels, runtime changes. |
+| Hierarchical logging | Working. Per-subsystem levels, runtime changes. Structured log query via slog ring buffer. |
 | Named service listeners | Working. Web, SSH, MCP, LG, REST, gRPC, telemetry all support multiple named endpoints with port conflict detection. |
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
+| Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
 | ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
-| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. |
+| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. |
+| MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
+| Appliance management | Working. `ze appliance init/build/run/push/config-push`, encrypted secrets, batch operations, disaster recovery export/import. |
 
 ### Interface management
 
@@ -108,6 +116,16 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
+
+### Diagnostics
+
+| Feature | Status |
+|---------|--------|
+| Runtime diagnostics commands | Working. Per-session traffic, VPP trace, pcap export, capture rings. |
+| BGP/L2TP FSM history | Working. Global event ring and per-peer history. |
+| Active probes | Working. Ping, route lookup. |
+| Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
+| Health summaries and metrics query | Working. |
 
 ### Test suite
 

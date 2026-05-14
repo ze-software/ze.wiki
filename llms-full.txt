@@ -413,6 +413,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | NOTIFICATION handling | Working. All standard codes including the RFC 9003 shutdown communication. |
 | Keepalive and hold timer | Working. |
 | TCP MD5 authentication | Working on Linux and FreeBSD. Not available on macOS (kernel limitation). |
+| UPDATE coalescing | Working. Consecutive IPv4 unicast UPDATEs with identical attributes are merged. |
 
 ### Address families
 
@@ -438,8 +439,8 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 
 | Plugin | Status |
 |--------|--------|
-| bgp-rib (route storage, best-path, N-way multipath) | Working |
-| bgp-rs (route server, forward-all with zero-copy) | Working |
+| bgp-rib (route storage, best-path, N-way multipath, multi-source protocol IDs) | Working |
+| bgp-rs (route server, reactor-native forwarding with direct TCP write) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
 | bgp-rpki (RTR client, origin validation, fail-open) | Working |
@@ -451,7 +452,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
-| bgp-bmp (RFC 7854, receiver and sender) | Working |
+| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
 | bgp-filter-community (tag/strip) | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
 | bgp-filter-aspath (AS-path regex) | Working |
@@ -464,32 +465,39 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 
 | Subsystem | Status |
 |-----------|--------|
-| L2TP/PPP (RFC 2661, BNG) | Working. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. |
-| Firewall (nftables backend) | Working. Stateful firewall rules, conntrack, expression lowering. |
+| L2TP/PPP (RFC 2661, BNG) | Working. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. |
+| PPPoE (RFC 2516) | Working. Access concentrator, AC-Cookie, PADI rate limiting, shared PPP driver with L2TP. |
+| Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. |
-| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. |
+| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. MPLS label programming from labeled unicast. |
+| Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
+| Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
+| Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
-| Host inventory | Working. Hardware inventory library, `show host` surface. |
+| Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
 
 ### Infrastructure
 
 | Area | Status |
 |------|--------|
 | YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
-| Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. |
+| Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. Deactivate/activate on containers and leaves. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
-| SSH-based CLI | Working. Interactive and single-command modes. |
+| SSH-based CLI | Working. Interactive and single-command modes. Per-user SSH public key authentication. |
 | REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
 | gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
-| Hierarchical logging | Working. Per-subsystem levels, runtime changes. |
+| Hierarchical logging | Working. Per-subsystem levels, runtime changes. Structured log query via slog ring buffer. |
 | Named service listeners | Working. Web, SSH, MCP, LG, REST, gRPC, telemetry all support multiple named endpoints with port conflict detection. |
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
+| Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
 | ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
-| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. |
+| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. |
+| MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
+| Appliance management | Working. `ze appliance init/build/run/push/config-push`, encrypted secrets, batch operations, disaster recovery export/import. |
 
 ### Interface management
 
@@ -503,6 +511,16 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
+
+### Diagnostics
+
+| Feature | Status |
+|---------|--------|
+| Runtime diagnostics commands | Working. Per-session traffic, VPP trace, pcap export, capture rings. |
+| BGP/L2TP FSM history | Working. Global event ring and per-peer history. |
+| Active probes | Working. Ping, route lookup. |
+| Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
+| Health summaries and metrics query | Working. |
 
 ### Test suite
 
@@ -2739,6 +2757,322 @@ fib {
 
 > Adapted from [main/docs/architecture/route-selection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md).
 
+# Static Routes
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject. Routes are programmed directly to the kernel via netlink (or VPP when available).
+
+## Configuration
+
+```text
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 { }
+    }
+}
+```
+
+### Multiple next-hops (ECMP)
+
+All next-hops are installed simultaneously as a multipath route:
+
+```text
+static {
+    route 10.0.0.0/8 {
+        next-hop 192.168.1.1 { }
+        next-hop 192.168.1.2 { }
+        next-hop 192.168.1.3 { }
+    }
+}
+```
+
+### Weighted ECMP
+
+The `weight` field controls traffic distribution. Higher weight means more traffic. Default is 1 (equal distribution).
+
+```text
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 {
+            weight 3;
+        }
+        next-hop 10.0.0.2 {
+            weight 1;
+        }
+    }
+}
+```
+
+This sends 75% of traffic via 10.0.0.1 and 25% via 10.0.0.2.
+
+### BFD failover
+
+Reference a BFD profile on each next-hop. When the BFD session goes down, that next-hop is removed from the ECMP group and the route is reprogrammed with the remaining active next-hops. When the session recovers, the next-hop is re-added.
+
+```text
+bfd {
+    profile wan-fast {
+        detect-multiplier 3;
+        desired-min-tx-us 100000;
+        required-min-rx-us 100000;
+    }
+}
+
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 {
+            weight 3;
+            bfd-profile wan-fast;
+        }
+        next-hop 10.0.0.2 {
+            weight 1;
+            bfd-profile wan-fast;
+        }
+    }
+}
+```
+
+If all BFD-tracked next-hops go down, the route is withdrawn entirely.
+
+### Blackhole and reject
+
+Blackhole silently discards matching packets. Reject discards and sends an ICMP unreachable reply.
+
+```text
+static {
+    route 192.0.2.0/24 {
+        blackhole { }
+    }
+    route 198.51.100.0/24 {
+        reject { }
+    }
+}
+```
+
+### IPv6
+
+IPv6 routes work the same way. For link-local next-hops, specify the outgoing interface:
+
+```text
+static {
+    route 2001:db8::/32 {
+        next-hop 2001:db8::1 { }
+    }
+    route 2001:db8:1::/48 {
+        next-hop fe80::1 {
+            interface eth0;
+        }
+    }
+}
+```
+
+### Route attributes
+
+```text
+static {
+    route 172.16.0.0/12 {
+        description "internal networks";
+        metric 100;
+        tag 42;
+        next-hop 10.0.0.1 { }
+    }
+}
+```
+
+- `description`: operator note (not programmed to kernel).
+- `metric`: kernel route priority (lower is preferred).
+- `tag`: opaque value for route policy matching in redistribute.
+
+## CLI
+
+```
+ze> static show
+```
+
+Shows all configured static routes with their prefixes, next-hops, weights, and BFD status in JSON format.
+
+## Route programming
+
+Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifier used by the FIB kernel plugin. On config reload, the plugin computes the diff between old and new routes and applies only the changes.
+
+Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
+
+## Redistribute
+
+Static routes register as protocol "static" in the redistribute framework. BGP redistribute can import static routes:
+
+```text
+redistribute {
+    import static { }
+}
+```
+
+## See also
+
+- [FIB](fib) for how routes reach the forwarding table.
+- [BFD](bfd) for the BFD profiles referenced in failover config.
+- [Policy Routing](policy-routing) for L3/L4-based traffic steering.
+
+> Adapted from [main/docs/guide/static-routes.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/static-routes.md).
+
+# Policy Routing
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria. This is used for content filtering, split tunneling, and traffic engineering scenarios where destination-based routing is insufficient.
+
+Under the hood, ze uses nftables packet marking with kernel ip rules. Each matching packet gets an fwmark; a kernel ip rule maps that mark to the target routing table.
+
+## Configuration
+
+```text
+policy {
+    route surfprotect {
+        interface "l2tp*";
+
+        rule bypass-dst {
+            from {
+                destination-address @DstBypass;
+                destination-port 80,443;
+                protocol tcp;
+            }
+            then {
+                accept;
+            }
+        }
+        rule block-quic {
+            order 20;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol udp;
+            }
+            then {
+                drop;
+            }
+        }
+        rule surfprotect-syn {
+            order 30;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol tcp;
+                tcp-flags syn;
+            }
+            then {
+                table 100;
+                tcp-mss 1436;
+            }
+        }
+        rule surfprotect-tcp {
+            order 40;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol tcp;
+            }
+            then {
+                table 100;
+            }
+        }
+    }
+}
+```
+
+Table 100 must be populated separately via static routes:
+
+```text
+static {
+    route 0.0.0.0/0 {
+        table 100;
+        next-hop tun100 { }
+    }
+}
+```
+
+## Interface binding
+
+Each policy route binds to one or more ingress interfaces. A trailing `*` enables wildcard matching (e.g., `l2tp*` matches all L2TP interfaces). The interface match is prepended to every rule in the policy.
+
+```text
+policy {
+    route example {
+        interface "l2tp*";
+        interface eth1;
+    }
+}
+```
+
+## Match criteria
+
+The `from` block specifies what traffic to match.
+
+| Keyword | Description | Example |
+|---|---|---|
+| `source-address` | Source IP prefix or `@set` reference | `10.0.0.0/8`, `@AllowedSrc` |
+| `destination-address` | Destination IP prefix or `@set` reference | `0.0.0.0/0`, `@DstBypass` |
+| `source-port` | Source port or port range | `1024-65535` |
+| `destination-port` | Destination port, range, or list | `80,443` |
+| `protocol` | L4 protocol | `tcp`, `udp`, `icmp` |
+| `tcp-flags` | Comma-separated TCP flags | `syn`, `syn,ack` |
+
+Set references (`@name`) resolve against firewall sets defined in the [firewall](firewall) config section.
+
+TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
+
+## Actions
+
+The `then` block specifies what to do with matched traffic. Only one terminal action (`accept`, `drop`, `table`, or `next-hop`) is allowed per rule. `tcp-mss` is a modifier that can be combined with a terminal action.
+
+| Keyword | Description |
+|---|---|
+| `accept` | Skip this policy, packet routes normally |
+| `drop` | Drop the packet |
+| `table N` | Route via kernel table N (user must populate the table) |
+| `next-hop IP` | Route via the specified next-hop (table auto-managed) |
+| `tcp-mss N` | Clamp TCP MSS to N bytes |
+
+The `table` action internally allocates an fwmark from the reserved range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and creates a kernel ip rule mapping that fwmark to the table. The user must populate the target table (e.g., via [static routes](static-routes)).
+
+The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
+
+## Rule ordering
+
+Rules are evaluated in `order` value order (lower first). Rules with equal order are sorted alphabetically by name. If `order` is omitted, it defaults to 0.
+
+## Reserved ranges
+
+| Range | Owner | Purpose |
+|---|---|---|
+| Tables 1-999 | user | Explicit table IDs in config |
+| Tables 253-255 | kernel | default (253), main (254), local (255) |
+| Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
+| Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
+| fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
+
+User-specified table IDs in the 1000-2999 range are rejected at config validation time.
+
+## CLI
+
+```
+ze> policy show
+```
+
+Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+
+## Dependencies
+
+The policy-routes plugin depends on the firewall plugin. Both must be available for policy routing to function. Auto-managed routes use protocol `ze-policy-route` (RTPROT 252).
+
+## See also
+
+- [Firewall](firewall) for firewall sets referenced by `@name` in match criteria.
+- [Static Routes](static-routes) for populating target routing tables.
+- [Traffic Control](traffic-control) for QoS on the same interfaces.
+
+> Adapted from [main/docs/guide/policy-routing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/policy-routing.md).
+
 # Firewall
 
 > **Pre-Alpha.** This page describes behavior that may change.
@@ -2952,6 +3286,62 @@ redistribute {
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
+
+# PPPoE
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access. PPPoE is the alternative to L2TP: subscribers connect over Ethernet to the BNG without an intermediate LAC/LNS tunnel.
+
+## Architecture
+
+PPPoE uses the same transport-agnostic PPP driver as L2TP. The PPPoE component handles discovery (PADI/PADO/PADR/PADS/PADT) and creates kernel PPPoE sessions via AF_PPPOX. The resulting /dev/ppp file descriptors feed into the PPP driver, which runs LCP, authentication, and IPCP/IPv6CP identically to L2TP sessions.
+
+PPPoE and L2TP run concurrently on the same daemon. Both share the same PPP driver, auth handlers, IP pools, and shaper plugins.
+
+## Configuration
+
+```text
+pppoe {
+    enabled true;
+    ac-name "my-bng";
+    service-name "internet";
+    cookie-timeout 5;
+    max-sessions 65535;
+    padi-rate-limit 100;
+    interface eth0 {
+    }
+    interface eth0.100 {
+        service-name "vlan100";
+        max-sessions 1000;
+    }
+}
+```
+
+## CLI
+
+| Command | Description |
+|---|---|
+| `show pppoe` | Subsystem summary |
+| `show pppoe sessions` | List active sessions |
+| `show pppoe session <sid>` | Show one session |
+| `show pppoe statistics` | Per-interface counters |
+| `show pppoe interfaces` | Configured access interfaces |
+
+## Security
+
+- **AC-Cookie**: HMAC-SHA256 cookie in PADO/PADR prevents PADR flooding. Cookies expire after `cookie-timeout` seconds (default 5).
+- **PADI rate limiting**: Per-source-MAC rate limit prevents discovery flooding. Configurable via `padi-rate-limit` (default 100/s).
+- **Service-Name filtering**: Only PADIs matching configured service names are accepted. Empty list means accept any.
+- **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected.
+
+## See also
+
+- [L2TP/PPP](l2tp) for the tunnel-based BNG path.
+- [Firewall](firewall) for subscriber traffic filtering.
+- [Policy Routing](policy-routing) for per-subscriber traffic steering.
+
+> Adapted from [main/docs/guide/pppoe.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/pppoe.md).
 
 # VPP Data Plane
 
@@ -6420,8 +6810,10 @@ The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-gla
 |---|---|
 | `GET /api/looking-glass/status` | Router ID, version, uptime. |
 | `GET /api/looking-glass/protocols/bgp` | Peer list with state and route counts. |
+| `GET /api/looking-glass/protocols/bmp` | BMP-monitored peers (when BMP receiver enabled). |
 | `GET /api/looking-glass/protocols/short` | Short protocol summary. |
 | `GET /api/looking-glass/routes/protocol/{name}` | Routes from a named peer. |
+| `GET /api/looking-glass/routes/bmp/{name}` | Routes from a specific BMP-monitored peer. |
 | `GET /api/looking-glass/routes/peer/{peer}` | Routes by peer address. |
 | `GET /api/looking-glass/routes/table/{family}` | Best routes by address family. URL-encode the `/` in the family. |
 | `GET /api/looking-glass/routes/filtered/{name}` | Filtered routes per peer. |
@@ -6441,6 +6833,14 @@ sources:
       api: "http://ze-host:8443/api/looking-glass"
 ```
 
+## BMP monitoring routes
+
+When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
+
+BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze bmp rib show` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+
+The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
+
 ## Security
 
 The looking glass is intended to be public. It is read-only and unauthenticated, and the implementation acts like it.
@@ -6451,11 +6851,12 @@ When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastruc
 
 ## See also
 
+- [BMP](bmp) for BMP receiver and sender configuration.
 - [Web UI](web-ui) for the authenticated, read-write surface.
 - [REST API](rest-api) for the programmatic access path.
 - [Public Looking Glass blueprint](public-looking-glass) for a complete deployment example.
 
-> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md) and [main/docs/features/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/looking-glass.md).
+> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).
 
 # MCP
 
@@ -8721,7 +9122,7 @@ Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feed
 
 The receiver listens for TCP connections from BMP-enabled routers:
 
-```
+```text
 environment {
     bmp {
         enabled true;
@@ -8747,7 +9148,7 @@ Multiple listeners are supported. Port conflicts with other ze listeners are det
 
 The sender connects to external BMP collectors:
 
-```
+```text
 bgp {
     bmp {
         sender {
@@ -8777,6 +9178,7 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 | `ze bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
 | `ze bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
 | `ze bmp collectors` | Sender collector connection status. |
+| `ze bmp rib show` | Show all BMP-monitored routes. |
 
 ## Protocol details
 
@@ -8796,6 +9198,28 @@ Ze handles all 7 BMP message types:
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
 
+## Looking glass integration
+
+When the BMP receiver is enabled, monitored routes are stored in the RIB under a separate "bmp" protocol namespace. These routes are visible through dedicated looking glass endpoints and CLI commands but never enter best-path selection or the FIB.
+
+### API endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/looking-glass/protocols/bmp` | List BMP-monitored peers. |
+| `GET /api/looking-glass/routes/bmp/{name}` | Routes from a specific BMP peer. |
+
+The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format (e.g., `10.0.0.1:12345:192.168.1.1`). Responses follow the birdwatcher format for compatibility with Alice-LG.
+
+### Route lifecycle
+
+- **Injection**: Route Monitoring messages inject BGP UPDATE routes under a BMP-specific ProtocolID with composite keys `<router>:<peer-address>`.
+- **Peer Down**: All routes for the monitored peer are withdrawn.
+- **Session disconnect**: All routes for all peers of that router are withdrawn.
+- **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
+
+BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze bmp rib show` excludes real BGP routes.
+
 ## Limitations
 
 - Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
@@ -8805,7 +9229,7 @@ The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-polic
 
 ## See also
 
-- [In-tree BMP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md) for the full reference.
+- [Looking Glass](looking-glass) for the web UI and API that displays BMP routes.
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/bmp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md).
@@ -8907,6 +9331,62 @@ redistribute {
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
+
+# pppoe
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access. PPPoE is the alternative to L2TP: subscribers connect over Ethernet to the BNG without an intermediate LAC/LNS tunnel.
+
+## Architecture
+
+PPPoE uses the same transport-agnostic PPP driver as L2TP. The PPPoE component handles discovery (PADI/PADO/PADR/PADS/PADT) and creates kernel PPPoE sessions via AF_PPPOX. The resulting /dev/ppp file descriptors feed into the PPP driver, which runs LCP, authentication, and IPCP/IPv6CP identically to L2TP sessions.
+
+PPPoE and L2TP run concurrently on the same daemon. Both share the same PPP driver, auth handlers, IP pools, and shaper plugins.
+
+## Configuration
+
+```text
+pppoe {
+    enabled true;
+    ac-name "my-bng";
+    service-name "internet";
+    cookie-timeout 5;
+    max-sessions 65535;
+    padi-rate-limit 100;
+    interface eth0 {
+    }
+    interface eth0.100 {
+        service-name "vlan100";
+        max-sessions 1000;
+    }
+}
+```
+
+## CLI
+
+| Command | Description |
+|---|---|
+| `show pppoe` | Subsystem summary |
+| `show pppoe sessions` | List active sessions |
+| `show pppoe session <sid>` | Show one session |
+| `show pppoe statistics` | Per-interface counters |
+| `show pppoe interfaces` | Configured access interfaces |
+
+## Security
+
+- **AC-Cookie**: HMAC-SHA256 cookie in PADO/PADR prevents PADR flooding. Cookies expire after `cookie-timeout` seconds (default 5).
+- **PADI rate limiting**: Per-source-MAC rate limit prevents discovery flooding. Configurable via `padi-rate-limit` (default 100/s).
+- **Service-Name filtering**: Only PADIs matching configured service names are accepted. Empty list means accept any.
+- **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected.
+
+## See also
+
+- [L2TP/PPP](l2tp) for the tunnel-based BNG path.
+- [Firewall](firewall) for subscriber traffic filtering.
+- [Policy Routing](policy-routing) for per-subscriber traffic steering.
+
+> Adapted from [main/docs/guide/pppoe.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/pppoe.md).
 
 # firewall
 
@@ -9195,6 +9675,322 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 - [System](system) for user management and authorization profiles.
 
 > Adapted from [main/docs/guide/tacacs.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md).
+
+# static-routes
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject. Routes are programmed directly to the kernel via netlink (or VPP when available).
+
+## Configuration
+
+```text
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 { }
+    }
+}
+```
+
+### Multiple next-hops (ECMP)
+
+All next-hops are installed simultaneously as a multipath route:
+
+```text
+static {
+    route 10.0.0.0/8 {
+        next-hop 192.168.1.1 { }
+        next-hop 192.168.1.2 { }
+        next-hop 192.168.1.3 { }
+    }
+}
+```
+
+### Weighted ECMP
+
+The `weight` field controls traffic distribution. Higher weight means more traffic. Default is 1 (equal distribution).
+
+```text
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 {
+            weight 3;
+        }
+        next-hop 10.0.0.2 {
+            weight 1;
+        }
+    }
+}
+```
+
+This sends 75% of traffic via 10.0.0.1 and 25% via 10.0.0.2.
+
+### BFD failover
+
+Reference a BFD profile on each next-hop. When the BFD session goes down, that next-hop is removed from the ECMP group and the route is reprogrammed with the remaining active next-hops. When the session recovers, the next-hop is re-added.
+
+```text
+bfd {
+    profile wan-fast {
+        detect-multiplier 3;
+        desired-min-tx-us 100000;
+        required-min-rx-us 100000;
+    }
+}
+
+static {
+    route 0.0.0.0/0 {
+        next-hop 10.0.0.1 {
+            weight 3;
+            bfd-profile wan-fast;
+        }
+        next-hop 10.0.0.2 {
+            weight 1;
+            bfd-profile wan-fast;
+        }
+    }
+}
+```
+
+If all BFD-tracked next-hops go down, the route is withdrawn entirely.
+
+### Blackhole and reject
+
+Blackhole silently discards matching packets. Reject discards and sends an ICMP unreachable reply.
+
+```text
+static {
+    route 192.0.2.0/24 {
+        blackhole { }
+    }
+    route 198.51.100.0/24 {
+        reject { }
+    }
+}
+```
+
+### IPv6
+
+IPv6 routes work the same way. For link-local next-hops, specify the outgoing interface:
+
+```text
+static {
+    route 2001:db8::/32 {
+        next-hop 2001:db8::1 { }
+    }
+    route 2001:db8:1::/48 {
+        next-hop fe80::1 {
+            interface eth0;
+        }
+    }
+}
+```
+
+### Route attributes
+
+```text
+static {
+    route 172.16.0.0/12 {
+        description "internal networks";
+        metric 100;
+        tag 42;
+        next-hop 10.0.0.1 { }
+    }
+}
+```
+
+- `description`: operator note (not programmed to kernel).
+- `metric`: kernel route priority (lower is preferred).
+- `tag`: opaque value for route policy matching in redistribute.
+
+## CLI
+
+```
+ze> static show
+```
+
+Shows all configured static routes with their prefixes, next-hops, weights, and BFD status in JSON format.
+
+## Route programming
+
+Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifier used by the FIB kernel plugin. On config reload, the plugin computes the diff between old and new routes and applies only the changes.
+
+Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
+
+## Redistribute
+
+Static routes register as protocol "static" in the redistribute framework. BGP redistribute can import static routes:
+
+```text
+redistribute {
+    import static { }
+}
+```
+
+## See also
+
+- [FIB](fib) for how routes reach the forwarding table.
+- [BFD](bfd) for the BFD profiles referenced in failover config.
+- [Policy Routing](policy-routing) for L3/L4-based traffic steering.
+
+> Adapted from [main/docs/guide/static-routes.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/static-routes.md).
+
+# policy-routes
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria. This is used for content filtering, split tunneling, and traffic engineering scenarios where destination-based routing is insufficient.
+
+Under the hood, ze uses nftables packet marking with kernel ip rules. Each matching packet gets an fwmark; a kernel ip rule maps that mark to the target routing table.
+
+## Configuration
+
+```text
+policy {
+    route surfprotect {
+        interface "l2tp*";
+
+        rule bypass-dst {
+            from {
+                destination-address @DstBypass;
+                destination-port 80,443;
+                protocol tcp;
+            }
+            then {
+                accept;
+            }
+        }
+        rule block-quic {
+            order 20;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol udp;
+            }
+            then {
+                drop;
+            }
+        }
+        rule surfprotect-syn {
+            order 30;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol tcp;
+                tcp-flags syn;
+            }
+            then {
+                table 100;
+                tcp-mss 1436;
+            }
+        }
+        rule surfprotect-tcp {
+            order 40;
+            from {
+                destination-address 0.0.0.0/0;
+                destination-port 80,443;
+                protocol tcp;
+            }
+            then {
+                table 100;
+            }
+        }
+    }
+}
+```
+
+Table 100 must be populated separately via static routes:
+
+```text
+static {
+    route 0.0.0.0/0 {
+        table 100;
+        next-hop tun100 { }
+    }
+}
+```
+
+## Interface binding
+
+Each policy route binds to one or more ingress interfaces. A trailing `*` enables wildcard matching (e.g., `l2tp*` matches all L2TP interfaces). The interface match is prepended to every rule in the policy.
+
+```text
+policy {
+    route example {
+        interface "l2tp*";
+        interface eth1;
+    }
+}
+```
+
+## Match criteria
+
+The `from` block specifies what traffic to match.
+
+| Keyword | Description | Example |
+|---|---|---|
+| `source-address` | Source IP prefix or `@set` reference | `10.0.0.0/8`, `@AllowedSrc` |
+| `destination-address` | Destination IP prefix or `@set` reference | `0.0.0.0/0`, `@DstBypass` |
+| `source-port` | Source port or port range | `1024-65535` |
+| `destination-port` | Destination port, range, or list | `80,443` |
+| `protocol` | L4 protocol | `tcp`, `udp`, `icmp` |
+| `tcp-flags` | Comma-separated TCP flags | `syn`, `syn,ack` |
+
+Set references (`@name`) resolve against firewall sets defined in the [firewall](firewall) config section.
+
+TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
+
+## Actions
+
+The `then` block specifies what to do with matched traffic. Only one terminal action (`accept`, `drop`, `table`, or `next-hop`) is allowed per rule. `tcp-mss` is a modifier that can be combined with a terminal action.
+
+| Keyword | Description |
+|---|---|
+| `accept` | Skip this policy, packet routes normally |
+| `drop` | Drop the packet |
+| `table N` | Route via kernel table N (user must populate the table) |
+| `next-hop IP` | Route via the specified next-hop (table auto-managed) |
+| `tcp-mss N` | Clamp TCP MSS to N bytes |
+
+The `table` action internally allocates an fwmark from the reserved range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and creates a kernel ip rule mapping that fwmark to the table. The user must populate the target table (e.g., via [static routes](static-routes)).
+
+The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
+
+## Rule ordering
+
+Rules are evaluated in `order` value order (lower first). Rules with equal order are sorted alphabetically by name. If `order` is omitted, it defaults to 0.
+
+## Reserved ranges
+
+| Range | Owner | Purpose |
+|---|---|---|
+| Tables 1-999 | user | Explicit table IDs in config |
+| Tables 253-255 | kernel | default (253), main (254), local (255) |
+| Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
+| Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
+| fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
+
+User-specified table IDs in the 1000-2999 range are rejected at config validation time.
+
+## CLI
+
+```
+ze> policy show
+```
+
+Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+
+## Dependencies
+
+The policy-routes plugin depends on the firewall plugin. Both must be available for policy routing to function. Auto-managed routes use protocol `ze-policy-route` (RTPROT 252).
+
+## See also
+
+- [Firewall](firewall) for firewall sets referenced by `@name` in match criteria.
+- [Static Routes](static-routes) for populating target routing tables.
+- [Traffic Control](traffic-control) for QoS on the same interfaces.
+
+> Adapted from [main/docs/guide/policy-routing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/policy-routing.md).
 
 # fib-kernel
 
@@ -13939,6 +14735,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Capabilities | Multiprotocol, 4-byte ASN, Route Refresh, Enhanced Route Refresh, ADD-PATH, Extended Messages, Extended Next Hop, Graceful Restart, Long-Lived GR, BGP Role, Hostname, Software Version, Link-Local Next Hop. |
 | Path attributes | ORIGIN, AS_PATH, NEXT_HOP, MED, LOCAL_PREF, ATOMIC_AGGREGATE, AGGREGATOR, COMMUNITY, ORIGINATOR_ID, CLUSTER_LIST, MP_REACH_NLRI, MP_UNREACH_NLRI, EXTENDED_COMMUNITY, LARGE_COMMUNITY, PREFIX_SID. |
 | Route loop detection | AS loop (RFC 4271 section 9), ORIGINATOR_ID (RFC 4456), CLUSTER_LIST (RFC 4456). All three run before prefix-limit counting and silently treat the route as withdrawn. |
+| UPDATE coalescing | Consecutive IPv4 unicast UPDATEs with identical attributes are merged into a single UPDATE message. |
 
 ## Configuration
 
@@ -13951,6 +14748,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Prefix limits (RFC 4486) | Mandatory per-family per-peer maximum. Refuses to start without one. |
 | Update groups | Automatic cross-peer UPDATE building deduplication, based on encoding context. |
 | Session resilience | TCP_NODELAY, DSCP CS6, graceful close, Send Hold Timer (RFC 9687), congestion extension for hold timer, bounded overflow pool with GR-aware teardown. |
+| Deactivate/activate | Mark any node (container or leaf) inactive. Kept in the config file, skipped at apply time. |
 
 ## Interface management
 
@@ -13966,7 +14764,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 
 Static addressing, DHCP client (with route/DNS/NTP discovery), interface monitoring, make-before-break migration with `ze interface migrate`, route-priority for configurable DHCP route metric, and IPv6 default route management from Router Advertisements.
 
-Additional interface types added since the initial release:
+Additional interface types:
 
 | Interface type | Notes |
 |---|---|
@@ -13979,10 +14777,10 @@ VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP
 
 | Surface | Transport | Auth |
 |---|---|---|
-| CLI | SSH, port 2222 by default. | User database with bcrypt passwords, ED25519 host key. |
-| Web UI | HTTPS, port 3443 by default. | Same user database. Session cookies for browsers, Basic Auth for API clients. |
+| CLI | SSH, port 2222 by default. | User database with bcrypt passwords, SSH public keys (ed25519, RSA, ECDSA), ED25519 host key. |
+| Web UI | HTTPS, port 3443 by default. Workbench V2 (experimental). | Same user database. Session cookies for browsers, Basic Auth for API clients. |
 | Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). | None. Read-only by design. |
-| MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. |
+| MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. Task-augmented tools/call, Apps resources. |
 | REST API | Dedicated HTTP(S) server on port 8081 by default, `/api/v1/execute`, `/api/v1/commands`, typed config sessions, Swagger UI. | Bearer per-user or single token. |
 | gRPC API | Dedicated server on port 50051 by default, `ze.api.v1.ZeService` + `ze.api.v1.ZeConfigService`, server reflection, built-in TLS. | Bearer metadata (same tokens as REST). |
 
@@ -13992,15 +14790,15 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 
 | Category | Plugins |
 |---|---|
-| Storage | `bgp-rib` (N-way multipath best-path), `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs`, `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-route-modify`, `bgp-redistribute`, `loop`, `bgp-role`. |
+| Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
+| Policy | `bgp-rs`, `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-route-modify`, `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
 | Validation | `bgp-rpki`, `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp`, `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
-| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out). |
+| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG), `firewall` (nftables), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907). |
-| Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host`, `vpp`. |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC), `firewall` (nftables + VPP), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static-routes`. |
+| Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
 
 ## BFD
 
@@ -14026,7 +14824,8 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Receiver | Accepts BMP feeds from routers. Parses all 7 message types. Configurable listener endpoints. |
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
-| CLI | `ze bmp sessions`, `ze bmp peers`, `ze bmp collectors`. |
+| Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
+| CLI | `ze bmp sessions`, `ze bmp peers`, `ze bmp collectors`, `ze bmp rib show`. |
 
 ## L2TP/PPP
 
@@ -14038,15 +14837,52 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Session FSM | ICRQ/ICRP/ICCN, OCRQ/OCRP, CDN/WEN/SLI. |
 | PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
 | Kernel data plane | `l2tp_ppp` via netlink. |
+| RADIUS | Authentication and accounting. CoA/DM listener. Configurable source address. |
+| Traffic shaping | TBF/HTB qdisc on pppN interfaces, per-session rates via RADIUS or config. |
+| CQM | Firebrick-style per-session event ring and 24h sample buckets. |
+| Session observer | Event namespace, CQM sampler. |
+| Prometheus metrics | L2TP session, CQM, and RADIUS counters. |
+| Web management UI | Sessions, CQM chart, event timeline, disconnect. |
 | Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
 | CLI | `show l2tp tunnels/sessions/statistics`, `l2tp tunnel/session teardown`. |
+
+## PPPoE
+
+RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscribers).
+
+| Feature | Detail |
+|---|---|
+| Discovery | PADI/PADO/PADR/PADS/PADT with AC-Cookie, service-name filtering. |
+| PPP driver | Shared with L2TP: LCP, auth, IPCP/IPv6CP, pool, shaper. |
+| Security | HMAC-SHA256 AC-Cookie, PADI rate limiting, MAC binding. |
+| Concurrent | Runs alongside L2TP on the same daemon. |
+
+## Static routes
+
+| Feature | Detail |
+|---|---|
+| ECMP | Multiple next-hops as multipath routes. |
+| Weighted | Per-next-hop weight for traffic distribution. |
+| BFD failover | BFD-tracked next-hops with automatic reprogramming. |
+| Blackhole/reject | Discard or ICMP unreachable. |
+| Redistribute | Importable as protocol "static" in BGP redistribute. |
+
+## Policy routing
+
+| Feature | Detail |
+|---|---|
+| Match criteria | Source/dest address, port, protocol, TCP flags, set references. |
+| Actions | Accept, drop, table (user-populated), next-hop (auto-managed), tcp-mss. |
+| Interface binding | Per-interface or wildcard (`l2tp*`) policy application. |
+| Implementation | nftables fwmark + kernel ip rules. |
 
 ## Firewall and traffic control
 
 | Feature | Detail |
 |---|---|
-| Firewall | Stateful packet filtering with nftables backend. Expression lowering, conntrack. |
-| Traffic control | Per-interface queueing disciplines. HTB, TBF, FQ, netem (tc backend). Policers (VPP backend). |
+| Firewall (nft) | Stateful packet filtering with nftables backend. Expression lowering, conntrack. Named sets with timeout. |
+| Firewall (VPP) | VPP ACL classify pipeline. NAT44-ED (SNAT, DNAT, masquerade). SetMark, Limit actions. |
+| Traffic control | Per-interface queueing disciplines. HTB, TBF, FQ, netem (tc backend). Policers (VPP backend). Original-qdisc snapshot/restore. |
 | Backend gate | Commit-time rejection of unsupported features via `ze:backend` YANG extension. |
 | CLI | `show firewall`, `show traffic-control`, `clear` verb. |
 
@@ -14055,7 +14891,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Feature | Detail |
 |---|---|
 | Process lifecycle | Startup, crash recovery (exponential backoff), DPDK NIC binding, GoVPP connection. |
-| FIB programming | `fib-vpp` installs best routes via GoVPP binary API. Replays RIB on reconnect. |
+| FIB programming | `fib-vpp` installs best routes via GoVPP binary API. Replays RIB on reconnect. MPLS label programming from labeled unicast. |
 | Interface backend | GoVPP-backed lifecycle, addressing, bridge, monitor via `interface { backend vpp; }`. |
 | Telemetry | Per-interface rx/tx counters, per-node clocks, system vector rates via stats segment. |
 | External mode | `vpp.external true` for systemd-managed or container VPP. |
@@ -14065,6 +14901,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Feature | Detail |
 |---|---|
 | Local users | Multi-user YANG login, bcrypt passwords, ED25519 host key. `ze passwd` command. |
+| SSH public keys | Per-user multi-key support. ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp{256,384,521}. |
 | TACACS+ (RFC 8907) | PAP authentication, priv-lvl mapping to local authz profiles, accounting. Local bcrypt fallback. |
 | AAA chain | Pluggable backend registry (VFS-shaped). TACACS+ priority 100, local bcrypt priority 200. |
 | Junos format | `$9$` encrypted passwords supported in config. |
@@ -14075,21 +14912,26 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 |---|---|
 | NTP client | System clock synchronization with clock readiness gate for interfaces. |
 | Sysctl profiles | Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. Three-layer precedence. |
-| Host inventory | Hardware inventory library, `show host` CLI surface. |
+| Host inventory | Hardware inventory library, `show host` CLI surface. SMART health monitoring. Hardware tuning engine. |
+| Static DNS | System nameserver config, resolver unification. |
 | System reboot | `system reboot` for gokrazy/Linux appliances. |
-| Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. |
+| Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
 
 ## Observability
 
 | Feature | Where |
 |---|---|
-| Prometheus metrics | `telemetry { prometheus { ... } }`. Peer state, message counters, prefix counters, forward-pool utilisation, connection timing histograms, plugin health. |
-| Structured logging | JSON output, hierarchical per-subsystem levels, runtime-configurable. |
+| Prometheus metrics | `telemetry { prometheus { ... } }`. Peer state, message counters, prefix counters, forward-pool utilisation, connection timing histograms, plugin health. Basic auth support. |
+| Host metrics | `ze_host_*` namespace: memory, CPU, ECC, NIC speed/carrier, thermal, storage. |
+| OS metrics | Netdata-compatible collectors: CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
+| Structured logging | JSON output, hierarchical per-subsystem levels, runtime-configurable. Slog ring buffer query. |
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
 | Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
+| Diagnostics | Runtime diagnostics commands, FSM history rings, capture rings (BGP, L2TP), VPP trace, pcap export, active probes (ping, route lookup). |
+| Component health | `/health` endpoint, per-component status registry. |
 | MRT analysis | Standalone `ze-analyse` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, and community analyses. |
-| Benchmarking | `ze-perf` cross-implementation latency benchmark. |
+| Benchmarking | `ze-perf` cross-implementation latency benchmark. OpenBGPd added as 8th DUT. |
 
 ## Chaos testing
 
@@ -14099,7 +14941,8 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Orchestrator | `ze-chaos` runs mock peers, validates protocol properties, and records runs to NDJSON. |
 | Dashboard | Live HTMX web dashboard with peer table, property badges, and interactive controls. |
 | Event logs | Record, replay, and shrink failing runs. |
-| Properties | Convergence deadline, route consistency, no duplicate routes, hold timer enforcement, message ordering. |
+| Properties | Convergence deadline, route consistency, no duplicate routes, hold timer enforcement, message ordering. Per-family convergence. |
+| MCP server | MCP integration for AI-driven chaos testing. Watchdog consumer. |
 
 ## Developer surfaces
 

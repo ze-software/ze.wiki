@@ -72,8 +72,10 @@ The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-gla
 |---|---|
 | `GET /api/looking-glass/status` | Router ID, version, uptime. |
 | `GET /api/looking-glass/protocols/bgp` | Peer list with state and route counts. |
+| `GET /api/looking-glass/protocols/bmp` | BMP-monitored peers (when BMP receiver enabled). |
 | `GET /api/looking-glass/protocols/short` | Short protocol summary. |
 | `GET /api/looking-glass/routes/protocol/{name}` | Routes from a named peer. |
+| `GET /api/looking-glass/routes/bmp/{name}` | Routes from a specific BMP-monitored peer. |
 | `GET /api/looking-glass/routes/peer/{peer}` | Routes by peer address. |
 | `GET /api/looking-glass/routes/table/{family}` | Best routes by address family. URL-encode the `/` in the family. |
 | `GET /api/looking-glass/routes/filtered/{name}` | Filtered routes per peer. |
@@ -93,6 +95,14 @@ sources:
       api: "http://ze-host:8443/api/looking-glass"
 ```
 
+## BMP monitoring routes
+
+When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
+
+BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze bmp rib show` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+
+The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
+
 ## Security
 
 The looking glass is intended to be public. It is read-only and unauthenticated, and the implementation acts like it.
@@ -103,8 +113,9 @@ When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastruc
 
 ## See also
 
+- [BMP](bmp) for BMP receiver and sender configuration.
 - [Web UI](web-ui) for the authenticated, read-write surface.
 - [REST API](rest-api) for the programmatic access path.
 - [Public Looking Glass blueprint](public-looking-glass) for a complete deployment example.
 
-> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md) and [main/docs/features/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/looking-glass.md).
+> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).

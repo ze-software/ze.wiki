@@ -8,7 +8,7 @@ Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feed
 
 The receiver listens for TCP connections from BMP-enabled routers:
 
-```
+```text
 environment {
     bmp {
         enabled true;
@@ -34,7 +34,7 @@ Multiple listeners are supported. Port conflicts with other ze listeners are det
 
 The sender connects to external BMP collectors:
 
-```
+```text
 bgp {
     bmp {
         sender {
@@ -64,6 +64,7 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 | `ze bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
 | `ze bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
 | `ze bmp collectors` | Sender collector connection status. |
+| `ze bmp rib show` | Show all BMP-monitored routes. |
 
 ## Protocol details
 
@@ -83,6 +84,28 @@ Ze handles all 7 BMP message types:
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
 
+## Looking glass integration
+
+When the BMP receiver is enabled, monitored routes are stored in the RIB under a separate "bmp" protocol namespace. These routes are visible through dedicated looking glass endpoints and CLI commands but never enter best-path selection or the FIB.
+
+### API endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/looking-glass/protocols/bmp` | List BMP-monitored peers. |
+| `GET /api/looking-glass/routes/bmp/{name}` | Routes from a specific BMP peer. |
+
+The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format (e.g., `10.0.0.1:12345:192.168.1.1`). Responses follow the birdwatcher format for compatibility with Alice-LG.
+
+### Route lifecycle
+
+- **Injection**: Route Monitoring messages inject BGP UPDATE routes under a BMP-specific ProtocolID with composite keys `<router>:<peer-address>`.
+- **Peer Down**: All routes for the monitored peer are withdrawn.
+- **Session disconnect**: All routes for all peers of that router are withdrawn.
+- **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
+
+BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze bmp rib show` excludes real BGP routes.
+
 ## Limitations
 
 - Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
@@ -92,7 +115,7 @@ The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-polic
 
 ## See also
 
-- [In-tree BMP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md) for the full reference.
+- [Looking Glass](looking-glass) for the web UI and API that displays BMP routes.
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/bmp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md).
