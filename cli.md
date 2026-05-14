@@ -75,14 +75,33 @@ commit withdraw <name>
 commit list
 ```
 
-### RPKI, monitor, daemon
+### Config editor verbs
 
 ```text
+deactivate <path>               # Mark a node inactive (kept in file, skipped at apply)
+activate <path>                 # Clear inactive flag
+insert <path> before <ref>      # Insert into an ordered list
+rename <old> <new>              # Rename a keyed list entry
+copy <src> <dst>                # Copy a keyed list entry
+```
+
+`deactivate` and `activate` work on both containers and leaf nodes. An inactive node is kept in the config file but skipped at apply time.
+
+### Host, diagnostics, RPKI, monitor, daemon
+
+```text
+host show [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+host show --text [section]      # Human-readable summary
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
+policy show                     # Policy routing rules
+static show                     # Static routes with BFD status
+bmp sessions                    # BMP receiver sessions
+bmp peers                       # BMP monitored peers
+bmp rib show                    # BMP monitored routes
 daemon shutdown
 route-refresh <family>
 help

@@ -2,7 +2,7 @@
 
 Chaos testing is built into Ze. It is not a side project or a separate repo. The daemon ships with a chaos mode that can inject faults at runtime, and there is a separate orchestrator (`ze-chaos`) that drives multiple BGP peers against a Ze instance, validates protocol-level invariants under fault, and ships with a web dashboard for watching it happen.
 
-The point is to find bugs that the unit tests cannot. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
+The point is to find bugs that the unit tests cannot. Ze-chaos also includes an MCP server for AI-driven chaos testing and a Watchdog consumer for automated monitoring. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
 
 This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
 
@@ -45,6 +45,10 @@ ze-chaos --event-log run.ndjson --seed 42 | ./bin/ze -
 ze-chaos --replay run.ndjson
 ze-chaos --shrink  run.ndjson
 ```
+
+## MCP integration
+
+Ze-chaos exposes an MCP server that allows AI assistants to configure and run chaos scenarios, inspect results, and make decisions about fault injection. The Watchdog consumer monitors per-family convergence during runs, detecting address-family-specific regression that per-peer convergence checks miss.
 
 ## Properties
 

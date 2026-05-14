@@ -263,6 +263,50 @@ ze plugin test --plugin <name> --json <config-file>      # Show plugin config as
 
 Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
 
+## ze host
+
+Hardware inventory and tuning.
+
+```bash
+ze host show                     # Full hardware inventory (JSON)
+ze host show cpu                 # CPU details
+ze host show nic                 # Network interface hardware
+ze host show memory              # DIMM layout, ECC status
+ze host show dmi                 # DMI/SMBIOS data
+ze host show thermal             # Temperature sensors
+ze host show storage             # Disk, SMART health
+ze host show kernel              # Kernel version, modules
+ze host show all                 # Everything
+ze host show --text [section]    # Human-readable summary
+```
+
+## ze appliance
+
+Appliance fleet management (see [appliance](appliance) for details).
+
+```bash
+ze appliance init <name>
+ze appliance build <name>
+ze appliance run <name>
+ze appliance push <name>
+ze appliance config-push <name>
+ze appliance config-push --all --parallel <N>
+ze appliance list
+ze appliance show <name>
+ze appliance export <name>
+ze appliance import <archive>
+```
+
+## ze l2tp
+
+L2TP offline tools and daemon commands.
+
+```bash
+ze l2tp show ...                 # Forward to daemon (same as show l2tp)
+ze l2tp clear ...                # Forward to daemon (same as clear l2tp)
+ze l2tp decode --pretty          # Offline L2TP wire decode (stdin hex)
+```
+
 ## ze help, ze env, ze show warnings, ze show errors
 
 The introspection surface for AI assistants and operator scripts.

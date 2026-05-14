@@ -6895,14 +6895,33 @@ commit withdraw <name>
 commit list
 ```
 
-### RPKI, monitor, daemon
+### Config editor verbs
 
 ```text
+deactivate <path>               # Mark a node inactive (kept in file, skipped at apply)
+activate <path>                 # Clear inactive flag
+insert <path> before <ref>      # Insert into an ordered list
+rename <old> <new>              # Rename a keyed list entry
+copy <src> <dst>                # Copy a keyed list entry
+```
+
+`deactivate` and `activate` work on both containers and leaf nodes. An inactive node is kept in the config file but skipped at apply time.
+
+### Host, diagnostics, RPKI, monitor, daemon
+
+```text
+host show [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+host show --text [section]      # Human-readable summary
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
+policy show                     # Policy routing rules
+static show                     # Static routes with BFD status
+bmp sessions                    # BMP receiver sessions
+bmp peers                       # BMP monitored peers
+bmp rib show                    # BMP monitored routes
 daemon shutdown
 route-refresh <family>
 help
@@ -12366,7 +12385,7 @@ func FuzzDecodeNLRI(f *testing.F) {
 
 Chaos testing is built into Ze. It is not a side project or a separate repo. The daemon ships with a chaos mode that can inject faults at runtime, and there is a separate orchestrator (`ze-chaos`) that drives multiple BGP peers against a Ze instance, validates protocol-level invariants under fault, and ships with a web dashboard for watching it happen.
 
-The point is to find bugs that the unit tests cannot. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
+The point is to find bugs that the unit tests cannot. Ze-chaos also includes an MCP server for AI-driven chaos testing and a Watchdog consumer for automated monitoring. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
 
 This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
 
@@ -12409,6 +12428,10 @@ ze-chaos --event-log run.ndjson --seed 42 | ./bin/ze -
 ze-chaos --replay run.ndjson
 ze-chaos --shrink  run.ndjson
 ```
+
+## MCP integration
+
+Ze-chaos exposes an MCP server that allows AI assistants to configure and run chaos scenarios, inspect results, and make decisions about fault injection. The Watchdog consumer monitors per-family convergence during runs, detecting address-family-specific regression that per-peer convergence checks miss.
 
 ## Properties
 
@@ -15341,6 +15364,50 @@ ze plugin test --plugin <name> --json <config-file>      # Show plugin config as
 ```
 
 Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
+
+## ze host
+
+Hardware inventory and tuning.
+
+```bash
+ze host show                     # Full hardware inventory (JSON)
+ze host show cpu                 # CPU details
+ze host show nic                 # Network interface hardware
+ze host show memory              # DIMM layout, ECC status
+ze host show dmi                 # DMI/SMBIOS data
+ze host show thermal             # Temperature sensors
+ze host show storage             # Disk, SMART health
+ze host show kernel              # Kernel version, modules
+ze host show all                 # Everything
+ze host show --text [section]    # Human-readable summary
+```
+
+## ze appliance
+
+Appliance fleet management (see [appliance](appliance) for details).
+
+```bash
+ze appliance init <name>
+ze appliance build <name>
+ze appliance run <name>
+ze appliance push <name>
+ze appliance config-push <name>
+ze appliance config-push --all --parallel <N>
+ze appliance list
+ze appliance show <name>
+ze appliance export <name>
+ze appliance import <archive>
+```
+
+## ze l2tp
+
+L2TP offline tools and daemon commands.
+
+```bash
+ze l2tp show ...                 # Forward to daemon (same as show l2tp)
+ze l2tp clear ...                # Forward to daemon (same as clear l2tp)
+ze l2tp decode --pretty          # Offline L2TP wire decode (stdin hex)
+```
 
 ## ze help, ze env, ze show warnings, ze show errors
 
