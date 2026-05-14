@@ -119,6 +119,19 @@ The `/admin/` tree exposes administrative RPCs through the same finder-style col
 
 Leaf commands (those with no sub-commands) render a parameter form in the detail panel. POST to `/admin/<group>/<command>` executes the command and returns the result.
 
+## Workbench V2 (experimental)
+
+An alternative RouterOS-style operator workbench UI is available behind the `ZE_WEB_UI=workbench` environment variable. It provides:
+
+- **Two-level navigation**: top bar for domains (Dashboard, BGP, Config, System, Specs), sidebar for sub-pages.
+- **Dashboard**: hostname, uptime, version, memory usage at a glance.
+- **Domain pages**: per-peer detail with capabilities, statistics, flush, and teardown controls.
+- **Integrated CLI page**: full terminal-mode CLI in the browser.
+- **Structured log viewer**: parses and displays JSON log output with filtering.
+- **Theme**: unified CSS custom properties, switchable at runtime.
+
+The workbench is experimental and will eventually replace the Finder-style UI as the default.
+
 ## See also
 
 - [Web UI tour](web-ui-tour) for the five-minute version.

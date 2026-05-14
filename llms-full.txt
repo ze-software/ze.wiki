@@ -1881,6 +1881,23 @@ Re-initialisation is blocked unless you pass `--force`. Force moves the old data
 
 The SSH server shares the same user database as the web UI and the REST API. There is one list of users, and every surface reads from it.
 
+### SSH public key authentication
+
+Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.
+
+### Static DNS nameservers
+
+The `system { nameserver { } }` block configures static DNS nameservers for the Ze daemon's own resolver:
+
+```text
+system {
+    nameserver {
+        primary 8.8.8.8;
+        secondary 8.8.4.4;
+    }
+}
+```
+
 ## Web UI listener
 
 ```text
@@ -7057,6 +7074,19 @@ The `/admin/` tree exposes administrative RPCs through the same finder-style col
 
 Leaf commands (those with no sub-commands) render a parameter form in the detail panel. POST to `/admin/<group>/<command>` executes the command and returns the result.
 
+## Workbench V2 (experimental)
+
+An alternative RouterOS-style operator workbench UI is available behind the `ZE_WEB_UI=workbench` environment variable. It provides:
+
+- **Two-level navigation**: top bar for domains (Dashboard, BGP, Config, System, Specs), sidebar for sub-pages.
+- **Dashboard**: hostname, uptime, version, memory usage at a glance.
+- **Domain pages**: per-peer detail with capabilities, statistics, flush, and teardown controls.
+- **Integrated CLI page**: full terminal-mode CLI in the browser.
+- **Structured log viewer**: parses and displays JSON log output with filtering.
+- **Theme**: unified CSS custom properties, switchable at runtime.
+
+The workbench is experimental and will eventually replace the Finder-style UI as the default.
+
 ## See also
 
 - [Web UI tour](web-ui-tour) for the five-minute version.
@@ -7255,9 +7285,17 @@ Drop the file into the assistant's context and the assistant can pick the right 
 
 `ze-test mcp` provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
 
+## Task-augmented tools
+
+Ze's MCP server implements the MCP 2025-11-25 task-augmented tools/call extension. When a tool call includes task context, Ze tracks the task lifecycle and reports progress through the MCP protocol. This allows AI assistants to run long-running operations (config commits, peer teardown sequences) with structured progress reporting.
+
+## Apps resources
+
+The MCP server exposes an Apps resources capability (Phase 5), providing structured access to Ze's configuration tree, peer state, and plugin registry as MCP resources. Resources are read-only and follow the same YANG-modeled structure as the CLI and web UI.
+
 ## See also
 
-- [Introspection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) (in-tree) for `ze help --ai` and the schema discovery surfaces.
+- [Introspection](introspection) for `ze help --ai` and the schema discovery surfaces.
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.
 
@@ -7911,7 +7949,9 @@ bgp {
 
 `bgp-rib` stores routes per prefix per family and runs RFC 4271 section 9.1.2 best-path selection when multiple paths exist for a prefix. N-way multipath is supported: when `bgp/multipath` is configured with `maximum-paths` and `relax-as-path`, multiple equal-cost paths are selected and installed. The output is fed to `sysrib` (unified Loc-RIB) for cross-protocol admin-distance selection and then to `fib-kernel` and/or `fib-vpp` for forwarding table installation. The best-path order is LOCAL_PREF, AS_PATH length, ORIGIN, MED (same neighbour AS only), eBGP over iBGP, IGP cost (not implemented), lowest router-id, lowest peer address.
 
-The RIB uses BART (Binary Adaptive Radix Tree) storage with per-family NLRI split registry. Non-CIDR families (EVPN, FlowSpec, etc.) get an opaque-map backend. `bestPathRecord` is packed into uint64 with a shared cross-family interner for memory efficiency. The Loc-RIB shards by prefix hash and the peer-keyed map lock is split from the main RIB mutex to keep it off the hot path.
+The RIB uses a two-level `ribInPool` keyed by ProtocolID, enabling multi-source support. BGP peers and BMP-monitored peers store routes under separate ProtocolIDs, so best-path selection only iterates real BGP routes while BMP routes are visible through the looking glass without additional filtering.
+
+Internally, the RIB uses BART (Binary Adaptive Radix Tree) storage with per-family NLRI split registry. Non-CIDR families (EVPN, FlowSpec, etc.) get an opaque-map backend. `bestPathRecord` is packed into uint64 with a shared cross-family interner for memory efficiency. The Loc-RIB shards by prefix hash and the peer-keyed map lock is split from the main RIB mutex to keep it off the hot path.
 
 The plugin also handles the RIB half of Graceful Restart: holding stale routes during a peer restart, clearing them on EOR, and purging any that did not come back.
 

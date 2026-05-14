@@ -32,6 +32,23 @@ Re-initialisation is blocked unless you pass `--force`. Force moves the old data
 
 The SSH server shares the same user database as the web UI and the REST API. There is one list of users, and every surface reads from it.
 
+### SSH public key authentication
+
+Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.
+
+### Static DNS nameservers
+
+The `system { nameserver { } }` block configures static DNS nameservers for the Ze daemon's own resolver:
+
+```text
+system {
+    nameserver {
+        primary 8.8.8.8;
+        secondary 8.8.4.4;
+    }
+}
+```
+
 ## Web UI listener
 
 ```text

@@ -62,9 +62,17 @@ Drop the file into the assistant's context and the assistant can pick the right 
 
 `ze-test mcp` provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
 
+## Task-augmented tools
+
+Ze's MCP server implements the MCP 2025-11-25 task-augmented tools/call extension. When a tool call includes task context, Ze tracks the task lifecycle and reports progress through the MCP protocol. This allows AI assistants to run long-running operations (config commits, peer teardown sequences) with structured progress reporting.
+
+## Apps resources
+
+The MCP server exposes an Apps resources capability (Phase 5), providing structured access to Ze's configuration tree, peer state, and plugin registry as MCP resources. Resources are read-only and follow the same YANG-modeled structure as the CLI and web UI.
+
 ## See also
 
-- [Introspection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) (in-tree) for `ze help --ai` and the schema discovery surfaces.
+- [Introspection](introspection) for `ze help --ai` and the schema discovery surfaces.
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.
 
