@@ -1881,6 +1881,8 @@ Re-initialisation is blocked unless you pass `--force`. Force moves the old data
 
 The SSH server shares the same user database as the web UI and the REST API. There is one list of users, and every surface reads from it.
 
+Two forms of password are accepted in the config: `password "$2a$10$..."` (pre-hashed bcrypt) and `plaintext-password "secret"` (auto-hashed to bcrypt at commit time and removed from the persisted config). The password is never stored in plaintext.
+
 ### SSH public key authentication
 
 Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.
@@ -3104,11 +3106,10 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> show policy list
-ze> show policy chain <peer> [import|export]
+ze> policy show
 ```
 
-`show policy list` returns all registered filter types and named instances. `show policy chain` shows the effective filter chain for a specific peer.
+Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
 
 ## Dependencies
 
@@ -6915,8 +6916,9 @@ copy <src> <dst>                # Copy a keyed list entry
 ```text
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show host --text [section]      # Human-readable summary
-show policy list                # Registered filter types and instances
-show policy chain <peer>        # Effective filter chain for a peer
+show policy list                # BGP filter types and named instances
+show policy chain <peer>        # Effective BGP filter chain for a peer
+policy show                     # Policy-based routing rules (PBR)
 rpki status
 rpki cache
 rpki roa
@@ -8169,27 +8171,49 @@ Policy.
 
 ## Configuration
 
-```text
-plugin {
-    external rr { use bgp-rr; encoder json; }
-}
+The route reflector plugin is auto-enabled when any peer has `route-reflector-client` set to true. No explicit plugin loading is needed.
 
+```text
 bgp {
     peer client1 {
-        connection { remote { ip 10.0.0.1; } }
-        session { asn { local 65000; remote 65000; } }
-        process rr { receive [ update state ]; send [ update ]; }
+        connection {
+            remote { ip 10.0.0.1; }
+        }
+        session {
+            asn { local 65000; remote 65000; }
+            route-reflector-client true;
+        }
+    }
+    peer client2 {
+        connection {
+            remote { ip 10.0.0.2; }
+        }
+        session {
+            asn { local 65000; remote 65000; }
+            route-reflector-client true;
+            cluster-id 1.2.3.4;
+        }
     }
 }
 ```
 
-## Behaviour
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `route-reflector-client` | boolean | false | Mark this peer as a route reflector client. |
+| `cluster-id` | IPv4 address | router-id | Override cluster ID for route reflection (RFC 4456 Section 7). |
 
-The route reflector plugin implements RFC 4456 with the standard reflection rules: routes from clients are reflected to all other clients and non-clients; routes from non-clients are reflected only to clients. ORIGINATOR_ID is set on reflection; CLUSTER_LIST is prepended. Loop detection drops routes where the local cluster-id appears in CLUSTER_LIST.
+Routes from clients are reflected to all other clients and non-clients. Routes from non-clients are reflected only to clients. ORIGINATOR_ID is set on reflection; CLUSTER_LIST is prepended. Loop detection drops routes where the local cluster-id appears in CLUSTER_LIST.
+
+## CLI
+
+| Command | Description |
+|---|---|
+| `rr status` | Returns JSON with running state. |
+| `rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
 
 ## Interactions
 
-- Depends on `bgp-rib` for route storage and best-path selection.
+- Depends on `bgp-adj-rib-in` for route replay on reconnect.
 - Works alongside `bgp-rs` for combined reflector + route server deployments.
 
 ## Source
@@ -8265,19 +8289,25 @@ Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
 ```text
 bgp {
     policy {
-        prefix-list allow-default {
-            entry 0.0.0.0/0 { action accept; }
-            entry 0.0.0.0/0 { ge 8; le 24; action accept; }
-            entry 0.0.0.0/0 { ge 25; action reject; }
+        prefix-list customers {
+            entry 10.0.0.0/8 {
+                le 24;
+                action accept;
+            }
+            entry 172.16.0.0/12 {
+                ge 16;
+                le 28;
+                action accept;
+            }
         }
     }
     filter {
-        import [ allow-default ];
+        import [ customers ];
     }
 }
 ```
 
-Entries are evaluated in order; first match wins.
+Each entry is keyed by prefix. `ge` and `le` constrain the prefix length. `action` is `accept` (default) or `reject`. Entries are evaluated in order; first match wins.
 
 ## Source
 
@@ -8287,7 +8317,7 @@ Entries are evaluated in order; first match wins.
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Named AS-path regex filter (ordered entries, first match wins, accept/reject). Matches routes by AS-path regular expression.
+Named AS-path regex filter (ordered entries, first match wins, accept/reject). Matches routes by AS-path regular expression using Go RE2 semantics (ReDoS-safe).
 
 ## Category
 
@@ -8295,12 +8325,18 @@ Policy.
 
 ## Configuration
 
+Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+
 ```text
 bgp {
     policy {
-        aspath-filter no-transit {
-            entry ".*65000.*" { action reject; }
-            entry ".*" { action accept; }
+        as-path-list no-transit {
+            entry ".*65000.*" {
+                action reject;
+            }
+            entry ".*" {
+                action accept;
+            }
         }
     }
     filter {
@@ -8309,7 +8345,7 @@ bgp {
 }
 ```
 
-Entries are evaluated in order; first match wins.
+Each entry is keyed by regex. `action` is `accept` (default) or `reject`. Entries are evaluated in order; first match wins. The regex is matched against the space-separated decimal AS-path string.
 
 ## Source
 
@@ -8319,7 +8355,7 @@ Entries are evaluated in order; first match wins.
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Named route attribute modifier (set local-preference, med, origin, next-hop). Modifies route attributes on import or export without filtering.
+Named route attribute modifier. Modifies route attributes on import or export without filtering.
 
 ## Category
 
@@ -8327,24 +8363,40 @@ Policy.
 
 ## Configuration
 
+Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+
 ```text
 bgp {
     policy {
-        modify set-localpref-200 {
-            set local-preference 200;
+        modify set-localpref {
+            set {
+                local-preference 200;
+            }
         }
-        modify set-med-100 {
-            set med 100;
+        modify prepend-twice {
+            set {
+                as-path-prepend 2;
+            }
         }
     }
     peer upstream {
         filter {
-            import [ set-localpref-200 ];
-            export [ set-med-100 ];
+            import [ set-localpref ];
+            export [ prepend-twice ];
         }
     }
 }
 ```
+
+Available attributes in the `set` container:
+
+| Leaf | Type | Description |
+|---|---|---|
+| `local-preference` | uint32 | Set LOCAL_PREF. |
+| `med` | uint32 | Set MED. |
+| `origin` | igp, egp, incomplete | Set ORIGIN. |
+| `next-hop` | IP address | Set NEXT_HOP. |
+| `as-path-prepend` | uint8 (1-32) | Prepend own AS N times. |
 
 ## Source
 
@@ -10809,11 +10861,10 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> show policy list
-ze> show policy chain <peer> [import|export]
+ze> policy show
 ```
 
-`show policy list` returns all registered filter types and named instances. `show policy chain` shows the effective filter chain for a specific peer.
+Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
 
 ## Dependencies
 
@@ -16056,7 +16107,7 @@ ze config migrate --dry-run config.conf     # Preview the changes
 ze config migrate config.conf -o new.conf   # Apply and write
 ```
 
-Note: `plaintext-password` in user config blocks is auto-hashed to bcrypt on commit and removed from the persisted config. The password is never stored in plaintext.
+
 
 ## v2 syntax (deprecated)
 

@@ -10,7 +10,7 @@ ze config migrate --dry-run config.conf     # Preview the changes
 ze config migrate config.conf -o new.conf   # Apply and write
 ```
 
-Note: `plaintext-password` in user config blocks is auto-hashed to bcrypt on commit and removed from the persisted config. The password is never stored in plaintext.
+
 
 ## v2 syntax (deprecated)
 

@@ -92,8 +92,9 @@ copy <src> <dst>                # Copy a keyed list entry
 ```text
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show host --text [section]      # Human-readable summary
-show policy list                # Registered filter types and instances
-show policy chain <peer>        # Effective filter chain for a peer
+show policy list                # BGP filter types and named instances
+show policy chain <peer>        # Effective BGP filter chain for a peer
+policy show                     # Policy-based routing rules (PBR)
 rpki status
 rpki cache
 rpki roa

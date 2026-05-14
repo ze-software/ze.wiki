@@ -32,6 +32,8 @@ Re-initialisation is blocked unless you pass `--force`. Force moves the old data
 
 The SSH server shares the same user database as the web UI and the REST API. There is one list of users, and every surface reads from it.
 
+Two forms of password are accepted in the config: `password "$2a$10$..."` (pre-hashed bcrypt) and `plaintext-password "secret"` (auto-hashed to bcrypt at commit time and removed from the persisted config). The password is never stored in plaintext.
+
 ### SSH public key authentication
 
 Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.

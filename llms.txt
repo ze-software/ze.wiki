@@ -92,7 +92,7 @@
 - [bgp-filter-community](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-community): Community filter plugin for tagging, stripping, and matching communities (standard, large, extended) on ingress and egress.
 - [bgp-filter-prefix](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-prefix): Named prefix-list filter (CIDR + ge/le + accept/reject).
 - [bgp-filter-aspath](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-aspath): Named AS-path regex filter (ordered entries, first match wins, accept/reject).
-- [bgp-route-modify](https://codeberg.org/thomas-mangin/ze/wiki/bgp-route-modify): Named route attribute modifier (set local-preference, med, origin, next-hop).
+- [bgp-route-modify](https://codeberg.org/thomas-mangin/ze/wiki/bgp-route-modify): Named route attribute modifier.
 - [bgp-redistribute](https://codeberg.org/thomas-mangin/ze/wiki/bgp-redistribute): Cross-protocol route redistribution.
 - [bgp-role](https://codeberg.org/thomas-mangin/ze/wiki/bgp-role): RFC 9234 BGP Role enforcement.
 - [bgp](https://codeberg.org/thomas-mangin/ze/wiki/bgp): The core BGP plugin implementing RFC 4271.
