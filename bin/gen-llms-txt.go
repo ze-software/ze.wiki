@@ -174,7 +174,7 @@ func extractDescription(root, slug string) string {
 			continue
 		}
 
-		desc := firstSentence(line)
+		desc := stripMarkdown(firstSentence(line))
 		if len(desc) > 200 {
 			desc = desc[:197] + "..."
 		}
@@ -182,6 +182,19 @@ func extractDescription(root, slug string) string {
 	}
 
 	return ""
+}
+
+var (
+	boldRe = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	linkRe2 = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
+	codeRe = regexp.MustCompile("`([^`]+)`")
+)
+
+func stripMarkdown(s string) string {
+	s = boldRe.ReplaceAllString(s, "$1")
+	s = linkRe2.ReplaceAllString(s, "$1")
+	s = codeRe.ReplaceAllString(s, "$1")
+	return s
 }
 
 func firstSentence(s string) string {

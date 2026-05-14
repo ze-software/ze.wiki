@@ -2950,7 +2950,9 @@ Static routes register as protocol "static" in the redistribute framework. BGP r
 
 ```text
 redistribute {
-    import static { }
+    destination bgp {
+        import static { }
+    }
 }
 ```
 
@@ -3102,10 +3104,11 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy list
+ze> show policy chain <peer> [import|export]
 ```
 
-Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+`show policy list` returns all registered filter types and named instances. `show policy chain` shows the effective filter chain for a specific peer.
 
 ## Dependencies
 
@@ -6912,12 +6915,13 @@ copy <src> <dst>                # Copy a keyed list entry
 ```text
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show host --text [section]      # Human-readable summary
+show policy list                # Registered filter types and instances
+show policy chain <peer>        # Effective filter chain for a peer
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
-policy show                     # Policy routing rules
 static show                     # Static routes with BFD status
 bmp sessions                    # BMP receiver sessions
 bmp peers                       # BMP monitored peers
@@ -8153,6 +8157,45 @@ A peer that reconnects triggers a three-phase replay from `bgp-adj-rib-in`: snap
 
 `main/internal/component/bgp/plugins/rs/`
 
+# bgp-rr
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+RFC 4456 iBGP route reflector. Reflects routes between client peers and non-client peers, appending ORIGINATOR_ID and CLUSTER_LIST for loop detection.
+
+## Category
+
+Policy.
+
+## Configuration
+
+```text
+plugin {
+    external rr { use bgp-rr; encoder json; }
+}
+
+bgp {
+    peer client1 {
+        connection { remote { ip 10.0.0.1; } }
+        session { asn { local 65000; remote 65000; } }
+        process rr { receive [ update state ]; send [ update ]; }
+    }
+}
+```
+
+## Behaviour
+
+The route reflector plugin implements RFC 4456 with the standard reflection rules: routes from clients are reflected to all other clients and non-clients; routes from non-clients are reflected only to clients. ORIGINATOR_ID is set on reflection; CLUSTER_LIST is prepended. Loop detection drops routes where the local cluster-id appears in CLUSTER_LIST.
+
+## Interactions
+
+- Depends on `bgp-rib` for route storage and best-path selection.
+- Works alongside `bgp-rs` for combined reflector + route server deployments.
+
+## Source
+
+`internal/component/bgp/plugins/rr/`
+
 # bgp-filter-community
 
 > **Pre-Alpha.** This page describes behavior that may change.
@@ -8204,6 +8247,152 @@ The plugin writes modifications into the egress `ModAccumulator`, which is lazy:
 ## Source
 
 `main/internal/component/bgp/plugins/filter_community/`
+
+# bgp-filter-prefix
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Named prefix-list filter (CIDR + ge/le + accept/reject). Matches routes by prefix with optional length constraints.
+
+## Category
+
+Policy.
+
+## Configuration
+
+Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+
+```text
+bgp {
+    policy {
+        prefix-list allow-default {
+            entry 0.0.0.0/0 { action accept; }
+            entry 0.0.0.0/0 { ge 8; le 24; action accept; }
+            entry 0.0.0.0/0 { ge 25; action reject; }
+        }
+    }
+    filter {
+        import [ allow-default ];
+    }
+}
+```
+
+Entries are evaluated in order; first match wins.
+
+## Source
+
+`internal/component/bgp/plugins/filter_prefix/`
+
+# bgp-filter-aspath
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Named AS-path regex filter (ordered entries, first match wins, accept/reject). Matches routes by AS-path regular expression.
+
+## Category
+
+Policy.
+
+## Configuration
+
+```text
+bgp {
+    policy {
+        aspath-filter no-transit {
+            entry ".*65000.*" { action reject; }
+            entry ".*" { action accept; }
+        }
+    }
+    filter {
+        import [ no-transit ];
+    }
+}
+```
+
+Entries are evaluated in order; first match wins.
+
+## Source
+
+`internal/component/bgp/plugins/filter_aspath/`
+
+# bgp-route-modify
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Named route attribute modifier (set local-preference, med, origin, next-hop). Modifies route attributes on import or export without filtering.
+
+## Category
+
+Policy.
+
+## Configuration
+
+```text
+bgp {
+    policy {
+        modify set-localpref-200 {
+            set local-preference 200;
+        }
+        modify set-med-100 {
+            set med 100;
+        }
+    }
+    peer upstream {
+        filter {
+            import [ set-localpref-200 ];
+            export [ set-med-100 ];
+        }
+    }
+}
+```
+
+## Source
+
+`internal/component/bgp/plugins/filter_modify/`
+
+# bgp-redistribute
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Cross-protocol route redistribution. Imports routes from non-BGP sources (static, connected, l2tp, ospf) into BGP for advertisement to peers.
+
+## Category
+
+Policy.
+
+## Configuration
+
+```text
+redistribute {
+    destination bgp {
+        import static { }
+        import l2tp {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+        import connected { }
+    }
+}
+```
+
+Each destination protocol has its own container. Each import entry names a registered source. The `family` leaf-list restricts which address families are imported (empty means all).
+
+## Architecture
+
+The redistribute system has two plugins:
+
+- **redistribute-egress** (orchestrator): discovers producers at startup, subscribes to route events, dispatches to registered consumers.
+- **redistribute-ingress**: ingress filter with loop prevention and family filtering.
+
+Producers (static, l2tp, connected) register themselves with the orchestrator. Consumers (bgp) subscribe to receive redistributed routes.
+
+## See also
+
+- [Static Routes](static-routes) for static route redistribution.
+- [L2TP/PPP](l2tp) for subscriber route redistribution.
+
+## Source
+
+`internal/component/bgp/plugins/redistribute_ingress/` and `internal/component/bgp/plugins/redistribute_egress/`
 
 # bgp-role
 
@@ -10466,7 +10655,9 @@ Static routes register as protocol "static" in the redistribute framework. BGP r
 
 ```text
 redistribute {
-    import static { }
+    destination bgp {
+        import static { }
+    }
 }
 ```
 
@@ -10618,10 +10809,11 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy list
+ze> show policy chain <peer> [import|export]
 ```
 
-Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+`show policy list` returns all registered filter types and named instances. `show policy chain` shows the effective filter chain for a specific peer.
 
 ## Dependencies
 
@@ -11123,6 +11315,47 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 ## Source
 
 `main/internal/plugins/sysrib/`
+
+# host
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+The host inventory plugin provides hardware detection, SMART health monitoring, and a hardware tuning engine. It exposes system hardware state through CLI commands and Prometheus metrics.
+
+## CLI
+
+```
+show host                  # Full hardware inventory (JSON)
+show host cpu              # CPU details (model, cores, frequency)
+show host nic              # Network interface hardware (speed, carrier, firmware)
+show host memory           # DIMM layout, ECC status
+show host dmi              # DMI/SMBIOS data (vendor, model, serial)
+show host thermal          # Temperature sensors
+show host storage          # Disk capacity, SMART health, wear level
+show host kernel           # Kernel version, loaded modules
+show host all              # All sections combined
+show host --text [section] # Human-readable summary
+```
+
+## Prometheus metrics
+
+Metrics are exposed under the `ze_host_*` namespace when the telemetry prometheus block is configured:
+
+| Metric | Description |
+|---|---|
+| `ze_host_memory_*` | DIMM size, ECC errors, type. |
+| `ze_host_cpu_*` | Core count, frequency, model. |
+| `ze_host_nic_*` | Speed, carrier, firmware version. |
+| `ze_host_thermal_*` | Temperature readings per sensor. |
+| `ze_host_storage_*` | SMART health status, capacity, wear level. |
+
+## Hardware tuning
+
+The tuning engine applies system optimizations at startup and on config reload. It adjusts kernel parameters (sysctl), interrupt affinity, and NIC ring buffer sizes based on the detected hardware profile.
+
+## Source
+
+`internal/component/host/`
 
 # vpp
 
@@ -15006,6 +15239,8 @@ make ze-perf-track    # Check history for regressions
 
 The `test/perf/` directory contains the Docker-based benchmark infrastructure. It includes DUT configurations, run scripts (`run.py`), and a `results/` directory for storing benchmark output. The Docker setup launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
 
+The benchmark suite currently tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
+
 ## See also
 
 - [Testing](testing) for the full test suite overview.
@@ -15820,6 +16055,8 @@ ze config validate config.conf              # Show what needs migration
 ze config migrate --dry-run config.conf     # Preview the changes
 ze config migrate config.conf -o new.conf   # Apply and write
 ```
+
+Note: `plaintext-password` in user config blocks is auto-hashed to bcrypt on commit and removed from the persisted config. The password is never stored in plaintext.
 
 ## v2 syntax (deprecated)
 

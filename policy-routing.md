@@ -136,10 +136,11 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy list
+ze> show policy chain <peer> [import|export]
 ```
 
-Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+`show policy list` returns all registered filter types and named instances. `show policy chain` shows the effective filter chain for a specific peer.
 
 ## Dependencies
 

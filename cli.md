@@ -92,12 +92,13 @@ copy <src> <dst>                # Copy a keyed list entry
 ```text
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show host --text [section]      # Human-readable summary
+show policy list                # Registered filter types and instances
+show policy chain <peer>        # Effective filter chain for a peer
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
-policy show                     # Policy routing rules
 static show                     # Static routes with BFD status
 bmp sessions                    # BMP receiver sessions
 bmp peers                       # BMP monitored peers

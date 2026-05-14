@@ -75,6 +75,8 @@ make ze-perf-track    # Check history for regressions
 
 The `test/perf/` directory contains the Docker-based benchmark infrastructure. It includes DUT configurations, run scripts (`run.py`), and a `results/` directory for storing benchmark output. The Docker setup launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
 
+The benchmark suite currently tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
+
 ## See also
 
 - [Testing](testing) for the full test suite overview.

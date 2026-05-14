@@ -1,11 +1,11 @@
 # Ze
 
-> **Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP,...
+> Ze turns a Linux server into a programmable network device. It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, RES...
 
 
 ## Home
 
-- [Home](https://codeberg.org/thomas-mangin/ze/wiki/Home): **Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP,...
+- [Home](https://codeberg.org/thomas-mangin/ze/wiki/Home): Ze turns a Linux server into a programmable network device. It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, RES...
 
 ## About
 
@@ -20,8 +20,8 @@
 
 - [First Steps](https://codeberg.org/thomas-mangin/ze/wiki/first-steps): This section takes you from an empty Linux box to a Ze daemon with its first BGP peer up.
 - [Install](https://codeberg.org/thomas-mangin/ze/wiki/install): You build Ze from source.
-- [Appliance](https://codeberg.org/thomas-mangin/ze/wiki/appliance): Ze ships a bootable x86_64 VM appliance image: a minimal Linux system built with [gokrazy](https://gokrazy.org) that runs Ze as its only application.
-- [Quick Start](https://codeberg.org/thomas-mangin/ze/wiki/quick-start): You have a built `ze` binary.
+- [Appliance](https://codeberg.org/thomas-mangin/ze/wiki/appliance): Ze ships a bootable x86_64 VM appliance image: a minimal Linux system built with gokrazy that runs Ze as its only application.
+- [Quick Start](https://codeberg.org/thomas-mangin/ze/wiki/quick-start): You have a built ze binary.
 - [ExaBGP Migration](https://codeberg.org/thomas-mangin/ze/wiki/exabgp-migration): This is the first page to read if you already run ExaBGP.
 - [CLI Tour](https://codeberg.org/thomas-mangin/ze/wiki/cli-tour): The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon.
 - [Web UI Tour](https://codeberg.org/thomas-mangin/ze/wiki/web-ui-tour): The web UI is the same engine as the CLI with a different surface on top.
@@ -33,22 +33,22 @@
 - [YANG Model](https://codeberg.org/thomas-mangin/ze/wiki/yang-model): Every field in Ze comes from a YANG schema.
 - [Editor Workflow](https://codeberg.org/thomas-mangin/ze/wiki/editor-workflow): The config editor is the piece of Ze that turns "edit a text file and hope" into the network-OS workflow operators actually expect.
 - [Archive and Rollback](https://codeberg.org/thomas-mangin/ze/wiki/archive-and-rollback): Every committed configuration in Ze is kept.
-- [System](https://codeberg.org/thomas-mangin/ze/wiki/system): The `system { }` block carries the identity of the Ze instance and the global settings that do not belong to a specific subsystem.
-- [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the `iface` component, backed by pure netlink.
+- [System](https://codeberg.org/thomas-mangin/ze/wiki/system): The system { } block carries the identity of the Ze instance and the global settings that do not belong to a specific subsystem.
+- [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the iface component, backed by pure netlink.
 - [BFD](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [FIB](https://codeberg.org/thomas-mangin/ze/wiki/fib): The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table.
 - [Static Routes](https://codeberg.org/thomas-mangin/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
 - [Policy Routing](https://codeberg.org/thomas-mangin/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
-- [Firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section.
-- [Traffic Control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic-control { }` YANG section.
+- [Firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section.
+- [Traffic Control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic-control { } YANG section.
 - [L2TP/PPP](https://codeberg.org/thomas-mangin/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
 - [PPPoE](https://codeberg.org/thomas-mangin/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
 - [VPP Data Plane](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [RPKI](https://codeberg.org/thomas-mangin/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
-- [TACACS+ AAA](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present.
+- [TACACS+ AAA](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
 - [Fleet](https://codeberg.org/thomas-mangin/ze/wiki/fleet): Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place".
 - [BGP](https://codeberg.org/thomas-mangin/ze/wiki/configuration-bgp): The BGP subtree of the config.
-- [Peers](https://codeberg.org/thomas-mangin/ze/wiki/peers): A BGP peer in Ze is a named entry under `bgp { peer <name> { } }`.
+- [Peers](https://codeberg.org/thomas-mangin/ze/wiki/peers): A BGP peer in Ze is a named entry under bgp { peer <name> { } }.
 - [Policies](https://codeberg.org/thomas-mangin/ze/wiki/policies): Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map.
 - [Address Families](https://codeberg.org/thomas-mangin/ze/wiki/address-families): Address families in Ze fall into two groups.
 - [ADD-PATH](https://codeberg.org/thomas-mangin/ze/wiki/add-path): ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixing each NLRI with a 4-byte Path Identifier.
@@ -62,12 +62,12 @@
 
 - [Operation](https://codeberg.org/thomas-mangin/ze/wiki/operation): This section is for the day-2 operator.
 - [Starting and Stopping](https://codeberg.org/thomas-mangin/ze/wiki/starting-and-stopping): Running Ze is the same as running any other Unix daemon with one small twist: SSH credentials must exist before the daemon can expose its CLI.
-- [Show Commands](https://codeberg.org/thomas-mangin/ze/wiki/show-commands): This is the day-2 operator's quick reference for the `ze show` family.
+- [Show Commands](https://codeberg.org/thomas-mangin/ze/wiki/show-commands): This is the day-2 operator's quick reference for the ze show family.
 - [Monitoring](https://codeberg.org/thomas-mangin/ze/wiki/monitoring): Ze gives you three different ways to watch a running daemon: an auto-refreshing peer dashboard for the operator at the keyboard, a live event stream for the engineer chasing a bug, and a Prometheus...
 - [Logging](https://codeberg.org/thomas-mangin/ze/wiki/logging): Ze uses hierarchical, structured logging with runtime-configurable levels per subsystem.
-- [Operational Reports](https://codeberg.org/thomas-mangin/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: `ze show warnings` and `ze show errors`.
+- [Operational Reports](https://codeberg.org/thomas-mangin/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: ze show warnings and ze show errors.
 - [Healthcheck](https://codeberg.org/thomas-mangin/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
-- [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze ships a standalone tool, `ze-analyse`, for processing real-world BGP data from the public route collectors (RIPE RIS, RouteViews).
+- [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze ships a standalone tool, ze-analyse, for processing real-world BGP data from the public route collectors (RIPE RIS, RouteViews).
 - [Upgrade and Restart](https://codeberg.org/thomas-mangin/ze/wiki/upgrade-and-restart): The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic.
 
 ## Interfaces
@@ -78,7 +78,7 @@
 - [Looking Glass](https://codeberg.org/thomas-mangin/ze/wiki/looking-glass): The Looking Glass is the public, read-only side of Ze.
 - [MCP](https://codeberg.org/thomas-mangin/ze/wiki/mcp): The MCP server is the surface you use when an AI assistant should drive Ze.
 - [REST API](https://codeberg.org/thomas-mangin/ze/wiki/rest-api): The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON.
-- [gRPC API](https://codeberg.org/thomas-mangin/ze/wiki/grpc-api): The gRPC API is the typed-RPC counterpart to the [REST API](rest-api).
+- [gRPC API](https://codeberg.org/thomas-mangin/ze/wiki/grpc-api): The gRPC API is the typed-RPC counterpart to the REST API.
 - [Introspection](https://codeberg.org/thomas-mangin/ze/wiki/introspection): Ze is self-documenting.
 
 ## Plugins
@@ -88,12 +88,12 @@
 - [bgp-adj-rib-in](https://codeberg.org/thomas-mangin/ze/wiki/bgp-adj-rib-in): Per-peer Adj-RIB-In store with raw hex replay for forensic analysis and route server convergence.
 - [bgp-persist](https://codeberg.org/thomas-mangin/ze/wiki/bgp-persist): In-memory sent-route cache with replay on peer reconnect.
 - [bgp-rs](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rs): RFC 7947 route server: forwards every received route to every other peer, with zero-copy wire forwarding when peers share an encoding context.
-- [bgp-rr](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rr)
+- [bgp-rr](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rr): RFC 4456 iBGP route reflector.
 - [bgp-filter-community](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-community): Community filter plugin for tagging, stripping, and matching communities (standard, large, extended) on ingress and egress.
-- [bgp-filter-prefix](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-prefix)
-- [bgp-filter-aspath](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-aspath)
-- [bgp-route-modify](https://codeberg.org/thomas-mangin/ze/wiki/bgp-route-modify)
-- [bgp-redistribute](https://codeberg.org/thomas-mangin/ze/wiki/bgp-redistribute)
+- [bgp-filter-prefix](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-prefix): Named prefix-list filter (CIDR + ge/le + accept/reject).
+- [bgp-filter-aspath](https://codeberg.org/thomas-mangin/ze/wiki/bgp-filter-aspath): Named AS-path regex filter (ordered entries, first match wins, accept/reject).
+- [bgp-route-modify](https://codeberg.org/thomas-mangin/ze/wiki/bgp-route-modify): Named route attribute modifier (set local-preference, med, origin, next-hop).
+- [bgp-redistribute](https://codeberg.org/thomas-mangin/ze/wiki/bgp-redistribute): Cross-protocol route redistribution.
 - [bgp-role](https://codeberg.org/thomas-mangin/ze/wiki/bgp-role): RFC 9234 BGP Role enforcement.
 - [bgp](https://codeberg.org/thomas-mangin/ze/wiki/bgp): The core BGP plugin implementing RFC 4271.
 - [bgp-healthcheck](https://codeberg.org/thomas-mangin/ze/wiki/bgp-healthcheck): Service healthcheck plugin with watchdog route control.
@@ -103,7 +103,7 @@
 - [bgp-watchdog](https://codeberg.org/thomas-mangin/ze/wiki/bgp-watchdog): Deferred route announcement controlled by named watchdog groups.
 - [bgp-route-refresh](https://codeberg.org/thomas-mangin/ze/wiki/bgp-route-refresh): Route Refresh (RFC 2918) and Enhanced Route Refresh (RFC 7313).
 - [bgp-rpki](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rpki): RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210).
-- [bgp-rpki-decorator](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rpki-decorator): Correlates UPDATE events and RPKI validation events into merged `update-rpki` events for consumer plugins that want both in one envelope.
+- [bgp-rpki-decorator](https://codeberg.org/thomas-mangin/ze/wiki/bgp-rpki-decorator): Correlates UPDATE events and RPKI validation events into merged update-rpki events for consumer plugins that want both in one envelope.
 - [bgp-aigp](https://codeberg.org/thomas-mangin/ze/wiki/bgp-aigp): Accumulated IGP metric (RFC 7311).
 - [bgp-hostname](https://codeberg.org/thomas-mangin/ze/wiki/bgp-hostname): FQDN capability. Advertises the local hostname and fully-qualified domain name to peers in the OPEN message.
 - [bgp-llnh](https://codeberg.org/thomas-mangin/ze/wiki/bgp-llnh): Link-Local Next Hop for IPv6 (RFC 2545).
@@ -118,24 +118,24 @@
 - [bgp-nlri-rtc](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-rtc): Route Target Constrain (RFC 4684).
 - [bgp-nlri-mup](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-mup): Mobile User Plane SAFI for IPv4 (AFI 1 / SAFI 85) and IPv6 (AFI 2 / SAFI 85).
 - [bfd](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
-- [bgp-bmp](https://codeberg.org/thomas-mangin/ze/wiki/bmp): Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feeds from routers) and as a **sender** (streaming state to collectors).
+- [bgp-bmp](https://codeberg.org/thomas-mangin/ze/wiki/bmp): Ze implements RFC 7854 BMP in both directions: as a receiver (accepting feeds from routers) and as a sender (streaming state to collectors).
 - [l2tp](https://codeberg.org/thomas-mangin/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
 - [pppoe](https://codeberg.org/thomas-mangin/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
-- [firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section.
-- [traffic-control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic-control { }` YANG section.
+- [firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section.
+- [traffic-control](https://codeberg.org/thomas-mangin/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic-control { } YANG section.
 - [ntp](https://codeberg.org/thomas-mangin/ze/wiki/ntp): Ze includes an NTP client plugin for system clock synchronization.
 - [sysctl](https://codeberg.org/thomas-mangin/ze/wiki/sysctl): Ze includes a sysctl plugin that manages kernel parameters with named profiles.
-- [tacacs](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present.
+- [tacacs](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
 - [static-routes](https://codeberg.org/thomas-mangin/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
 - [policy-routes](https://codeberg.org/thomas-mangin/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
 - [fib-kernel](https://codeberg.org/thomas-mangin/ze/wiki/fib-kernel): Programs the Linux kernel forwarding table via netlink.
 - [fib-vpp](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [fib-p4](https://codeberg.org/thomas-mangin/ze/wiki/fib-p4): Experimental P4 dataplane backend.
 - [iface-dhcp](https://codeberg.org/thomas-mangin/ze/wiki/iface-dhcp): DHCP client for managed interfaces.
-- [iface-netlink](https://codeberg.org/thomas-mangin/ze/wiki/iface-netlink): Netlink backend for the `iface` component.
+- [iface-netlink](https://codeberg.org/thomas-mangin/ze/wiki/iface-netlink): Netlink backend for the iface component.
 - [iface-vpp](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [sysrib](https://codeberg.org/thomas-mangin/ze/wiki/sysrib): Cross-protocol RIB selector.
-- [host](https://codeberg.org/thomas-mangin/ze/wiki/host-inventory)
+- [host](https://codeberg.org/thomas-mangin/ze/wiki/host-inventory): The host inventory plugin provides hardware detection, SMART health monitoring, and a hardware tuning engine.
 - [vpp](https://codeberg.org/thomas-mangin/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 
 ## Plugin Development
@@ -145,15 +145,15 @@
 - [External Plugins](https://codeberg.org/thomas-mangin/ze/wiki/external-plugins): An external plugin is a separate process.
 - [YANG Schema](https://codeberg.org/thomas-mangin/ze/wiki/yang-schema): Every plugin that has its own configuration ships a YANG schema.
 - [Handlers](https://codeberg.org/thomas-mangin/ze/wiki/handlers): Handlers are the callbacks a plugin registers with the SDK to react to engine-initiated events.
-- [Commands](https://codeberg.org/thomas-mangin/ze/wiki/commands): A plugin exposes commands by declaring them in its `Registration` at startup and handling them with `OnExecuteCommand` at runtime.
+- [Commands](https://codeberg.org/thomas-mangin/ze/wiki/commands): A plugin exposes commands by declaring them in its Registration at startup and handling them with OnExecuteCommand at runtime.
 - [Testing](https://codeberg.org/thomas-mangin/ze/wiki/plugin-testing): The Ze plugin SDK is designed to be testable.
 
 ## Chaos Testing
 
 - [Chaos Testing](https://codeberg.org/thomas-mangin/ze/wiki/chaos-testing): Chaos testing is built into Ze.
-- [Scenarios](https://codeberg.org/thomas-mangin/ze/wiki/scenarios): A chaos scenario in Ze is a configuration of `ze-chaos`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers.
-- [Dashboard](https://codeberg.org/thomas-mangin/ze/wiki/dashboard): The chaos dashboard is a live web UI for `ze-chaos`.
-- [Property Verification](https://codeberg.org/thomas-mangin/ze/wiki/property-verification): Property verification is the part of `ze-chaos` that turns "did the run finish without crashing" into something useful.
+- [Scenarios](https://codeberg.org/thomas-mangin/ze/wiki/scenarios): A chaos scenario in Ze is a configuration of ze-chaos: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers.
+- [Dashboard](https://codeberg.org/thomas-mangin/ze/wiki/dashboard): The chaos dashboard is a live web UI for ze-chaos.
+- [Property Verification](https://codeberg.org/thomas-mangin/ze/wiki/property-verification): Property verification is the part of ze-chaos that turns "did the run finish without crashing" into something useful.
 
 ## Blueprints
 
@@ -170,16 +170,16 @@
 
 - [Development](https://codeberg.org/thomas-mangin/ze/wiki/development): This is the developer's section.
 - [Building](https://codeberg.org/thomas-mangin/ze/wiki/building): Building Ze from source is a single command if you have Go 1.25 and a working C toolchain on the path.
-- [Repo Layout](https://codeberg.org/thomas-mangin/ze/wiki/repo-layout): The Ze repo is organised around three top-level Go directories (`cmd/`, `internal/`, `pkg/`) and a set of supporting directories for docs, tests, schemas, and tooling.
+- [Repo Layout](https://codeberg.org/thomas-mangin/ze/wiki/repo-layout): The Ze repo is organised around three top-level Go directories (cmd/, internal/, pkg/) and a set of supporting directories for docs, tests, schemas, and tooling.
 - [Coding Standards](https://codeberg.org/thomas-mangin/ze/wiki/coding-standards): Ze has a set of coding rules that apply to every contribution, whether you write the code by hand or with AI assistance.
 - [Testing](https://codeberg.org/thomas-mangin/ze/wiki/testing): Ze has four test suites: unit, functional, fuzz, and chaos.
 - [Debugging](https://codeberg.org/thomas-mangin/ze/wiki/debugging): Debugging Ze is mostly a matter of knowing which tool to reach for.
 - [CI](https://codeberg.org/thomas-mangin/ze/wiki/ci): Ze's CI runs the same Make targets that you run locally.
 - [RFC Implementation](https://codeberg.org/thomas-mangin/ze/wiki/rfc-implementation): Ze implements a lot of RFCs.
 - [Contributing](https://codeberg.org/thomas-mangin/ze/wiki/contributing): Contributions to Ze are welcome.
-- [Claude Code](https://codeberg.org/thomas-mangin/ze/wiki/claude-code): Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`.
-- [Performance](https://codeberg.org/thomas-mangin/ze/wiki/performance): `ze-perf` is a BGP propagation latency benchmark tool.
-- [Mock Servers](https://codeberg.org/thomas-mangin/ze/wiki/mock-servers): `ze-test` is the test harness for Ze.
+- [Claude Code](https://codeberg.org/thomas-mangin/ze/wiki/claude-code): Ze is developed with Claude Code, and the repo ships a set of project-specific slash commands under .claude/skills/.
+- [Performance](https://codeberg.org/thomas-mangin/ze/wiki/performance): ze-perf is a BGP propagation latency benchmark tool.
+- [Mock Servers](https://codeberg.org/thomas-mangin/ze/wiki/mock-servers): ze-test is the test harness for Ze.
 
 ## Reference
 

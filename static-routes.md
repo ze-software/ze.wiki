@@ -143,7 +143,9 @@ Static routes register as protocol "static" in the redistribute framework. BGP r
 
 ```text
 redistribute {
-    import static { }
+    destination bgp {
+        import static { }
+    }
 }
 ```
 
