@@ -90,8 +90,8 @@ copy <src> <dst>                # Copy a keyed list entry
 ### Host, diagnostics, RPKI, monitor, daemon
 
 ```text
-host show [cpu|nic|memory|dmi|thermal|storage|kernel|all]
-host show --text [section]      # Human-readable summary
+show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+show host --text [section]      # Human-readable summary
 rpki status
 rpki cache
 rpki roa

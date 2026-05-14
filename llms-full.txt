@@ -6910,8 +6910,8 @@ copy <src> <dst>                # Copy a keyed list entry
 ### Host, diagnostics, RPKI, monitor, daemon
 
 ```text
-host show [cpu|nic|memory|dmi|thermal|storage|kernel|all]
-host show --text [section]      # Human-readable summary
+show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+show host --text [section]      # Human-readable summary
 rpki status
 rpki cache
 rpki roa
@@ -15365,21 +15365,21 @@ ze plugin test --plugin <name> --json <config-file>      # Show plugin config as
 
 Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
 
-## ze host
+## show host
 
-Hardware inventory and tuning.
+Hardware inventory and tuning. Available as `show host` inside the CLI, or `ze show host` from the shell.
 
 ```bash
-ze host show                     # Full hardware inventory (JSON)
-ze host show cpu                 # CPU details
-ze host show nic                 # Network interface hardware
-ze host show memory              # DIMM layout, ECC status
-ze host show dmi                 # DMI/SMBIOS data
-ze host show thermal             # Temperature sensors
-ze host show storage             # Disk, SMART health
-ze host show kernel              # Kernel version, modules
-ze host show all                 # Everything
-ze host show --text [section]    # Human-readable summary
+ze show host                     # Full hardware inventory (JSON)
+ze show host cpu                 # CPU details
+ze show host nic                 # Network interface hardware
+ze show host memory              # DIMM layout, ECC status
+ze show host dmi                 # DMI/SMBIOS data
+ze show host thermal             # Temperature sensors
+ze show host storage             # Disk, SMART health
+ze show host kernel              # Kernel version, modules
+ze show host all                 # Everything
+ze show host --text [section]    # Human-readable summary
 ```
 
 ## ze appliance
