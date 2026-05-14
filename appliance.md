@@ -208,6 +208,35 @@ gokrazy/
 
 The `tools/vendor/` directory holds the `gok` tool source, committed to git. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
 
+## Appliance management CLI
+
+The `ze appliance` command provides a structured workflow for managing appliance fleets from a bastion host:
+
+| Command | Purpose |
+|---|---|
+| `ze appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
+| `ze appliance build <name>` | Build a full disk image for the named appliance. |
+| `ze appliance run <name>` | Boot the image in QEMU for local testing. |
+| `ze appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `ze appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `ze appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
+| `ze appliance list` | List all configured appliances. |
+| `ze appliance show <name>` | Show appliance details. |
+| `ze appliance export <name>` | Export encrypted archive for disaster recovery. |
+| `ze appliance import <archive>` | Restore appliance from encrypted archive. |
+
+Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set.
+
+### Device-side config behavior
+
+When config is pushed to a device (`config-push`), the device:
+1. Validates the new config against YANG schemas.
+2. Applies the config atomically.
+3. Waits 30 seconds for BGP sessions to stabilize.
+4. If BGP does not stabilize, automatically reverts to the previous config.
+
+This prevents a bad config push from leaving a device unreachable.
+
 ## See also
 
 - [Install](install) for non-appliance builds (binary, container, from source).

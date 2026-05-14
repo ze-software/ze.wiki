@@ -63,6 +63,47 @@ peer upstream {
 
 The plugin gets each event through its `OnEvent` callback. The set of recognised event types is the same as the CLI filter list, plus any extra types a plugin registers itself.
 
+## OS metrics (Netdata-compatible)
+
+Ze includes Netdata-compatible OS collectors that expose system metrics through Prometheus. These are enabled automatically when the telemetry prometheus block is configured.
+
+| Collector | Metrics |
+|---|---|
+| CPU | Per-core user/system/idle/iowait/steal, load averages, context switches. |
+| Memory | Total, available, buffers, cached, swap, slab, hugepages. |
+| Network | Per-interface rx/tx bytes/packets/errors/drops, carrier state. |
+| Disk | Per-device reads/writes/io-time, filesystem usage. |
+| Conntrack | Entries, max, searches, found, new, invalid, expect. |
+| IPv6 | Per-interface in/out/forwarded/discarded counts. |
+| Softirqs | Per-CPU softirq counts by type. |
+| Sockstat6 | IPv6 socket statistics. |
+
+## Host hardware metrics
+
+When the host inventory plugin is active, hardware metrics are exposed under the `ze_host_*` namespace:
+
+| Metric | Description |
+|---|---|
+| `ze_host_memory_*` | DIMM size, ECC errors, type. |
+| `ze_host_cpu_*` | Core count, frequency, model. |
+| `ze_host_nic_*` | Speed, carrier, firmware version. |
+| `ze_host_thermal_*` | Temperature readings per sensor. |
+| `ze_host_storage_*` | SMART health status, capacity, wear level. |
+
+## Diagnostics
+
+Ze includes runtime diagnostics for production debugging:
+
+| Feature | CLI |
+|---|---|
+| BGP FSM history | Global event ring and per-peer state transition history. |
+| L2TP FSM history | Per-session event ring with disconnect reasons. |
+| Capture rings | BGP and L2TP packet capture rings, pcap export. |
+| VPP trace | VPP per-node packet trace capture. |
+| Active probes | `ping` and route lookup for reachability testing. |
+| Structured log query | Slog ring buffer query for recent structured log entries. |
+| Component health | `/health` endpoint with per-component status. |
+
 ## See also
 
 - [Show commands](show-commands) for the read-only snapshot view.

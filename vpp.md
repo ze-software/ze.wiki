@@ -104,12 +104,20 @@ When VPP is ze-owned (not external):
 - **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
+## MPLS label programming
+
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+
+## Firewall VPP backend
+
+The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses VPP's ACL classify pipeline for packet filtering and NAT44-ED for SNAT/DNAT/masquerade. See the [firewall page](firewall) for details.
+
 ## What is not yet wired
 
 | Phase | What it adds |
 |-------|--------------|
-| vpp-3 | MPLS label push/swap/pop from labelled unicast. |
-| vpp-5 | L2 cross-connect, bridge domains, VXLAN, policers, ACLs, SRv6, sFlow. |
+| vpp-4 | Native VPP interface backend (create, delete, address, bridge, monitor via GoVPP). |
+| vpp-5 | L2 cross-connect, bridge domains, VXLAN, SRv6, sFlow. |
 
 ## See also
 

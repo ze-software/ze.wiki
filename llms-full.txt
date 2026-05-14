@@ -891,6 +891,35 @@ gokrazy/
 
 The `tools/vendor/` directory holds the `gok` tool source, committed to git. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
 
+## Appliance management CLI
+
+The `ze appliance` command provides a structured workflow for managing appliance fleets from a bastion host:
+
+| Command | Purpose |
+|---|---|
+| `ze appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
+| `ze appliance build <name>` | Build a full disk image for the named appliance. |
+| `ze appliance run <name>` | Boot the image in QEMU for local testing. |
+| `ze appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `ze appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `ze appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
+| `ze appliance list` | List all configured appliances. |
+| `ze appliance show <name>` | Show appliance details. |
+| `ze appliance export <name>` | Export encrypted archive for disaster recovery. |
+| `ze appliance import <archive>` | Restore appliance from encrypted archive. |
+
+Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set.
+
+### Device-side config behavior
+
+When config is pushed to a device (`config-push`), the device:
+1. Validates the new config against YANG schemas.
+2. Applies the config atomically.
+3. Waits 30 seconds for BGP sessions to stabilize.
+4. If BGP does not stabilize, automatically reverts to the previous config.
+
+This prevents a bad config push from leaving a device unreachable.
+
 ## See also
 
 - [Install](install) for non-appliance builds (binary, container, from source).
@@ -3077,59 +3106,179 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze includes a firewall subsystem with an nftables backend for stateful packet filtering. Configuration lives in the `firewall { }` YANG section.
+Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`from`) and actions (`then`); the backend lowers them to kernel expressions.
 
-## Configuration
+## Backend
 
-```
+| Backend | Platform | Mechanism |
+|---------|----------|-----------|
+| `nft` | Linux | google/nftables netlink library |
+| `vpp` | Linux + VPP | GoVPP ACL classify pipeline |
+
+```text
 firewall {
     backend nft;
-    table inet filter {
+}
+```
+
+The `ze:backend` YANG extension provides commit-time rejection of unsupported features. If a feature is not supported by the configured backend, the commit fails with a descriptive error.
+
+## Tables and chains
+
+Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy.
+
+```text
+firewall {
+    backend nft;
+    table wan {
+        family inet;
         chain input {
             type filter;
             hook input;
             priority 0;
             policy drop;
-            rule accept-established {
-                match { conntrack-state established,related; }
-                action accept;
+            term allow-ssh {
+                from {
+                    destination-port 22;
+                    protocol tcp;
+                }
+                then {
+                    accept;
+                }
             }
-            rule accept-ssh {
-                match { protocol tcp; destination-port 22; }
-                action accept;
-            }
-            rule accept-bgp {
-                match { protocol tcp; destination-port 179; }
-                action accept;
-            }
-            rule accept-bfd {
-                match { protocol udp; destination-port 3784; }
-                action accept;
+            term allow-established {
+                from {
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
             }
         }
     }
 }
 ```
 
-The nftables backend lowers the YANG config into nftables expressions at commit time.
+### Table families
 
-## Backend gate
+`inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
 
-The `ze:backend` YANG extension provides commit-time rejection of unsupported features. If a feature is not supported by the configured backend, the commit fails with a descriptive error rather than silently ignoring the rule.
+### Chain types
 
-## CLI commands
+`filter`, `nat`, `route`.
+
+### Hooks
+
+`input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
+
+## Match types
+
+| Config key | Match | Example |
+|---|---|---|
+| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
+| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
+| `source-port` | Port or range | `source-port 1024-65535;` |
+| `destination-port` | Port, range, or list | `destination-port 80,443;` |
+| `protocol` | L4 protocol | `protocol tcp;` |
+| `input-interface` | Interface name | `input-interface eth0;` |
+| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
+| `icmpv6-type` | ICMPv6 type | `icmpv6-type nd-neighbor-solicit;` |
+| `connection-state` | Conntrack states | `connection-state established,related;` |
+| `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
+| `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
+| `dscp` | DSCP value | `dscp ef;` |
+| `tcp-flags` | TCP header flags | `tcp-flags syn;` |
+| `match-set` | Named set lookup | `match-set blocked source-address;` |
+
+A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
+
+## Action types
+
+| Config key | Action | Example |
+|---|---|---|
+| `accept` | Accept packet | `accept;` |
+| `drop` | Drop packet | `drop;` |
+| `reject` | Reject with ICMP | `reject { with icmp; code 3; }` |
+| `jump` / `goto` | Chain transfer | `jump helper;` |
+| `return` | Return from chain | `return;` |
+| `snat` | Source NAT | `snat { to "10.0.0.1"; }` |
+| `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
+| `masquerade` | Masquerade | `masquerade;` |
+| `redirect` | Redirect to port | `redirect { port 8080; }` |
+| `notrack` | Disable conntrack | `notrack;` |
+| `flow-offload` | Hardware offload | `flow-offload ft0;` |
+| `mark` | Set packet mark | `mark { value 0x10; }` |
+| `connection-mark` | Set connmark | `connection-mark { value 0x20; mask 0xff; }` |
+| `dscp` | Set DSCP | `dscp { value 46; }` |
+| `tcp-mss` | Clamp TCP MSS | `tcp-mss { size 1400; }` |
+| `counter` | Count packets/bytes | `counter my-counter;` |
+| `log` | Log packet | `log { prefix "DROPPED"; }` |
+| `limit` | Rate limit | `limit { rate 10/second; burst 5; }` |
+| `exclude` | Skip NAT (Return) | `exclude;` |
+
+### NAT
+
+SNAT, DNAT, masquerade, and redirect are available in `nat` chains. `exclude` emits a Return verdict so matched traffic skips NAT translation. SNAT and DNAT accept address ranges for pool-based NAT: `snat { to "10.0.0.1-10.0.0.10"; }`.
+
+## VPP backend
+
+When `backend vpp` is configured and VPP is running, the firewall uses VPP's ACL classify pipeline instead of nftables:
+
+- **NAT44-ED**: SNAT, DNAT, and masquerade via VPP's NAT44-ED plugin.
+- **ACL classify**: SetMark and Limit actions through VPP classify tables.
+- **Hardened**: patterns discovered in VyOS VPP integration are handled defensively.
+
+The VPP backend supports the same YANG config surface. Features not yet supported by VPP are rejected at commit time via the backend gate.
+
+## Named sets
+
+```text
+firewall {
+    backend nft;
+    table wan {
+        family inet;
+        set blocked {
+            type ipv4_addr;
+            element 10.0.0.1;
+            element 10.0.0.2 { timeout 3600; }
+        }
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term block-list {
+                from {
+                    match-set blocked source-address;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+
+Set elements support optional per-element timeouts for dynamic blocklists.
+
+## CLI
 
 | Command | Description |
 |---------|-------------|
-| `show firewall` | Current firewall state and rule counts. |
-| `show ip firewall` | IP-level firewall state. |
+| `show firewall` | Display all firewall tables and rules. |
+| `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
 
 ## See also
 
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
+- [Policy Routing](policy-routing) for nftables-based PBR.
+- [VPP Data Plane](vpp) for the VPP integration.
 - [Plugins](plugins) for the plugin list.
-- [In-tree features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) for the authoritative capability list.
+
+> Adapted from [main/docs/guide/firewall.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/firewall.md).
 
 # Traffic Control
 
@@ -3197,13 +3346,15 @@ Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (
 
 ## Configuration
 
-```
+```text
 l2tp {
     enabled true;
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
+    auth-method chap-md5;          // PPP Auth-Protocol first advertised
+    allow-no-auth false;           // explicit opt-in required for no-auth
     hello-interval 60;             // seconds of peer silence before HELLO
-    max-tunnels 0;                 // 0 = unbounded (16-bit ceiling)
-    max-sessions 0;                // per-tunnel, 0 = unbounded
+    max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
+    max-sessions 1024;             // per-tunnel, 0 = unbounded
 }
 
 environment {
@@ -3220,18 +3371,143 @@ Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `en
 
 ## PPP negotiation
 
-Ze handles the full PPP negotiation stack:
+When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.
 
-| Layer | Protocol | Status |
-|-------|----------|--------|
-| Link | LCP | Working. Option negotiation, proxy LCP. |
-| Auth | PAP | Working. |
-| Auth | CHAP-MD5 | Working. |
-| Auth | MS-CHAPv2 | Working. |
-| Network | IPCP | Working. IP address assignment. |
-| Network | IPv6CP | Working. Interface identifier negotiation. |
+PPP negotiation proceeds through these phases:
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is configurable via `ze.l2tp.ncp.reauth-interval`.
+1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 S18) is supported.
+2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler.
+3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
+4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
+
+LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via `ze.l2tp.auth.reauth-interval`.
+
+## Authentication
+
+Ze separates PPP auth wire format from credential validation. Two auth handlers ship:
+
+### l2tp-auth-local
+
+Built-in static user list:
+
+```text
+l2tp {
+    auth {
+        local {
+            user alice {
+                password hunter2;
+            }
+        }
+    }
+}
+```
+
+### l2tp-auth-radius
+
+RADIUS client plugin providing:
+
+- **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
+- **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects.
+
+```text
+l2tp {
+    auth {
+        radius {
+            nas-identifier ze-lns;
+            timeout 3;
+            retries 3;
+            acct-interval 300;
+            server 10.0.0.10 {
+                port 1812;
+                shared-key radiussecret;
+            }
+        }
+    }
+}
+```
+
+## IP address pool
+
+Bitmap-backed IPv4 address pools:
+
+```text
+l2tp {
+    pool {
+        ipv4 {
+            gateway 10.100.0.1;
+            start 10.100.0.2;
+            end 10.100.255.254;
+            dns-primary 8.8.8.8;
+            dns-secondary 8.8.4.4;
+        }
+    }
+}
+```
+
+Session-down events release allocated addresses back to the pool.
+
+## Traffic shaping
+
+The `l2tp-shaper` plugin applies TC rules on `pppN` interfaces. RADIUS CoA can update the rate dynamically after the session is up.
+
+```text
+l2tp {
+    shaper {
+        qdisc-type tbf;            // tbf or htb
+        default-rate 10mbit;       // download rate for new sessions
+        upload-rate 2mbit;         // upload rate (defaults to default-rate)
+    }
+}
+```
+
+## CQM (Call Quality Metrics)
+
+Firebrick-style CQM monitoring for L2TP sessions:
+
+- **Per-session event ring**: circular buffer of state transitions (tunnel-up, session-up, session-down, echo-rtt, disconnect-requested). Disconnect events include the actor, reason text, and optional cause code.
+- **Per-login CQM sample ring**: 100-second aggregated buckets with echo RTT statistics (min, avg, max), echo count and loss ratio, and session state. 24h retention (864 buckets) by default.
+
+LCP echo probes measure RTT. Each 100s bucket is closed and appended to the sample ring. The web UI streams new buckets via SSE for live chart updates.
+
+## Prometheus metrics
+
+### L2TP metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `ze_l2tp_sessions_active` | gauge | Sessions in established state |
+| `ze_l2tp_sessions_starting` | gauge | Sessions in negotiation |
+| `ze_l2tp_sessions_finishing` | gauge | Sessions being torn down |
+| `ze_l2tp_tunnels_active` | gauge | Active tunnels |
+| `ze_l2tp_session_rx_bytes_total` | counter | RX bytes on pppN interface |
+| `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
+| `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
+| `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
+
+### RADIUS metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `ze_radius_up` | gauge | Server reachability (1=up, 0=down) |
+| `ze_radius_auth_sent_total` | counter | Access-Request packets sent |
+| `ze_radius_acct_sent_total` | counter | Accounting-Request packets sent |
+| `ze_radius_interim_sent_total` | counter | Interim-Update packets sent |
+
+## Web UI
+
+The web interface at `/l2tp` provides session management and CQM graphing (requires authentication).
+
+| URL | Purpose |
+|-----|---------|
+| `/l2tp` | Session list with sortable columns |
+| `/l2tp/<sid>` | Session detail: state, PPP options, CQM chart, event timeline, disconnect |
+| `/l2tp/<login>/samples` | CQM buckets as columnar JSON |
+| `/l2tp/<login>/samples.csv` | CQM buckets as CSV download |
+| `/l2tp/<login>/samples/stream` | SSE stream pushing new CQM buckets every 100s |
+| `/l2tp/<sid>/disconnect` | Disconnect session (requires reason; optional cause code) |
+
+The CQM chart renders 24h of historical data, then appends new 100-second buckets in real time via SSE.
 
 ## CLI commands
 
@@ -3252,10 +3528,24 @@ LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is con
 
 | Command | Effect |
 |---------|--------|
-| `l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
-| `l2tp tunnel teardown-all` | Same, for every live tunnel. |
-| `l2tp session teardown <id>` | Sends CDN Result Code 3 (administrative). |
-| `l2tp session teardown-all` | Same, for every live session. |
+| `clear l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
+| `clear l2tp tunnel teardown-all` | Same, for every live tunnel. |
+| `clear l2tp session teardown <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session teardown-all` | Same, for every live session. |
+
+## Route redistribution
+
+When a PPP NCP completes, the subsystem emits a route-change event with the assigned peer IP as a /32 (IPv4) or /128 (IPv6) prefix:
+
+```text
+redistribute {
+    destination bgp {
+        import l2tp {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+    }
+}
+```
 
 ## Reload semantics
 
@@ -3265,24 +3555,16 @@ LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is con
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
+| `auth-method` | Hot-apply to new PPP sessions. |
+| `allow-no-auth` | Hot-apply to new PPP sessions. |
 | `enabled` flip | Rejected with WARN. Restart required. |
 | Listener endpoint change | Rejected with WARN. Restart required. |
 
-## Route redistribution
-
-When a PPP NCP (IPCP or IPv6CP) completes, the subsystem emits a route-change event on the EventBus with the assigned peer IP as a /32 (IPv4) or /128 (IPv6) prefix. The `bgp-redistribute` plugin discovers L2TP as a producer and advertises the prefixes to BGP peers:
-
-```
-redistribute {
-    import l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
-    }
-}
-```
-
 ## See also
 
-- [In-tree L2TP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md) for the full reference.
+- [PPPoE](pppoe) for direct-attach subscriber access (alternative to L2TP).
+- [Firewall](firewall) for subscriber traffic filtering.
+- [Policy Routing](policy-routing) for per-subscriber traffic steering.
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
@@ -3451,12 +3733,20 @@ When VPP is ze-owned (not external):
 - **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
+## MPLS label programming
+
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+
+## Firewall VPP backend
+
+The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses VPP's ACL classify pipeline for packet filtering and NAT44-ED for SNAT/DNAT/masquerade. See the [firewall page](firewall) for details.
+
 ## What is not yet wired
 
 | Phase | What it adds |
 |-------|--------------|
-| vpp-3 | MPLS label push/swap/pop from labelled unicast. |
-| vpp-5 | L2 cross-connect, bridge domains, VXLAN, policers, ACLs, SRv6, sFlow. |
+| vpp-4 | Native VPP interface backend (create, delete, address, bridge, monitor via GoVPP). |
+| vpp-5 | L2 cross-connect, bridge domains, VXLAN, SRv6, sFlow. |
 
 ## See also
 
@@ -5811,6 +6101,47 @@ peer upstream {
 ```
 
 The plugin gets each event through its `OnEvent` callback. The set of recognised event types is the same as the CLI filter list, plus any extra types a plugin registers itself.
+
+## OS metrics (Netdata-compatible)
+
+Ze includes Netdata-compatible OS collectors that expose system metrics through Prometheus. These are enabled automatically when the telemetry prometheus block is configured.
+
+| Collector | Metrics |
+|---|---|
+| CPU | Per-core user/system/idle/iowait/steal, load averages, context switches. |
+| Memory | Total, available, buffers, cached, swap, slab, hugepages. |
+| Network | Per-interface rx/tx bytes/packets/errors/drops, carrier state. |
+| Disk | Per-device reads/writes/io-time, filesystem usage. |
+| Conntrack | Entries, max, searches, found, new, invalid, expect. |
+| IPv6 | Per-interface in/out/forwarded/discarded counts. |
+| Softirqs | Per-CPU softirq counts by type. |
+| Sockstat6 | IPv6 socket statistics. |
+
+## Host hardware metrics
+
+When the host inventory plugin is active, hardware metrics are exposed under the `ze_host_*` namespace:
+
+| Metric | Description |
+|---|---|
+| `ze_host_memory_*` | DIMM size, ECC errors, type. |
+| `ze_host_cpu_*` | Core count, frequency, model. |
+| `ze_host_nic_*` | Speed, carrier, firmware version. |
+| `ze_host_thermal_*` | Temperature readings per sensor. |
+| `ze_host_storage_*` | SMART health status, capacity, wear level. |
+
+## Diagnostics
+
+Ze includes runtime diagnostics for production debugging:
+
+| Feature | CLI |
+|---|---|
+| BGP FSM history | Global event ring and per-peer state transition history. |
+| L2TP FSM history | Per-session event ring with disconnect reasons. |
+| Capture rings | BGP and L2TP packet capture rings, pcap export. |
+| VPP trace | VPP per-node packet trace capture. |
+| Active probes | `ping` and route lookup for reachability testing. |
+| Structured log query | Slog ring buffer query for recent structured log entries. |
+| Component health | `/health` endpoint with per-component status. |
 
 ## See also
 
@@ -9242,13 +9573,15 @@ Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (
 
 ## Configuration
 
-```
+```text
 l2tp {
     enabled true;
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
+    auth-method chap-md5;          // PPP Auth-Protocol first advertised
+    allow-no-auth false;           // explicit opt-in required for no-auth
     hello-interval 60;             // seconds of peer silence before HELLO
-    max-tunnels 0;                 // 0 = unbounded (16-bit ceiling)
-    max-sessions 0;                // per-tunnel, 0 = unbounded
+    max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
+    max-sessions 1024;             // per-tunnel, 0 = unbounded
 }
 
 environment {
@@ -9265,18 +9598,143 @@ Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `en
 
 ## PPP negotiation
 
-Ze handles the full PPP negotiation stack:
+When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.
 
-| Layer | Protocol | Status |
-|-------|----------|--------|
-| Link | LCP | Working. Option negotiation, proxy LCP. |
-| Auth | PAP | Working. |
-| Auth | CHAP-MD5 | Working. |
-| Auth | MS-CHAPv2 | Working. |
-| Network | IPCP | Working. IP address assignment. |
-| Network | IPv6CP | Working. Interface identifier negotiation. |
+PPP negotiation proceeds through these phases:
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is configurable via `ze.l2tp.ncp.reauth-interval`.
+1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 S18) is supported.
+2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler.
+3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
+4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
+
+LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via `ze.l2tp.auth.reauth-interval`.
+
+## Authentication
+
+Ze separates PPP auth wire format from credential validation. Two auth handlers ship:
+
+### l2tp-auth-local
+
+Built-in static user list:
+
+```text
+l2tp {
+    auth {
+        local {
+            user alice {
+                password hunter2;
+            }
+        }
+    }
+}
+```
+
+### l2tp-auth-radius
+
+RADIUS client plugin providing:
+
+- **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
+- **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects.
+
+```text
+l2tp {
+    auth {
+        radius {
+            nas-identifier ze-lns;
+            timeout 3;
+            retries 3;
+            acct-interval 300;
+            server 10.0.0.10 {
+                port 1812;
+                shared-key radiussecret;
+            }
+        }
+    }
+}
+```
+
+## IP address pool
+
+Bitmap-backed IPv4 address pools:
+
+```text
+l2tp {
+    pool {
+        ipv4 {
+            gateway 10.100.0.1;
+            start 10.100.0.2;
+            end 10.100.255.254;
+            dns-primary 8.8.8.8;
+            dns-secondary 8.8.4.4;
+        }
+    }
+}
+```
+
+Session-down events release allocated addresses back to the pool.
+
+## Traffic shaping
+
+The `l2tp-shaper` plugin applies TC rules on `pppN` interfaces. RADIUS CoA can update the rate dynamically after the session is up.
+
+```text
+l2tp {
+    shaper {
+        qdisc-type tbf;            // tbf or htb
+        default-rate 10mbit;       // download rate for new sessions
+        upload-rate 2mbit;         // upload rate (defaults to default-rate)
+    }
+}
+```
+
+## CQM (Call Quality Metrics)
+
+Firebrick-style CQM monitoring for L2TP sessions:
+
+- **Per-session event ring**: circular buffer of state transitions (tunnel-up, session-up, session-down, echo-rtt, disconnect-requested). Disconnect events include the actor, reason text, and optional cause code.
+- **Per-login CQM sample ring**: 100-second aggregated buckets with echo RTT statistics (min, avg, max), echo count and loss ratio, and session state. 24h retention (864 buckets) by default.
+
+LCP echo probes measure RTT. Each 100s bucket is closed and appended to the sample ring. The web UI streams new buckets via SSE for live chart updates.
+
+## Prometheus metrics
+
+### L2TP metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `ze_l2tp_sessions_active` | gauge | Sessions in established state |
+| `ze_l2tp_sessions_starting` | gauge | Sessions in negotiation |
+| `ze_l2tp_sessions_finishing` | gauge | Sessions being torn down |
+| `ze_l2tp_tunnels_active` | gauge | Active tunnels |
+| `ze_l2tp_session_rx_bytes_total` | counter | RX bytes on pppN interface |
+| `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
+| `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
+| `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
+
+### RADIUS metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `ze_radius_up` | gauge | Server reachability (1=up, 0=down) |
+| `ze_radius_auth_sent_total` | counter | Access-Request packets sent |
+| `ze_radius_acct_sent_total` | counter | Accounting-Request packets sent |
+| `ze_radius_interim_sent_total` | counter | Interim-Update packets sent |
+
+## Web UI
+
+The web interface at `/l2tp` provides session management and CQM graphing (requires authentication).
+
+| URL | Purpose |
+|-----|---------|
+| `/l2tp` | Session list with sortable columns |
+| `/l2tp/<sid>` | Session detail: state, PPP options, CQM chart, event timeline, disconnect |
+| `/l2tp/<login>/samples` | CQM buckets as columnar JSON |
+| `/l2tp/<login>/samples.csv` | CQM buckets as CSV download |
+| `/l2tp/<login>/samples/stream` | SSE stream pushing new CQM buckets every 100s |
+| `/l2tp/<sid>/disconnect` | Disconnect session (requires reason; optional cause code) |
+
+The CQM chart renders 24h of historical data, then appends new 100-second buckets in real time via SSE.
 
 ## CLI commands
 
@@ -9297,10 +9755,24 @@ LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is con
 
 | Command | Effect |
 |---------|--------|
-| `l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
-| `l2tp tunnel teardown-all` | Same, for every live tunnel. |
-| `l2tp session teardown <id>` | Sends CDN Result Code 3 (administrative). |
-| `l2tp session teardown-all` | Same, for every live session. |
+| `clear l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
+| `clear l2tp tunnel teardown-all` | Same, for every live tunnel. |
+| `clear l2tp session teardown <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session teardown-all` | Same, for every live session. |
+
+## Route redistribution
+
+When a PPP NCP completes, the subsystem emits a route-change event with the assigned peer IP as a /32 (IPv4) or /128 (IPv6) prefix:
+
+```text
+redistribute {
+    destination bgp {
+        import l2tp {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+    }
+}
+```
 
 ## Reload semantics
 
@@ -9310,24 +9782,16 @@ LCP Auth-Protocol Nak/Reject fallback is supported. Periodic CHAP re-auth is con
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
+| `auth-method` | Hot-apply to new PPP sessions. |
+| `allow-no-auth` | Hot-apply to new PPP sessions. |
 | `enabled` flip | Rejected with WARN. Restart required. |
 | Listener endpoint change | Rejected with WARN. Restart required. |
 
-## Route redistribution
-
-When a PPP NCP (IPCP or IPv6CP) completes, the subsystem emits a route-change event on the EventBus with the assigned peer IP as a /32 (IPv4) or /128 (IPv6) prefix. The `bgp-redistribute` plugin discovers L2TP as a producer and advertises the prefixes to BGP peers:
-
-```
-redistribute {
-    import l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
-    }
-}
-```
-
 ## See also
 
-- [In-tree L2TP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md) for the full reference.
+- [PPPoE](pppoe) for direct-attach subscriber access (alternative to L2TP).
+- [Firewall](firewall) for subscriber traffic filtering.
+- [Policy Routing](policy-routing) for per-subscriber traffic steering.
 - [Plugins](plugins) for the plugin list.
 
 > Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
@@ -9392,59 +9856,179 @@ pppoe {
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze includes a firewall subsystem with an nftables backend for stateful packet filtering. Configuration lives in the `firewall { }` YANG section.
+Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`from`) and actions (`then`); the backend lowers them to kernel expressions.
 
-## Configuration
+## Backend
 
-```
+| Backend | Platform | Mechanism |
+|---------|----------|-----------|
+| `nft` | Linux | google/nftables netlink library |
+| `vpp` | Linux + VPP | GoVPP ACL classify pipeline |
+
+```text
 firewall {
     backend nft;
-    table inet filter {
+}
+```
+
+The `ze:backend` YANG extension provides commit-time rejection of unsupported features. If a feature is not supported by the configured backend, the commit fails with a descriptive error.
+
+## Tables and chains
+
+Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy.
+
+```text
+firewall {
+    backend nft;
+    table wan {
+        family inet;
         chain input {
             type filter;
             hook input;
             priority 0;
             policy drop;
-            rule accept-established {
-                match { conntrack-state established,related; }
-                action accept;
+            term allow-ssh {
+                from {
+                    destination-port 22;
+                    protocol tcp;
+                }
+                then {
+                    accept;
+                }
             }
-            rule accept-ssh {
-                match { protocol tcp; destination-port 22; }
-                action accept;
-            }
-            rule accept-bgp {
-                match { protocol tcp; destination-port 179; }
-                action accept;
-            }
-            rule accept-bfd {
-                match { protocol udp; destination-port 3784; }
-                action accept;
+            term allow-established {
+                from {
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
             }
         }
     }
 }
 ```
 
-The nftables backend lowers the YANG config into nftables expressions at commit time.
+### Table families
 
-## Backend gate
+`inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
 
-The `ze:backend` YANG extension provides commit-time rejection of unsupported features. If a feature is not supported by the configured backend, the commit fails with a descriptive error rather than silently ignoring the rule.
+### Chain types
 
-## CLI commands
+`filter`, `nat`, `route`.
+
+### Hooks
+
+`input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
+
+## Match types
+
+| Config key | Match | Example |
+|---|---|---|
+| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
+| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
+| `source-port` | Port or range | `source-port 1024-65535;` |
+| `destination-port` | Port, range, or list | `destination-port 80,443;` |
+| `protocol` | L4 protocol | `protocol tcp;` |
+| `input-interface` | Interface name | `input-interface eth0;` |
+| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
+| `icmpv6-type` | ICMPv6 type | `icmpv6-type nd-neighbor-solicit;` |
+| `connection-state` | Conntrack states | `connection-state established,related;` |
+| `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
+| `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
+| `dscp` | DSCP value | `dscp ef;` |
+| `tcp-flags` | TCP header flags | `tcp-flags syn;` |
+| `match-set` | Named set lookup | `match-set blocked source-address;` |
+
+A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
+
+## Action types
+
+| Config key | Action | Example |
+|---|---|---|
+| `accept` | Accept packet | `accept;` |
+| `drop` | Drop packet | `drop;` |
+| `reject` | Reject with ICMP | `reject { with icmp; code 3; }` |
+| `jump` / `goto` | Chain transfer | `jump helper;` |
+| `return` | Return from chain | `return;` |
+| `snat` | Source NAT | `snat { to "10.0.0.1"; }` |
+| `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
+| `masquerade` | Masquerade | `masquerade;` |
+| `redirect` | Redirect to port | `redirect { port 8080; }` |
+| `notrack` | Disable conntrack | `notrack;` |
+| `flow-offload` | Hardware offload | `flow-offload ft0;` |
+| `mark` | Set packet mark | `mark { value 0x10; }` |
+| `connection-mark` | Set connmark | `connection-mark { value 0x20; mask 0xff; }` |
+| `dscp` | Set DSCP | `dscp { value 46; }` |
+| `tcp-mss` | Clamp TCP MSS | `tcp-mss { size 1400; }` |
+| `counter` | Count packets/bytes | `counter my-counter;` |
+| `log` | Log packet | `log { prefix "DROPPED"; }` |
+| `limit` | Rate limit | `limit { rate 10/second; burst 5; }` |
+| `exclude` | Skip NAT (Return) | `exclude;` |
+
+### NAT
+
+SNAT, DNAT, masquerade, and redirect are available in `nat` chains. `exclude` emits a Return verdict so matched traffic skips NAT translation. SNAT and DNAT accept address ranges for pool-based NAT: `snat { to "10.0.0.1-10.0.0.10"; }`.
+
+## VPP backend
+
+When `backend vpp` is configured and VPP is running, the firewall uses VPP's ACL classify pipeline instead of nftables:
+
+- **NAT44-ED**: SNAT, DNAT, and masquerade via VPP's NAT44-ED plugin.
+- **ACL classify**: SetMark and Limit actions through VPP classify tables.
+- **Hardened**: patterns discovered in VyOS VPP integration are handled defensively.
+
+The VPP backend supports the same YANG config surface. Features not yet supported by VPP are rejected at commit time via the backend gate.
+
+## Named sets
+
+```text
+firewall {
+    backend nft;
+    table wan {
+        family inet;
+        set blocked {
+            type ipv4_addr;
+            element 10.0.0.1;
+            element 10.0.0.2 { timeout 3600; }
+        }
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term block-list {
+                from {
+                    match-set blocked source-address;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+
+Set elements support optional per-element timeouts for dynamic blocklists.
+
+## CLI
 
 | Command | Description |
 |---------|-------------|
-| `show firewall` | Current firewall state and rule counts. |
-| `show ip firewall` | IP-level firewall state. |
+| `show firewall` | Display all firewall tables and rules. |
+| `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
 
 ## See also
 
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
+- [Policy Routing](policy-routing) for nftables-based PBR.
+- [VPP Data Plane](vpp) for the VPP integration.
 - [Plugins](plugins) for the plugin list.
-- [In-tree features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) for the authoritative capability list.
+
+> Adapted from [main/docs/guide/firewall.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/firewall.md).
 
 # traffic-control
 
@@ -10156,12 +10740,20 @@ When VPP is ze-owned (not external):
 - **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
+## MPLS label programming
+
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+
+## Firewall VPP backend
+
+The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses VPP's ACL classify pipeline for packet filtering and NAT44-ED for SNAT/DNAT/masquerade. See the [firewall page](firewall) for details.
+
 ## What is not yet wired
 
 | Phase | What it adds |
 |-------|--------------|
-| vpp-3 | MPLS label push/swap/pop from labelled unicast. |
-| vpp-5 | L2 cross-connect, bridge domains, VXLAN, policers, ACLs, SRv6, sFlow. |
+| vpp-4 | Native VPP interface backend (create, delete, address, bridge, monitor via GoVPP). |
+| vpp-5 | L2 cross-connect, bridge domains, VXLAN, SRv6, sFlow. |
 
 ## See also
 
@@ -10395,12 +10987,20 @@ When VPP is ze-owned (not external):
 - **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
+## MPLS label programming
+
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+
+## Firewall VPP backend
+
+The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses VPP's ACL classify pipeline for packet filtering and NAT44-ED for SNAT/DNAT/masquerade. See the [firewall page](firewall) for details.
+
 ## What is not yet wired
 
 | Phase | What it adds |
 |-------|--------------|
-| vpp-3 | MPLS label push/swap/pop from labelled unicast. |
-| vpp-5 | L2 cross-connect, bridge domains, VXLAN, policers, ACLs, SRv6, sFlow. |
+| vpp-4 | Native VPP interface backend (create, delete, address, bridge, monitor via GoVPP). |
+| vpp-5 | L2 cross-connect, bridge domains, VXLAN, SRv6, sFlow. |
 
 ## See also
 
@@ -10573,12 +11173,20 @@ When VPP is ze-owned (not external):
 - **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
+## MPLS label programming
+
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+
+## Firewall VPP backend
+
+The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses VPP's ACL classify pipeline for packet filtering and NAT44-ED for SNAT/DNAT/masquerade. See the [firewall page](firewall) for details.
+
 ## What is not yet wired
 
 | Phase | What it adds |
 |-------|--------------|
-| vpp-3 | MPLS label push/swap/pop from labelled unicast. |
-| vpp-5 | L2 cross-connect, bridge domains, VXLAN, policers, ACLs, SRv6, sFlow. |
+| vpp-4 | Native VPP interface backend (create, delete, address, bridge, monitor via GoVPP). |
+| vpp-5 | L2 cross-connect, bridge domains, VXLAN, SRv6, sFlow. |
 
 ## See also
 
