@@ -61,10 +61,10 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 
 | Command | Description |
 |---------|-------------|
-| `ze bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
-| `ze bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
-| `ze bmp collectors` | Sender collector connection status. |
-| `ze bmp rib show` | Show all BMP-monitored routes. |
+| `ze show bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
+| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
+| `ze show bmp collectors` | Sender collector connection status. |
+| `ze show bmp rib` | Show all BMP-monitored routes. |
 
 ## Protocol details
 
@@ -104,7 +104,7 @@ The `{name}` parameter is the composite peer key in `<router>:<peer-address>` fo
 - **Session disconnect**: All routes for all peers of that router are withdrawn.
 - **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
 
-BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze bmp rib show` excludes real BGP routes.
+BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze show bmp rib` excludes real BGP routes.
 
 ## Limitations
 

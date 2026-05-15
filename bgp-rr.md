@@ -45,8 +45,8 @@ Routes from clients are reflected to all other clients and non-clients. Routes f
 
 | Command | Description |
 |---|---|
-| `rr status` | Returns JSON with running state. |
-| `rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
+| `show rr status` | Returns JSON with running state. |
+| `show rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
 
 ## Interactions
 

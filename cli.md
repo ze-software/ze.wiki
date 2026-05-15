@@ -93,16 +93,19 @@ copy <src> <dst>                # Copy a keyed list entry
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
-policy show                     # Policy-based routing rules (PBR)
+show policy-routes              # Policy-based routing rules (PBR)
+show static                     # Static routes with BFD status
+show bmp sessions               # BMP receiver sessions
+show bmp peers                  # BMP monitored peers
+show bmp collectors             # BMP sender collector status
+show bmp rib                    # BMP monitored routes
+show rr status                  # Route reflector running state
+show rr peers                   # Route reflector peer states
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
-static show                     # Static routes with BFD status
-bmp sessions                    # BMP receiver sessions
-bmp peers                       # BMP monitored peers
-bmp rib show                    # BMP monitored routes
 daemon shutdown
 route-refresh <family>
 help

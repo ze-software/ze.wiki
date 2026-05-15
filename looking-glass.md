@@ -99,7 +99,7 @@ sources:
 
 When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
 
-BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze bmp rib show` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
 
 The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
 

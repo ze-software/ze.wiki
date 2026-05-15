@@ -2935,7 +2935,7 @@ static {
 ## CLI
 
 ```
-ze> static show
+ze> show static
 ```
 
 Shows all configured static routes with their prefixes, next-hops, weights, and BFD status in JSON format.
@@ -3106,7 +3106,7 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy-routes
 ```
 
 Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
@@ -6917,16 +6917,19 @@ copy <src> <dst>                # Copy a keyed list entry
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
-policy show                     # Policy-based routing rules (PBR)
+show policy-routes              # Policy-based routing rules (PBR)
+show static                     # Static routes with BFD status
+show bmp sessions               # BMP receiver sessions
+show bmp peers                  # BMP monitored peers
+show bmp collectors             # BMP sender collector status
+show bmp rib                    # BMP monitored routes
+show rr status                  # Route reflector running state
+show rr peers                   # Route reflector peer states
 rpki status
 rpki cache
 rpki roa
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
-static show                     # Static routes with BFD status
-bmp sessions                    # BMP receiver sessions
-bmp peers                       # BMP monitored peers
-bmp rib show                    # BMP monitored routes
 daemon shutdown
 route-refresh <family>
 help
@@ -7222,7 +7225,7 @@ sources:
 
 When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
 
-BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze bmp rib show` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
 
 The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
 
@@ -8207,8 +8210,8 @@ Routes from clients are reflected to all other clients and non-clients. Routes f
 
 | Command | Description |
 |---|---|
-| `rr status` | Returns JSON with running state. |
-| `rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
+| `show rr status` | Returns JSON with running state. |
+| `show rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
 
 ## Interactions
 
@@ -9805,10 +9808,10 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 
 | Command | Description |
 |---------|-------------|
-| `ze bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
-| `ze bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
-| `ze bmp collectors` | Sender collector connection status. |
-| `ze bmp rib show` | Show all BMP-monitored routes. |
+| `ze show bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
+| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
+| `ze show bmp collectors` | Sender collector connection status. |
+| `ze show bmp rib` | Show all BMP-monitored routes. |
 
 ## Protocol details
 
@@ -9848,7 +9851,7 @@ The `{name}` parameter is the composite peer key in `<router>:<peer-address>` fo
 - **Session disconnect**: All routes for all peers of that router are withdrawn.
 - **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
 
-BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze bmp rib show` excludes real BGP routes.
+BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze show bmp rib` excludes real BGP routes.
 
 ## Limitations
 
@@ -10689,7 +10692,7 @@ static {
 ## CLI
 
 ```
-ze> static show
+ze> show static
 ```
 
 Shows all configured static routes with their prefixes, next-hops, weights, and BFD status in JSON format.
@@ -10860,7 +10863,7 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy-routes
 ```
 
 Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
@@ -15823,7 +15826,7 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
 | Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
-| CLI | `ze bmp sessions`, `ze bmp peers`, `ze bmp collectors`, `ze bmp rib show`. |
+| CLI | `ze show bmp sessions`, `ze show bmp peers`, `ze show bmp collectors`, `ze show bmp rib`. |
 
 ## L2TP/PPP
 

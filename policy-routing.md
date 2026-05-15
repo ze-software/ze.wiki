@@ -136,7 +136,7 @@ User-specified table IDs in the 1000-2999 range are rejected at config validatio
 ## CLI
 
 ```
-ze> policy show
+ze> show policy-routes
 ```
 
 Returns JSON with all configured policy routes, their interface bindings, rules, and actions.

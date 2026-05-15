@@ -104,7 +104,7 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
 | Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
-| CLI | `ze bmp sessions`, `ze bmp peers`, `ze bmp collectors`, `ze bmp rib show`. |
+| CLI | `ze show bmp sessions`, `ze show bmp peers`, `ze show bmp collectors`, `ze show bmp rib`. |
 
 ## L2TP/PPP
 
