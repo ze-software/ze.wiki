@@ -44,9 +44,28 @@ pppoe {
 - **Service-Name filtering**: Only PADIs matching configured service names are accepted. Empty list means accept any.
 - **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected.
 
+## PPPoE client
+
+Ze also supports PPPoE as a client (CPE side). PPPoE client interfaces are configured under `interface { pppoe-client <name> { ... } }` and use the same PPP driver. See [Interfaces](configuration-interfaces#pppoe-client-interfaces) for the full config reference.
+
+```text
+interface {
+    pppoe-client pppoe0 {
+        source-interface eth2;
+        authentication {
+            username "user@isp.example";
+            password "secret";
+        }
+    }
+}
+```
+
+The client dials an access concentrator over the named physical interface, negotiates LCP/auth/IPCP, and presents the PPP session as a routable interface with server-assigned addresses.
+
 ## See also
 
 - [L2TP/PPP](l2tp) for the tunnel-based BNG path.
+- [Interfaces](configuration-interfaces) for the PPPoE client interface kind.
 - [Firewall](firewall) for subscriber traffic filtering.
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 

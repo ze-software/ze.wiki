@@ -4,10 +4,14 @@ Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failov
 
 ## Configuration
 
+Routes live under named tables. The `default` table maps to the kernel main routing table.
+
 ```text
 static {
-    route 0.0.0.0/0 {
-        next-hop 10.0.0.1 { }
+    table default {
+        route 0.0.0.0/0 {
+            next-hop 10.0.0.1 { }
+        }
     }
 }
 ```
@@ -18,10 +22,12 @@ All next-hops are installed simultaneously as a multipath route:
 
 ```text
 static {
-    route 10.0.0.0/8 {
-        next-hop 192.168.1.1 { }
-        next-hop 192.168.1.2 { }
-        next-hop 192.168.1.3 { }
+    table default {
+        route 10.0.0.0/8 {
+            next-hop 192.168.1.1 { }
+            next-hop 192.168.1.2 { }
+            next-hop 192.168.1.3 { }
+        }
     }
 }
 ```
@@ -32,12 +38,14 @@ The `weight` field controls traffic distribution. Higher weight means more traff
 
 ```text
 static {
-    route 0.0.0.0/0 {
-        next-hop 10.0.0.1 {
-            weight 3;
-        }
-        next-hop 10.0.0.2 {
-            weight 1;
+    table default {
+        route 0.0.0.0/0 {
+            next-hop 10.0.0.1 {
+                weight 3;
+            }
+            next-hop 10.0.0.2 {
+                weight 1;
+            }
         }
     }
 }
@@ -59,14 +67,16 @@ bfd {
 }
 
 static {
-    route 0.0.0.0/0 {
-        next-hop 10.0.0.1 {
-            weight 3;
-            bfd-profile wan-fast;
-        }
-        next-hop 10.0.0.2 {
-            weight 1;
-            bfd-profile wan-fast;
+    table default {
+        route 0.0.0.0/0 {
+            next-hop 10.0.0.1 {
+                weight 3;
+                bfd-profile wan-fast;
+            }
+            next-hop 10.0.0.2 {
+                weight 1;
+                bfd-profile wan-fast;
+            }
         }
     }
 }
@@ -80,11 +90,13 @@ Blackhole silently discards matching packets. Reject discards and sends an ICMP 
 
 ```text
 static {
-    route 192.0.2.0/24 {
-        blackhole { }
-    }
-    route 198.51.100.0/24 {
-        reject { }
+    table default {
+        route 192.0.2.0/24 {
+            blackhole { }
+        }
+        route 198.51.100.0/24 {
+            reject { }
+        }
     }
 }
 ```
@@ -95,26 +107,79 @@ IPv6 routes work the same way. For link-local next-hops, specify the outgoing in
 
 ```text
 static {
-    route 2001:db8::/32 {
-        next-hop 2001:db8::1 { }
-    }
-    route 2001:db8:1::/48 {
-        next-hop fe80::1 {
-            interface eth0;
+    table default {
+        route 2001:db8::/32 {
+            next-hop 2001:db8::1 { }
+        }
+        route 2001:db8:1::/48 {
+            next-hop fe80::1 {
+                interface eth0;
+            }
         }
     }
 }
 ```
 
+### Interface-only next-hops
+
+For point-to-point links (PPPoE, GRE) where no gateway address is available, specify only the outgoing interface:
+
+```text
+static {
+    table default {
+        route 0.0.0.0/0 {
+            next-hop {
+                interface pppoe0;
+            }
+        }
+    }
+}
+```
+
+Interface-only and gateway next-hops can be mixed in the same ECMP group. BFD profiles are not supported on interface-only next-hops (there is no peer address to probe).
+
+### Routing tables
+
+Routes are grouped under named tables for policy-based routing. The `default` table maps to the kernel main table. Non-default tables require a routing-table registry entry mapping names to kernel table IDs.
+
+```text
+routing-table {
+    table custom {
+        id 100;
+    }
+}
+
+static {
+    table default {
+        route 0.0.0.0/0 {
+            next-hop 10.0.0.1 { }
+        }
+    }
+    table custom {
+        route 192.168.0.0/16 {
+            next-hop 10.0.1.1 { }
+        }
+    }
+}
+```
+
+| Path | Type | Description |
+|---|---|---|
+| `routing-table/table/<name>/id` | uint32 | Kernel table ID. Range: 1-252, 256+. IDs 0, 253-255 are reserved. |
+
+Non-default table routes skip BGP redistribution (they are for policy routing only, not for advertisement).
+
 ### Route attributes
 
 ```text
 static {
-    route 172.16.0.0/12 {
-        description "internal networks";
-        metric 100;
-        tag 42;
-        next-hop 10.0.0.1 { }
+    table default {
+        route 172.16.0.0/12 {
+            description "internal networks";
+            metric 100;
+            tag 42;
+            next-hop 10.0.0.1 { }
+        }
     }
 }
 ```

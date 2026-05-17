@@ -32,7 +32,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-aspath` | AS-path regex filter. |
 | `bgp-route-modify` | Route attribute modifier on import/export. |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
-| `bgp-redistribute` | Cross-protocol route advertising (L2TP subscriber routes into BGP). |
+| `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 
 ## Resilience
 
@@ -93,6 +93,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
+| `dhcpserver` | DHCP server (RFC 2131/2132). Address pools, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
+| `static-routes` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
+| `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
+| `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
+| `routing-table` | Named routing table registry mapping names to kernel table IDs. |
 
 ## Infrastructure
 

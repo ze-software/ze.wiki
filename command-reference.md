@@ -104,6 +104,13 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
+| System | `show system conntrack`, `show update` |
+| Config archive | `config archive <name>` (triggers a named archive destination via RPC) |
+| Static routes | `show static`, `show static summary` |
+| Policy routes | `show policy-routes` |
+| BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
+| Route reflection | `show rr status`, `show rr peers` |
+| RPF | `rib rpf <prefix>` (reverse-path forwarding LPM lookup on sharded Loc-RIB) |
 | Daemon | `daemon shutdown`, `route-refresh <family>`, `show uptime`, `show version`, `who`, `help`, `command-list`, `command-help <name>` |
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!addr`), or a comma-separated list.
@@ -295,6 +302,16 @@ ze appliance show <name>
 ze appliance export <name>
 ze appliance import <archive>
 ```
+
+## ze update-serve
+
+Firmware update manifest and binary hosting for build infrastructure.
+
+```bash
+ze update-serve --manifest manifest.json --binary ze-appliance.bin --port 8090
+```
+
+Serves the manifest at `/manifest.json` and the binary at `/ze.bin`. Validates the requesting architecture via the `X-Ze-Arch` header.
 
 ## ze l2tp
 

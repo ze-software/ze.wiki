@@ -8,16 +8,25 @@ Infrastructure.
 
 ## Configuration
 
-Enabled per unit under the `iface` configuration.
+Enabled per unit inside the per-family containers under `ipv4` and `ipv6`.
 
 ```text
 interface {
     ethernet uplink {
         mac-address 00:1a:2b:3c:4d:5e;
-        unit 0 {
-            dhcp {
-                v4 true;
-                v6 true;
+        unit main {
+            ipv4 {
+                dhcp {
+                    enabled true;
+                    client-id "ze-uplink";
+                    hostname "my-router";
+                }
+            }
+            ipv6 {
+                dhcpv6 {
+                    enabled true;
+                    pd { length 56; }
+                }
             }
         }
     }

@@ -22,7 +22,7 @@ system {
 }
 ```
 
-If the environment variable is empty or unset, the literal string is kept. When `host` is not configured, it defaults to `unknown`. Ze does not fall back to `os.Hostname()` automatically: the operator decides.
+If the environment variable is empty or unset, the literal string is kept. When `host` is not configured, it defaults to `os.Hostname()`.
 
 ## Users and SSH
 
@@ -315,6 +315,114 @@ Protocol-level BGP environment knob.
 | Leaf | Type | Default | Description |
 |---|---|---|---|
 | `openwait` | int32 | `120` | Seconds to wait for OPEN after TCP connect. |
+
+## Serial console
+
+For headless CPE devices, Ze can configure serial console ports. Works on both gokrazy (no systemd) and standard Linux via termios. On systemd hosts, detects active serial-getty and skips the device with a warning.
+
+```text
+system {
+    console {
+        device ttyS0 {
+            speed 115200;
+        }
+    }
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `device/<name>` | list key | -- | Serial device name (bare name, e.g. `ttyS0`, `ttyUSB0`). |
+| `device/<name>/speed` | enum | `115200` | Baud rate: `9600`, `19200`, `38400`, `57600`, `115200`. |
+
+## Connection tracking
+
+Declarative connection tracking management under `system { conntrack { } }`. Controls helper module loading, table sizing, per-protocol timeouts, and TCP behavior flags.
+
+```text
+system {
+    conntrack {
+        module [ ftp sip ];
+        table-size 262144;
+        hash-size  65536;
+        accounting;
+        tcp {
+            timeout-established 7200;
+            be-liberal;
+        }
+    }
+}
+```
+
+### Helper modules
+
+Loaded via modprobe on boot. Load-only: removing a module from config stops loading on next boot but does not unload at runtime.
+
+| Module | Kernel module |
+|---|---|
+| `ftp` | `nf_conntrack_ftp` |
+| `h323` | `nf_conntrack_h323` |
+| `sip` | `nf_conntrack_sip` |
+| `pptp` | `nf_conntrack_pptp` |
+| `tftp` | `nf_conntrack_tftp` |
+| `sane` | `nf_conntrack_sane` |
+| `irc` | `nf_conntrack_irc` |
+| `amanda` | `nf_conntrack_amanda` |
+| `netbios-ns` | `nf_conntrack_netbios_ns` |
+| `snmp` | `nf_conntrack_snmp` |
+
+### Table sizing
+
+| Field | Type | Range | Description |
+|---|---|---|---|
+| `table-size` | uint32 | 1..2097152 | Maximum conntrack table entries (`nf_conntrack_max`). |
+| `hash-size` | uint32 | 1..2097152 | Hash table buckets (`nf_conntrack_buckets`). |
+| `expect-max` | uint16 | 1..65535 | Maximum expected connections (`nf_conntrack_expect_max`). |
+
+### Global flags
+
+| Field | Effect |
+|---|---|
+| `accounting` | Enable per-connection byte/packet counters. |
+| `timestamp` | Enable per-connection timestamps. |
+
+Sysctl values are routed through the sysctl plugin via EventBus. Keys managed by conntrack are rejected if also set in `sysctl { }` (dual-setting prevention).
+
+### CLI
+
+```bash
+show system conntrack       # Live state from /proc/sys
+```
+
+## Firmware update check
+
+Periodic version checker for gokrazy appliances or generic deployments. Fetches a remote JSON manifest, compares against the running version, and raises a report bus warning when newer firmware is available.
+
+```text
+system {
+    update-check {
+        url      "https://updates.example.com/ze/manifest.json";
+        interval 86400;
+    }
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `url` | string | -- | HTTPS URL serving a JSON object with a `version` field. |
+| `interval` | uint32 | `86400` | Check interval in seconds (range 60..604800, default daily). |
+
+The manifest is a JSON object like `{"version":"26.05.17"}`. Ze compares the value lexicographically against its own release version.
+
+### ze update-serve
+
+For hosting the manifest and binary on build infrastructure:
+
+```bash
+ze update-serve --manifest manifest.json --binary ze-appliance.bin --port 8090
+```
+
+Serves the manifest at `/manifest.json` and the binary at `/ze.bin`. Validates the requesting architecture via the `X-Ze-Arch` header.
 
 ## See also
 

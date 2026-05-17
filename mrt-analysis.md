@@ -74,6 +74,17 @@ bin/ze-analyse communities --post-policy test/internet/latest-bview.gz
 | `--format` | `yaml` | `yaml` or `json`. |
 | `--post-policy` | off | Strip action communities to simulate a route server post-policy view. |
 
+### aspath
+
+Builds a reversed trie over AS_PATHs from MRT dumps to measure suffix sharing. Reports compression ratio, path length distribution, trie depth stats, fanout, and top origin ASNs.
+
+```bash
+bin/ze-analyse aspath test/internet/latest-bview.gz
+bin/ze-analyse aspath test/internet/latest-bview.gz 2>/dev/null | jq .
+```
+
+JSON on stdout, human summary on stderr.
+
 ### count-attrs
 
 Counts how many path attributes each route carries, and produces a distribution table showing the typical attribute-set size.
@@ -97,8 +108,8 @@ bin/ze-analyse mrt-dump test/internet/latest-bview.gz | bin/ze bgp decode -
 
 | Type | Content | Used by |
 |---|---|---|
-| `TABLE_DUMP_V2` | RIB snapshots (one entry per route per peer). | `attributes`, `communities`, `count-attrs`, `mrt-dump`. |
-| `BGP4MP` | Live UPDATE messages with timestamps. | `density`, `attributes`, `communities`, `mrt-dump`. |
+| `TABLE_DUMP_V2` | RIB snapshots (one entry per route per peer). | `attributes`, `aspath`, `communities`, `count-attrs`, `mrt-dump`. |
+| `BGP4MP` | Live UPDATE messages with timestamps. | `density`, `attributes`, `aspath`, `communities`, `mrt-dump`. |
 
 Both `.gz` and `.bz2` compressed files are supported.
 

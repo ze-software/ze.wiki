@@ -93,6 +93,14 @@ ze resolve traceroute --source 192.0.2.1 10.0.0.1
 
 `ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use context-based cancellation under the hood so they cannot stall the dispatcher indefinitely. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
+## rib rpf
+
+Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path entry for the longest matching prefix. Useful for external multicast daemons (PIM-SM) that need to resolve upstream next-hops.
+
+```bash
+ze show rib rpf ipv4/unicast 10.0.1.5
+```
+
 ## rpki status, warnings, errors
 
 `rpki status` shows your RTR session count, the cache server, and the VRP totals. `warnings` and `errors` query the operational report bus that the BGP reactor and the rest of the subsystems publish to. Warnings are state-based (something is wrong right now). Errors are events (something happened, with a timestamp). Both return JSON by default.

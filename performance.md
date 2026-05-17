@@ -77,6 +77,20 @@ The `test/perf/` directory contains the Docker-based benchmark infrastructure. I
 
 The benchmark suite currently tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 
+## RIB attribute bundling
+
+The Loc-RIB uses attribute bundling to reduce memory consumption. Non-AS_PATH attributes (ORIGIN, MED, LOCAL_PREF, COMMUNITY, EXTENDED_COMMUNITY, LARGE_COMMUNITY, etc.) are stored in a shared BundlePool that deduplicates via content hashing. Each RouteEntry holds a bundle handle (4 bytes) plus a separate AS_PATH handle (8 bytes), instead of 13 inline attribute handles (56 bytes).
+
+In real-world RIBs, 97% of routes share identical non-AS_PATH attributes, so most entries point to the same few bundles. Measured on a 100K-entry RIB:
+
+| Metric | Before | After | Improvement |
+|---|---|---|---|
+| Scan latency | 1,930 us | 1,586 us | -18% |
+| Scan memory per op | 10,853 B | 2,281 B | -79% |
+| Insert no-op latency | 56,517 us | 48,482 us | -14% |
+
+The bundling is transparent to callers: the RIB API returns the same attribute values as before. The only observable difference is reduced memory footprint and improved cache locality.
+
 ## See also
 
 - [Testing](testing) for the full test suite overview.

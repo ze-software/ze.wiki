@@ -35,6 +35,7 @@ interface {
 | `loopback` | No | Container, no key. |
 | `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
 | `wireguard` | No | WireGuard encrypted tunnel with peer reconciliation. |
+| `pppoe-client` | No | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
 
 ## Name and MAC binding
 
@@ -50,18 +51,25 @@ The generated config is a starting point. Rename the entries to something descri
 
 ## Logical units
 
-A physical interface can carry multiple logical units, in the JunOS sense. Unit 0 is implicit and does not need to be declared. Units 1 and above are declared explicitly and typically carry a VLAN tag.
+A physical interface can carry multiple logical units, in the JunOS sense. Units are named (lowercase alphanumeric and hyphens). A default unit is implicit and does not need to be declared. Units with a VLAN tag are declared explicitly.
 
 ```text
 interface {
     ethernet uplink {
         mac-address 00:1a:2b:3c:4d:5e;
-        unit 0 {
-            address 10.0.0.1/24;
+        unit main {
+            ipv4 {
+                address [ 10.0.0.1/24 ];
+            }
+            ipv6 {
+                address [ fd00::1/64 ];
+            }
         }
-        unit 100 {
+        unit vlan100 {
             vlan-id 100;
-            address 172.16.0.1/24;
+            ipv4 {
+                address [ 172.16.0.1/24 ];
+            }
         }
     }
 }
@@ -71,31 +79,39 @@ Creating a unit with a VLAN tag creates a VLAN subinterface. Removing the unit r
 
 ## Addressing
 
-IPv4 and IPv6 addresses live under units in CIDR notation.
+IPv4 and IPv6 addresses live under per-family containers inside units. Use bracket syntax for the address list.
 
 ```text
-unit 0 {
-    address 10.0.0.1/24;
-    address fd00::1/64;
+unit main {
+    ipv4 {
+        address [ 10.0.0.1/24 10.0.0.2/24 ];
+    }
+    ipv6 {
+        address [ fd00::1/64 ];
+    }
 }
 ```
 
-Multiple addresses per unit are supported. The monitor subscribes to netlink multicast and emits bus events on address added, address removed, and DAD completion. IPv6 addresses with `IFA_F_TENTATIVE` are held until DAD completes.
+Multiple addresses per family per unit are supported. The monitor subscribes to netlink multicast and emits bus events on address added, address removed, and DAD completion. IPv6 addresses with `IFA_F_TENTATIVE` are held until DAD completes.
 
 ## DHCP
 
-DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit.
+DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit inside the per-family containers.
 
 ```text
 interface {
     ethernet uplink {
         mac-address 00:1a:2b:3c:4d:5e;
-        unit 0 {
-            dhcp {
-                enabled true;
+        unit main {
+            ipv4 {
+                dhcp {
+                    enabled true;
+                }
             }
-            dhcpv6 {
-                enabled true;
+            ipv6 {
+                dhcpv6 {
+                    enabled true;
+                }
             }
         }
     }
@@ -128,19 +144,50 @@ Member ports are listed on the bridge itself, referring to ethernet interfaces b
 
 ## Per-interface tuning
 
-A handful of per-interface sysctls are exposed as config leaves.
+A handful of per-interface sysctls are exposed as config leaves inside the per-family containers on each unit.
 
 | Leaf | Covers |
 |---|---|
 | `ipv4 { forwarding }` | IPv4 forwarding. |
-| `arp-filter`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
+| `ipv4 { arp-filter }`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
 | `ipv4 { proxy-arp }` | Proxy ARP. |
+| `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. |
 | `ipv6 { autoconf }` | SLAAC on the interface. |
-| `accept-ra` | 0, 1, or 2. |
+| `ipv6 { accept-ra }` | 0, 1, or 2. |
 | `ipv6 { forwarding }` | IPv6 forwarding. |
-| `rp-filter` | Source validation. |
+| `ipv6 { rpf-check }` | Reverse path filtering (VPP data plane only on IPv6). |
 
 Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...` via procfs.
+
+## Offload and packet steering
+
+Per-interface offload settings live in an `offload` container on L2 interface kinds (ethernet, veth, bridge, dummy). Each feature is a boolean: `true` to enable, `false` to disable, absent to leave at OS default.
+
+```text
+interface {
+    ethernet uplink {
+        mac-address 00:1a:2b:3c:4d:5e;
+        offload {
+            gro true;
+            tso false;
+            rps true;
+        }
+    }
+}
+```
+
+| Leaf | Description |
+|---|---|
+| `gro` | Generic Receive Offload. Software-based receive aggregation. |
+| `gso` | Generic Segmentation Offload. Delayed send segmentation. |
+| `sg` | Scatter-Gather I/O. Required by TSO/GSO on most drivers. |
+| `tso` | TCP Segmentation Offload. Hardware-based send segmentation. Disable for VPP. |
+| `lro` | Large Receive Offload. Hardware receive coalescing. Disable on routers/bridges. |
+| `hw-tc-offload` | Hardware TC offload (flower/u32 filter rules in NIC firmware). |
+| `rps` | Receive Packet Steering. Software multi-CPU receive distribution. |
+| `rfs` | Receive Flow Steering. Steer to the CPU running the consuming application. |
+
+Applied directly via kernel ioctl (SIOCETHTOOL) or sysfs. No `ethtool` binary required. Unsupported features are logged as warnings and do not block config commit.
 
 ## Traffic mirroring
 
@@ -173,20 +220,30 @@ Ze supports GRE, IPIP, SIT, and IP6TNL tunnel families via netlink.
 ```text
 interface {
     tunnel gre-to-dc2 {
-        type gretap;
-        mac-address 00:1a:2b:3c:4d:70;
-        local  192.0.2.1;
-        remote 198.51.100.1;
-        unit 0 {
-            address 10.255.0.1/30;
+        encapsulation {
+            gretap {
+                local  { ip 192.0.2.1; }
+                remote { ip 198.51.100.1; }
+                mac-address 00:1a:2b:3c:4d:70;
+            }
+        }
+        unit main {
+            ipv4 {
+                address [ 10.255.0.1/30 ];
+            }
         }
     }
     tunnel sit-v6over4 {
-        type sit;
-        local  192.0.2.1;
-        remote 198.51.100.2;
-        unit 0 {
-            address fd00::1/64;
+        encapsulation {
+            sit {
+                local  { ip 192.0.2.1; }
+                remote { ip 198.51.100.2; }
+            }
+        }
+        unit main {
+            ipv6 {
+                address [ fd00::1/64 ];
+            }
         }
     }
 }
@@ -213,13 +270,17 @@ interface {
         listen-port 51820;
         peer remote-site {
             public-key "<base64 key>";
-            endpoint 198.51.100.1:51820;
+            endpoint { ip 198.51.100.1; port 51820; }
             allowed-ips [ 10.0.0.0/24 fd00::/64 ];
             persistent-keepalive 25;
         }
-        unit 0 {
-            address 10.10.0.1/24;
-            address fd00::1/64;
+        unit main {
+            ipv4 {
+                address [ 10.10.0.1/24 ];
+            }
+            ipv6 {
+                address [ fd00::1/64 ];
+            }
         }
     }
 }
@@ -232,8 +293,10 @@ Peers are reconciled on `commit`: added peers are created, removed peers are del
 The `route-priority` leaf on a unit controls the metric applied to routes learned from DHCP or other dynamic sources on that interface. Lower values mean higher priority.
 
 ```text
-unit 0 {
-    dhcp { enabled true; }
+unit main {
+    ipv4 {
+        dhcp { enabled true; }
+    }
     route-priority 100;
 }
 ```
@@ -258,9 +321,36 @@ Ze manages IPv6 default routes from Router Advertisements. When an interface has
 
 The `ze interface scan` command discovers all OS interfaces via netlink and reports them, useful for initial setup and troubleshooting.
 
+## PPPoE client interfaces
+
+Ze supports PPPoE client interfaces for CPE/subscriber use. The `pppoe-client` kind dials an access concentrator over a physical Ethernet interface, negotiates LCP/auth/IPCP, and presents the resulting PPP session as a routable interface with server-assigned addresses.
+
+```text
+interface {
+    pppoe-client pppoe0 {
+        source-interface eth2;
+        authentication {
+            username "user@isp.example";
+            password "secret";
+        }
+    }
+}
+```
+
+| Leaf | Description |
+|---|---|
+| `source-interface` | Physical Ethernet interface for PPPoE discovery (required). |
+| `authentication / username` | Authentication username sent to the AC (required). |
+| `authentication / password` | Authentication password, stored $9$-encoded on disk (required). |
+| `service-name` | Desired PPPoE service name. Empty means accept any. |
+| `ac-name` | Desired access concentrator name. Empty means accept any. |
+| `no-default-route` | Do not install a default route via the PPP interface. |
+
+The kernel PPP interface (pppN) is created dynamically. The `name` leaf is a config key only.
+
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg, offloads), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 

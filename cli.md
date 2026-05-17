@@ -57,6 +57,7 @@ rib clear-in        [peer] [family]
 rib clear-out       [peer] [family]
 rib inject  <peer> <family> <prefix> [attrs...]
 rib withdraw <peer> <family> <prefix>
+rib rpf <family> <source-addr>
 ```
 
 `rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.

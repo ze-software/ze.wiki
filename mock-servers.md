@@ -19,7 +19,7 @@
 | `syslog` | Syslog receiver that can match a regex pattern and exit on match (for assertions). |
 | `text-plugin` | Minimal external text-mode plugin for `.ci` test scripts. |
 | `rpki` | Deterministic RPKI RTR cache server (validation state derived from IP prefix modulo). |
-| `rtr-mock` | Lightweight RTR cache server with explicit VRP configuration via `--vrp` flags. |
+| `rtr-mock` | Lightweight RTR cache server with explicit VRP configuration via `--vrp` flags and ASPA records via `--aspa` flags (RTR v2). |
 
 ## Usage
 
@@ -41,7 +41,8 @@ ze-test managed --all               # Run all managed config tests
 ```bash
 ze-test peer --mode sink --port 1179          # BGP sink peer on port 1179
 ze-test rpki --port 3323                      # Deterministic RPKI cache
-ze-test rtr-mock --port 3323 --vrp 10.0.0.0/8,24,65001   # Explicit VRP mock
+ze-test rtr-mock --port 3323 --vrp 10.0.0.0/8,24,65001   # Explicit VRP mock (RTR v1)
+ze-test rtr-mock --port 3323 --vrp 10.0.0.0/8,24,65001 --aspa 64502:64501  # VRP + ASPA (RTR v2)
 ze-test cymru --port 5553                     # Team Cymru DNS mock
 ze-test irr --port 4343                       # IRR whois mock
 ze-test peeringdb --port 8080                 # PeeringDB HTTP mock

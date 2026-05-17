@@ -21,11 +21,12 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Feature | Detail |
 |---|---|
 | YANG-modelled | Every field, every CLI prompt, every web UI form comes from the same YANG schemas. |
-| Atomic commit | Edit, diff, commit, rollback, commit confirmed with auto-rollback. |
+| Atomic commit | Edit, diff, commit, rollback, commit confirmed with auto-rollback. Named archive blocks with triggers (commit, manual, daily, hourly), on-change detection, scheduler, and RPC-triggered archival. |
 | Per-user drafts | Each user gets an independent editor session; drafts survive disconnection. |
 | Hot reload | No daemon restart required for config changes. Session resets only when the underlying change demands it. |
 | Prefix limits (RFC 4486) | Mandatory per-family per-peer maximum. Refuses to start without one. |
 | Update groups | Automatic cross-peer UPDATE building deduplication, based on encoding context. |
+| Keepalive timer | Configurable keepalive interval (RFC 4271 Section 10 MAY). Default 0 = hold-time/3 derivation. Non-zero overrides. Clamped to negotiated-hold/3 if peer negotiates a lower hold time. |
 | Session resilience | TCP_NODELAY, DSCP CS6, graceful close, Send Hold Timer (RFC 9687), congestion extension for hold timer, bounded overflow pool with GR-aware teardown. |
 | Deactivate/activate | Mark any node (container or leaf) inactive. Kept in the config file, skipped at apply time. |
 
@@ -40,8 +41,9 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | `bridge` | Yes | Bridge interface. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
+| `pppoe` | No | PPPoE client interface. |
 
-Static addressing, DHCP client (with route/DNS/NTP discovery), interface monitoring, make-before-break migration with `ze interface migrate`, route-priority for configurable DHCP route metric, and IPv6 default route management from Router Advertisements.
+Static addressing (per-family `ipv4 { address ... }` / `ipv6 { address ... }` containers), DHCP client (with route/DNS/NTP discovery), interface monitoring, make-before-break migration with `ze interface migrate`, route-priority for configurable DHCP route metric, and IPv6 default route management from Router Advertisements. Named unit keys (string labels, not numeric IDs). Per-interface offload control (gso, gro, tso) and steering config. RPF check enum (strict, loose, disabled) replaces rp-filter integer.
 
 Additional interface types:
 
@@ -72,11 +74,11 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
 | Policy | `bgp-rs`, `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-route-modify`, `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
-| Validation | `bgp-rpki`, `bgp-rpki-decorator`. |
+| Validation | `bgp-rpki` (ROA origin validation RFC 6811, ASPA path verification draft-ietf-sidrops-aspa-verification, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp`, `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC), `firewall` (nftables + VPP), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static-routes`. |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static-routes`, `dhcpserver`, `kernel`. |
 | Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
 
 ## BFD
@@ -144,7 +146,9 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Weighted | Per-next-hop weight for traffic distribution. |
 | BFD failover | BFD-tracked next-hops with automatic reprogramming. |
 | Blackhole/reject | Discard or ICMP unreachable. |
-| Redistribute | Importable as protocol "static" in BGP redistribute. |
+| Routing table selection | Per-route `table` parameter for multi-table configurations. |
+| Interface-only next-hops | Next-hop with interface name only (no IP address), for point-to-point links. |
+| Redistribute | Importable as protocol "static" in BGP redistribute. Kernel routes also redistributable via `import kernel`. |
 
 ## Policy routing
 
@@ -194,6 +198,9 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Host inventory | Hardware inventory library, `show host` CLI surface. SMART health monitoring. Hardware tuning engine. |
 | Static DNS | System nameserver config, resolver unification. |
 | System reboot | `system reboot` for gokrazy/Linux appliances. |
+| Conntrack | Conntrack helper management. Per-helper enable/disable under `system { conntrack { ... } }`. |
+| Serial console | Serial console configuration under `system { serial-console { ... } }`. Baud rate, data bits, stop bits, parity. |
+| Firmware update | `update check` and `update serve` commands. Checks for available firmware updates and serves them to other appliances. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
 
 ## Observability
@@ -207,9 +214,9 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
 | Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
-| Diagnostics | Runtime diagnostics commands, FSM history rings, capture rings (BGP, L2TP), VPP trace, pcap export, active probes (ping, route lookup). |
+| Diagnostics | Runtime diagnostics commands, FSM history rings, capture rings (BGP, L2TP), VPP trace, pcap export, active probes (ping, route lookup). RPF lookup (LPM on Loc-RIB for multicast PIM-SM upstream next-hop resolution). |
 | Component health | `/health` endpoint, per-component status registry. |
-| MRT analysis | Standalone `ze-analyse` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, and community analyses. |
+| MRT analysis | Standalone `ze-analyse` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, community, and AS_PATH suffix sharing analyses. |
 | Benchmarking | `ze-perf` cross-implementation latency benchmark. OpenBGPd added as 8th DUT. |
 
 ## Chaos testing
@@ -227,7 +234,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Feature | Detail |
 |---|---|
-| Self-describing | `ze help --ai`, `ze schema list`, `ze env list`, `ze --plugins`. |
+| Self-describing | `ze help --ai`, `ze schema list`, `ze env list`, `ze --plugins`. Unified `show <noun>` grammar for all read commands. |
 | Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. |
 | ExaBGP migration | `ze config migrate` converts configs, `ze exabgp plugin` runs existing scripts unchanged. |
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |

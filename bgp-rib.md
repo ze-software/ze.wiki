@@ -58,6 +58,16 @@ Registered via `ConfigureMetrics`. Includes both route counts and attribute-pool
 
 See [plugin metrics](go-plugins#prometheus-metrics).
 
+## RPF lookup
+
+The RIB supports Reverse Path Forwarding queries via longest-prefix-match on the sharded Loc-RIB. This is exposed as a CLI command for external multicast daemons (PIM-SM) to resolve upstream next-hops.
+
+```
+ze> show rib rpf ipv4/unicast 10.0.1.5
+```
+
+Returns the best-path entry for the longest matching prefix, including next-hop, AS path, and origin peer.
+
 ## Interactions
 
 - `bgp-gr` depends on `bgp-rib` for the stale route handling.

@@ -118,6 +118,7 @@
     - [tacacs](tacacs)
     - [static-routes](static-routes)
     - [policy-routes](policy-routing)
+    - [dhcp-server](dhcp-server)
 - Infrastructure
     - [fib-kernel](fib-kernel)
     - [fib-vpp](vpp)

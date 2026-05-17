@@ -116,7 +116,7 @@ system {
 }
 ```
 
-If the environment variable is empty or unset, the literal string is kept (`$HOSTNAME` stays as `$HOSTNAME`). When `host` is not configured, it defaults to `unknown`.
+If the environment variable is empty or unset, the literal string is kept (`$HOSTNAME` stays as `$HOSTNAME`). When `host` is not configured, it defaults to `os.Hostname()`.
 
 ## Example: local backup on every commit plus hourly central
 

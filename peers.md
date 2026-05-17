@@ -245,6 +245,7 @@ Timers live under `timer/` at any inheritance level.
 timer {
     receive-hold-time 90;
     send-hold-time    480;
+    keepalive         0;
     connect-retry     120;
 }
 ```
@@ -253,6 +254,7 @@ timer {
 |---|---|---|---|
 | `receive-hold-time` | uint16 | `90` | Hold time proposed in OPEN (RFC 4271). `0` or `3`–`65535`. |
 | `send-hold-time` | uint16 | `0` | Send-side hold timer (RFC 9687). `0` or `480`–`65535`. `0` means auto: `max(480, 2 * receive-hold-time)`. |
+| `keepalive` | uint16 | `0` | Keepalive interval in seconds (RFC 4271 Section 10). `0` means auto: negotiated hold-time / 3. Non-zero overrides the derivation. Validation rejects values >= hold-time. During negotiation, clamped to negotiated-hold/3 if the peer proposes a lower hold-time. |
 | `connect-retry` | uint16 | `120` | Connect retry interval in seconds (RFC 4271 Section 8). |
 
 RFC 9687 introduces a send-side hold timer: if Ze cannot write a KEEPALIVE or UPDATE to a peer within `send-hold-time` seconds, it tears the session down. This protects against a peer that accepts TCP data but never reads from the socket. With the default `receive-hold-time` of 90, the effective send hold time is 480 seconds.
