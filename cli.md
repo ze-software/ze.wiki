@@ -2,15 +2,16 @@
 
 The CLI is a network OS shell, not a Unix wrapper. You connect over SSH, you get tab completion driven by the YANG schema, and the workflow is the one operators of JunOS or Cisco IOS already know: edit, diff, commit, rollback. This is the long version of the [CLI tour](cli-tour).
 
-## The three entry points
+## The four entry points
 
 ```bash
 ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command, exits after
 ze show peer upstream detail        # Read-only query, safe in scripts
+ze start --cli                      # Start daemon + interactive CLI attached
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it.
 
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
@@ -92,19 +93,44 @@ copy <src> <dst>                # Copy a keyed list entry
 
 ```text
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+show health                     # Component health registry
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
 show policy-routes              # Policy-based routing rules (PBR)
 show static                     # Static routes with BFD status
+show interface rate             # Per-interface rate tracking
 show bmp sessions               # BMP receiver sessions
 show bmp peers                  # BMP monitored peers
 show bmp collectors             # BMP sender collector status
 show bmp rib                    # BMP monitored routes
 show rr status                  # Route reflector running state
 show rr peers                   # Route reflector peer states
+show ipsec tunnels              # IPsec tunnel status
+show ipsec sa                   # Active IKE and Child SA details
+show pki certificates           # Loaded certificates with expiry
 rpki status
 rpki cache
 rpki roa
+rpki aspa                       # ASPA records and validation state
+show dns lookup <name>          # DNS resolution
+show dns cache list             # Cache entries with TTL
+show dns cache stats            # Hit/miss statistics
+clear dns cache                 # Flush the DNS cache
+show system sockets             # TCP/UDP socket state (replaces ss)
+show system kernel-log          # Kernel log (replaces dmesg)
+show system goroutines          # Goroutine dump
+show system file-descriptors    # FD counts and limits
+show system profile cpu         # CPU pprof profile
+show system profile heap        # Heap pprof profile
+show system memory-map          # Process memory map
+show tcp-check <ip> <port>      # TCP connectivity probe
+show traceroute <target>        # ICMP path trace
+show capture interface <iface>  # Live packet capture (replaces tcpdump)
+show crashes                    # Panic crash reports
+monitor ping <target>           # Continuous ping with live stats
+monitor traceroute <target>     # mtr-style continuous traceroute
+monitor system netlink all      # Kernel route/link/address changes
+monitor interface rate          # Live interface rate tracking
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
 daemon shutdown
@@ -125,8 +151,11 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
+| `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
+| `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
+| `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
 
-`| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API.
+`| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
 
 ## Interactive features
 

@@ -57,6 +57,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
+| bgp-aigp (RFC 7311, AIGP attribute) | Working |
 | bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
 | bgp-filter-community (tag/strip) | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
@@ -82,6 +83,11 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
 | Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
+| IPsec/IKEv2 | Working. Native IKE engine in Go, XFRM dataplane, EAP-MSCHAPv2/TLS, NAT-T, DPD, rekeying, MOBIKE. strongSwan interop tested. |
+| PKI certificate store | Working. X.509 certs, CA chains, health monitoring, Prometheus metrics. |
+| DHCP server | Working. Multiple named ranges, PXE extensions, static mappings. |
+| FlowSpec-to-firewall bridge | Working. BGP FlowSpec to nftables conversion. |
+| Subscriber session model | Working. Unified session model for L2TP/PPPoE subscribers. |
 
 ### Infrastructure
 
@@ -99,10 +105,19 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
 | ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
-| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. |
+| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
 | Appliance management | Working. `ze appliance init/build/run/push/config-push`, encrypted secrets, batch operations, disaster recovery export/import. |
+| Self-update | Working. SHA-256 verified download, atomic binary replacement, fleet spread scheduling, maintenance windows, rollback. |
+| System readiness (ze doctor) | Working. Offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
+| Crash capture | Working. Automatic panic capture to syslog and crash files with ring buffer context. |
+| Config schema stamp | Working. Schema version stamp with downgrade recovery. |
+| Graceful listener migration | Working. Hot reload of web, LG, REST, gRPC, MCP listeners. |
+| Docker | Working. Static binary on scratch base (~89 MB), Compose support. |
+| Zero-touch provisioning | Working. `ze install serve` with PXE/DHCP/TFTP/HTTP. |
+| ZeFS integrity | Working. Per-record CRC32c, check/repair CLI. |
+| Remote credentials | Working. Per-service SSH credential storage in ZeFS. |
 
 ### Interface management
 
@@ -111,6 +126,8 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Ethernet, veth, bridge, dummy, loopback | Working. Netlink backend on Linux. |
 | WireGuard interfaces | Working. Config parsing, wgctrl backend, reconciliation, reload. |
 | Tunnel interfaces (GRE, IPIP, SIT, IP6TNL) | Working. Full family support via netlink. |
+| XFRM interfaces | Working. Route-based IPsec via netlink. |
+| Per-interface rate tracking | Working. 1-second sampler, CLI, Prometheus, web. |
 | DHCP client | Working. Config-driven, route/DNS/NTP discovery, route-priority metric. |
 | IPv6 default routes (RA) | Working. Router Advertisement default route management. |
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
@@ -121,9 +138,14 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 
 | Feature | Status |
 |---------|--------|
-| Runtime diagnostics commands | Working. Per-session traffic, VPP trace, pcap export, capture rings. |
-| BGP/L2TP FSM history | Working. Global event ring and per-peer history. |
-| Active probes | Working. Ping, route lookup. |
+| Core diagnostic commands | Working. 11 commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof. |
+| monitor ping | Working. Continuous ICMP with live stats. |
+| monitor traceroute | Working. mtr-style continuous trace with `\| log \| origin` and `\| log \| resolve`. |
+| monitor system netlink | Working. Kernel route/link/address event stream. |
+| show capture interface | Working. AF_PACKET live capture with BPF filters. |
+| DNS cache management | Working. List, delete, flush, stats. |
+| BGP/L2TP/BFD FSM history | Working. Global event ring and per-peer history. |
+| Active probes | Working. Ping, traceroute, route lookup, TCP check. |
 | Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
 | Health summaries and metrics query | Working. |
 

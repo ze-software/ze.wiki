@@ -46,6 +46,7 @@ system {
 | `filename` | `{name}-{host}-{date}-{time}` | Filename format with token substitution. |
 | `timeout` | `30s` | HTTP upload timeout. |
 | `on-change` | `false` | Time-based triggers only: skip the upload if the config is unchanged since the last archive. |
+| `commit-revisions` | `0` | Maximum number of committed revisions to keep. `0` means keep all (default). When set, older revisions are pruned after each commit. |
 
 ## Location schemes
 

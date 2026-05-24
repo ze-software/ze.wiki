@@ -9,6 +9,7 @@
 
 **[First Steps](first-steps)**
 - [Install](install)
+- [Docker](docker)
 - [Appliance](appliance)
 - [Quick Start](quick-start)
 - [ExaBGP Migration](exabgp-migration)
@@ -32,6 +33,7 @@
 - [PPPoE](pppoe)
 - [VPP Data Plane](vpp)
 - [RPKI](rpki)
+- [IPsec VPN](ipsec)
 - [TACACS+ AAA](tacacs)
 - [Fleet](fleet)
 - [BGP](configuration-bgp)
@@ -49,9 +51,13 @@
 - [Starting and Stopping](starting-and-stopping)
 - [Show Commands](show-commands)
 - [Monitoring](monitoring)
+- [Health Checks](health-checks)
+- [Production Diagnostics](production-diagnostics)
 - [Logging](logging)
 - [Operational Reports](operational-reports)
 - [Healthcheck](healthcheck)
+- [Self-Update](self-update)
+- [Zero-Touch Provisioning](ze-install)
 - [MRT Analysis](mrt-analysis)
 - [Upgrade and Restart](upgrade-and-restart)
 

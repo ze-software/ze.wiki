@@ -36,6 +36,7 @@ interface {
 | `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
 | `wireguard` | No | WireGuard encrypted tunnel with peer reconciliation. |
 | `pppoe-client` | No | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
+| `xfrm` | No | XFRM interface for route-based IPsec. See [IPsec VPN](ipsec). |
 
 ## Name and MAC binding
 
@@ -347,6 +348,40 @@ interface {
 | `no-default-route` | Do not install a default route via the PPP interface. |
 
 The kernel PPP interface (pppN) is created dynamically. The `name` leaf is a config key only.
+
+## XFRM interfaces
+
+XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM interface is encrypted by the kernel's XFRM subsystem; traffic arriving on it is decrypted. Ze manages XFRM interface creation and deletion via netlink.
+
+```text
+interface {
+    xfrm ipsec0 {
+        if-id 42;
+        unit main {
+            ipv4 {
+                address [ 10.255.0.1/30 ];
+            }
+        }
+    }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `if-id` | uint32 | XFRM interface ID, must match the IPsec SA's `if-id`. |
+
+XFRM interfaces are typically paired with IPsec tunnel configuration. See [IPsec VPN](ipsec) for the IKE and SA setup.
+
+## Per-interface rate tracking
+
+Ze samples interface counters every second and computes per-interface rates for rx/tx bytes, packets, errors, and drops.
+
+```bash
+show interface rate              # All interfaces
+monitor interface rate           # Live streaming
+```
+
+Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI includes rate columns in the interface table.
 
 ## What is not implemented
 

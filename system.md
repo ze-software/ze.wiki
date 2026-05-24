@@ -370,6 +370,8 @@ Loaded via modprobe on boot. Load-only: removing a module from config stops load
 | `amanda` | `nf_conntrack_amanda` |
 | `netbios-ns` | `nf_conntrack_netbios_ns` |
 | `snmp` | `nf_conntrack_snmp` |
+| `nfs` | `nf_conntrack_nfs` |
+| `sqlnet` | `nf_conntrack_sqlnet` |
 
 ### Table sizing
 
@@ -394,14 +396,16 @@ Sysctl values are routed through the sysctl plugin via EventBus. Keys managed by
 show system conntrack       # Live state from /proc/sys
 ```
 
-## Firmware update check
+## Self-update
 
-Periodic version checker for gokrazy appliances or generic deployments. Fetches a remote JSON manifest, compares against the running version, and raises a report bus warning when newer firmware is available.
+Ze can periodically check for updates, and optionally download, verify, and install them automatically. The full feature covers fleet-scale rollout with spread scheduling, maintenance windows, and server-side pause.
+
+### Check-only (default)
 
 ```text
 system {
     update-check {
-        url      "https://updates.example.com/ze/manifest.json";
+        url      "https://updates.example.com/ze/version.json";
         interval 86400;
     }
 }
@@ -409,20 +413,87 @@ system {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `url` | string | -- | HTTPS URL serving a JSON object with a `version` field. |
+| `url` | string | -- | HTTPS URL serving the version manifest. |
 | `interval` | uint32 | `86400` | Check interval in seconds (range 60..604800, default daily). |
 
-The manifest is a JSON object like `{"version":"26.05.17"}`. Ze compares the value lexicographically against its own release version.
+### Automated updates
+
+```text
+system {
+    update-check {
+        url https://update.example.com/version.json;
+        interval 3600;
+        auto-apply true;
+        spread 1800;
+        maintenance-window {
+            start 02:00;
+            end 06:00;
+        }
+        restart {
+            time 03:00;
+        }
+    }
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `auto-apply` | boolean | `false` | Enable automated download, verify, and stage. |
+| `spread` | uint32 | `3600` | Maximum random delay before download (deterministic per device+version). |
+| `maintenance-window/start` | string | -- | Start of binary replacement window (HH:MM). |
+| `maintenance-window/end` | string | -- | End of binary replacement window (HH:MM). |
+| `restart/time` | string | -- | Restart time (HH:MM). Use `restart { immediate; }` for immediate restart. |
+
+SHA-256 verified download, atomic binary replacement via rename with `.prev` rollback. Manual CLI commands: `update system firmware {check,download,apply,restart,rollback}`. See [Self-Update](self-update) for the full guide.
 
 ### ze update-serve
 
-For hosting the manifest and binary on build infrastructure:
+Standalone update server for build infrastructure:
 
 ```bash
-ze update-serve --manifest manifest.json --binary ze-appliance.bin --port 8090
+ze update-serve --listen :8080
 ```
 
-Serves the manifest at `/manifest.json` and the binary at `/ze.bin`. Validates the requesting architecture via the `X-Ze-Arch` header.
+Serves an enhanced manifest at `/version.json`, binaries at `/<goos>/<goarch>`, and SHA-256 digests. Supports file-based and SIGUSR1 pause toggling.
+
+## System readiness: ze doctor
+
+Offline pre-start checks to verify the environment is ready.
+
+```bash
+ze doctor
+ze doctor --json config.conf
+ze explain <code>
+```
+
+Checks: config syntax, TLS certs, VPP socket, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+
+## Runtime health
+
+```bash
+show health
+```
+
+The health registry aggregates status from running components (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). Reports `healthy`, `degraded`, or `down`. The `/health` HTTP endpoint returns HTTP 503 when any component is down. See [Health Checks](health-checks).
+
+## Crash capture
+
+Automatic stderr redirect captures panic stack traces from any goroutine. Forwarded to syslog and persisted to crash files on disk. Crash reports include ring buffer context (last 64 log entries before the panic), version, build date, uptime.
+
+```bash
+show crashes
+show crashes latest
+```
+
+Crash directory: `/perm/ze/crash/` on gokrazy, fallback chain for other platforms. Configurable via `ze.crash.dir` and `ze.crash.keep` environment variables.
+
+## Config schema stamp
+
+Config files carry a schema version stamp. On load, Ze checks the stamp against its current schema version. When loading a config from a newer version, downgrade recovery kicks in: incompatible fields are pruned and a warning is logged.
+
+## Graceful listener migration
+
+When a config reload changes listener endpoints (web UI, Looking Glass, REST, gRPC, MCP), Ze migrates gracefully: the new listener starts before the old one stops. In-flight connections on the old listener are drained before close.
 
 ## See also
 
@@ -430,5 +501,8 @@ Serves the manifest at `/manifest.json` and the binary at `/ze.bin`. Validates t
 - [Editor workflow](editor-workflow) for the commit workflow.
 - [Logging](logging) for the log surface.
 - [Looking Glass](looking-glass), [Web UI](web-ui), [MCP](mcp) for the operator surfaces these blocks configure.
+- [Health Checks](health-checks) for the health registry and report bus.
+- [Self-Update](self-update) for the full self-update guide.
+- [Production Diagnostics](production-diagnostics) for the diagnostic commands.
 
 > Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).

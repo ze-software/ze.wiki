@@ -4,7 +4,7 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 
 `ze show` is the read-only path. It cannot mutate state, which makes it the right thing to put in monitoring scripts and dashboards. The same commands work inside the interactive shell after `ze cli`, just without the `ze ` prefix.
 
-## The ten most-used
+## The most-used
 
 ```bash
 ze show peer list                 # Brief peer list with state
@@ -14,8 +14,10 @@ ze show peer <name> capabilities  # Negotiated capabilities for one peer
 ze show rib routes received <peer> [family]
 ze show rib routes sent <peer> [family]
 ze show interface brief           # One-line-per-interface summary
+ze show interface rate            # Per-interface rate tracking
 ze show uptime                    # Daemon start time and running duration
 ze show rpki status               # RTR sessions and VRP counts
+ze show health                    # Component health registry
 ze show warnings                  # Active operational warnings
 ze show errors                    # Recent error events
 ze show version                   # Version, build, plugin list
@@ -112,6 +114,38 @@ ze show errors  | json
 
 The login banner reads from the same bus and surfaces the active warnings when you connect.
 
+## Diagnostics
+
+Production debugging commands, all available from the CLI shell.
+
+```bash
+ze show health                    # Component health (bgp, fib, firewall, iface, ...)
+ze show tcp-check <ip> <port>     # TCP connectivity probe
+ze show traceroute <target>       # ICMP path trace
+ze show capture interface <iface> tcp port 179 count 10 format text
+ze show dns lookup <name> type A  # DNS resolution
+ze show dns cache stats           # Cache hit/miss statistics
+ze show system sockets tcp        # Socket state (replaces ss)
+ze show system kernel-log level warning count 50
+ze show system goroutines summary # Goroutine distribution
+ze show system file-descriptors summary
+ze show system profile cpu duration 10s
+ze show crashes                   # Panic crash reports
+```
+
+See [Production Diagnostics](production-diagnostics) for the full symptom-based guide.
+
+## Live monitoring
+
+```bash
+monitor ping <target>             # Continuous ICMP with live stats
+monitor traceroute <target>       # mtr-style continuous traceroute
+monitor system netlink all        # Kernel route/link/address changes
+monitor interface rate            # Live interface rate tracking
+```
+
+`monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
+
 ## Pipes
 
 The shell understands a small set of pipe operators borrowed from network OS shells.
@@ -123,10 +157,15 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
+| `\| log` | Scrollback output for streaming commands. |
+| `\| origin` | Annotate IPs with ASN names (Team Cymru). |
+| `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 
 ## See also
 
 - [Monitoring](monitoring) for live event streams and the auto-refreshing dashboard.
+- [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
+- [Health Checks](health-checks) for the health registry and report bus.
 - [Command reference](command-reference) for every command and every flag.
 - [CLI reference](cli) for the interactive shell, history, and tab completion.
 

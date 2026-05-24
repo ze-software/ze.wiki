@@ -25,7 +25,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 
 | Plugin | Description |
 |---|---|
-| `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. |
+| `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. Dynamic peers, RS-client role, community filtering. |
 | `bgp-rr` | Route reflector per RFC 4456, as an alternative to the route server forward-all model. |
 | `bgp-filter-community` | Community tag and strip filter (standard, large, extended). |
 | `bgp-filter-prefix` | Per-prefix modify path for multi-prefix updates. |
@@ -46,7 +46,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 
 | Plugin | Description |
 |---|---|
-| `bgp-rpki` | RPKI origin validation through the RTR protocol (RFC 6811, RFC 8210). |
+| `bgp-rpki` | RPKI origin validation (RFC 6811), ASPA path verification with policy enforcement (reject/log-only/accept), RTR v2 (RFC 9582). |
 | `bgp-rpki-decorator` | Correlates UPDATE and RPKI events into merged `update-rpki` events. |
 
 ## Capabilities
@@ -93,12 +93,27 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
-| `dhcpserver` | DHCP server (RFC 2131/2132). Address pools, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
+| `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
 | `static-routes` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |
+
+## Security
+
+| Plugin | Description |
+|---|---|
+| `ipsec` | Native IKEv2 in Go with XFRM dataplane. See [IPsec VPN](ipsec). |
+| `pki` | X.509 certificate store for IPsec and TLS. Health monitoring with certificate expiry warnings. Prometheus metrics. |
+
+## Provisioning
+
+| Plugin | Description |
+|---|---|
+| `tftpserver` | RFC 1350 read-only TFTP server for PXE boot. |
+| `imageserver` | HTTP image server with Range support for PXE provisioning. |
+| `flowspec-firewall` | FlowSpec-to-nftables bridge: converts FlowSpec rules into nftables firewall entries. |
 
 ## Infrastructure
 

@@ -90,23 +90,81 @@ When the host inventory plugin is active, hardware metrics are exposed under the
 | `ze_host_thermal_*` | Temperature readings per sensor. |
 | `ze_host_storage_*` | SMART health status, capacity, wear level. |
 
+## Continuous monitoring commands
+
+### monitor ping
+
+```bash
+monitor ping <target>
+monitor ping <target> interval 500ms
+```
+
+Continuous ICMP ping with live statistics: Sent, Recv, Loss%, Last, Min, Avg, Max, StDev. Use `| log` for scrollback output suitable for correlation with other events.
+
+### monitor traceroute
+
+```bash
+monitor traceroute <target>
+monitor traceroute <target> | log | origin
+monitor traceroute <target> | log | resolve
+```
+
+mtr-style continuous traceroute with per-hop loss and latency statistics. `| log | origin` appends one line per round and annotates hops with ASN names. `| log | resolve` adds reverse DNS hostnames.
+
+### monitor system netlink
+
+```bash
+monitor system netlink all
+monitor system netlink link
+monitor system netlink route
+```
+
+Streams live kernel events as JSON. Replaces `ip monitor`. Useful for observing route additions/deletions, link state changes, and address changes in real time.
+
+### monitor interface rate
+
+```bash
+monitor interface rate
+```
+
+Live per-interface rate tracking (rx/tx bytes, packets, errors, drops).
+
+## Live packet capture
+
+```bash
+show capture interface eth0 tcp port 179 count 10 format text
+show capture interface eth0 tcp port 179 duration 10s format pcap
+```
+
+Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format.
+
 ## Diagnostics
 
-Ze includes runtime diagnostics for production debugging:
+Ze includes runtime diagnostics for production debugging. See [Production Diagnostics](production-diagnostics) for the full symptom-based guide.
 
 | Feature | CLI |
 |---|---|
 | BGP FSM history | Global event ring and per-peer state transition history. |
 | L2TP FSM history | Per-session event ring with disconnect reasons. |
-| Capture rings | BGP and L2TP packet capture rings, pcap export. |
+| Capture rings | BGP, L2TP, and BFD packet capture rings, pcap export. |
 | VPP trace | VPP per-node packet trace capture. |
-| Active probes | `ping` and route lookup for reachability testing. |
+| TCP connectivity | `show tcp-check <ip> <port>` for port probing. |
+| Path tracing | `show traceroute <target>` for single-shot ICMP trace. |
+| Socket state | `show system sockets` replaces `ss`. |
+| Kernel log | `show system kernel-log` replaces `dmesg`. |
+| Goroutine dump | `show system goroutines` for leak detection. |
+| FD monitoring | `show system file-descriptors` for exhaustion detection. |
+| Profiling | `show system profile cpu/heap` for pprof profiles. |
+| DNS diagnostics | `show dns lookup/cache` for DNS resolution and cache inspection. |
+| Crash capture | `show crashes` for panic stack traces. |
 | Structured log query | Slog ring buffer query for recent structured log entries. |
-| Component health | `/health` endpoint with per-component status. |
+| Component health | `show health` and `/health` endpoint with per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |
 
 ## See also
 
 - [Show commands](show-commands) for the read-only snapshot view.
+- [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
+- [Health Checks](health-checks) for the health registry and `ze doctor`.
 - [Plugins](plugins) for the event-bus consumer model.
 - [Logging](logging) for log levels and backends.
 

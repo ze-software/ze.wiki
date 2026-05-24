@@ -94,6 +94,8 @@ ze cli -c "rpki status"      # RTR session count, VRP counts
 ze cli -c "rpki cache"       # Cache server connection details
 ze cli -c "rpki roa"         # ROA table summary
 ze cli -c "rpki summary"     # Validation statistics
+ze cli -c "rpki validate <prefix> <origin-as>"  # Manual validation check
+ze cli -c "rpki aspa"        # ASPA records and validation state
 ```
 
 Example output:
@@ -152,7 +154,27 @@ The merged event is the full UPDATE JSON with an `rpki` section injected. If the
 
 ASPA (Autonomous System Provider Authorization) verifies that AS_PATH hops are authorized by provider-customer relationships. ASPA records are distributed via RTR v2 (RFC 9582) alongside VRPs. Ze implements the upstream path verification algorithm from draft-ietf-sidrops-aspa-verification Section 6.
 
-ASPA is opt-in. Enable it with `aspa-validation true` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise). ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions.
+ASPA is opt-in. Enable it with `aspa-validation true` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise).
+
+### ASPA policy enforcement
+
+By default, ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions. To enforce ASPA results, configure the ASPA policy:
+
+```text
+bgp {
+    rpki {
+        cache-server 192.0.2.1 { port 323; }
+        aspa-validation true;
+        aspa-policy {
+            invalid-action reject;
+        }
+    }
+}
+```
+
+| Path | Type | Default | Description |
+|---|---|---|---|
+| `rpki/aspa-policy/invalid-action` | enum | `accept` | Action for ASPA Invalid paths: `reject`, `log-only`, `accept`. |
 
 ### Configuration
 

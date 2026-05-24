@@ -350,6 +350,12 @@ ze# peer upstream capabilities
 
 `ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
 
+## Dynamic peers (route server)
+
+For IXP route server deployments, Ze supports dynamic peers. Instead of configuring each peer individually, define a peer group template and let peers connect dynamically. Dynamic peers inherit configuration from the group and are created on first connection.
+
+See [bgp-rs](bgp-rs) for the route server plugin configuration.
+
 ## Common problems
 
 - Validation fails with "required field missing": one of `connection/remote/ip`, `session/asn/remote`, or `session/asn/local` is not set anywhere in the inheritance chain.

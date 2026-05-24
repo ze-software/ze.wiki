@@ -91,6 +91,24 @@ In real-world RIBs, 97% of routes share identical non-AS_PATH attributes, so mos
 
 The bundling is transparent to callers: the RIB API returns the same attribute values as before. The only observable difference is reduced memory footprint and improved cache locality.
 
+## Hot-path optimization campaign
+
+Ze has undergone a systematic optimization campaign targeting the UPDATE processing pipeline. Key results:
+
+| Optimization | Impact |
+|---|---|
+| Zero-alloc AS-PATH prepend | Same-encoding eBGP forwarding avoids heap allocation. |
+| Lazy monitor delivery | JSON formatting skipped when no monitor subscriber matches. |
+| GC pressure reduction | Reduced allocation rate on hot paths (event delivery, RIB insert, forward dispatch). |
+| Batch destination resolution | Per-peer forwarding facts precomputed at session lifecycle boundaries, not per-UPDATE. |
+| Parse-once RIB insert | Attributes parsed once per UPDATE instead of per NLRI. |
+| Zero-filter JSON fast path | Bypasses filter machinery when no attribute filter is set. |
+| Typed event delivery | Atomic monitor count and typed delivery for hot-path events. |
+| textbuf pooling | sync.Pool for text buffers, freeze-after-extract semantics. |
+| appendJSONSafeString | Skips per-byte escape on safe strings. |
+
+The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
+
 ## See also
 
 - [Testing](testing) for the full test suite overview.

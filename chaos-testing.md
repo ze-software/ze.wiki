@@ -64,6 +64,10 @@ Ze-chaos exposes an MCP server that allows AI assistants to configure and run ch
 
 Use `--convergence-deadline 5s` to set the deadline for the convergence check.
 
+## Action types (v2)
+
+Ze-chaos v2 introduced 6 parameterized chaos action types, replacing the flat fault categories. Each action type has configurable parameters for fine-grained fault injection.
+
 ## Fault categories
 
 | Category | Examples |

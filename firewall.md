@@ -98,7 +98,7 @@ A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l
 | `return` | Return from chain | `return;` |
 | `snat` | Source NAT | `snat { to "10.0.0.1"; }` |
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
-| `masquerade` | Masquerade | `masquerade;` |
+| `masquerade` | Masquerade | `masquerade;` or `masquerade { port-start 1024; port-end 65535; random; }` |
 | `redirect` | Redirect to port | `redirect { port 8080; }` |
 | `notrack` | Disable conntrack | `notrack;` |
 | `flow-offload` | Hardware offload | `flow-offload ft0;` |
@@ -156,6 +156,43 @@ firewall {
 ```
 
 Set elements support optional per-element timeouts for dynamic blocklists.
+
+## Global options
+
+The `global-options` container provides sysctl convenience mappings for common firewall-related kernel tunables, so you do not need to duplicate them in the `sysctl { }` block.
+
+```text
+firewall {
+    global-options {
+        all-ping enable;
+        broadcast-ping disable;
+        ip-src-route disable;
+        ipv6-src-route disable;
+        log-martians enable;
+        receive-redirects disable;
+        send-redirects disable;
+        syn-cookies enable;
+    }
+}
+```
+
+These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are applied through the sysctl plugin for three-layer precedence.
+
+## FlowSpec-to-firewall bridge
+
+The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewall entries. When a peer announces FlowSpec routes, the plugin translates the FlowSpec match/action into an nftables rule in a dedicated `ze_flowspec` table.
+
+```text
+plugin {
+    external flowspec-fw { use flowspec-firewall; encoder json; }
+}
+
+bgp {
+    peer upstream {
+        process flowspec-fw { receive [ update ]; }
+    }
+}
+```
 
 ## CLI
 

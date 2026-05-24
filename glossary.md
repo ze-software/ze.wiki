@@ -28,7 +28,9 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **EVPN.** Ethernet VPN. RFC 7432. L2VPN with a BGP control plane. Ze ships `bgp-nlri-evpn` for it.
 
-**Flowspec.** RFC 8955. BGP for distributing traffic filtering rules. Ze ships `bgp-nlri-flowspec`. Used for DDoS mitigation.
+**DPD.** Dead Peer Detection. IKEv2 mechanism (RFC 7296 Section 2.4) for detecting unresponsive peers via INFORMATIONAL exchange.
+
+**Flowspec.** RFC 8955. BGP for distributing traffic filtering rules. Ze ships `bgp-nlri-flowspec`. Used for DDoS mitigation. The `flowspec-firewall` plugin converts FlowSpec rules into nftables entries.
 
 **FSM.** Finite State Machine. The BGP FSM has six states: Idle, Connect, Active, OpenSent, OpenConfirm, Established.
 
@@ -61,6 +63,14 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Route Refresh.** RFC 2918. Capability that lets a peer request the other side to re-send its full table for a family. Ze ships `bgp-route-refresh` for both standard and Enhanced Route Refresh (RFC 7313).
 
 **Route server.** A daemon that reflects routes between IXP members without modifying the next hop. Ze's `bgp-rs` plugin implements RFC 7947 route server behaviour.
+
+**AIGP.** Accumulated IGP Metric. RFC 7311. Path attribute carrying the IGP cost from origin. Ze encodes, decodes, and exposes the metric but does not use it in best-path selection.
+
+**ASPA.** Autonomous System Provider Authorization. Verifies AS_PATH hop authorization against provider-customer records distributed via RTR v2 (RFC 9582). Ze implements ASPA with configurable policy enforcement (reject/log-only/accept).
+
+**MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints.
+
+**PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install serve` uses PXE with DHCP options 43/60/66/67 for zero-touch provisioning.
 
 **RPKI.** Resource Public Key Infrastructure. RFC 6480. Cryptographic validation of route origins. Ze ships `bgp-rpki` for the RTR client.
 
@@ -112,11 +122,19 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 
+**XFRM.** Linux kernel's IPsec transformation framework. Ze uses XFRM interfaces for route-based IPsec: traffic routed through an XFRM interface is encrypted, traffic arriving on it is decrypted.
+
 **ze-analyse.** The standalone MRT analysis tool.
 
 **ze-chaos.** The chaos testing orchestrator.
 
+**ze doctor.** System readiness checker. Runs offline pre-start checks (config, TLS, interfaces, ports, disk space, DNS, clock) with stable diagnostic codes. See [Health Checks](health-checks).
+
+**ze-perf.** The BGP propagation latency benchmark tool.
+
 **ze-test.** The functional test driver.
+
+**ZeFS.** Ze File System. The blob storage format used for credentials, config, and certificates. Supports per-record CRC32c integrity checks and in-place writes.
 
 ## ExaBGP terms
 

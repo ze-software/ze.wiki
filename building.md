@@ -1,13 +1,13 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Building Ze from source is a single command if you have Go 1.25 and a working C toolchain on the path. The Makefile is the source of truth for every other build target, and `make help` lists them all. This page is the short version.
+Building Ze from source is a single command if you have Go 1.26 and a working toolchain on the path. CGO is disabled globally. The Makefile is the source of truth for every build target, and `make help` lists them all grouped by category. This page is the short version.
 
 ## Prerequisites
 
-You need Go 1.25 or newer. The repo lives at `codeberg.org/thomas-mangin/ze` (the canonical development host) and mirrors to GitHub.
+You need Go 1.26 or newer. The repo lives at `codeberg.org/thomas-mangin/ze` (the canonical development host) and mirrors to GitHub.
 
 ```bash
-go version    # 1.25 or newer
+go version    # 1.26 or newer
 git clone https://codeberg.org/thomas-mangin/ze.git
 cd ze
 ```
@@ -83,10 +83,20 @@ bin/ze-chaos      # chaos orchestrator
 bin/ze-analyse    # MRT and RIB analysis tool
 ```
 
+## Docker
+
+```bash
+make ze-docker                                        # Build ze:latest
+make ze-docker ZE_DOCKER_IMAGE=myregistry/ze          # Custom image name
+make ze-docker ZE_TAGS=maprib                          # With build tags
+```
+
+The image is ~89 MB: a static binary on a scratch base. See [Docker](docker) for the full guide.
+
 ## Other useful targets
 
 ```bash
-make help                 # The full list of targets and a one-line description for each
+make help                 # The full list of targets, grouped by category
 make generate             # Regenerate plugin imports
 make ze-lint              # Run the linter pass
 make ze-perf              # Build `bin/ze-perf`. Run benchmarks with `make ze-perf-bench`

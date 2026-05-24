@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-DHCP server plugin serving leases to LAN clients per RFC 2131/2132. Address pool with bitmap allocation, lease tracking with expiry timers, full DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/DECLINE state machine, static MAC-to-IP mappings, and subnet matching for multi-handler dispatch.
+DHCP server plugin serving leases to LAN clients per RFC 2131/2132. Address pool with bitmap allocation, lease tracking with expiry timers, full DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/DECLINE state machine, static MAC-to-IP mappings, subnet matching for multi-handler dispatch, and support for multiple named address ranges per subnet.
 
 ## Category
 
@@ -35,6 +35,27 @@ service {
     }
 }
 ```
+
+### Multiple named ranges
+
+A subnet can define multiple named address ranges for segmented allocation:
+
+```text
+shared-network lan {
+    subnet 192.168.1.0/24 {
+        range clients {
+            start 192.168.1.100;
+            stop 192.168.1.199;
+        }
+        range servers {
+            start 192.168.1.200;
+            stop 192.168.1.250;
+        }
+    }
+}
+```
+
+Each range has an independent bitmap pool. Address allocation prefers the client's last-assigned range.
 
 ## Configuration reference
 

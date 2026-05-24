@@ -30,7 +30,7 @@ ze start                   # Start from the database
 
 ## ze config
 
-Configuration management. Editing, validation, formatting, history, migration.
+Configuration management. Editing, validation, formatting, history, migration, dependency analysis.
 
 ```bash
 ze config edit [file]
@@ -46,6 +46,7 @@ ze config diff <N> <file>          # Diff against rollback revision N
 ze config fmt <file>
 ze config history <file>
 ze config rollback <N> <file>
+ze config graph <file>             # Config dependency analysis
 
 ze config migrate <file>
 ze config migrate --dry-run <file>
@@ -104,7 +105,13 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| System | `show system conntrack`, `show update` |
+| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes` |
+| Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
+| Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
+| IPsec | `show ipsec tunnels`, `show ipsec sa`, `clear ipsec tunnel <name>` |
+| PKI | `show pki certificates` |
+| DNS cache | `show dns cache list/stats/record`, `clear dns cache` |
+| Firmware | `update system firmware {check,download,apply,restart,rollback}` |
 | Config archive | `config archive <name>` (triggers a named archive destination via RPC) |
 | Static routes | `show static`, `show static summary` |
 | Policy routes | `show policy-routes` |
@@ -124,6 +131,9 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
+| `\| log` | Scrollback output for streaming commands. |
+| `\| origin` | Annotate IPs with ASN names (Team Cymru). |
+| `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 
 ## ze bgp
 
@@ -338,10 +348,87 @@ ze show errors                   # Recent errors (event-based)
 
 Both `show warnings` and `show errors` query the in-process report bus. The login banner reads from the same source.
 
+## ze doctor
+
+System readiness checks. Run before starting the daemon.
+
+```bash
+ze doctor                        # Human-readable output
+ze doctor --json                 # Machine-readable with diagnostic codes
+ze doctor --json config.conf     # Check against a specific config
+ze explain <code>                # Remediation guidance for a diagnostic code
+```
+
+Exit code 0 means ready; exit code 1 means at least one error-severity issue. See [Health Checks](health-checks) for the full check list.
+
+## ze install
+
+Zero-touch provisioning.
+
+```bash
+ze install serve \
+  --interface eth0 \
+  --network 192.168.1.0/24 \
+  --image /path/to/gokrazy.img \
+  --ssh-username admin \
+  --ssh-password changeme
+```
+
+Starts DHCP (with PXE extensions), TFTP, and HTTP image servers. See [Zero-Touch Provisioning](ze-install).
+
+## Diagnostics and monitoring commands (runtime)
+
+These commands run inside the CLI shell or via `ze cli -c "..."`.
+
+```bash
+show health                      # Component health registry
+show tcp-check <ip> <port>       # TCP connectivity probe
+show traceroute <target>         # ICMP path trace
+show capture interface <iface> tcp port <N> count <N> format text
+show system sockets tcp          # Socket state (replaces ss)
+show system kernel-log level warning count 50
+show system goroutines summary   # Goroutine dump
+show system file-descriptors summary
+show system profile cpu duration 10s
+show system profile heap
+show system memory-map
+show crashes                     # Panic crash reports
+
+monitor ping <target>            # Continuous ICMP with live stats
+monitor traceroute <target>      # mtr-style continuous traceroute
+monitor system netlink all       # Kernel event stream (replaces ip monitor)
+monitor interface rate           # Live interface rate tracking
+```
+
+## DNS cache management (runtime)
+
+```bash
+show dns lookup <hostname> type A
+show dns cache list              # All cached entries with TTL
+show dns cache stats             # Hit/miss statistics
+show dns cache record <hostname> # Specific cached name
+clear dns cache                  # Flush entire cache
+```
+
+## Firmware update commands (runtime)
+
+```bash
+show system update               # Current update status
+show system update history       # Last 20 update events
+
+update system firmware check     # Trigger immediate version check
+update system firmware download  # Download now (bypass spread, window)
+update system firmware apply     # Full cycle: download+verify+stage+restart
+update system firmware restart   # Restart into staged version
+update system firmware rollback  # Restore previous version
+```
+
 ## See also
 
 - [Operation: show commands](show-commands) for the operator's day-2 cheat sheet.
 - [Interfaces: CLI](cli) for the long version of the interactive shell.
+- [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
+- [Health Checks](health-checks) for the health registry and `ze doctor`.
 - [In-tree command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) for the canonical, full version.
 
 > Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md).
