@@ -52,7 +52,10 @@ A short list, all from the in-tree comparison.
 - **Self-update with fleet rollout.** SHA-256 verified download, atomic binary replacement, spread scheduling, maintenance windows, server-side pause, rollback.
 - **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze explain` remediation. Runtime health registry.
 - **11 built-in diagnostic commands** replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. No external Linux tools needed.
-- **Zero-touch provisioning.** `ze install serve` PXE-boots target machines with DHCP, TFTP, and HTTP image server.
+- **Zero-touch provisioning.** `ze install remote` PXE-boots target machines with DHCP, TFTP, and HTTP image server, plus a busybox installer initrd and a first-boot bootstrap mode.
+- **gNMI server.** Industry-standard gRPC Network Management Interface (Capabilities, Get, Set, Subscribe ONCE and STREAM) over the same YANG config tree.
+- **Flow export.** sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011) with tc/psample sampling, conntrack per-flow records, and BGP next-hop enrichment.
+- **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission and make-before-break. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, subscriber route redistribution.

@@ -49,9 +49,31 @@ Step 7 (IGP cost) is not implemented. Step 1 (GR/LLGR stale deprioritisation) ru
 
 A route that loses at step N gets tagged with the reason (`lost-local-pref`, `lost-as-path-length`, ...) so the operator can see why the route was not selected. `ze show rib routes` exposes the tag.
 
+## Recursive next-hop resolution
+
+After admin-distance selection, `sysrib` resolves next-hops that are not directly connected. It walks the unified Loc-RIB by longest-prefix-match, up to a maximum depth of 8 levels, accumulating the IGP metric along the chain. The resolver tracks the dependents of each next-hop, so when a covering route changes (reachability or metric) every dependent prefix is re-evaluated by cascade. The accumulated IGP metric feeds best-path step 7.
+
+Inspect the resolver tracking table with `show nexthop-table`. Each entry reports `next-hop`, `resolved` (bool), `direct-nh` (the directly-connected next-hop the chain resolves to), `igp-metric`, and the list of `dependents` prefixes.
+
 ## ECMP
 
-Ze has partial ECMP support. When multiple best paths with equal cost reach the sysrib, the FIB can install them as a multi-path entry. Full ECMP (load balancing, hash policy tuning, per-flow vs per-packet) is not implemented.
+When multiple best paths share the winner's effective priority and admin distance and metric, `sysrib` collects them into a single nexthop group rather than emitting separate single-path events. A group holds up to 128 members. FIB backends receive one event per prefix carrying the full `ECMPPaths[]` set, and program it as a multi-path forwarding entry.
+
+Inspect the active groups with `show ecmp-groups`. Each entry reports `prefix`, `family`, and a `paths` array; each path carries `next-hop`, optional `weight`, and optional MPLS `labels`. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
+
+## Rich route programming
+
+Beyond a plain destination and next-hop, the FIB pipeline carries richer route attributes end to end:
+
+| Attribute | Meaning |
+|---|---|
+| Route type | `blackhole`, `unreachable`, or `prohibit` for special-disposition routes. |
+| Metric | Route metric / priority. |
+| VRF table ID | Target routing table for policy-based and per-VRF installation. |
+| MPLS labels | Label stack for labeled-unicast forwarding. |
+| SRv6 SID | Segment Routing over IPv6 segment identifier. |
+
+The kernel backend programs these via netlink (route type, metric, table, MPLS lwtunnel, SRv6 seg6). The VPP backend programs them through GoVPP with multi-path, route-type, metric, and table parity.
 
 ## The `fib-kernel` plugin
 
@@ -71,6 +93,14 @@ Ze has partial ECMP support. When multiple best paths with equal cost reach the 
 ze cli -c "rib status"              # bgp-rib state and counters
 ze cli -c "rib routes received"     # per-peer Adj-RIB-In
 ze cli -c "rib routes sent"         # per-peer Adj-RIB-Out
+```
+
+For the sysrib side:
+
+```bash
+ze cli -c "show rib"                # cross-protocol selected routes
+ze cli -c "show nexthop-table"      # recursive next-hop resolver tracking
+ze cli -c "show ecmp-groups"        # active equal-cost multipath groups
 ```
 
 For the kernel side:

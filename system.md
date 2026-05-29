@@ -396,6 +396,30 @@ Sysctl values are routed through the sysctl plugin via EventBus. Keys managed by
 show system conntrack       # Live state from /proc/sys
 ```
 
+## Storage SMART management
+
+YANG-modeled disk health monitoring under `storage { }`. SMART auto-enables on detected ATA and NVMe devices and polls health periodically. Temperature alerting is three-tier: an informational warning, a rate-of-change warning, and a critical error, all raised on the report bus. Scheduled self-tests run short daily and extended weekly (with a day-of-week constraint), and an in-progress test is detected so duplicate tests are skipped. It is pure ioctl, with no `smartctl` binary, so it is gokrazy-safe. `ze doctor` verifies SMART accessibility when enabled.
+
+```bash
+show storage smart
+```
+
+Per-device output covers health, temperature, power-on hours, error count, NVMe percent-used and available-spare, and the self-test schedule.
+
+## PKI certificate store
+
+The `pki { }` block holds CA certificates and device certificates with private keys, shared by the IPsec and TLS consumers. Certificates are parsed from base64-DER, private keys are detected as PKCS8/SEC1/PKCS1, and key material uses `$9$` sensitive encoding. The store validates chains, checks expiry (health degraded at 30 days, down when expired), and raises report-bus warnings as expiry approaches.
+
+```bash
+show pki certificates
+show pki certificate <name>
+show pki certificate <name> pem
+show pki certificate <name> bundle pem
+show pki certificate <name> fingerprint
+```
+
+The `pem` and `bundle pem` sub-commands export PEM for downstream consumers; `fingerprint` shows the certificate fingerprint.
+
 ## Self-update
 
 Ze can periodically check for updates, and optionally download, verify, and install them automatically. The full feature covers fleet-scale rollout with spread scheduling, maintenance windows, and server-side pause.
@@ -466,7 +490,24 @@ ze doctor --json config.conf
 ze explain <code>
 ```
 
-Checks: config syntax, TLS certs, VPP socket, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+`ze doctor` detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities, then runs platform-aware coherence checks (gokrazy /perm writability, container read-only root, machine-id presence). It is config-driven: it verifies the runtime dependencies the config declares, including BGP MD5 support, the VPP API socket, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, and random-seed persistence.
+
+Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. `--json` emits stable diagnostic codes; `ze explain <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+
+## Tech-support bundle: ze support
+
+`ze support` generates an offline tech-support archive with 20 pure-Go collection modules (no shell-outs, gokrazy-safe), one JSON file per module.
+
+```bash
+ze support
+ze support --module config,routes
+ze support --exclude crashes
+ze support --since 1h
+ze support --sensitive --reason "ticket-1234"
+ze support --json
+```
+
+Privacy-by-default keeps secrets out unless `--sensitive` is given. The archive is named `ze-support-<hostname>-<timestamp>.tar.gz`. See [Health Checks](health-checks) for the module list.
 
 ## Runtime health
 
@@ -478,7 +519,7 @@ The health registry aggregates status from running components (bgp, fib, firewal
 
 ## Crash capture
 
-Automatic stderr redirect captures panic stack traces from any goroutine. Forwarded to syslog and persisted to crash files on disk. Crash reports include ring buffer context (last 64 log entries before the panic), version, build date, uptime.
+Automatic stderr redirect captures panic stack traces from any goroutine. Forwarded to syslog and persisted to crash files on disk. Crash reports are enriched with build and runtime metadata (version, build date, uptime) and ring buffer context (last 64 log entries before the panic). Panics caught by the bubbletea TUI produce a full crash report rather than a bare stack trace.
 
 ```bash
 show crashes
@@ -486,6 +527,17 @@ show crashes latest
 ```
 
 Crash directory: `/perm/ze/crash/` on gokrazy, fallback chain for other platforms. Configurable via `ze.crash.dir` and `ze.crash.keep` environment variables.
+
+## Debug flags
+
+Persistent per-subsystem debug flags are stored in ZeFS and survive daemon restarts. They are applied after the config-driven log levels during startup. Resolution is three-tier: a global override wins, then a per-subsystem key, then the default (off). Hierarchical prefixes work, so enabling `bgp` covers all `bgp.*` subsystems.
+
+```bash
+ze debug enable bgp
+ze debug enable all
+ze debug disable bgp.reactor
+ze debug show
+```
 
 ## Config schema stamp
 

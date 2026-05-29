@@ -21,7 +21,7 @@
 - [First Steps](https://codeberg.org/thomas-mangin/ze/wiki/first-steps): This section takes you from an empty Linux box to a Ze daemon with its first BGP peer up.
 - [Install](https://codeberg.org/thomas-mangin/ze/wiki/install): You build Ze from source.
 - [Docker](https://codeberg.org/thomas-mangin/ze/wiki/docker): Run Ze in a Docker container for evaluation, lab testing, or lightweight deployments where you don't need interface configuration or kernel-level features (VPP, L2TP, nftables).
-- [Appliance](https://codeberg.org/thomas-mangin/ze/wiki/appliance): Ze ships a bootable x86_64 VM appliance image: a minimal Linux system built with gokrazy that runs Ze as its only application.
+- [Appliance](https://codeberg.org/thomas-mangin/ze/wiki/appliance): Ze ships a bootable VM appliance image: a minimal Linux system built with gokrazy that runs Ze as its only application.
 - [Quick Start](https://codeberg.org/thomas-mangin/ze/wiki/quick-start): You have a built ze binary.
 - [ExaBGP Migration](https://codeberg.org/thomas-mangin/ze/wiki/exabgp-migration): This is the first page to read if you already run ExaBGP.
 - [CLI Tour](https://codeberg.org/thomas-mangin/ze/wiki/cli-tour): The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon.
@@ -38,6 +38,9 @@
 - [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the iface component, backed by pure netlink.
 - [BFD](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [FIB](https://codeberg.org/thomas-mangin/ze/wiki/fib): The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table.
+- [MPLS / LDP / RSVP-TE](https://codeberg.org/thomas-mangin/ze/wiki/mpls): Ze can act as a Linux MPLS label-switching router (LSR).
+- [RSVP-TE](https://codeberg.org/thomas-mangin/ze/wiki/rsvp-te): RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP tunnels with bandwidth reservation.
+- [SRv6](https://codeberg.org/thomas-mangin/ze/wiki/srv6): SRv6 (Segment Routing over IPv6) Prefix-SID support (RFC 8669, RFC 9252).
 - [Static Routes](https://codeberg.org/thomas-mangin/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
 - [Policy Routing](https://codeberg.org/thomas-mangin/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
 - [Firewall](https://codeberg.org/thomas-mangin/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section.
@@ -66,13 +69,15 @@
 - [Starting and Stopping](https://codeberg.org/thomas-mangin/ze/wiki/starting-and-stopping): Running Ze is the same as running any other Unix daemon with one small twist: SSH credentials must exist before the daemon can expose its CLI.
 - [Show Commands](https://codeberg.org/thomas-mangin/ze/wiki/show-commands): This is the day-2 operator's quick reference for the ze show family.
 - [Monitoring](https://codeberg.org/thomas-mangin/ze/wiki/monitoring): Ze gives you three different ways to watch a running daemon: an auto-refreshing peer dashboard for the operator at the keyboard, a live event stream for the engineer chasing a bug, and a Prometheus...
+- [Flow Export](https://codeberg.org/thomas-mangin/ze/wiki/flow-export): Ze exports interface counters and per-flow records to external collectors over UDP.
 - [Health Checks](https://codeberg.org/thomas-mangin/ze/wiki/health-checks): Ze provides two complementary systems for monitoring operational health: offline doctor checks (pre-start readiness) and runtime health monitoring (continuous anomaly detection during operation).
+- [Audit Trail](https://codeberg.org/thomas-mangin/ze/wiki/audit): Ze keeps a local structured audit log for operator actions that change state or fail authentication.
 - [Production Diagnostics](https://codeberg.org/thomas-mangin/ze/wiki/production-diagnostics): Symptom-based troubleshooting using Ze's built-in diagnostic commands.
 - [Logging](https://codeberg.org/thomas-mangin/ze/wiki/logging): Ze uses hierarchical, structured logging with runtime-configurable levels per subsystem.
 - [Operational Reports](https://codeberg.org/thomas-mangin/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: ze show warnings and ze show errors.
 - [Healthcheck](https://codeberg.org/thomas-mangin/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
 - [Self-Update](https://codeberg.org/thomas-mangin/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
-- [Zero-Touch Provisioning](https://codeberg.org/thomas-mangin/ze/wiki/ze-install): ze install serve is a one-command provisioning server that PXE-boots target machines with a gokrazy image containing Ze.
+- [Zero-Touch Provisioning](https://codeberg.org/thomas-mangin/ze/wiki/ze-install): ze install remote is a one-command provisioning server that PXE-boots target machines with a gokrazy image containing Ze.
 - [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze ships a standalone tool, ze-analyse, for processing real-world BGP data from the public route collectors (RIPE RIS, RouteViews).
 - [Upgrade and Restart](https://codeberg.org/thomas-mangin/ze/wiki/upgrade-and-restart): The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic.
 
@@ -85,6 +90,7 @@
 - [MCP](https://codeberg.org/thomas-mangin/ze/wiki/mcp): The MCP server is the surface you use when an AI assistant should drive Ze.
 - [REST API](https://codeberg.org/thomas-mangin/ze/wiki/rest-api): The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON.
 - [gRPC API](https://codeberg.org/thomas-mangin/ze/wiki/grpc-api): The gRPC API is the typed-RPC counterpart to the REST API.
+- [gNMI](https://codeberg.org/thomas-mangin/ze/wiki/gnmi): Ze includes a gNMI (gRPC Network Management Interface) server that exposes the YANG-modeled configuration over the industry-standard gNMI protocol.
 - [Introspection](https://codeberg.org/thomas-mangin/ze/wiki/introspection): Ze is self-documenting.
 
 ## Plugins

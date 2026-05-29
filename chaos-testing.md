@@ -22,12 +22,37 @@ ze --chaos-seed 42 --chaos-rate 0.1 config.conf
 
 The second is `ze-chaos`, the orchestrator. It runs a configurable number of mock peers, generates routes, validates that the route table converges, and injects faults along the way. It has both a real-network mode and an in-process mode with a virtual clock for fully deterministic runs.
 
+By default `ze-chaos` forks the daemon as a child process: you no longer need to pipe a config into a separately started `ze`. Point it at a binary with `--binary` (it auto-discovers one in `PATH` if you do not), and it generates the config, starts the child, drives the run, and detects a crash if the child dies. Auto port allocation (`--port 0`, the default) asks the kernel for a free port so parallel runs do not collide.
+
 ```bash
-ze-chaos --ze ./bin/ze --seed 42 --peers 8 --duration 60s | ./bin/ze -
+# Fork mode (default): ze-chaos starts ze as a child process
+ze-chaos --seed 42 --peers 8 --duration 60s
+ze-chaos --binary ./bin/ze --seed 42 --peers 8 --duration 60s
+
+# In-process: mock network + virtual clock, fully deterministic
 ze-chaos --in-process --seed 42 --duration 30s
+
+# Pipe mode (legacy): config on stdout, you start ze yourself
+ze-chaos --pipe --seed 42 --peers 8 --duration 60s | ./bin/ze -
 ```
 
 The in-process mode is the one you want in CI. Real network mode is the one you want when you suspect the bug is in the OS network path.
+
+## Multi-daemon: FRR and BIRD
+
+The same chaos scenario can run against FRR (`bgpd`) or BIRD instead of Ze. `ze-chaos` generates the matching daemon config and, in fork mode, starts the daemon itself, so one fault sequence can be replayed across different BGP implementations.
+
+```bash
+# Generate config to inspect (no run)
+ze-chaos --config-only --application frr  --seed 42 --peers 4
+ze-chaos --config-only --application bird --seed 42 --peers 4
+
+# Fork the daemon and run the scenario
+ze-chaos --application frr  --seed 42 --peers 4 --duration 60s
+ze-chaos --application bird --binary /usr/sbin/bird --seed 42 --peers 4 --duration 60s
+```
+
+FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`), unlike Ze's per-peer port model. On macOS, create loopback aliases (`sudo ifconfig lo0 alias 127.0.0.$i`) for each peer first; Linux routes `127.0.0.0/8` to loopback by default. The [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) covers running FRR or BIRD in Docker and validating generated configs without a live session.
 
 ## Determinism is the point
 

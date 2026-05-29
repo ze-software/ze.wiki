@@ -98,7 +98,7 @@ A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l
 | `return` | Return from chain | `return;` |
 | `snat` | Source NAT | `snat { to "10.0.0.1"; }` |
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
-| `masquerade` | Masquerade | `masquerade;` or `masquerade { port-start 1024; port-end 65535; random; }` |
+| `masquerade` | Masquerade | `masquerade;` or `masquerade { port-range "1024-65535"; }` or `masquerade { random; }` |
 | `redirect` | Redirect to port | `redirect { port 8080; }` |
 | `notrack` | Disable conntrack | `notrack;` |
 | `flow-offload` | Hardware offload | `flow-offload ft0;` |
@@ -114,6 +114,8 @@ A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l
 ### NAT
 
 SNAT, DNAT, masquerade, and redirect are available in `nat` chains. `exclude` emits a Return verdict so matched traffic skips NAT translation. SNAT and DNAT accept address ranges for pool-based NAT: `snat { to "10.0.0.1-10.0.0.10"; }`.
+
+`masquerade` accepts an optional `port-range "lo-hi"` to constrain the source port pool, or the flags `random` (`random { full; }` for fully-random port allocation) and `persistent`. A port range and the flags are mutually exclusive: configuring both is rejected at commit.
 
 ## VPP backend
 

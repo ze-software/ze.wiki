@@ -48,7 +48,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | bgp-rs (route server, reactor-native forwarding with direct TCP write) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
-| bgp-rpki (RTR client, origin validation, fail-open) | Working |
+| bgp-rpki (RTR v2 client, origin validation RFC 6811, ASPA path verification with reject/log-only/accept) | Working |
 | bgp-adj-rib-in (raw hex replay) | Working |
 | bgp-route-refresh (RFC 2918 and 7313) | Working |
 | bgp-role (RFC 9234, OTC filtering) | Working |
@@ -59,10 +59,11 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | bgp-healthcheck (service healthcheck) | Working |
 | bgp-aigp (RFC 7311, AIGP attribute) | Working |
 | bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
-| bgp-filter-community (tag/strip) | Working |
+| bgp-filter-community (tag/strip), bgp-filter-community-match | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
-| bgp-filter-aspath (AS-path regex) | Working |
-| bgp-route-modify (attribute modifier) | Working |
+| bgp-filter-aspath (AS-path regex), bgp-filter-aspath-length | Working |
+| bgp-filter-modify (set/inc/dec local-pref/MED/AIGP, community add/remove) | Working |
+| bgp-filter-remove-private-as (private ASN stripping) | Working |
 | bgp-redistribute (cross-protocol route advertising) | Working |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
 | All nine NLRI plugins | Working, decode and encode |
@@ -76,6 +77,11 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. |
 | VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry. MPLS label programming from labeled unicast. |
+| Kernel MPLS FIB | Working. BGP labeled-unicast pushed into the Linux MPLS FIB via netlink lwtunnel, label/stack validation, `show mpls forwarding`. End-to-end and FRR interop on a live kernel still pending. |
+| LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
+| RSVP-TE (RFC 3209/2205) | Working. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. Live-kernel interop pending. |
+| SRv6 Prefix-SID (RFC 9252, RFC 8669) | Working. PREFIX_SID parse/transposition for VPN/EVPN, Linux SEG6 and VPP SR-steering programming (ingress PE). |
+| Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
@@ -99,6 +105,9 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | SSH-based CLI | Working. Interactive and single-command modes. Per-user SSH public key authentication. |
 | REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
 | gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
+| gNMI | Working. Capabilities, Get, Set, Subscribe ONCE and STREAM. Bearer token, optional TLS. Env-gated, default port 9339. |
+| CLI default output format | Working. Configurable default (text/table/json/yaml/ndjson) via config or `set cli format`; explicit pipe wins. |
+| CLI session transcript | Working. Records `ze cli` and `ze config edit` sessions to `$XDG_DATA_HOME/ze/transcripts/`. |
 | Hierarchical logging | Working. Per-subsystem levels, runtime changes. Structured log query via slog ring buffer. |
 | Named service listeners | Working. Web, SSH, MCP, LG, REST, gRPC, telemetry all support multiple named endpoints with port conflict detection. |
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
@@ -108,14 +117,18 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
-| Appliance management | Working. `ze appliance init/build/run/push/config-push`, encrypted secrets, batch operations, disaster recovery export/import. |
-| Self-update | Working. SHA-256 verified download, atomic binary replacement, fleet spread scheduling, maintenance windows, rollback. |
-| System readiness (ze doctor) | Working. Offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
-| Crash capture | Working. Automatic panic capture to syslog and crash files with ring buffer context. |
+| Appliance management | Working. `ze install appliance init/build/run/push/config-push`, vendored `go run` builder and OTA updater, encrypted secrets, batch operations, disaster recovery export/import. |
+| Local install | Working. `ze install local` (FHS prefix, systemd auto-detect, config scaffold), `ze service install/uninstall`, `ze uninstall` (`--purge`). |
+| Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
+| System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
+| Tech-support bundle (ze support) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
+| Debug flags | Working. Persistent per-subsystem flags in ZeFS, `ze debug enable/disable/show`. |
+| Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. |
+| Crash capture | Working. Automatic panic capture to syslog and crash files with build/runtime metadata and ring buffer context. |
 | Config schema stamp | Working. Schema version stamp with downgrade recovery. |
 | Graceful listener migration | Working. Hot reload of web, LG, REST, gRPC, MCP listeners. |
 | Docker | Working. Static binary on scratch base (~89 MB), Compose support. |
-| Zero-touch provisioning | Working. `ze install serve` with PXE/DHCP/TFTP/HTTP. |
+| Zero-touch provisioning | Working. `ze install remote` with PXE/DHCP/TFTP/HTTP, installer initrd, and first-boot bootstrap mode. |
 | ZeFS integrity | Working. Per-record CRC32c, check/repair CLI. |
 | Remote credentials | Working. Per-service SSH credential storage in ZeFS. |
 
@@ -168,10 +181,8 @@ Tests run with the race detector enabled.
 |---------|-------|
 | MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
 | Confederation (RFC 5065) | Not implemented. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
-| ASPA verification | Not implemented. RPKI origin validation only. |
-| Dynamic neighbors | Every peer must be explicitly configured. |
-| Private AS removal | Not implemented. |
-| AIGP | Plugin exists as a capability. The metric is not consumed in best-path selection. |
+| Dynamic neighbors | Supported for the route server (`bgp-rs` dynamic peers). Regular BGP peers must be explicitly configured. |
+| AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
 | Demand mode BFD | Not implemented. Rarely deployed. |
 | Seamless BFD (RFC 7880) | Not implemented. |

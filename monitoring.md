@@ -156,7 +156,9 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 | FD monitoring | `show system file-descriptors` for exhaustion detection. |
 | Profiling | `show system profile cpu/heap` for pprof profiles. |
 | DNS diagnostics | `show dns lookup/cache` for DNS resolution and cache inspection. |
-| Crash capture | `show crashes` for panic stack traces. |
+| Crash capture | `show crashes` for enriched panic reports (build/runtime metadata, ring-buffer context). |
+| SMART disk health | `show storage smart` for per-device health, temperature, and self-test schedule. |
+| PKI certificates | `show pki certificate <name> pem` / `bundle pem` / `fingerprint` for export and inspection. |
 | Structured log query | Slog ring buffer query for recent structured log entries. |
 | Component health | `show health` and `/health` endpoint with per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |
 

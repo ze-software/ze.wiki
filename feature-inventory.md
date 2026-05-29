@@ -65,6 +65,7 @@ VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP
 | MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. Task-augmented tools/call, Apps resources. |
 | REST API | Dedicated HTTP(S) server on port 8081 by default, `/api/v1/execute`, `/api/v1/commands`, typed config sessions, Swagger UI. | Bearer per-user or single token. |
 | gRPC API | Dedicated server on port 50051 by default, `ze.api.v1.ZeService` + `ze.api.v1.ZeConfigService`, server reflection, built-in TLS. | Bearer metadata (same tokens as REST). |
+| gNMI | gRPC Network Management Interface on port 9339 by default (env-gated `ze.gnmi.enabled`). Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). | Bearer token (constant-time compare), optional TLS. |
 
 ## Plugins
 
@@ -73,7 +74,7 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Category | Plugins |
 |---|---|
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-route-modify`, `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
+| Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
 | Validation | `bgp-rpki` (ROA origin validation RFC 6811, ASPA path verification with policy enforcement reject/log-only/accept, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
@@ -191,6 +192,16 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Interface binding | Per-interface or wildcard (`l2tp*`) policy application. |
 | Implementation | nftables fwmark + kernel ip rules. |
 
+## MPLS and traffic engineering
+
+| Feature | Detail |
+|---|---|
+| Kernel MPLS FIB | BGP labeled-unicast routes programmed into the Linux MPLS FIB (label push via netlink lwtunnel). 20-bit label / 16-deep stack validation. `net.mpls.platform_labels` and per-interface `mpls { enable }` (`net.mpls.conf.<iface>.input`) sysctls. `ze doctor` kernel-module check, `ze_fibkernel_mpls_*` metrics, `show mpls forwarding`. See [MPLS / LDP / RSVP-TE](mpls). |
+| LDP (RFC 5036) | UDP multicast discovery, TCP session FSM, label information base. `ldp` component. |
+| RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvpte` component. See [RSVP-TE](rsvp-te). |
+| Dataplane ownership | LDP and RSVP-TE emit push/swap/pop entries on the `mpls-fib` event bus; `fib-kernel` programs them and remains the single kernel-FIB owner. |
+| SRv6 Prefix-SID (RFC 9252, RFC 8669) | PREFIX_SID attribute parse/transposition for VPN and EVPN families, EBGP opt-in filtering, Linux SEG6 and VPP SR-steering FIB programming (ingress PE). See [SRv6](srv6). |
+
 ## Firewall and traffic control
 
 | Feature | Detail |
@@ -233,14 +244,19 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Conntrack | Conntrack helper management. Per-helper enable/disable under `system { conntrack { ... } }`. Helpers: ftp, h323, sip, pptp, tftp, sane, irc, amanda, netbios-ns, snmp, nfs, sqlnet. |
 | Serial console | Serial console configuration under `system { serial-console { ... } }`. Baud rate, data bits, stop bits, parity. |
 | Self-update | Periodic version check with optional automated download, SHA-256 verification, atomic binary replacement via rename with `.prev` rollback. Fleet-scale: deterministic spread scheduling, maintenance windows, server-side pause. CLI: `update system firmware {check,download,apply,restart,rollback}`. Server: `ze update-serve`. |
-| System readiness | `ze doctor` offline pre-start checks: config syntax, TLS certs, VPP socket, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, disk space, DNS resolver, clock skew. `--json` output with stable diagnostic codes. `ze explain <code>` for remediation. |
+| System readiness | `ze doctor` offline pre-start checks: runtime platform detection (gokrazy, systemd, container, plain-linux, darwin) with capability probing, config syntax, TLS certs, VPP socket/configured-socket, BGP MD5, IPsec path, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, disk space, DNS resolver, clock skew, NTP/RPKI/BMP/writable checks, random-seed persistence, machine-id. `--json` output with stable diagnostic codes. `ze explain <code>` for remediation. |
+| Tech-support bundle | `ze support` offline archive generator with 20 pure-Go modules (no shell-outs, gokrazy-safe): version, doctor, host, platform, config (sanitized), crashes, disk, interfaces, routes, neighbors, env, sysctl, runtime, dmesg, sockets, kernel modules, conntrack, file descriptors, DNS, firewall. `--module`/`--exclude`/`--since`/`--sensitive`/`--reason`/`--json`. Archive: `ze-support-<hostname>-<timestamp>.tar.gz`. |
+| Debug flags | Persistent per-subsystem debug flags in ZeFS. `ze debug enable/disable/show`, hierarchical prefixes (`ze debug enable bgp` covers `bgp.*`), three-tier resolution, survives restart. |
+| Audit trail | Structured local audit log for config commit/discard, daemon reload, and failed authentication across SSH, web, REST, gRPC, MCP, CLI, system. `show audit` filters by action, actor, surface, time, count. Disk-backed JSON-lines (file configs) or memory-only (stdin configs). See [Audit](audit). |
 | Health registry | `show health` and `/health` HTTP endpoint. Per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). HTTP 503 when any component is down. |
 | Crash capture | Automatic stderr redirect captures panic stack traces. Forwarded to syslog and persisted to crash files with ring buffer context. CLI: `show crashes`, `show crashes latest`. |
 | Config schema stamp | Schema version stamp in config files with downgrade recovery. |
 | Config graph | `ze config graph` for config dependency analysis. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
 | Docker | Static binary on scratch base (~89 MB). `make ze-docker`. Compose support. |
-| Zero-touch provisioning | `ze install serve`: PXE-based bare-metal provisioning with DHCP (PXE extensions), TFTP, HTTP image server. BIOS/UEFI bootfile selection. |
+| Local install | `ze install local`: copies the binary to an FHS prefix, sets up a systemd unit (auto-detected), scaffolds the config directory. `ze service install/uninstall` manages the unit separately. `ze uninstall` reverses it (`--purge` removes config). |
+| Zero-touch provisioning | `ze install remote`: PXE-based bare-metal provisioning. Forks `ze -` to run DHCP+PXE (options 43/60/66/67/93, BIOS/UEFI bootfile), TFTP (RFC 1350), and HTTP image server (Range). Installer initrd (`tools/installer-initrd/`) PXE-boots, downloads the gokrazy image over HTTP, writes the first non-removable disk, injects zefs onto partition 4, reboots. Bootstrap mode: zefs-but-no-config boots DHCP client on every ethernet NIC plus SSH. |
+| Config management interfaces | gNMI server (`environment { gnmi {} }`, default port 9339, env-gated) for YANG-modeled config via Capabilities/Get/Set/Subscribe. See [gNMI](gnmi). |
 | ZeFS integrity | Per-record CRC32c checksums, in-place writes, `ze data check`/`ze data repair` CLI. |
 | Remote credentials | Per-service SSH credential storage in ZeFS. `ze remote` CLI for remote operations. |
 
@@ -251,6 +267,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Prometheus metrics | `telemetry { prometheus { ... } }`. Peer state, message counters, prefix counters, forward-pool utilisation, connection timing histograms, plugin health. Basic auth support. |
 | Host metrics | `ze_host_*` namespace: memory, CPU, ECC, NIC speed/carrier, thermal, storage. |
 | OS metrics | Netdata-compatible collectors: CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
+| Flow export | sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011) over UDP. tc/psample packet sampling, conntrack per-flow records, optional BGP next-hop enrichment. `show flow-export [<collector>]`, `ze_flowexport_*` metrics. See [Flow Export](flow-export). |
 | Structured logging | JSON output, hierarchical per-subsystem levels, runtime-configurable. Slog ring buffer query. |
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
 | Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |

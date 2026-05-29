@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze ships a bootable x86_64 VM appliance image: a minimal Linux system built with [gokrazy](https://gokrazy.org) that runs Ze as its only application. No package manager, no shell (except an emergency serial console), atomic A/B updates, automatic process supervision. The result is a 2 GB disk image suitable for N100-class mini PCs, Proxmox VMs, or QEMU testing.
+Ze ships a bootable VM appliance image: a minimal Linux system built with [gokrazy](https://gokrazy.org) that runs Ze as its only application. No package manager, no shell (except an emergency serial console), atomic A/B updates, automatic process supervision. The result is a 2 GB disk image suitable for N100-class mini PCs, Proxmox VMs, or QEMU testing. The default target is x86_64; set `GOKRAZY_ARCH=arm64` for a native Apple Silicon QEMU image.
 
 If you just want to run Ze on an existing Linux host, use the binary or container builds from the [install](install) page instead. The appliance is for when you want a locked-down, single-purpose networking box.
 
@@ -24,7 +24,7 @@ brew install e2fsprogs    # ext4 filesystem tools
 brew install qemu         # VM runtime (testing only)
 ```
 
-The `gok` build tool is vendored in the repo at `gokrazy/tools/vendor/` and built automatically by Make. No separate install is needed.
+The gokrazy build tooling is vendored in the repo at `gokrazy/tools/vendor/` and invoked directly via `go run` (it replaced the earlier `bin/gok` shell-out). A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
 ## First-time setup
 
@@ -155,15 +155,15 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 
 ## Updating
 
-Gokrazy supports atomic A/B partition updates over the network. Build a new image and push it to the running instance:
+Gokrazy supports atomic A/B partition updates over the network. Push the most recent image to the running instance:
 
 ```bash
-GOARCH=amd64 bin/gok --parent_dir gokrazy -i ze update
+ze install appliance push <name>
 ```
 
-This rebuilds and pushes the new root filesystem without touching `/perm`. The machine reboots into the new version. If the update fails mid-flight, the previous root partition is still intact — you cannot brick the box with a bad update.
+This pushes the new root filesystem without touching `/perm`. The machine reboots into the new version. If the update fails mid-flight, the previous root partition is still intact, so you cannot brick the box with a bad update.
 
-For full image rebuilds (when you also want to update the kernel or partition layout), use `make ze-gokrazy USER=admin PASS=secret` again and re-flash.
+For full image rebuilds (when you also want to update the kernel or partition layout), run `ze install appliance build <name>` again and re-flash.
 
 ## Architecture notes
 
@@ -210,20 +210,20 @@ The `tools/vendor/` directory holds the `gok` tool source, committed to git. The
 
 ## Appliance management CLI
 
-The `ze appliance` command provides a structured workflow for managing appliance fleets from a bastion host:
+The `ze install appliance` command provides a structured workflow for managing appliance fleets from a bastion host. (`ze appliance` is a deprecated alias that prints a warning.)
 
 | Command | Purpose |
 |---|---|
-| `ze appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
-| `ze appliance build <name>` | Build a full disk image for the named appliance. |
-| `ze appliance run <name>` | Boot the image in QEMU for local testing. |
-| `ze appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
-| `ze appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
-| `ze appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
-| `ze appliance list` | List all configured appliances. |
-| `ze appliance show <name>` | Show appliance details. |
-| `ze appliance export <name>` | Export encrypted archive for disaster recovery. |
-| `ze appliance import <archive>` | Restore appliance from encrypted archive. |
+| `ze install appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
+| `ze install appliance build <name>` | Build a full disk image for the named appliance. |
+| `ze install appliance run <name>` | Boot the image in QEMU for local testing. |
+| `ze install appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `ze install appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `ze install appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
+| `ze install appliance list` | List all configured appliances. |
+| `ze install appliance show <name>` | Show appliance details. |
+| `ze install appliance export <name>` | Export encrypted archive for disaster recovery. |
+| `ze install appliance import <archive>` | Restore appliance from encrypted archive. |
 
 Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set.
 

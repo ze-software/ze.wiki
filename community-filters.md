@@ -32,6 +32,8 @@ bgp {
 
 Each named set is a `leaf-list` of string values. You can define as many named sets as needed.
 
+Standard community values accept either the numeric `ASN:value` form or a well-known name. All names in the IANA BGP Well-Known Communities registry are recognized, including `no-export`, `no-advertise`, `no-export-subconfed`, `nopeer` / `no-peer`, `graceful-shutdown` (`gshut`), `accept-own`, `accept-own-nexthop`, `route-filter-v4` / `route-filter-v6` and their translated variants, `llgr-stale`, `no-llgr`, `standby-pe`, and `blackhole` (RFC 7999). Both kebab-case (`no-export`) and underscore (`no_export`) spellings are accepted, and these names round-trip on output.
+
 ## Filter rules
 
 Filter rules live under `filter { ingress { community { } } }` and `filter { egress { community { } } }`. Each direction has two leaf-lists:

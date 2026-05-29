@@ -195,8 +195,19 @@ system {
 }
 ```
 
+## Web and API enforcement
+
+Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, and the API.
+
+REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access.
+
+## Audit trail
+
+Config commits and discards, daemon reloads, and failed authentication are recorded in a local audit log across SSH, web, REST, gRPC, MCP, CLI, and system surfaces. See [Audit Trail](audit) for storage and `show audit` query details.
+
 ## See also
 
+- [Audit Trail](audit) for the local audit log and `show audit`.
 - [System](system) for user management and SSH configuration.
 - [Overview](overview) for the surrounding config model.
 - [Editor workflow](editor-workflow) for how configuration changes are committed.

@@ -13,6 +13,23 @@ ze config rollback 3 config.conf        # Restore revision 3
 
 Inside the editor, `rollback 1` is "undo the last commit". `rollback 5` jumps back five commits. `show archive` lists what is available.
 
+## Transaction pointers
+
+Each commit is transactional. Ze stores every committed config as an immutable, timestamped blob and tracks the current state with named pointers rather than overwriting a single file.
+
+| Pointer | Meaning |
+|---|---|
+| `active` | The config version that boot and the running daemon consider live. |
+| `candidate` | The version staged for the current commit attempt (transient). |
+| `rollback` | The previous active version, set after a successful promotion. |
+| `recovery` | An operator-selected known-good version for future recovery commands. |
+
+A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the blob store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
+
+## Schema evolution
+
+Committed config blobs carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.
+
 ## Archive destinations
 
 Named archive blocks under `system { archive { } }` copy every committed config to an external destination. Each block has its own trigger, filename format, and timeout.

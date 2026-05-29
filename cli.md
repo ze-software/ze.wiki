@@ -157,9 +157,51 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 
 `| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
 
+### Default output format
+
+The display format pipes (`| text`, `| table`, `| json`, `| yaml`, `| ndjson`) override the default for one command. You can change the default itself. The config sets it once for all sessions:
+
+```text
+environment {
+    cli {
+        format {
+            default text;        # text (default), table, json, yaml, or ndjson
+        }
+    }
+}
+```
+
+A session override is `set cli format <value>` in operational mode; `set cli format` with no argument prints the current format. An explicit display pipe on a command always wins over the configured or session default, so `show peer list | json` is JSON regardless of the default.
+
+### Command-owned filters
+
+Some pipe segments are owned by the command rather than the shell. `show bgp rib | received`, `show bgp rib | advertised`, and `show bgp rib | peer <selector>` are folded into server-side arguments so the daemon does the filtering and streams only the matching rows, instead of the shell filtering a full response after the fact. Display and transform pipes (`json`, `table`, `resolve`, `origin`, and so on) stay client-side. In interactive mode the whole pipe chain is validated up front against each command's declared filter metadata, so an unsupported or misspelled filter is rejected before the command runs rather than after it has already produced output.
+
 ## Interactive features
 
 In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
+
+Operational command arguments are YANG-typed. The schema that drives completion also declares the type, range, and pattern of each argument, so the same validation that catches a bad value in the config editor catches a bad value typed at an operational command. A family argument that no peer has negotiated, or a port outside `1-65535`, is rejected against the schema before the command is dispatched.
+
+### Show convention
+
+Read-only queries follow the `show <noun> ...` convention with the selector after the noun: `show peer detail <selector>`, `show peer capabilities <selector>`, `show summary`, and `show summary <afi>/<safi>` for a per-family summary. The family argument on `show summary` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+
+## Session transcript
+
+Ze can record a local transcript of `ze cli` and `ze config edit` sessions, capturing both the commands you type and their output. Transcripts are written to `$XDG_DATA_HOME/ze/transcripts/`, which is useful for recovering what you did after a disconnect. Writes are best-effort and never block the CLI: if the transcript cannot be written, the session continues normally.
+
+Enable it in config or via the environment:
+
+```text
+environment {
+    cli {
+        transcript enabled;
+    }
+}
+```
+
+The equivalent environment variable is `ze.cli.transcript`.
 
 ## Signals
 

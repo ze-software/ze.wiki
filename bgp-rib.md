@@ -36,6 +36,10 @@ Internally, the RIB uses BART (Binary Adaptive Radix Tree) storage with per-fami
 
 The plugin also handles the RIB half of Graceful Restart: holding stale routes during a peer restart, clearing them on EOR, and purging any that did not come back.
 
+### Compact ribOut storage
+
+The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `MsgID` (8 B), an attribute pool handle (4 B), a stale level (1 B), and padding. The wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles instead of N full attribute blobs. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh) by parsing the wire bytes back out of the pool. Source-peer tracking uses a separate refcounted map with one entry per unique route, not per destination peer. See [performance](performance#ribout-compact-storage) for the measured per-route numbers.
+
 ### Route replay on reconnect
 
 The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.

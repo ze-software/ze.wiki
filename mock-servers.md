@@ -57,6 +57,11 @@ ze-test mcp --port 8080 < commands.txt
 
 Reads Ze commands from stdin (one per line), sends each via MCP `ze_execute` to the daemon, and prints the responses. Lines starting with `#` are comments, and `wait <duration>` pauses between commands.
 
+## Testing against other BGP daemons
+
+`ze-test` mocks stand in for external services, but they do not generate FRR or BIRD configs. Running the same chaos scenario against FRR (`bgpd`) or BIRD is handled by the `ze-chaos` orchestrator, which generates the matching daemon config and can fork the daemon directly. See [Chaos testing: multi-daemon](chaos-testing#multi-daemon-frr-and-bird).
+
 ## See also
 
 - [Testing](testing) for the full test suite overview and Make targets.
+- [Chaos testing](chaos-testing) for the `ze-chaos` orchestrator and FRR/BIRD multi-daemon runs.

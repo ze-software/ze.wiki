@@ -56,6 +56,59 @@ The exact named filters (`community:scrub`, `community:mark-customer`, and so on
 
 If you only need to stop Ze from sending standard, large, or extended communities to a specific peer, use the [`session/community/send`](peers#community-filtering) leaf instead of a filter. That is a session-level knob, not a filter.
 
+## Policy plugins under `bgp { policy { } }`
+
+Beyond loop detection, several filter and modifier plugins define their instances under `bgp { policy { } }` and are then referenced by name in a peer's filter chain. Each plugin registers a filter type; you create named instances of that type.
+
+| Plugin | Filter type | Policy block | Decision |
+|---|---|---|---|
+| `bgp-filter-modify` | `modify` | `modify <name> { set/increment/decrement }` | Always modify (set/inc/dec attributes, community add/remove). See [route attribute modifier](bgp-route-modify). |
+| `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with strip\|peer-as }` | Modify (strips RFC 6996 private ASNs from AS_PATH, or replaces them with the peer AS). |
+| `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N }` | Accept or reject based on AS_PATH hop count. |
+| `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <community> { type standard\|large\|extended; action accept\|reject } }` | Accept or reject on first matching entry; implicit reject if none match. |
+
+A small example combining a match filter with a modifier:
+
+```text
+bgp {
+    policy {
+        as-path-length too-long { max 50; }
+        remove-private-as scrub { replace-with strip; }
+        modify set-pref { set { local-preference 150; } }
+    }
+    peer upstream {
+        filter {
+            import [ too-long set-pref ];
+            export [ scrub ];
+        }
+    }
+}
+```
+
+For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
+
+### Referencing filters by name
+
+A chain entry can reference a policy instance in three forms:
+
+- **Plain name**: `[ scrub ]`. Plain names (no colon) are validated against the policy registry at commit time, so a typo is rejected up front.
+- **Type form**: `[ remove-private-as:scrub ]`.
+- **Plugin form**: `[ bgp-filter-remove-private-as:scrub ]`.
+
+### Dry-running a policy with `show policy test`
+
+`show policy test` runs a peer's configured filter chain (or a single named filter) against a hex-encoded BGP UPDATE without forwarding the route, touching the RIB, populating cache, or mutating peer state:
+
+```text
+show policy test peer upstream import update <HEX>
+show policy test peer upstream export update <HEX>
+show policy test peer upstream export filter scrub update <HEX>
+```
+
+`<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
+
+Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+
 ## Prefix list and AS-path regex matching
 
 Two things people reach for on other daemons are not in Ze: prefix list matching with `ge`/`le` modifiers, and AS-path regular expression matching. Neither is implemented.
@@ -95,7 +148,7 @@ Because the destination peer is different on every egress, the same underlying c
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement and community add/remove (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
 
 **What does not.** Prefix list matching with `ge`/`le`, AS-path regex, a named-policy DSL. If any of these are load-bearing for your deployment, Ze is the wrong answer today.
 

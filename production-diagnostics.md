@@ -141,6 +141,21 @@ show system cpu
 show system conntrack
 ```
 
+## Platform detection
+
+`show system platform` reports the runtime platform type and capability flags.
+
+```text
+show system platform
+show system platform | json
+```
+
+Detected platforms: **gokrazy**, **systemd**, **container**, **plain-linux**, **darwin**.
+
+Capability flags: `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable`.
+
+The same platform information feeds `ze doctor` checks (e.g. gokrazy /perm writability) and is included in `ze support` archives as the `platform` module.
+
 ## Platform notes
 
 Commands that read `/proc` (sockets, kernel-log, file-descriptors, memory-map) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (tcp-check, traceroute, goroutines, dns, profile) work on all platforms but traceroute requires CAP_NET_RAW.

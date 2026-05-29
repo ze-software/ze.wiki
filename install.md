@@ -44,7 +44,7 @@ You should see a version string and the build commit. If `ze version` prints not
 
 ## Install on PATH
 
-There is no `make install`. Copy the binary wherever you want it:
+There is no `make install`. The simplest path is to copy the binary wherever you want it:
 
 ```bash
 sudo install -m 0755 bin/ze /usr/local/bin/ze
@@ -52,13 +52,33 @@ sudo install -m 0755 bin/ze /usr/local/bin/ze
 
 Or leave it in `bin/ze` and run it from there. Ze does not assume a specific install location and all its state lives in a single database file that you control.
 
+Alternatively, `ze install local` copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`), auto-detects systemd, and scaffolds the config directory when no `database.zefs` exists yet:
+
+```bash
+sudo ze install local --prefix /usr/local --no-systemd
+```
+
+Use `--systemd` / `--no-systemd` to force or skip the systemd unit, and `--dry-run` to preview without making changes. `ze uninstall` reverses a local installation (removing the binary and unit, and the config directory with `--purge`).
+
 ## Running as a service
 
-There is no bundled systemd unit. Write a plain unit that execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
+You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
+
+To let Ze own the service unit, install the binary, initialise the database, then run `ze service install`:
+
+```bash
+sudo ze install local --prefix /usr/local --no-systemd
+sudo ze init
+sudo ze service install --start
+```
+
+`ze service install` requires an existing `database.zefs`. It creates the `ze` user and group, writes `/etc/systemd/system/ze.service` with the needed network capabilities, runs `systemctl daemon-reload`, enables the unit, and starts it with `--start`. `ze service uninstall` stops, disables, and removes only the service unit (leaving the binary and config in place).
 
 ## What next
 
 - [Quick Start](quick-start). Initialize credentials, write a config, bring up a peer.
 - If you are coming from ExaBGP, read [ExaBGP Migration](exabgp-migration) first.
+- For bare-metal PXE provisioning of many machines, see [Zero-Touch Provisioning](ze-install).
+- For a locked-down single-purpose box, see [Appliance](appliance).
 
 > Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).

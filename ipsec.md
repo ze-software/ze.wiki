@@ -115,7 +115,7 @@ Prometheus metrics include SA state, rekey counts, and traffic counters.
 
 ## Interop testing
 
-The IKE implementation includes interop tests against strongSwan. The test infrastructure lives in `test/ipsec/` and uses Docker containers with strongSwan as the remote IKE peer.
+The IKE implementation includes interop tests against strongSwan. The test infrastructure lives in `test/ipsec/` and uses Docker containers with strongSwan as the remote IKE peer. Interop coverage includes EAP authentication (EAP-MSCHAPv2 and EAP-TLS) for road-warrior clients, validated against strongSwan as the EAP peer.
 
 ## See also
 

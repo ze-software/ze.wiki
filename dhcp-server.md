@@ -1,6 +1,10 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-DHCP server plugin serving leases to LAN clients per RFC 2131/2132. Address pool with bitmap allocation, lease tracking with expiry timers, full DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/DECLINE state machine, static MAC-to-IP mappings, subnet matching for multi-handler dispatch, and support for multiple named address ranges per subnet.
+DHCP server plugin serving leases to LAN clients per RFC 2131/2132. Address pool with bitmap allocation, lease tracking with expiry timers, full DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/DECLINE state machine, static MAC-to-IP mappings, subnet matching for multi-handler dispatch, support for multiple named address ranges per subnet, and PXE boot options (RFC 4578) for network provisioning.
+
+## PXE boot
+
+The server can hand PXE clients a bootfile and next-server, which is how [Zero-Touch Provisioning](ze-install) bootstraps bare-metal targets. It detects PXE clients via option 60 (`PXEClient:`), reads option 93 (client architecture) per RFC 4578 to select a BIOS or UEFI bootfile, and serves options 43 (vendor-specific), 66 (next-server), and 67 (bootfile name). The `ze install remote` command wires these up automatically; see [Zero-Touch Provisioning](ze-install) for the full PXE flow.
 
 ## Category
 

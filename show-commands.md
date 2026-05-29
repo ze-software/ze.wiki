@@ -135,6 +135,28 @@ ze show crashes                   # Panic crash reports
 
 See [Production Diagnostics](production-diagnostics) for the full symptom-based guide.
 
+## Routing and forwarding
+
+```bash
+ze show nexthop-table             # Resolved next-hops with recursion depth
+ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
+ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
+ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
+```
+
+## Subsystem status
+
+```bash
+ze show flow-export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
+ze show storage smart             # Per-device SMART health and self-tests
+ze show gnmi                      # gNMI server status and subscriptions
+ze show audit                     # Local audit log (action/actor/surface/time filters)
+ze show pki certificates          # Certificate store
+ze show pki certificate <name> pem        # Export a certificate as PEM
+ze show pki certificate <name> bundle pem # Export the full chain as PEM
+ze show pki certificate <name> fingerprint
+```
+
 ## Live monitoring
 
 ```bash

@@ -91,6 +91,27 @@ In real-world RIBs, 97% of routes share identical non-AS_PATH attributes, so mos
 
 The bundling is transparent to callers: the RIB API returns the same attribute values as before. The only observable difference is reduced memory footprint and improved cache locality.
 
+## ribOut compact storage
+
+The per-peer Adj-RIB-Out (ribOut) was the dominant per-peer cost. Phase 2 replaced the full per-peer `*Route` (288 B struct, 385 to 741 B measured per route) with a 16-byte `ribOutEntry`: `MsgID` (8 B) + attribute pool handle (4 B) + stale level (1 B) + padding (3 B). Wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh).
+
+Measured at 100K IPv4 /32 routes on an Apple M4 Max with Go 1.26 (TotalAlloc / routes, including struct, backing data, and map overhead):
+
+| Layer | Struct | Measured | Allocs | Per-peer |
+|---|---|---|---|---|
+| Plugin RIB (adj-rib-in) | 32 B | 69 B | 1.0 | No |
+| Plugin ribOut (before) | 288 B | 385 to 741 B | 6 to 10 | Yes |
+| Plugin ribOut (after) | 16 B | ~16 B + shared pool | 0 | Entry yes, pool no |
+
+Scaling impact across the three storage layers:
+
+| Scenario | Plugin RIB | Plugin ribOut | Shared pool | Total |
+|---|---|---|---|---|
+| 100K routes, 1 peer | 7 MB | 2 MB | ~7 MB | 16 MB |
+| 100K routes, 10 peers | 7 MB | 15 MB | ~7 MB | 29 MB |
+| 1M routes, 10 peers | 66 MB | 153 MB | ~70 MB | 289 MB |
+| 1M routes, 50 peers | 66 MB | 763 MB | ~70 MB | 899 MB |
+
 ## Hot-path optimization campaign
 
 Ze has undergone a systematic optimization campaign targeting the UPDATE processing pipeline. Key results:

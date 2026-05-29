@@ -28,9 +28,12 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. Dynamic peers, RS-client role, community filtering. |
 | `bgp-rr` | Route reflector per RFC 4456, as an alternative to the route server forward-all model. |
 | `bgp-filter-community` | Community tag and strip filter (standard, large, extended). |
+| `bgp-filter-community-match` | Community-match filter (accept/reject on community membership). |
 | `bgp-filter-prefix` | Per-prefix modify path for multi-prefix updates. |
 | `bgp-filter-aspath` | AS-path regex filter. |
-| `bgp-route-modify` | Route attribute modifier on import/export. |
+| `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
+| `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
+| `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 
@@ -115,12 +118,29 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `imageserver` | HTTP image server with Range support for PXE provisioning. |
 | `flowspec-firewall` | FlowSpec-to-nftables bridge: converts FlowSpec rules into nftables firewall entries. |
 
+## Traffic engineering
+
+| Component | Description |
+|---|---|
+| `ldp` | Label Distribution Protocol (RFC 5036): UDP multicast discovery, TCP session FSM, label information base. Emits MPLS forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls). |
+| `rsvpte` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
+
+The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
+
+## Management and export
+
+| Component | Description |
+|---|---|
+| `gnmi` | gNMI server (gRPC Network Management Interface) for YANG-modeled config: Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). |
+| `flowexport` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
+| `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
+
 ## Infrastructure
 
 | Plugin | Description |
 |---|---|
 | `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
-| `fib-kernel` | Programs the Linux FIB through netlink. |
+| `fib-kernel` | Programs the Linux FIB through netlink, including AF_MPLS push/swap/pop entries from the `mpls-fib` bus. |
 | `fib-vpp` | Programs the VPP FIB through GoVPP binary API. See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |

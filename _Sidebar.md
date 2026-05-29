@@ -25,6 +25,9 @@
 - [Interfaces](configuration-interfaces)
 - [BFD](bfd)
 - [FIB](fib)
+- [MPLS / LDP / RSVP-TE](mpls)
+- [RSVP-TE](rsvp-te)
+- [SRv6](srv6)
 - [Static Routes](static-routes)
 - [Policy Routing](policy-routing)
 - [Firewall](firewall)
@@ -51,7 +54,9 @@
 - [Starting and Stopping](starting-and-stopping)
 - [Show Commands](show-commands)
 - [Monitoring](monitoring)
+- [Flow Export](flow-export)
 - [Health Checks](health-checks)
+- [Audit Trail](audit)
 - [Production Diagnostics](production-diagnostics)
 - [Logging](logging)
 - [Operational Reports](operational-reports)
@@ -68,6 +73,7 @@
 - [MCP](mcp)
 - [REST API](rest-api)
 - [gRPC API](grpc-api)
+- [gNMI](gnmi)
 - [Introspection](introspection)
 
 **[Plugins](plugins)**

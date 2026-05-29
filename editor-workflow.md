@@ -69,6 +69,8 @@ Commit successful.
 
 Commit is atomic at the tree level. Either the entire draft applies or none of it does. You cannot land a half-applied config.
 
+Under the hood, a commit is a transaction over three named pointers: `active` (the config the running daemon considers live), `candidate` (the version staged for the in-flight commit), and `rollback` (the previous active version). The commit writes the proposed config as an immutable versioned blob, sets the `candidate` pointer, runs the per-plugin verify and apply phases, and only promotes `candidate` to `active` once the full subsystem reload succeeds. If any plugin rejects or the reload fails, the candidate is discarded and `active` is left untouched, so the running config never reflects a partial apply. A stale candidate left by a crash is ignored on the next boot, which loads `active`. See [Archive and rollback](archive-and-rollback) for the persistence side of these pointers.
+
 ### `rollback`
 
 ```text

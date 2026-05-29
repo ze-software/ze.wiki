@@ -2,6 +2,17 @@
 
 Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments. The update cycle: check a version manifest, download the binary, verify its SHA-256, atomically replace the running binary via rename (keeping a `.prev` backup), and optionally restart.
 
+## Platform-aware backend
+
+The update path depends on the platform Ze runs on:
+
+| Platform | Backend | Behaviour |
+|----------|---------|-----------|
+| Normal Linux | Ze self-update | SHA-256 verified download, atomic rename, `.prev` rollback, deterministic spread scheduling, maintenance windows, server-side pause, and persisted update history. Everything on this page applies. |
+| Gokrazy appliance | `gokrazy-ab` | Reports `backend: gokrazy-ab`, probes the gokrazy management socket for reachability and features, and returns structured "unsupported" responses for the manual firmware operations. Gokrazy owns image updates (atomic A/B partition swap); push images with `ze install appliance push`. See [Appliance](appliance). |
+
+`show system update` reports the active backend. The rest of this page describes the normal-Linux self-update backend.
+
 ## Server setup
 
 ### ze update-serve

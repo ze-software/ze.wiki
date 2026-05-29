@@ -70,7 +70,19 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints.
 
-**PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install serve` uses PXE with DHCP options 43/60/66/67 for zero-touch provisioning.
+**PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install remote` uses PXE with DHCP options 43/60/66/67/93 (BIOS/UEFI bootfile selection) for zero-touch provisioning.
+
+**LDP.** Label Distribution Protocol. RFC 5036. Distributes MPLS labels via UDP multicast discovery and TCP sessions. Ze ships an `ldp` component that emits forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls).
+
+**RSVP-TE.** Resource Reservation Protocol with Traffic Engineering extensions. RFC 3209 (over RFC 2205). Signals explicit MPLS label-switched paths with bandwidth admission control. Ze ships an `rsvpte` component. See [RSVP-TE](rsvp-te).
+
+**MPLS.** Multiprotocol Label Switching. Ze programs the Linux kernel MPLS FIB for BGP labeled-unicast routes (label push via netlink lwtunnel); `fib-kernel` owns the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` bus.
+
+**SRv6.** Segment Routing over IPv6. Ze implements the SRv6 Prefix-SID attribute (RFC 9252, RFC 8669) for VPN and EVPN families, programming Linux SEG6 and VPP SR steering. See [SRv6](srv6).
+
+**gNMI.** gRPC Network Management Interface. Industry-standard config/telemetry protocol. Ze ships a `gnmi` component with Capabilities, Get, Set, and Subscribe (ONCE and STREAM) over the YANG config tree. See [gNMI](gnmi).
+
+**Flow export.** Exporting interface counters and per-flow records to collectors over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Ze ships a `flowexport` component. See [Flow Export](flow-export).
 
 **RPKI.** Resource Public Key Infrastructure. RFC 6480. Cryptographic validation of route origins. Ze ships `bgp-rpki` for the RTR client.
 
@@ -128,7 +140,11 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ze-chaos.** The chaos testing orchestrator.
 
-**ze doctor.** System readiness checker. Runs offline pre-start checks (config, TLS, interfaces, ports, disk space, DNS, clock) with stable diagnostic codes. See [Health Checks](health-checks).
+**Audit trail.** The structured local audit log. Records config commit/discard, daemon reload, and failed authentication across every operator surface. Disk-backed JSON-lines when Ze starts from a config file, memory-only for stdin configs. Read with `show audit`. See [Audit](audit).
+
+**ze doctor.** System readiness checker. Runs offline pre-start checks (runtime platform detection plus config, TLS, interfaces, ports, disk space, DNS, clock, NTP, machine-id) with stable diagnostic codes. See [Health Checks](health-checks).
+
+**ze support.** Tech-support bundle generator. Collects 20 pure-Go diagnostic modules into a single archive, gokrazy-safe with no shell-outs.
 
 **ze-perf.** The BGP propagation latency benchmark tool.
 
