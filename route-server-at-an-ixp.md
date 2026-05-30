@@ -26,10 +26,10 @@ Every member has one session with the route server. The route server has no best
 
 ```text
 plugin {
-    external rs          { use bgp-rs;          encoder json; }
-    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
-    external rpki        { use bgp-rpki;        encoder json; }
-    external role        { use bgp-role;        encoder json; }
+    internal rs          { use bgp-rs }
+    internal adj-rib-in  { use bgp-adj-rib-in }
+    internal rpki        { use bgp-rpki }
+    internal role        { use bgp-role }
 }
 
 system {

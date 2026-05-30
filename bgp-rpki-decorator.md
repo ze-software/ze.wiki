@@ -10,9 +10,9 @@ Validation.
 
 ```text
 plugin {
-    external rpki-decorator { use bgp-rpki-decorator; encoder json; }
-    external rpki           { use bgp-rpki;           encoder json; }
-    external adj-rib-in     { use bgp-adj-rib-in;     encoder json; }
+    internal rpki-decorator { use bgp-rpki-decorator }
+    internal rpki           { use bgp-rpki }
+    internal adj-rib-in     { use bgp-adj-rib-in }
 }
 
 bgp {

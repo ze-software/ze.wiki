@@ -28,7 +28,7 @@ Save this as `example.conf`:
 
 ```
 plugin {
-    external rib {
+    internal rib {
         use bgp-rib
     }
 }

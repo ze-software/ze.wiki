@@ -152,7 +152,7 @@ Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's o
 
 ## Configuration in the Ze tree
 
-Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { external <name> { use <plugin-name> } }` declaration. Built-in plugins use the `use` keyword; external process plugins use `run`.
+Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { internal <name> { use <plugin-name> } }` declaration. Built-in plugins use `internal` with the `use` keyword; external process plugins use `external` with `run`.
 
 ```text
 plugin {

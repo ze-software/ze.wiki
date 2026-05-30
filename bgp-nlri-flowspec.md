@@ -10,7 +10,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-flowspec { use bgp-nlri-flowspec; encoder json; }
+    internal nlri-flowspec { use bgp-nlri-flowspec }
 }
 
 bgp {

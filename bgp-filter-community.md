@@ -10,7 +10,7 @@ Policy.
 
 ```text
 plugin {
-    external community { use bgp-filter-community; encoder json; }
+    internal community { use bgp-filter-community }
 }
 
 bgp {

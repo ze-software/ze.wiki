@@ -12,7 +12,7 @@ Load the plugin and enable the capability.
 
 ```text
 plugin {
-    external route-refresh { use bgp-route-refresh; encoder json; }
+    internal route-refresh { use bgp-route-refresh }
 }
 
 bgp {

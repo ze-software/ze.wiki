@@ -10,8 +10,8 @@ Validation.
 
 ```text
 plugin {
-    external rpki       { use bgp-rpki;       encoder json; }
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal rpki       { use bgp-rpki }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {

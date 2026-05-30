@@ -36,11 +36,11 @@ Two eBGP sessions upstream, one eBGP session downstream. Ze enforces:
 
 ```text
 plugin {
-    external rib         { use bgp-rib;         encoder json; }
-    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
-    external rpki        { use bgp-rpki;        encoder json; }
-    external role        { use bgp-role;        encoder json; }
-    external gr          { use bgp-gr;          encoder json; }
+    internal rib         { use bgp-rib }
+    internal adj-rib-in  { use bgp-adj-rib-in }
+    internal rpki        { use bgp-rpki }
+    internal role        { use bgp-role }
+    internal gr          { use bgp-gr }
 }
 
 system {
@@ -166,11 +166,11 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 **RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/policy/not-found-action reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
 
-**Transit AS-path regex rejection.** Ze does not do AS-path regex today. If your policy is "reject routes whose path goes through AS X", the filter-community plugin does not cover it. You need a custom plugin. Until it is written, put an explicit static deny at your upstream.
+**Transit AS-path regex rejection.** If your policy is "reject routes whose path goes through AS X", use the `bgp-filter-aspath` plugin: a named AS-path regex filter with ordered entries (first match wins, accept/reject). Reference it in the peer's import `filter` chain.
 
 **Customer announcing more than you expect.** The customer's prefix maximum is 10,000 here. If they accidentally leak their full table, Ze tears down the session with Cease/MaxPrefixes. That is usually what you want, but it can be a surprise if the customer never hits that limit in normal operation.
 
-**Missing community scrubbing on the customer ingress.** This config does not include a community-scrub filter. A real transit edge would scrub customer communities on ingress to prevent control leakage. The `filter-community` plugin does this; the specific filter set is deployment-specific.
+**Missing community scrubbing on the customer ingress.** This config does not include a community-scrub filter. A real transit edge would scrub customer communities on ingress to prevent control leakage. The `bgp-filter-community` plugin does this; the specific filter set is deployment-specific.
 
 ## See also
 

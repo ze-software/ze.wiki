@@ -92,12 +92,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 |---|---|
 | `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
-| `traffic-control` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
+| `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
-| `static-routes` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
@@ -123,7 +123,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | Component | Description |
 |---|---|
 | `ldp` | Label Distribution Protocol (RFC 5036): UDP multicast discovery, TCP session FSM, label information base. Emits MPLS forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls). |
-| `rsvpte` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
+| `rsvp-te` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
 
 The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
 
@@ -132,7 +132,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | Component | Description |
 |---|---|
 | `gnmi` | gNMI server (gRPC Network Management Interface) for YANG-modeled config: Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). |
-| `flowexport` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
+| `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
 | `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
 
 ## Infrastructure
@@ -146,7 +146,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
 | `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
 | `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
-| `sysrib` | System RIB shared between protocols, with unified Loc-RIB. |
+| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
 
@@ -162,7 +162,7 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
-Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
 
 ## See also
 

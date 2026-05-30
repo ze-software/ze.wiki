@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external softver { use bgp-softver; encoder json; }
+    internal softver { use bgp-softver }
 }
 
 bgp {

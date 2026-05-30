@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external llnh { use bgp-llnh; encoder json; }
+    internal llnh { use bgp-llnh }
 }
 
 bgp {

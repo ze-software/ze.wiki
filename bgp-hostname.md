@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external hostname { use bgp-hostname; encoder json; }
+    internal hostname { use bgp-hostname }
 }
 
 system {

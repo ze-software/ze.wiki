@@ -10,7 +10,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-evpn { use bgp-nlri-evpn; encoder json; }
+    internal nlri-evpn { use bgp-nlri-evpn }
 }
 
 bgp {

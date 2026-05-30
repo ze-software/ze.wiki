@@ -10,8 +10,8 @@ Resilience.
 
 ```text
 plugin {
-    external gr  { use bgp-gr;  encoder json; }
-    external rib { use bgp-rib; encoder json; }
+    internal gr  { use bgp-gr }
+    internal rib { use bgp-rib }
 }
 
 bgp {

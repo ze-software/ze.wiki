@@ -132,9 +132,8 @@ Instead of receiving separate UPDATE and RPKI events, subscribe to merged `updat
 
 ```text
 plugin {
-    external rpki-decorator {
-        use bgp-rpki-decorator;
-        encoder json;
+    internal rpki-decorator {
+        use bgp-rpki-decorator
     }
 }
 

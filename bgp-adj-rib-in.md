@@ -10,7 +10,7 @@ Storage.
 
 ```text
 plugin {
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {

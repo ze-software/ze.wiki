@@ -186,7 +186,7 @@ The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewal
 
 ```text
 plugin {
-    external flowspec-fw { use flowspec-firewall; encoder json; }
+    internal flowspec-fw { use flowspec-firewall }
 }
 
 bgp {

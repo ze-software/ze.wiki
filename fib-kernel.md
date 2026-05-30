@@ -10,7 +10,7 @@ Infrastructure.
 
 ```text
 plugin {
-    external fib-kernel { use fib-kernel; encoder json; }
+    internal fib-kernel { use fib-kernel }
 }
 ```
 

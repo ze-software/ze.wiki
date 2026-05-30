@@ -10,7 +10,7 @@ Capabilities.
 
 ```text
 plugin {
-    external aigp { use bgp-aigp; encoder json; }
+    internal aigp { use bgp-aigp }
 }
 
 bgp {

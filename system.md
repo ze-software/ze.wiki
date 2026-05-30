@@ -202,14 +202,13 @@ The `server` list works the same as the web and looking-glass listeners: each en
 
 ## Plugin configuration
 
-Plugins are declared under `plugin { external { } }`. Use `use` for built-in plugins and `run` for external process plugins.
+Plugins are declared under `plugin { }`. Use `internal` with `use` for built-in plugins and `external` with `run` for external process plugins.
 
 ```text
 plugin {
     # Built-in plugin (in-process, lowest latency)
-    external rib {
-        use      bgp-rib;
-        encoder  json;
+    internal rib {
+        use bgp-rib
     }
 
     # External plugin (separate process, any language)

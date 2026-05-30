@@ -12,8 +12,8 @@ Bound per peer alongside `bgp-adj-rib-in` for replay on reconnect.
 
 ```text
 plugin {
-    external rs         { use bgp-rs;         encoder json; }
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal rs         { use bgp-rs }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {
@@ -58,7 +58,7 @@ Community filtering is applied per peer when configured, allowing selective rout
 
 - `bgp-adj-rib-in` stores received routes for the reconnect replay.
 - The reactor's forwarding pool carries the bytes between peers.
-- `role` filters apply per peer when the RFC 9234 Role plugin is loaded.
+- `bgp-role` filters apply per peer when the RFC 9234 Role plugin is loaded.
 - Community filtering applies per peer when configured.
 
 ## Source

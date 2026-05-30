@@ -10,8 +10,8 @@ Storage.
 
 ```text
 plugin {
-    external persist { use bgp-persist; encoder json; }
-    external rib     { use bgp-rib;     encoder json; }
+    internal persist { use bgp-persist }
+    internal rib     { use bgp-rib }
 }
 ```
 
