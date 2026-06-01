@@ -30,17 +30,17 @@ Some of Ze is useful without running a daemon at all. `ze bgp decode` and `ze bg
 
 ## When Ze is the wrong tool
 
-### You need a router
+### You need a production-proven router
 
-The `fib-kernel` plugin exists but the FIB story is not on par with FRR or BIRD. If your job is to populate the kernel FIB at scale, use FRR, BIRD, or OpenBGPd. This is a deliberate inheritance from ExaBGP: the daemon's job is to talk BGP and expose events, not to manage the data plane.
+Ze now has a FIB pipeline, static routes, connected and kernel route redistribution, policy routing, MPLS FIB programming, firewall, interface management, and VPP forwarding in tree. Those pieces are still pre-release. If you need a router with years of production mileage, use FRR, BIRD, OpenBGPd, or a vendor NOS. Treat Ze's dataplane features according to the status labels on the [status page](status).
 
 ### You need a full routing suite
 
-Ze does BGP, BFD, and L2TP. It does not do OSPF, IS-IS, LDP, PIM, or the MPLS control plane. If you need multi-protocol routing, FRR is the only open-source option with full coverage.
+Ze does BGP, BFD, LDP, RSVP-TE, static routes, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. It does not implement OSPF, IS-IS, or PIM today. If you need a mature multi-protocol routing suite, FRR is the open-source option with the broadest coverage.
 
 ### You need proven production stability
 
-Ze has never been released. The test coverage is extensive (thousands of unit tests, hundreds of functional tests, fuzz testing, chaos testing, and interop tests against FRR, BIRD, and GoBGP), but no Ze instance has ever carried production traffic. BIRD has been running IXP route servers since 1998. FRR runs in commercial products. OpenBGPd operates at LINX and Netnod. Production stability comes from production use, and Ze has none.
+Ze has never been released. The test coverage is extensive (thousands of unit tests, hundreds of functional tests, fuzz testing, chaos testing, and interop tests against FRR, BIRD, GoBGP, OpenBGPd, FreeRtr, and Rust implementations), but no Ze instance has ever carried production traffic. BIRD has been running IXP route servers since 1998. FRR runs in commercial products. OpenBGPd operates at LINX and Netnod. Production stability comes from production use, and Ze has none.
 
 ### You need features Ze does not have
 
@@ -49,18 +49,15 @@ See the [comparison page](comparison) for the full matrix.
 | Missing feature | Impact | Alternative |
 |---|---|---|
 | MRT dump writing (RFC 6396) | No route archival in the standard format. Reading works via `ze-analyse`. | rustbgpd, BIRD 3, FRR, GoBGP. |
-| Dynamic neighbors | Every peer must be explicitly configured. | BIRD 3, FRR, GoBGP. |
-| Confederation (RFC 5065) | No large-ISP confederation deployments. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
-| Private AS removal | Route servers cannot strip private ASNs. | rustbgpd, BIRD 3, FRR, GoBGP, OpenBGPd. |
-| ASPA verification | No path validation beyond RPKI origin. | rustbgpd, BIRD 3, OpenBGPd. |
-| gRPC API | No industry-standard programmatic surface. | rustbgpd, GoBGP, FRR (partial). |
+| Mature OSPF / IS-IS | No IGP suite in Ze today. | FRR, BIRD. |
+| Full BGP confederation behavior | AS path segment parsing exists, but full confederation deployment is not listed as supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
+| PIM multicast routing | Not implemented. | FRR. |
 | Embeddable library | Ze is not importable as a Go library. | GoBGP. |
-| AIGP | No accumulated IGP metric. | FRR, GoBGP. |
-| TCP-AO (RFC 5925) | No modern session authentication. | -- |
+| TCP-AO (RFC 5925) | No modern session authentication. | Nobody has this yet. |
 
-### You need gRPC
+### You need gRPC for every operation
 
-The industry has converged on gRPC and protobuf for network automation. gNMI, gNOI, and OpenConfig are all gRPC. Ze uses a custom text command protocol and JSON events over Unix sockets. Every automation tool that talks to Ze needs a Ze-specific client. If your infrastructure is built around gRPC, GoBGP or rustbgpd integrate with less friction.
+Ze includes gNMI and REST/gRPC API components, but its native operational surface is still the Ze command grammar, the YANG RPC model, and plugin IPC. If your infrastructure expects GoBGP-style protobuf APIs for every BGP operation, GoBGP or rustbgpd may fit with less translation. If your infrastructure is built around gNMI and YANG-modeled config, check the Ze gNMI guide and current API status before deciding.
 
 ### You need vendor adoption or a permissive licence
 

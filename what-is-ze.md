@@ -8,7 +8,7 @@ The engine itself has no knowledge of BGP. It is a supervisor that composes a me
 
 Ze is not a router operating system. It does not ship a kernel, a shell, or a packaging story for a full network appliance. You install it on an existing Linux box, like you would install ExaBGP, FRR, or BIRD.
 
-Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a multi-protocol routing suite either: Ze does BGP, BFD, and L2TP. OSPF, IS-IS, LDP, and PIM are not implemented. If you need those, use FRR.
+Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a mature multi-protocol routing suite either: Ze does BGP, BFD, LDP, RSVP-TE, L2TP/PPP, PPPoE, IPsec/IKE, static routes, and route redistribution. OSPF, IS-IS, and PIM are not implemented. If you need a production-proven IGP suite, use FRR.
 
 Ze is not production-ready. The core engine works, but there are no releases, zero production deployments, and the APIs and config syntax are unstable. The [status page](status) is the honest list of what works and what does not.
 
@@ -24,7 +24,7 @@ The features are grouped by what they let you do, not by internal component name
 
 **Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
 
-**Plugin ecosystem.** Over 40 built-in plugins cover the RIB, route server, route reflector, graceful restart, RPKI, BFD, BMP, route filters (community, AS-path, prefix), route refresh, Role (RFC 9234), and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself.
+**Plugin ecosystem.** The binary reports 65 registered plugins, covering the RIB, route server, route reflector, graceful restart, RPKI, AIGP, BFD, BMP, route filters (community, AS-path, AS-path-length, prefix, attribute modify, private-AS removal), route refresh, Role (RFC 9234), FIB backends (kernel, VPP, P4), route redistribution, and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself. Run `ze --plugins` for the current list.
 
 **L2TP/PPP BNG.** Native L2TPv2 (RFC 2661) subsystem: tunnel and session FSMs, PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2 authentication, IPCP/IPv6CP), kernel data plane via `l2tp_ppp`, and subscriber route redistribution into BGP.
 

@@ -2,7 +2,7 @@
 
 > **Experimental.** Flow export is an experimental feature.
 
-Ze exports interface counters and per-flow records to external collectors over UDP. The `flowexport` component is registered and loads only when a `flow-export { }` section is present in the config. Counter polling is driven by the interface rate tracker's snapshot callback; per-flow records come from packet sampling and from periodic conntrack table dumps.
+Ze exports interface counters and per-flow records to external collectors over UDP. The `flow-export` plugin is registered and loads only when a `flow-export { }` section is present in the config. Counter polling is driven by the interface rate tracker's snapshot callback; per-flow records come from packet sampling and from periodic conntrack table dumps.
 
 Configuring `flow-export { }` automatically pulls in the interface plugin (a registered dependency), because counter export consumes the interface rate tracker. You do not need a separate `interface { }` section just to get counter datagrams flowing.
 

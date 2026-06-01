@@ -28,7 +28,7 @@ The instance name is then auto-populated at the front of every peer's import cha
 
 ## The Role plugin enforces RFC 9234
 
-When the `role` plugin is loaded and a peer has a `role { import <role> }` declaration, RFC 9234 role filtering runs on both ingress and egress. On receipt, routes from an invalid role direction are marked as leaks based on the OTC attribute. On send, OTC is stamped with the local ASN for peers whose role is customer, route-server-client, or peer (but not provider or route-server).
+When the `bgp-role` plugin is loaded and a peer has a `role { import <role> }` declaration, RFC 9234 role filtering runs on both ingress and egress. On receipt, routes from an invalid role direction are marked as leaks based on the OTC attribute. On send, OTC is stamped with the local ASN for peers whose role is customer, route-server-client, or peer (but not provider or route-server).
 
 Role enforcement lives in the role plugin, not as an entry in the filter chain. See [BGP Role](configuration-bgp-role) for the reference.
 

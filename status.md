@@ -40,7 +40,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
+The binary reports 65 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze --plugins` for the current list.
 
 | Plugin | Status |
 |--------|--------|
@@ -113,7 +113,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
 | Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
-| ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
+| ExaBGP plugin bridge | Partial. The compatibility bridge exists, but not all ExaBGP behavior is equivalent. |
 | Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
@@ -180,7 +180,7 @@ Tests run with the race detector enabled.
 | Feature | Notes |
 |---------|-------|
 | MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
-| Confederation (RFC 5065) | Not implemented. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
+| Full BGP confederation (RFC 5065) | AS path segment parsing exists, but full confederation deployment behavior is not supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
 | Dynamic neighbors | Supported for the route server (`bgp-rs` dynamic peers). Regular BGP peers must be explicitly configured. |
 | AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
@@ -188,7 +188,7 @@ Tests run with the race detector enabled.
 | Seamless BFD (RFC 7880) | Not implemented. |
 | BMP Loc-RIB (RFC 9069) | Not yet wired. Best-path events exist but are not connected to BMP. |
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |
-| Auto plugin discovery | Plugins must be declared in the config. |
+| External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | One daemon per config file. |
 
 ### Known rough edges
@@ -199,7 +199,7 @@ Tests run with the race detector enabled.
 | TTL security | Parsed from config but not wired to the socket options. |
 | macOS TCP MD5 | Returns "not supported" because the Darwin kernel lacks it. |
 | Error messages | Some parse errors could point more precisely at the offending input. |
-| Packaging | No Docker image, no binary releases, no OS packages. Build from source. |
+| Packaging | Docker build support and install commands exist. Binary releases and package-manager workflows are still pre-release. |
 
 ## API stability
 

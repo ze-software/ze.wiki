@@ -14,7 +14,7 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest.
 
-BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB (`sysrib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 
@@ -59,7 +59,7 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 **Event subscribers.** Any plugin can subscribe to events the reactor emits: session state changes, received UPDATE, sent UPDATE, withdrawals, NOTIFICATION, cache eviction. This is how `bgp-rib` builds its store, how `bgp-adj-rib-in` replays raw hex, and how monitoring plugins get their data.
 
-**Ingress and egress filters.** Ze runs filters on routes in two directions, declared per peer or per group in the `redistribution { import [...] export [...] }` block. Ingress filters run when a route is received and can attach read-only metadata to the cached entry. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`. The RFC 9234 Role plugin is implemented as a mandatory egress filter: it stamps the OTC attribute when the destination peer is non-customer (provider, peer, or route-server-client).
+**Ingress and egress filters.** Ze runs filters on routes in two directions, declared per peer or per group in the `filter { import [...] export [...] }` block. Ingress filters run when a route is received and can attach read-only metadata to the cached entry. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`. The RFC 9234 Role plugin is implemented as a mandatory egress filter: it stamps the OTC attribute when the destination peer is non-customer (provider, peer, or route-server-client).
 
 **Command handlers.** A plugin can register CLI and API commands. The same schema drives the CLI, the web UI, the REST API, the Looking Glass, and the MCP server, so exposing a command exposes it on every surface at once.
 

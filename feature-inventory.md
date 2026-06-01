@@ -32,7 +32,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 
 ## Interface management
 
-`iface` plugin. Netlink on Linux, stdlib fallback elsewhere.
+`interface` plugin. Netlink on Linux, stdlib fallback elsewhere.
 
 | Interface type | MAC required | Notes |
 |---|---|---|
@@ -80,10 +80,10 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static-routes`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge). |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
-| Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
+| Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
 
 ## IPsec VPN
 
@@ -198,7 +198,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 |---|---|
 | Kernel MPLS FIB | BGP labeled-unicast routes programmed into the Linux MPLS FIB (label push via netlink lwtunnel). 20-bit label / 16-deep stack validation. `net.mpls.platform_labels` and per-interface `mpls { enable }` (`net.mpls.conf.<iface>.input`) sysctls. `ze doctor` kernel-module check, `ze_fibkernel_mpls_*` metrics, `show mpls forwarding`. See [MPLS / LDP / RSVP-TE](mpls). |
 | LDP (RFC 5036) | UDP multicast discovery, TCP session FSM, label information base. `ldp` component. |
-| RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvpte` component. See [RSVP-TE](rsvp-te). |
+| RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvp-te` plugin. See [RSVP-TE](rsvp-te). |
 | Dataplane ownership | LDP and RSVP-TE emit push/swap/pop entries on the `mpls-fib` event bus; `fib-kernel` programs them and remains the single kernel-FIB owner. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | PREFIX_SID attribute parse/transposition for VPN and EVPN families, EBGP opt-in filtering, Linux SEG6 and VPP SR-steering FIB programming (ingress PE). See [SRv6](srv6). |
 

@@ -20,7 +20,7 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 | **[Try Ze](quick-start)** | First peer up in five minutes. |
 | **[Install](install)** | Build from source, [Docker](docker), or binary. |
 | **[Configure](overview)** | YANG model, atomic commits, rollback, hot reload. |
-| **[Plugins](plugins)** | Over 40 plugins shipped in-tree, by category. |
+| **[Plugins](plugins)** | 65 plugins shipped in-tree, by category. |
 | **[Automate](mcp)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
 | **[Contribute](contributing)** | Build it, test it, send a patch. |
 
@@ -48,7 +48,7 @@ Read [What is Ze](what-is-ze) for the five-minute version. The [comparison page]
 
 ## Project
 
-[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4). A [presentation](https://thomas.mangin.com/data/html/net-manchester-2026-04-presentation.html) given at net:manchester in April 2026.
+[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4).
 
 
 ---
@@ -79,7 +79,7 @@ The engine itself has no knowledge of BGP. It is a supervisor that composes a me
 
 Ze is not a router operating system. It does not ship a kernel, a shell, or a packaging story for a full network appliance. You install it on an existing Linux box, like you would install ExaBGP, FRR, or BIRD.
 
-Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a multi-protocol routing suite either: Ze does BGP, BFD, and L2TP. OSPF, IS-IS, LDP, and PIM are not implemented. If you need those, use FRR.
+Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a mature multi-protocol routing suite either: Ze does BGP, BFD, LDP, RSVP-TE, L2TP/PPP, PPPoE, IPsec/IKE, static routes, and route redistribution. OSPF, IS-IS, and PIM are not implemented. If you need a production-proven IGP suite, use FRR.
 
 Ze is not production-ready. The core engine works, but there are no releases, zero production deployments, and the APIs and config syntax are unstable. The [status page](status) is the honest list of what works and what does not.
 
@@ -95,7 +95,7 @@ The features are grouped by what they let you do, not by internal component name
 
 **Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
 
-**Plugin ecosystem.** Over 40 built-in plugins cover the RIB, route server, route reflector, graceful restart, RPKI, BFD, BMP, route filters (community, AS-path, prefix), route refresh, Role (RFC 9234), and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself.
+**Plugin ecosystem.** The binary reports 65 registered plugins, covering the RIB, route server, route reflector, graceful restart, RPKI, AIGP, BFD, BMP, route filters (community, AS-path, AS-path-length, prefix, attribute modify, private-AS removal), route refresh, Role (RFC 9234), FIB backends (kernel, VPP, P4), route redistribution, and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself. Run `ze --plugins` for the current list.
 
 **L2TP/PPP BNG.** Native L2TPv2 (RFC 2661) subsystem: tunnel and session FSMs, PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2 authentication, IPCP/IPv6CP), kernel data plane via `l2tp_ppp`, and subscriber route redistribution into BGP.
 
@@ -154,17 +154,17 @@ Some of Ze is useful without running a daemon at all. `ze bgp decode` and `ze bg
 
 ## When Ze is the wrong tool
 
-### You need a router
+### You need a production-proven router
 
-The `fib-kernel` plugin exists but the FIB story is not on par with FRR or BIRD. If your job is to populate the kernel FIB at scale, use FRR, BIRD, or OpenBGPd. This is a deliberate inheritance from ExaBGP: the daemon's job is to talk BGP and expose events, not to manage the data plane.
+Ze now has a FIB pipeline, static routes, connected and kernel route redistribution, policy routing, MPLS FIB programming, firewall, interface management, and VPP forwarding in tree. Those pieces are still pre-release. If you need a router with years of production mileage, use FRR, BIRD, OpenBGPd, or a vendor NOS. Treat Ze's dataplane features according to the status labels on the [status page](status).
 
 ### You need a full routing suite
 
-Ze does BGP, BFD, and L2TP. It does not do OSPF, IS-IS, LDP, PIM, or the MPLS control plane. If you need multi-protocol routing, FRR is the only open-source option with full coverage.
+Ze does BGP, BFD, LDP, RSVP-TE, static routes, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. It does not implement OSPF, IS-IS, or PIM today. If you need a mature multi-protocol routing suite, FRR is the open-source option with the broadest coverage.
 
 ### You need proven production stability
 
-Ze has never been released. The test coverage is extensive (thousands of unit tests, hundreds of functional tests, fuzz testing, chaos testing, and interop tests against FRR, BIRD, and GoBGP), but no Ze instance has ever carried production traffic. BIRD has been running IXP route servers since 1998. FRR runs in commercial products. OpenBGPd operates at LINX and Netnod. Production stability comes from production use, and Ze has none.
+Ze has never been released. The test coverage is extensive (thousands of unit tests, hundreds of functional tests, fuzz testing, chaos testing, and interop tests against FRR, BIRD, GoBGP, OpenBGPd, FreeRtr, and Rust implementations), but no Ze instance has ever carried production traffic. BIRD has been running IXP route servers since 1998. FRR runs in commercial products. OpenBGPd operates at LINX and Netnod. Production stability comes from production use, and Ze has none.
 
 ### You need features Ze does not have
 
@@ -173,18 +173,15 @@ See the [comparison page](comparison) for the full matrix.
 | Missing feature | Impact | Alternative |
 |---|---|---|
 | MRT dump writing (RFC 6396) | No route archival in the standard format. Reading works via `ze-analyse`. | rustbgpd, BIRD 3, FRR, GoBGP. |
-| Dynamic neighbors | Every peer must be explicitly configured. | BIRD 3, FRR, GoBGP. |
-| Confederation (RFC 5065) | No large-ISP confederation deployments. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
-| Private AS removal | Route servers cannot strip private ASNs. | rustbgpd, BIRD 3, FRR, GoBGP, OpenBGPd. |
-| ASPA verification | No path validation beyond RPKI origin. | rustbgpd, BIRD 3, OpenBGPd. |
-| gRPC API | No industry-standard programmatic surface. | rustbgpd, GoBGP, FRR (partial). |
+| Mature OSPF / IS-IS | No IGP suite in Ze today. | FRR, BIRD. |
+| Full BGP confederation behavior | AS path segment parsing exists, but full confederation deployment is not listed as supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
+| PIM multicast routing | Not implemented. | FRR. |
 | Embeddable library | Ze is not importable as a Go library. | GoBGP. |
-| AIGP | No accumulated IGP metric. | FRR, GoBGP. |
-| TCP-AO (RFC 5925) | No modern session authentication. | -- |
+| TCP-AO (RFC 5925) | No modern session authentication. | Nobody has this yet. |
 
-### You need gRPC
+### You need gRPC for every operation
 
-The industry has converged on gRPC and protobuf for network automation. gNMI, gNOI, and OpenConfig are all gRPC. Ze uses a custom text command protocol and JSON events over Unix sockets. Every automation tool that talks to Ze needs a Ze-specific client. If your infrastructure is built around gRPC, GoBGP or rustbgpd integrate with less friction.
+Ze includes gNMI and REST/gRPC API components, but its native operational surface is still the Ze command grammar, the YANG RPC model, and plugin IPC. If your infrastructure expects GoBGP-style protobuf APIs for every BGP operation, GoBGP or rustbgpd may fit with less translation. If your infrastructure is built around gNMI and YANG-modeled config, check the Ze gNMI guide and current API status before deciding.
 
 ### You need vendor adoption or a permissive licence
 
@@ -264,7 +261,7 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest.
 
-BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB (`sysrib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 
@@ -309,7 +306,7 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 **Event subscribers.** Any plugin can subscribe to events the reactor emits: session state changes, received UPDATE, sent UPDATE, withdrawals, NOTIFICATION, cache eviction. This is how `bgp-rib` builds its store, how `bgp-adj-rib-in` replays raw hex, and how monitoring plugins get their data.
 
-**Ingress and egress filters.** Ze runs filters on routes in two directions, declared per peer or per group in the `redistribution { import [...] export [...] }` block. Ingress filters run when a route is received and can attach read-only metadata to the cached entry. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`. The RFC 9234 Role plugin is implemented as a mandatory egress filter: it stamps the OTC attribute when the destination peer is non-customer (provider, peer, or route-server-client).
+**Ingress and egress filters.** Ze runs filters on routes in two directions, declared per peer or per group in the `filter { import [...] export [...] }` block. Ingress filters run when a route is received and can attach read-only metadata to the cached entry. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`. The RFC 9234 Role plugin is implemented as a mandatory egress filter: it stamps the OTC attribute when the destination peer is non-customer (provider, peer, or route-server-client).
 
 **Command handlers.** A plugin can register CLI and API commands. The same schema drives the CLI, the web UI, the REST API, the Looking Glass, and the MCP server, so exposing a command exposes it on every surface at once.
 
@@ -435,7 +432,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable.
+The binary reports 65 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze --plugins` for the current list.
 
 | Plugin | Status |
 |--------|--------|
@@ -508,7 +505,7 @@ Over 40 plugins ship in-tree. The plugin lifecycle (five-stage handshake, typed 
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
 | Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. Auto-detect and convert. |
-| ExaBGP plugin bridge | Partial. 20 of 37 compatibility tests pass. |
+| ExaBGP plugin bridge | Partial. The compatibility bridge exists, but not all ExaBGP behavior is equivalent. |
 | Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
@@ -575,7 +572,7 @@ Tests run with the race detector enabled.
 | Feature | Notes |
 |---------|-------|
 | MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
-| Confederation (RFC 5065) | Not implemented. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
+| Full BGP confederation (RFC 5065) | AS path segment parsing exists, but full confederation deployment behavior is not supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
 | Dynamic neighbors | Supported for the route server (`bgp-rs` dynamic peers). Regular BGP peers must be explicitly configured. |
 | AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
@@ -583,7 +580,7 @@ Tests run with the race detector enabled.
 | Seamless BFD (RFC 7880) | Not implemented. |
 | BMP Loc-RIB (RFC 9069) | Not yet wired. Best-path events exist but are not connected to BMP. |
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |
-| Auto plugin discovery | Plugins must be declared in the config. |
+| External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | One daemon per config file. |
 
 ### Known rough edges
@@ -594,7 +591,7 @@ Tests run with the race detector enabled.
 | TTL security | Parsed from config but not wired to the socket options. |
 | macOS TCP MD5 | Returns "not supported" because the Darwin kernel lacks it. |
 | Error messages | Some parse errors could point more precisely at the offending input. |
-| Packaging | No Docker image, no binary releases, no OS packages. Build from source. |
+| Packaging | Docker build support and install commands exist. Binary releases and package-manager workflows are still pre-release. |
 
 ## API stability
 
@@ -5872,7 +5869,7 @@ The instance name is then auto-populated at the front of every peer's import cha
 
 ## The Role plugin enforces RFC 9234
 
-When the `role` plugin is loaded and a peer has a `role { import <role> }` declaration, RFC 9234 role filtering runs on both ingress and egress. On receipt, routes from an invalid role direction are marked as leaks based on the OTC attribute. On send, OTC is stamped with the local ASN for peers whose role is customer, route-server-client, or peer (but not provider or route-server).
+When the `bgp-role` plugin is loaded and a peer has a `role { import <role> }` declaration, RFC 9234 role filtering runs on both ingress and egress. On receipt, routes from an invalid role direction are marked as leaks based on the OTC attribute. On send, OTC is stamped with the local ASN for peers whose role is customer, route-server-client, or peer (but not provider or route-server).
 
 Role enforcement lives in the role plugin, not as an entry in the filter chain. See [BGP Role](configuration-bgp-role) for the reference.
 
@@ -6436,7 +6433,7 @@ When GR is not configured, or when the peer does not advertise the capability, r
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-BGP Role (RFC 9234) prevents route leaks by declaring the business relationship between peers. When both peers advertise the Role capability, the Only To Customer (OTC) path attribute is stamped on eligible egress updates, and routes carrying OTC that arrive from a non-customer direction are rejected. Ze's implementation is the `role` plugin, and it enforces the RFC 9234 rules as a mandatory filter when the peer has a role configured.
+BGP Role (RFC 9234) prevents route leaks by declaring the business relationship between peers. When both peers advertise the Role capability, the Only To Customer (OTC) path attribute is stamped on eligible egress updates, and routes carrying OTC that arrive from a non-customer direction are rejected. Ze's implementation is the `bgp-role` plugin, and it enforces the RFC 9234 rules as a mandatory filter when the peer has a role configured.
 
 ## A minimal working config
 
@@ -6548,7 +6545,7 @@ The operational report bus surfaces role-related NOTIFICATIONs through `ze show 
 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Policies](policies) for the filter chain context.
-- [Plugins: policy](plugins#policy) for the `role` plugin.
+- [Plugins: policy](plugins#policy) for the `bgp-role` plugin.
 - [In-tree BGP Role guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md) for the full reference.
 
 > Adapted from [main/docs/guide/bgp-role.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md).
@@ -7620,7 +7617,7 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 
 > **Experimental.** Flow export is an experimental feature.
 
-Ze exports interface counters and per-flow records to external collectors over UDP. The `flowexport` component is registered and loads only when a `flow-export { }` section is present in the config. Counter polling is driven by the interface rate tracker's snapshot callback; per-flow records come from packet sampling and from periodic conntrack table dumps.
+Ze exports interface counters and per-flow records to external collectors over UDP. The `flow-export` plugin is registered and loads only when a `flow-export { }` section is present in the config. Counter polling is driven by the interface rate tracker's snapshot callback; per-flow records come from packet sampling and from periodic conntrack table dumps.
 
 Configuring `flow-export { }` automatically pulls in the interface plugin (a registered dependency), because counter export consumes the interface rate tracker. You do not need a separate `interface { }` section just to get counter datagrams flowing.
 
@@ -9208,7 +9205,7 @@ copy <src> <dst>                # Copy a keyed list entry
 ### Host, diagnostics, RPKI, monitor, daemon
 
 ```text
-show host [cpu|nic|memory|dmi|thermal|storage|kernel|all]
+show host [cpu|nic|memory|dmi|thermal|storage|kernel|platform|all]
 show health                     # Component health registry
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
@@ -10397,12 +10394,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 |---|---|
 | `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
-| `traffic-control` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
+| `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
-| `static-routes` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
@@ -10428,7 +10425,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | Component | Description |
 |---|---|
 | `ldp` | Label Distribution Protocol (RFC 5036): UDP multicast discovery, TCP session FSM, label information base. Emits MPLS forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls). |
-| `rsvpte` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
+| `rsvp-te` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
 
 The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
 
@@ -10437,7 +10434,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | Component | Description |
 |---|---|
 | `gnmi` | gNMI server (gRPC Network Management Interface) for YANG-modeled config: Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). |
-| `flowexport` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
+| `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
 | `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
 
 ## Infrastructure
@@ -10451,7 +10448,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
 | `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
 | `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
-| `sysrib` | System RIB shared between protocols, with unified Loc-RIB. |
+| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
 
@@ -10467,7 +10464,7 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
-Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
 
 ## See also
 
@@ -10724,7 +10721,7 @@ Community filtering is applied per peer when configured, allowing selective rout
 
 - `bgp-adj-rib-in` stores received routes for the reconnect replay.
 - The reactor's forwarding pool carries the bytes between peers.
-- `role` filters apply per peer when the RFC 9234 Role plugin is loaded.
+- `bgp-role` filters apply per peer when the RFC 9234 Role plugin is loaded.
 - Community filtering applies per peer when configured.
 
 ## Source
@@ -14251,6 +14248,7 @@ show host dmi              # DMI/SMBIOS data (vendor, model, serial)
 show host thermal          # Temperature sensors
 show host storage          # Disk capacity, SMART health, wear level
 show host kernel           # Kernel version, loaded modules
+show host platform         # Runtime platform type and capability flags (read-only root, systemd, gokrazy, reboot-allowed, FD limits)
 show host all              # All sections combined
 ```
 
@@ -16350,11 +16348,11 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 **RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/policy/not-found-action reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
 
-**Transit AS-path regex rejection.** Ze does not do AS-path regex today. If your policy is "reject routes whose path goes through AS X", the filter-community plugin does not cover it. You need a custom plugin. Until it is written, put an explicit static deny at your upstream.
+**Transit AS-path regex rejection.** If your policy is "reject routes whose path goes through AS X", use the `bgp-filter-aspath` plugin: a named AS-path regex filter with ordered entries (first match wins, accept/reject). Reference it in the peer's import `filter` chain.
 
 **Customer announcing more than you expect.** The customer's prefix maximum is 10,000 here. If they accidentally leak their full table, Ze tears down the session with Cease/MaxPrefixes. That is usually what you want, but it can be a surprise if the customer never hits that limit in normal operation.
 
-**Missing community scrubbing on the customer ingress.** This config does not include a community-scrub filter. A real transit edge would scrub customer communities on ingress to prevent control leakage. The `filter-community` plugin does this; the specific filter set is deployment-specific.
+**Missing community scrubbing on the customer ingress.** This config does not include a community-scrub filter. A real transit edge would scrub customer communities on ingress to prevent control leakage. The `bgp-filter-community` plugin does this; the specific filter set is deployment-specific.
 
 ## See also
 
@@ -17305,7 +17303,7 @@ internal/component/bgp/plugins/
 
 ### Infrastructure plugins
 
-`internal/plugins/` holds the non-BGP plugins: `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`. These register under the user-facing names `fib-kernel`, `fib-p4`, `iface-dhcp`, and `sysrib` respectively; `ifacenetlink` is a backend for the `interface` component.
+`internal/plugins/` holds the non-BGP plugins: `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`. These register under the user-facing names `fib-kernel`, `fib-p4`, `iface-dhcp`, and `rib` respectively (the `sysrib` package registers the plugin named `rib`); `ifacenetlink` is a backend for the `interface` component.
 
 ### Core
 
@@ -18645,6 +18643,7 @@ ze show host dmi                 # DMI/SMBIOS data
 ze show host thermal             # Temperature sensors
 ze show host storage             # Disk, SMART health
 ze show host kernel              # Kernel version, modules
+ze show host platform            # Runtime platform type and capability flags
 ze show host all                 # Everything
 ```
 
@@ -18821,7 +18820,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 
 ## Interface management
 
-`iface` plugin. Netlink on Linux, stdlib fallback elsewhere.
+`interface` plugin. Netlink on Linux, stdlib fallback elsewhere.
 
 | Interface type | MAC required | Notes |
 |---|---|---|
@@ -18869,10 +18868,10 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic-control` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static-routes`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge). |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
-| Infrastructure | `iface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `sysrib` (unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
+| Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
 
 ## IPsec VPN
 
@@ -18987,7 +18986,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 |---|---|
 | Kernel MPLS FIB | BGP labeled-unicast routes programmed into the Linux MPLS FIB (label push via netlink lwtunnel). 20-bit label / 16-deep stack validation. `net.mpls.platform_labels` and per-interface `mpls { enable }` (`net.mpls.conf.<iface>.input`) sysctls. `ze doctor` kernel-module check, `ze_fibkernel_mpls_*` metrics, `show mpls forwarding`. See [MPLS / LDP / RSVP-TE](mpls). |
 | LDP (RFC 5036) | UDP multicast discovery, TCP session FSM, label information base. `ldp` component. |
-| RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvpte` component. See [RSVP-TE](rsvp-te). |
+| RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvp-te` plugin. See [RSVP-TE](rsvp-te). |
 | Dataplane ownership | LDP and RSVP-TE emit push/swap/pop entries on the `mpls-fib` event bus; `fib-kernel` programs them and remains the single kernel-FIB owner. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | PREFIX_SID attribute parse/transposition for VPN and EVPN families, EBGP opt-in filtering, Linux SEG6 and VPP SR-steering FIB programming (ingress PE). See [SRv6](srv6). |
 
@@ -19186,7 +19185,7 @@ A short list, equally honest.
 
 - **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
 - **No MRT dump for writing (RFC 6396).** Reading works via `ze-analyse`. Most other daemons can write MRT.
-- **No confederation (RFC 5065).** Not implemented. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
+- **No full confederation (RFC 5065).** AS path segment parsing exists, but full confederation deployment behavior is not supported. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
 - **No production deployments.** Pre-alpha, no releases.
 - **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.
 - **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.
@@ -19469,7 +19468,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **LDP.** Label Distribution Protocol. RFC 5036. Distributes MPLS labels via UDP multicast discovery and TCP sessions. Ze ships an `ldp` component that emits forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls).
 
-**RSVP-TE.** Resource Reservation Protocol with Traffic Engineering extensions. RFC 3209 (over RFC 2205). Signals explicit MPLS label-switched paths with bandwidth admission control. Ze ships an `rsvpte` component. See [RSVP-TE](rsvp-te).
+**RSVP-TE.** Resource Reservation Protocol with Traffic Engineering extensions. RFC 3209 (over RFC 2205). Signals explicit MPLS label-switched paths with bandwidth admission control. Ze ships an `rsvp-te` plugin. See [RSVP-TE](rsvp-te).
 
 **MPLS.** Multiprotocol Label Switching. Ze programs the Linux kernel MPLS FIB for BGP labeled-unicast routes (label push via netlink lwtunnel); `fib-kernel` owns the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` bus.
 
@@ -19477,7 +19476,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **gNMI.** gRPC Network Management Interface. Industry-standard config/telemetry protocol. Ze ships a `gnmi` component with Capabilities, Get, Set, and Subscribe (ONCE and STREAM) over the YANG config tree. See [gNMI](gnmi).
 
-**Flow export.** Exporting interface counters and per-flow records to collectors over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Ze ships a `flowexport` component. See [Flow Export](flow-export).
+**Flow export.** Exporting interface counters and per-flow records to collectors over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Ze ships a `flow-export` plugin. See [Flow Export](flow-export).
 
 **RPKI.** Resource Public Key Infrastructure. RFC 6480. Cryptographic validation of route origins. Ze ships `bgp-rpki` for the RTR client.
 

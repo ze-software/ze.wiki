@@ -13,6 +13,7 @@ show host dmi              # DMI/SMBIOS data (vendor, model, serial)
 show host thermal          # Temperature sensors
 show host storage          # Disk capacity, SMART health, wear level
 show host kernel           # Kernel version, loaded modules
+show host platform         # Runtime platform type and capability flags (read-only root, systemd, gokrazy, reboot-allowed, FD limits)
 show host all              # All sections combined
 ```
 

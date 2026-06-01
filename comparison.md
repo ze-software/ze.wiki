@@ -71,7 +71,7 @@ A short list, equally honest.
 
 - **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
 - **No MRT dump for writing (RFC 6396).** Reading works via `ze-analyse`. Most other daemons can write MRT.
-- **No confederation (RFC 5065).** Not implemented. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
+- **No full confederation (RFC 5065).** AS path segment parsing exists, but full confederation deployment behavior is not supported. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
 - **No production deployments.** Pre-alpha, no releases.
 - **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.
 - **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.

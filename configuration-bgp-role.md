@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-BGP Role (RFC 9234) prevents route leaks by declaring the business relationship between peers. When both peers advertise the Role capability, the Only To Customer (OTC) path attribute is stamped on eligible egress updates, and routes carrying OTC that arrive from a non-customer direction are rejected. Ze's implementation is the `role` plugin, and it enforces the RFC 9234 rules as a mandatory filter when the peer has a role configured.
+BGP Role (RFC 9234) prevents route leaks by declaring the business relationship between peers. When both peers advertise the Role capability, the Only To Customer (OTC) path attribute is stamped on eligible egress updates, and routes carrying OTC that arrive from a non-customer direction are rejected. Ze's implementation is the `bgp-role` plugin, and it enforces the RFC 9234 rules as a mandatory filter when the peer has a role configured.
 
 ## A minimal working config
 
@@ -112,7 +112,7 @@ The operational report bus surfaces role-related NOTIFICATIONs through `ze show 
 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Policies](policies) for the filter chain context.
-- [Plugins: policy](plugins#policy) for the `role` plugin.
+- [Plugins: policy](plugins#policy) for the `bgp-role` plugin.
 - [In-tree BGP Role guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md) for the full reference.
 
 > Adapted from [main/docs/guide/bgp-role.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md).

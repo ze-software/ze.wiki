@@ -74,7 +74,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **LDP.** Label Distribution Protocol. RFC 5036. Distributes MPLS labels via UDP multicast discovery and TCP sessions. Ze ships an `ldp` component that emits forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls).
 
-**RSVP-TE.** Resource Reservation Protocol with Traffic Engineering extensions. RFC 3209 (over RFC 2205). Signals explicit MPLS label-switched paths with bandwidth admission control. Ze ships an `rsvpte` component. See [RSVP-TE](rsvp-te).
+**RSVP-TE.** Resource Reservation Protocol with Traffic Engineering extensions. RFC 3209 (over RFC 2205). Signals explicit MPLS label-switched paths with bandwidth admission control. Ze ships an `rsvp-te` plugin. See [RSVP-TE](rsvp-te).
 
 **MPLS.** Multiprotocol Label Switching. Ze programs the Linux kernel MPLS FIB for BGP labeled-unicast routes (label push via netlink lwtunnel); `fib-kernel` owns the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` bus.
 
@@ -82,7 +82,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **gNMI.** gRPC Network Management Interface. Industry-standard config/telemetry protocol. Ze ships a `gnmi` component with Capabilities, Get, Set, and Subscribe (ONCE and STREAM) over the YANG config tree. See [gNMI](gnmi).
 
-**Flow export.** Exporting interface counters and per-flow records to collectors over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Ze ships a `flowexport` component. See [Flow Export](flow-export).
+**Flow export.** Exporting interface counters and per-flow records to collectors over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Ze ships a `flow-export` plugin. See [Flow Export](flow-export).
 
 **RPKI.** Resource Public Key Infrastructure. RFC 6480. Cryptographic validation of route origins. Ze ships `bgp-rpki` for the RTR client.
 

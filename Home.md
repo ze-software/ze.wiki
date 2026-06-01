@@ -13,7 +13,7 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 | **[Try Ze](quick-start)** | First peer up in five minutes. |
 | **[Install](install)** | Build from source, [Docker](docker), or binary. |
 | **[Configure](overview)** | YANG model, atomic commits, rollback, hot reload. |
-| **[Plugins](plugins)** | Over 40 plugins shipped in-tree, by category. |
+| **[Plugins](plugins)** | 65 plugins shipped in-tree, by category. |
 | **[Automate](mcp)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
 | **[Contribute](contributing)** | Build it, test it, send a patch. |
 
@@ -41,4 +41,4 @@ Read [What is Ze](what-is-ze) for the five-minute version. The [comparison page]
 
 ## Project
 
-[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4). A [presentation](https://thomas.mangin.com/data/html/net-manchester-2026-04-presentation.html) given at net:manchester in April 2026.
+[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4).
