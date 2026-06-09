@@ -272,12 +272,14 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
 | Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
-| Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
+| Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. Internal ICMP engine for ping and traceroute (no OS shell-out). `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
 | Live monitoring | `monitor ping` (continuous ICMP with live stats), `monitor traceroute` (mtr-style continuous trace with `\| log \| origin` and `\| log \| resolve` enrichment), `monitor system netlink` (kernel route/link/address change stream), `monitor interface rate` (per-interface rate tracking). |
 | DNS diagnostics | `show dns lookup` (resolution), `show dns cache list/stats/record` (cache inspection), `clear dns cache` (selective delete and flush). |
 | Runtime diagnostics | FSM history rings, capture rings (BGP, L2TP, BFD), VPP trace, pcap export. RPF lookup (LPM on Loc-RIB for multicast PIM-SM upstream next-hop resolution). |
 | Component health | `/health` endpoint, per-component status registry (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |
-| MRT analysis | Standalone `ze-analyse` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, community, and AS_PATH suffix sharing analyses. |
+| MRT recording | Daemon-side MRT recording (RFC 6396) with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via `request mrt dump-rib`, strftime file rotation, async non-blocking writes. See [MRT Analysis](mrt-analysis). |
+| MRT analysis | Standalone `ze-analyze` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, community, and AS_PATH suffix sharing analyses. Additional commands: show, routes, inject, replay, convert (pcap/json), export (BMP), record (BMP-to-MRT), serve (MRT-to-BGP), statistics, filter (peer/ASN/prefix/AS-path regex/community regex). HTTP URLs accepted as input. |
+| Chaos MRT recording | `--mrt-file` flag on `ze-chaos` produces standard BGP4MP MRT records from chaos peer events. |
 | Benchmarking | `ze-perf` cross-implementation latency benchmark. OpenBGPd added as 8th DUT. |
 
 ## Chaos testing
@@ -296,8 +298,8 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Feature | Detail |
 |---|---|
-| Self-describing | `ze help --ai` (grouped by sections), `ze schema list`, `ze env list`, `ze --plugins`. Unified `show <noun>` grammar for all read commands. Backend-aware completion filtering. `ze help --json` for structured output. |
-| Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. |
+| Self-describing | `ze help --ai` (grouped by sections), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. |
+| Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. Plugin `internal` keyword for declaring in-process built-in plugins in config. |
 | ExaBGP migration | `ze config migrate` converts configs, `ze exabgp plugin` runs existing scripts unchanged. |
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |
 | Fuzz testing | Every external-input parser has a fuzz harness. |
@@ -307,11 +309,13 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Kind | Count or scope |
 |---|---|
-| Unit tests | Several thousand test functions. |
-| Functional tests | Hundreds. Config parsing, wire encoding, plugin behaviour. |
-| Fuzz harnesses | Every external-input parser. |
-| Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. |
-| Interop suite | Docker scenarios against FRR, BIRD, GoBGP. |
+| Unit tests | 18,000+ test functions. |
+| Functional tests | 700+ .ci files. Config parsing, wire encoding, plugin behaviour. Per-step trace output, unified parallel scheduling. |
+| Fuzz harnesses | 121 fuzz targets. Every external-input parser. |
+| Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
+| Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
+| Mutation testing | gomu integration for multi-package mutation testing. |
+| QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## See also
 

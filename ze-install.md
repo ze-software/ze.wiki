@@ -41,15 +41,21 @@ The server IP is resolved from the interface's first IPv4 address. Use `--addres
 | `--ssh-username` | Yes | | Admin username for the installed target. |
 | `--ssh-password` | Yes | | Admin password (bcrypt-hashed before embedding). |
 | `--address` | No | First IPv4 on interface | Server IP override. |
+| `--kernel` | No | | Path to installer kernel (auto-staged to TFTP). |
+| `--initrd` | No | | Path to installer initrd (auto-staged to TFTP). |
 
 ## PXE boot
 
-The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile. It also serves the PXE-related options 43 (vendor-specific), 66 (next-server / TFTP server name), and 67 (bootfile name):
+The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile. It also serves PXE-related options 43 (vendor-specific), 66 (next-server / TFTP server name), 67 (bootfile name), and 77 (user-class for iPXE detection).
 
 | Architecture | Bootfile |
 |-------------|----------|
 | BIOS (type 0) | `ipxe.pxe` |
 | UEFI (type 6, 7, 9) | `ipxe.efi` |
+
+iPXE chainloading is automatic: the DHCP server detects iPXE clients via user-class option 77 and responds with a boot-script-url pointing to a dynamically generated `boot.ipxe` script that includes `ze.server`, `ze.image`, and `ze.port` kernel command-line parameters. Stock iPXE binaries are bundled in `tools/ipxe-binaries/` and auto-staged to the TFTP directory.
+
+The TFTP server implements RFC 2347 option negotiation (OACK), which is required for UEFI PXE boot.
 
 ## Installer initrd
 

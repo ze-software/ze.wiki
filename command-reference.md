@@ -132,6 +132,8 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands. |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 
@@ -217,7 +219,7 @@ ze resolve ping [--source <addr>] [--count <N>] [--size <bytes>] <target>
 ze resolve traceroute [--source <addr>] <target>
 ```
 
-`ping` wraps the host ICMP ping and has a 15-second timeout. `traceroute` wraps the host traceroute (UDP or ICMP, depending on the underlying tool) and has a 30-second timeout. Both use context-based cancellation so they cannot stall the dispatcher indefinitely. YANG tab-completion suggests the known local interfaces for `--source`.
+`ping` and `traceroute` use an internal ICMP engine (no OS shell-out). `ping` has a 15-second timeout, `traceroute` has a 30-second timeout. Both use context-based cancellation so they cannot stall the dispatcher indefinitely. YANG tab-completion suggests the known local interfaces for `--source`.
 
 | Flag | Subcommand | Purpose |
 |---|---|---|
@@ -339,6 +341,8 @@ The introspection surface for AI assistants and operator scripts.
 
 ```bash
 ze help --ai > ze-commands.json  # Machine-readable command catalogue
+ze help command                  # Self-documenting command catalog
+ze help command --json           # Machine-readable command catalog (JSON)
 ze env list                      # All registered env vars
 ze env list -v                   # Include current values
 ze env get ze.log

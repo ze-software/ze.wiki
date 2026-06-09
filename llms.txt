@@ -51,6 +51,7 @@
 - [RPKI](https://codeberg.org/thomas-mangin/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
 - [IPsec VPN](https://codeberg.org/thomas-mangin/ze/wiki/ipsec): Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels.
 - [TACACS+ AAA](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
+- [Authorization](https://codeberg.org/thomas-mangin/ze/wiki/authorization): Ze supports profile-based command authorization.
 - [Fleet](https://codeberg.org/thomas-mangin/ze/wiki/fleet): Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place".
 - [BGP](https://codeberg.org/thomas-mangin/ze/wiki/configuration-bgp): The BGP subtree of the config.
 - [Peers](https://codeberg.org/thomas-mangin/ze/wiki/peers): A BGP peer in Ze is a named entry under bgp { peer <name> { } }.
@@ -78,7 +79,7 @@
 - [Healthcheck](https://codeberg.org/thomas-mangin/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
 - [Self-Update](https://codeberg.org/thomas-mangin/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
 - [Zero-Touch Provisioning](https://codeberg.org/thomas-mangin/ze/wiki/ze-install): ze install remote is a one-command provisioning server that PXE-boots target machines with a gokrazy image containing Ze.
-- [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze ships a standalone tool, ze-analyse, for processing real-world BGP data from the public route collectors (RIPE RIS, RouteViews).
+- [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze provides both daemon-side MRT recording and a standalone analysis tool.
 - [Upgrade and Restart](https://codeberg.org/thomas-mangin/ze/wiki/upgrade-and-restart): The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic.
 
 ## Interfaces

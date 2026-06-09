@@ -112,6 +112,10 @@ Scaling impact across the three storage layers:
 | 1M routes, 10 peers | 66 MB | 153 MB | ~70 MB | 289 MB |
 | 1M routes, 50 peers | 66 MB | 763 MB | ~70 MB | 899 MB |
 
+## AttrPool sharding
+
+The attribute deduplication pool (`AttrPool`) uses per-pool shard counts tuned to each attribute type's cardinality. High-cardinality pools (AS_PATH, communities) get more shards; low-cardinality pools (ORIGIN, ATOMIC_AGGREGATE) get fewer. Per-shard compaction runs independently, reducing lock contention and GC pressure proportionally.
+
 ## Hot-path optimization campaign
 
 Ze has undergone a systematic optimization campaign targeting the UPDATE processing pipeline. Key results:
@@ -127,6 +131,9 @@ Ze has undergone a systematic optimization campaign targeting the UPDATE process
 | Typed event delivery | Atomic monitor count and typed delivery for hot-path events. |
 | textbuf pooling | sync.Pool for text buffers, freeze-after-extract semantics. |
 | appendJSONSafeString | Skips per-byte escape on safe strings. |
+| Batch RPKI validation | Typed batch-validate bridge path for RPKI dispatches to adj-rib-in. |
+| textbuf.Buffer migration | String building migrated to buffer-based textbuf (safe String). |
+| Forwarding variance reduction | opQueue scaling and allocation removal on the forwarding path. |
 
 The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 

@@ -84,6 +84,8 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
+| MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
+| MRT analysis | Working. Standalone `ze-analyze` tool with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
@@ -158,7 +160,7 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | show capture interface | Working. AF_PACKET live capture with BPF filters. |
 | DNS cache management | Working. List, delete, flush, stats. |
 | BGP/L2TP/BFD FSM history | Working. Global event ring and per-peer history. |
-| Active probes | Working. Ping, traceroute, route lookup, TCP check. |
+| Active probes | Working. Internal ICMP engine for ping and traceroute (no OS shell-out), route lookup, TCP check. |
 | Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
 | Health summaries and metrics query | Working. |
 
@@ -170,8 +172,9 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Functional test files (.ci) | 700+ |
 | Fuzz targets | 121 |
 | Linters | 28 |
+| Mutation testing | gomu integration for multi-package mutation testing |
 
-Tests run with the race detector enabled.
+Tests run with the race detector enabled. Functional test runners support per-step trace output and unified parallel scheduling.
 
 ## What does not work
 
@@ -179,7 +182,6 @@ Tests run with the race detector enabled.
 
 | Feature | Notes |
 |---------|-------|
-| MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
 | Full BGP confederation (RFC 5065) | AS path segment parsing exists, but full confederation deployment behavior is not supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
 | Dynamic neighbors | Supported for the route server (`bgp-rs` dynamic peers). Regular BGP peers must be explicitly configured. |
 | AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |

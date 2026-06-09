@@ -127,6 +127,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 
 The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
 
+## Recording
+
+| Component | Description |
+|---|---|
+| `mrt` | RFC 6396 MRT recording from live BGP sessions. Three independent streams: updates (BGP4MP for UPDATE messages), all (BGP4MP for all messages plus state changes), routes (periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, strftime rotation, async writes. See [MRT Analysis](mrt-analysis). |
+
 ## Management and export
 
 | Component | Description |

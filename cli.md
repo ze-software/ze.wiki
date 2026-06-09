@@ -136,6 +136,8 @@ bgp monitor peer <addr> event update direction received
 daemon shutdown
 route-refresh <family>
 help
+help command                    # Self-documenting command catalog
+help command --json             # Machine-readable catalog
 command-list
 command-help <name>
 ```
@@ -152,6 +154,8 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported by the command. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
 | `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
 

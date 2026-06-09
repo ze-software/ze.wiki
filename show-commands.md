@@ -78,7 +78,7 @@ ze show interface eth0 counters     # one interface, counters only
 
 ## Connectivity tests: resolve ping, resolve traceroute
 
-`ze resolve ping` and `ze resolve traceroute` wrap the host's `ping` / `traceroute` and make them available inside the shell (and over the API) without needing a separate shell account on the router.
+`ze resolve ping` and `ze resolve traceroute` use an internal ICMP engine (no OS shell-out) and are available inside the shell and over the API without needing a separate shell account on the router.
 
 ```bash
 ze resolve ping 10.0.0.1
@@ -93,7 +93,7 @@ ze resolve traceroute --source 192.0.2.1 10.0.0.1
 | `--count <N>` | `ping` | Number of probes. |
 | `--size <bytes>` | `ping` | Payload size. |
 
-`ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use context-based cancellation under the hood so they cannot stall the dispatcher indefinitely. Tab-completion walks YANG and suggests the known interfaces for the source address.
+`ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use the internal ICMP engine (no OS shell-out) with context-based cancellation so they cannot stall the dispatcher. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
 ## rib rpf
 
@@ -180,6 +180,8 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
 | `\| log` | Scrollback output for streaming commands. |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 

@@ -44,7 +44,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **MED.** Multi-Exit Discriminator. RFC 4271. Hints to a peer which path to prefer when multiple exits exist. Ze passes it through and uses it in the RIB plugin's best-path selection.
 
-**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze reads MRT through `ze-analyse` but does not produce MRT dumps.
+**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze both records MRT from live BGP sessions (daemon `mrt` component with three streams: updates, all, periodic RIB) and reads MRT for analysis via `ze-analyze`.
 
 **NLRI.** Network Layer Reachability Information. The prefix or identifier being advertised. Each address family has its own NLRI encoding.
 
@@ -132,11 +132,17 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
+**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. All commands follow this pattern.
+
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 
 **XFRM.** Linux kernel's IPsec transformation framework. Ze uses XFRM interfaces for route-based IPsec: traffic routed through an XFRM interface is encrypted, traffic arriving on it is decrypted.
 
-**ze-analyse.** The standalone MRT analysis tool.
+**AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
+
+**textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
+
+**ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 
 **ze-chaos.** The chaos testing orchestrator.
 

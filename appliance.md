@@ -237,9 +237,50 @@ When config is pushed to a device (`config-push`), the device:
 
 This prevents a bad config push from leaving a device unreachable.
 
+## ISO installer media
+
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot.
+
+```bash
+ze appliance iso <name>
+ze appliance iso <name> --arch arm64
+```
+
+The ISO verifies the embedded image checksum before writing. After installation, the system powers off so removable media can be removed before the next boot.
+
+## Kernel profiles
+
+The appliance kernel build supports named kernel profiles that customize the kernel configuration for specific hardware targets.
+
+| Profile | Purpose |
+|---|---|
+| (default) | Generic server, headless operation. |
+| `hardware-kms` | Intel iGPU KMS support for hardware with integrated graphics. |
+
+Specify a profile with `--kernel-profile`:
+
+```bash
+ze appliance build <name> --kernel-profile hardware-kms
+```
+
+The kernel profile is included in the ISO and doctor cache keys.
+
+## Kernel version
+
+The appliance kernel has been updated from 6.6.58 to 7.0.11.
+
+## ze.wait kernel parameter
+
+The `ze.wait` kernel command-line parameter adds a delay before the installer begins, useful for slow NIC carrier detection or debugging PXE boot sequences.
+
+## Build system
+
+The appliance uses QEMU-based kernel builds (replacing the previous Docker-based approach). Features include multi-threaded TCG, ccache for incremental builds, and architecture-aware cross-compilation. The kernel source is extracted to a separate directory for cache efficiency.
+
 ## See also
 
 - [Install](install) for non-appliance builds (binary, container, from source).
+- [Zero-Touch Provisioning](ze-install) for PXE-based bare-metal provisioning.
 - [Building](building) for host builds and toolchain setup.
 - [CLI](cli) for editing the running config over SSH.
 - [Web UI](web-ui) for the browser interface reachable on port 8080 of the appliance.

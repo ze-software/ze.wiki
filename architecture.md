@@ -67,11 +67,21 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 **Config schema augmentation.** A plugin can augment another plugin's schema. Graceful Restart, for example, augments the BGP peer schema so that `peer x { capability { graceful-restart { ... } } }` is a valid path even though the `bgp-gr` plugin is logically separate.
 
+## Command surface ownership
+
+Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show peer list`, `request peer teardown`, `clear dns cache`) is consistent across all 50+ command-owning plugins.
+
+For the architectural details, see [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md).
+
 ## Deep dive
 
 - [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md). The canonical architecture reference.
 - [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md). The guided tour.
 - [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
+- [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
+- [mrt.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md). MRT recording component design.
+- [pool-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
+- [runner-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
 - [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg). The full-resolution diagram.
 
 ## See also

@@ -45,7 +45,25 @@ make ze-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
 
 ## Build tags
 
-Compile-time features live in `ZE_TAGS`. The `maprib` tag swaps the default BART trie RIB for a Go map implementation, useful for benchmarking.
+Ze uses a unified binary with positive build tags to select personalities. The main binary (`bin/ze`) is built with the `ze_core` tag. Other binaries are build-tag variants of the same source:
+
+| Binary | Build tag | Purpose |
+|---|---|---|
+| `bin/ze` | `ze_core` | Daemon, CLI, SSH server. |
+| `bin/ze-test` | `ze_test` | Functional test driver. |
+| `bin/ze-chaos` | `ze_chaos` | Chaos testing orchestrator. |
+| `bin/ze-perf` | `ze_perf` | Performance benchmark tool. |
+| `bin/ze-analyze` | `ze_analyze` | MRT and RIB analysis tool. |
+
+Additional tags layer features on top:
+
+| Tag | Purpose |
+|---|---|
+| `ze_distro` | Linux distribution features (systemd, package management). |
+| `ze_appliance` | Appliance management commands. |
+| `ze_setup` | Build tooling and setup commands. |
+| `ze_stripped` | Minimal build with reduced feature set. |
+| `maprib` | Swaps the BART trie RIB for a Go map (benchmarking). |
 
 ```bash
 ZE_TAGS=maprib make ze

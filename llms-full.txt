@@ -314,11 +314,21 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 **Config schema augmentation.** A plugin can augment another plugin's schema. Graceful Restart, for example, augments the BGP peer schema so that `peer x { capability { graceful-restart { ... } } }` is a valid path even though the `bgp-gr` plugin is logically separate.
 
+## Command surface ownership
+
+Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show peer list`, `request peer teardown`, `clear dns cache`) is consistent across all 50+ command-owning plugins.
+
+For the architectural details, see [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md).
+
 ## Deep dive
 
 - [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md). The canonical architecture reference.
 - [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md). The guided tour.
 - [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
+- [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
+- [mrt.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md). MRT recording component design.
+- [pool-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
+- [runner-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
 - [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg). The full-resolution diagram.
 
 ## See also
@@ -476,6 +486,8 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
+| MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
+| MRT analysis | Working. Standalone `ze-analyze` tool with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
@@ -550,7 +562,7 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | show capture interface | Working. AF_PACKET live capture with BPF filters. |
 | DNS cache management | Working. List, delete, flush, stats. |
 | BGP/L2TP/BFD FSM history | Working. Global event ring and per-peer history. |
-| Active probes | Working. Ping, traceroute, route lookup, TCP check. |
+| Active probes | Working. Internal ICMP engine for ping and traceroute (no OS shell-out), route lookup, TCP check. |
 | Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
 | Health summaries and metrics query | Working. |
 
@@ -562,8 +574,9 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Functional test files (.ci) | 700+ |
 | Fuzz targets | 121 |
 | Linters | 28 |
+| Mutation testing | gomu integration for multi-package mutation testing |
 
-Tests run with the race detector enabled.
+Tests run with the race detector enabled. Functional test runners support per-step trace output and unified parallel scheduling.
 
 ## What does not work
 
@@ -571,7 +584,6 @@ Tests run with the race detector enabled.
 
 | Feature | Notes |
 |---------|-------|
-| MRT dump (RFC 6396) | Not implemented for writing. Reading works for analysis via `ze-analyse`. |
 | Full BGP confederation (RFC 5065) | AS path segment parsing exists, but full confederation deployment behavior is not supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
 | Dynamic neighbors | Supported for the route server (`bgp-rs` dynamic peers). Regular BGP peers must be explicitly configured. |
 | AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |
@@ -1080,9 +1092,50 @@ When config is pushed to a device (`config-push`), the device:
 
 This prevents a bad config push from leaving a device unreachable.
 
+## ISO installer media
+
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot.
+
+```bash
+ze appliance iso <name>
+ze appliance iso <name> --arch arm64
+```
+
+The ISO verifies the embedded image checksum before writing. After installation, the system powers off so removable media can be removed before the next boot.
+
+## Kernel profiles
+
+The appliance kernel build supports named kernel profiles that customize the kernel configuration for specific hardware targets.
+
+| Profile | Purpose |
+|---|---|
+| (default) | Generic server, headless operation. |
+| `hardware-kms` | Intel iGPU KMS support for hardware with integrated graphics. |
+
+Specify a profile with `--kernel-profile`:
+
+```bash
+ze appliance build <name> --kernel-profile hardware-kms
+```
+
+The kernel profile is included in the ISO and doctor cache keys.
+
+## Kernel version
+
+The appliance kernel has been updated from 6.6.58 to 7.0.11.
+
+## ze.wait kernel parameter
+
+The `ze.wait` kernel command-line parameter adds a delay before the installer begins, useful for slow NIC carrier detection or debugging PXE boot sequences.
+
+## Build system
+
+The appliance uses QEMU-based kernel builds (replacing the previous Docker-based approach). Features include multi-threaded TCG, ccache for incremental builds, and architecture-aware cross-compilation. The kernel source is extracted to a separate directory for cache efficiency.
+
 ## See also
 
 - [Install](install) for non-appliance builds (binary, container, from source).
+- [Zero-Touch Provisioning](ze-install) for PXE-based bare-metal provisioning.
 - [Building](building) for host builds and toolchain setup.
 - [CLI](cli) for editing the running config over SSH.
 - [Web UI](web-ui) for the browser interface reachable on port 8080 of the appliance.
@@ -1121,7 +1174,7 @@ Save this as `example.conf`:
 
 ```
 plugin {
-    external rib {
+    internal rib {
         use bgp-rib
     }
 }
@@ -2234,14 +2287,13 @@ The `server` list works the same as the web and looking-glass listeners: each en
 
 ## Plugin configuration
 
-Plugins are declared under `plugin { external { } }`. Use `use` for built-in plugins and `run` for external process plugins.
+Plugins are declared under `plugin { }`. Use `internal` with `use` for built-in plugins and `external` with `run` for external process plugins.
 
 ```text
 plugin {
     # Built-in plugin (in-process, lowest latency)
-    external rib {
-        use      bgp-rib;
-        encoder  json;
+    internal rib {
+        use bgp-rib
     }
 
     # External plugin (separate process, any language)
@@ -4277,7 +4329,7 @@ The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewal
 
 ```text
 plugin {
-    external flowspec-fw { use flowspec-firewall; encoder json; }
+    internal flowspec-fw { use flowspec-firewall }
 }
 
 bgp {
@@ -4935,9 +4987,8 @@ Instead of receiving separate UPDATE and RPKI events, subscribe to merged `updat
 
 ```text
 plugin {
-    external rpki-decorator {
-        use bgp-rpki-decorator;
-        encoder json;
+    internal rpki-decorator {
+        use bgp-rpki-decorator
     }
 }
 
@@ -5294,6 +5345,222 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 - [System](system) for user management and authorization profiles.
 
 > Adapted from [main/docs/guide/tacacs.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md).
+
+# Authorization
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze supports profile-based command authorization. Each user can be assigned an authorization profile that controls which operational (`run`) and configuration (`edit`) commands are permitted or denied. Profiles are defined under `system { authorization { profile { } } }` and matched against the commands a user issues.
+
+## A minimal setup
+
+```text
+system {
+    authorization {
+        profile operator {
+            run {
+                default-action allow;
+            }
+            edit {
+                default-action deny;
+            }
+        }
+
+        profile admin {
+            run {
+                default-action allow;
+            }
+            edit {
+                default-action allow;
+            }
+        }
+    }
+}
+```
+
+This gives `operator` full read access but no configuration rights, and gives `admin` unrestricted access to both.
+
+## Configuration reference
+
+| Path | Type | Default | Description |
+|---|---|---|---|
+| `system/authorization/profile <name>` | list | -- | Named authorization profile, keyed by name. |
+| `profile/run/default-action` | enum | -- | Action when no `run` entry matches: `allow` or `deny`. |
+| `profile/run/entry <number>` | list | -- | Ordered authorization entry for operational commands. |
+| `profile/run/entry/action` | enum | -- | `allow` or `deny` this match. |
+| `profile/run/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
+| `profile/run/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
+| `profile/edit/default-action` | enum | -- | Action when no `edit` entry matches: `allow` or `deny`. |
+| `profile/edit/entry <number>` | list | -- | Ordered authorization entry for configuration commands. |
+| `profile/edit/entry/action` | enum | -- | `allow` or `deny` this match. |
+| `profile/edit/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
+| `profile/edit/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
+
+## YANG structure
+
+The YANG module `ze-authz-conf` defines the schema:
+
+```yang
+container system {
+    container authorization {
+        list profile {
+            key "name";
+            leaf name { type string; }
+
+            container run {
+                leaf default-action { type enumeration { enum allow; enum deny; } }
+                list entry {
+                    key "number";
+                    leaf number { type uint32; }
+                    leaf action { type enumeration { enum allow; enum deny; } }
+                    leaf match  { type string; }
+                    leaf regex  { type boolean; }
+                }
+            }
+
+            container edit {
+                leaf default-action { type enumeration { enum allow; enum deny; } }
+                list entry {
+                    key "number";
+                    leaf number { type uint32; }
+                    leaf action { type enumeration { enum allow; enum deny; } }
+                    leaf match  { type string; }
+                    leaf regex  { type boolean; }
+                }
+            }
+        }
+    }
+}
+```
+
+## How profiles are assigned to users
+
+Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
+
+## The `run` and `edit` sections
+
+Each profile contains two independent sections:
+
+- **`run`** -- governs operational (read-only) commands: show commands, status queries, CLI diagnostics, and anything that does not modify configuration.
+- **`edit`** -- governs configuration (write) commands: setting values, deleting nodes, committing changes, and rollback operations.
+
+Both sections work identically. They have a `default-action` and an ordered list of entries. The two sections are evaluated independently: a user can be allowed to run show commands but denied all configuration changes.
+
+## Entry matching
+
+Entries are evaluated in order by sequence `number` (lowest first). The first matching entry wins. If no entry matches, the `default-action` applies.
+
+Each entry has:
+
+| Field | Purpose |
+|---|---|
+| `action` | `allow` or `deny` -- what happens when this entry matches. |
+| `match` | A command path prefix (e.g. `bgp peer`) or a regex pattern. |
+| `regex` | When `true`, `match` is treated as a regular expression instead of a literal prefix. |
+
+Prefix matching is the simple case: if the command the user types starts with the `match` string, the entry applies. Regex matching (`regex true`) gives full control, including wildcards and alternation.
+
+## Example: read-only operator profile
+
+An operator who can view everything but change nothing, except they are also denied access to security-sensitive show commands:
+
+```text
+system {
+    authorization {
+        profile read-only-operator {
+            run {
+                default-action allow;
+
+                entry 10 {
+                    action deny;
+                    match "system authorization";
+                }
+                entry 20 {
+                    action deny;
+                    match "^.*password.*$";
+                    regex true;
+                }
+            }
+            edit {
+                default-action deny;
+            }
+        }
+    }
+}
+```
+
+Entry 10 blocks `system authorization` commands by prefix. Entry 20 uses a regex to deny any command containing `password`. Everything else under `run` is allowed. All `edit` commands are denied.
+
+## Example: full admin profile
+
+An admin with no restrictions:
+
+```text
+system {
+    authorization {
+        profile full-admin {
+            run {
+                default-action allow;
+            }
+            edit {
+                default-action allow;
+            }
+        }
+    }
+}
+```
+
+No entries are needed -- the default action covers everything.
+
+## Example: BGP-only operator
+
+An operator who can view and modify BGP configuration but nothing else:
+
+```text
+system {
+    authorization {
+        profile bgp-operator {
+            run {
+                default-action deny;
+
+                entry 10 {
+                    action allow;
+                    match "bgp";
+                }
+                entry 20 {
+                    action allow;
+                    match "show bgp";
+                }
+            }
+            edit {
+                default-action deny;
+
+                entry 10 {
+                    action allow;
+                    match "bgp";
+                }
+            }
+        }
+    }
+}
+```
+
+## Web and API enforcement
+
+Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, and the API.
+
+REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access.
+
+## Audit trail
+
+Config commits and discards, daemon reloads, and failed authentication are recorded in a local audit log across SSH, web, REST, gRPC, MCP, CLI, and system surfaces. See [Audit Trail](audit) for storage and `show audit` query details.
+
+## See also
+
+- [Audit Trail](audit) for the local audit log and `show audit`.
+- [System](system) for user management and SSH configuration.
+- [Overview](overview) for the surrounding config model.
+- [Editor workflow](editor-workflow) for how configuration changes are committed.
 
 # Fleet
 
@@ -7320,7 +7587,7 @@ ze show interface eth0 counters     # one interface, counters only
 
 ## Connectivity tests: resolve ping, resolve traceroute
 
-`ze resolve ping` and `ze resolve traceroute` wrap the host's `ping` / `traceroute` and make them available inside the shell (and over the API) without needing a separate shell account on the router.
+`ze resolve ping` and `ze resolve traceroute` use an internal ICMP engine (no OS shell-out) and are available inside the shell and over the API without needing a separate shell account on the router.
 
 ```bash
 ze resolve ping 10.0.0.1
@@ -7335,7 +7602,7 @@ ze resolve traceroute --source 192.0.2.1 10.0.0.1
 | `--count <N>` | `ping` | Number of probes. |
 | `--size <bytes>` | `ping` | Payload size. |
 
-`ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use context-based cancellation under the hood so they cannot stall the dispatcher indefinitely. Tab-completion walks YANG and suggests the known interfaces for the source address.
+`ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use the internal ICMP engine (no OS shell-out) with context-based cancellation so they cannot stall the dispatcher. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
 ## rib rpf
 
@@ -7422,6 +7689,8 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
 | `\| log` | Scrollback output for streaming commands. |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 
@@ -8819,15 +9088,21 @@ The server IP is resolved from the interface's first IPv4 address. Use `--addres
 | `--ssh-username` | Yes | | Admin username for the installed target. |
 | `--ssh-password` | Yes | | Admin password (bcrypt-hashed before embedding). |
 | `--address` | No | First IPv4 on interface | Server IP override. |
+| `--kernel` | No | | Path to installer kernel (auto-staged to TFTP). |
+| `--initrd` | No | | Path to installer initrd (auto-staged to TFTP). |
 
 ## PXE boot
 
-The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile. It also serves the PXE-related options 43 (vendor-specific), 66 (next-server / TFTP server name), and 67 (bootfile name):
+The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile. It also serves PXE-related options 43 (vendor-specific), 66 (next-server / TFTP server name), 67 (bootfile name), and 77 (user-class for iPXE detection).
 
 | Architecture | Bootfile |
 |-------------|----------|
 | BIOS (type 0) | `ipxe.pxe` |
 | UEFI (type 6, 7, 9) | `ipxe.efi` |
+
+iPXE chainloading is automatic: the DHCP server detects iPXE clients via user-class option 77 and responds with a boot-script-url pointing to a dynamically generated `boot.ipxe` script that includes `ze.server`, `ze.image`, and `ze.port` kernel command-line parameters. Stock iPXE binaries are bundled in `tools/ipxe-binaries/` and auto-staged to the TFTP directory.
+
+The TFTP server implements RFC 2347 option negotiation (OACK), which is required for UEFI PXE boot.
 
 ## Installer initrd
 
@@ -8875,27 +9150,43 @@ Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are ski
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze ships a standalone tool, `ze-analyse`, for processing real-world BGP data from the public route collectors (RIPE RIS, RouteViews). It reads MRT dump files and extracts the statistics that inform Ze's internal buffer sizing, caching strategies, and congestion handling. It is not a runtime component: it is the offline tool used to make design decisions about the runtime, and to sanity-check changes against real-world traffic.
+Ze provides both daemon-side MRT recording and a standalone analysis tool. The daemon records live BGP sessions to MRT files (RFC 6396). The analysis tool processes MRT dump files from any source, including public route collectors (RIPE RIS, RouteViews), local recordings, and HTTP URLs.
 
-If you are hunting a specific bug against an MRT capture, this is also the tool that feeds `ze bgp decode` through a pipe.
+## Daemon MRT Recording
 
-## Building it
+Ze produces MRT dumps from live BGP sessions via the `mrt` component. Configure under `mrt {}` in the YANG config. Three independent streams (following FRR's model):
+
+1. **Updates** -- BGP4MP records for UPDATE messages only
+2. **All** -- BGP4MP records for all BGP messages plus state changes
+3. **Routes** -- periodic TABLE_DUMP_V2 RIB snapshots
+
+Features: per-peer filtering, direction filtering (received/sent), extended timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via `request mrt dump-rib`, strftime filename rotation, async non-blocking writes.
+
+### Chaos MRT Recording
+
+The `ze-chaos` orchestrator can also produce MRT files with the `--mrt-file` flag. It writes standard BGP4MP_MESSAGE_AS4 and BGP4MP_STATE_CHANGE_AS4 records from chaos peer events, readable by bgpdump, bgpkit-parser, and `ze-analyze`.
+
+## Analysis Tool
+
+`ze-analyze` is the standalone MRT analysis tool. It reads MRT dump files and extracts statistics that inform Ze's internal buffer sizing, caching strategies, and congestion handling. It is also a general-purpose MRT Swiss Army knife for filtering, replaying, and converting BGP data.
+
+### Building
 
 ```bash
-make analyse
+make analyze
 ```
 
-This produces `bin/ze-analyse`. The target is independent from `make ze`, so you can build it without building the daemon.
+This produces `bin/ze-analyze`. The target is independent from `make ze`, so you can build it without building the daemon.
 
-## Fetching the data
+### Fetching data
 
-`ze-analyse download` grabs MRT files from two public BGP collectors. Files land in `test/internet/` (gitignored).
+`ze-analyze download` grabs MRT files from two public BGP collectors. Files land in `test/internet/` (gitignored).
 
 ```bash
-bin/ze-analyse download                     # Today's data at 00:00 UTC
-bin/ze-analyse download 20260324            # Specific date
-bin/ze-analyse download 20260324 1200       # Specific date and time
-bin/ze-analyse download -o /tmp/mrt         # Custom output directory
+bin/ze-analyze download                     # Today's data at 00:00 UTC
+bin/ze-analyze download 20260324            # Specific date
+bin/ze-analyze download 20260324 1200       # Specific date and time
+bin/ze-analyze download -o /tmp/mrt         # Custom output directory
 ```
 
 | Source | Type | Interval | Size |
@@ -8907,39 +9198,37 @@ bin/ze-analyse download -o /tmp/mrt         # Custom output directory
 
 RouteViews bz2 files are converted to gzip on download for Go stdlib compatibility.
 
-## Commands
+### Analysis commands
 
-### density
+#### density
 
 Measures how many NLRIs each UPDATE carries and how many UPDATEs arrive per second. Separates traffic into setup (table dumps, convergence) and maintenance (steady-state churn) using per-source-peer burst detection.
 
 ```bash
-bin/ze-analyse density test/internet/ripe-updates.*.gz
+bin/ze-analyze density test/internet/ripe-updates.*.gz
 ```
 
 Output sections: NLRIs per UPDATE distribution (announced, withdrawn, total); UPDATEs per active second distribution; setup vs maintenance classification per source peer; per-peer maintenance rate distribution; channel-sizing recommendation with empirical P50, P95, and P99.
 
-The output feeds the per-peer forward pool channel sizing. Results are documented in the in-tree [Update Density Analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/update-density-analysis.md).
-
-### attributes
+#### attributes
 
 Analyses attribute repetition across routes to guide caching decisions. Measures per-attribute cache hit rates, bundle deduplication effectiveness, and temporal locality (consecutive identical bundles).
 
 ```bash
-bin/ze-analyse attributes test/internet/latest-bview.gz 2>/dev/null | jq .
-bin/ze-analyse attributes test/internet/latest-bview.gz >/dev/null          # summary only
+bin/ze-analyze attributes test/internet/latest-bview.gz 2>/dev/null | jq .
+bin/ze-analyze attributes test/internet/latest-bview.gz >/dev/null          # summary only
 ```
 
-JSON on stdout, human summary on stderr, which is the combination you want for a run that writes the JSON to a file while you watch the summary scroll by.
+JSON on stdout, human summary on stderr.
 
-### communities
+#### communities
 
-Identifies per-ASN community defaults: communities that appear in nearly every route from a given ASN. Those defaults can be assumed present in a cache, encoding only exceptions to save wire bytes.
+Identifies per-ASN community defaults: communities that appear in nearly every route from a given ASN.
 
 ```bash
-bin/ze-analyse communities test/internet/latest-bview.gz
-bin/ze-analyse communities --threshold 0.90 --format json test/internet/latest-bview.gz
-bin/ze-analyse communities --post-policy test/internet/latest-bview.gz
+bin/ze-analyze communities test/internet/latest-bview.gz
+bin/ze-analyze communities --threshold 0.90 --format json test/internet/latest-bview.gz
+bin/ze-analyze communities --post-policy test/internet/latest-bview.gz
 ```
 
 | Flag | Default | Description |
@@ -8949,50 +9238,149 @@ bin/ze-analyse communities --post-policy test/internet/latest-bview.gz
 | `--format` | `yaml` | `yaml` or `json`. |
 | `--post-policy` | off | Strip action communities to simulate a route server post-policy view. |
 
-### aspath
+#### aspath
 
 Builds a reversed trie over AS_PATHs from MRT dumps to measure suffix sharing. Reports compression ratio, path length distribution, trie depth stats, fanout, and top origin ASNs.
 
 ```bash
-bin/ze-analyse aspath test/internet/latest-bview.gz
-bin/ze-analyse aspath test/internet/latest-bview.gz 2>/dev/null | jq .
+bin/ze-analyze aspath test/internet/latest-bview.gz
 ```
 
-JSON on stdout, human summary on stderr.
-
-### count-attrs
+#### count-attrs
 
 Counts how many path attributes each route carries, and produces a distribution table showing the typical attribute-set size.
 
 ```bash
-bin/ze-analyse count-attrs test/internet/latest-bview.gz
+bin/ze-analyze count-attrs test/internet/latest-bview.gz
 ```
 
-### mrt-dump
+#### show
 
-Dumps MRT records as BGP UPDATE hex, one per line. Useful for piping into `ze bgp decode` or any other tool that takes hex UPDATEs on stdin.
+Human-readable MRT dump (like bgpdump). Displays record headers, peer info, and decoded BGP message contents including attributes, AS paths, and prefixes.
 
 ```bash
-bin/ze-analyse mrt-dump test/internet/ripe-updates.*.gz | head -5
-bin/ze-analyse mrt-dump test/internet/latest-bview.gz | bin/ze bgp decode -
+bin/ze-analyze show test/internet/ripe-updates.*.gz | head -50
+```
+
+#### routes
+
+Extracts a prefix table from TABLE_DUMP_V2 files as JSON. Each entry includes prefix, next-hop, AS path, origin, local-pref, MED, and communities.
+
+```bash
+bin/ze-analyze routes test/internet/latest-bview.gz | jq '.[] | select(.prefix == "1.0.0.0/24")'
+```
+
+#### inject
+
+Opens a BGP session to a remote peer and sends routes from an MRT file. Supports both TABLE_DUMP_V2 (RIB entries) and BGP4MP (UPDATE messages).
+
+```bash
+bin/ze-analyze inject --target 10.0.0.1:179 --local-as 65000 --peer-as 65001 test/internet/latest-bview.gz
+```
+
+#### replay
+
+Replays BGP4MP messages over a BGP session preserving original inter-message timing. Configurable speed multiplier.
+
+```bash
+bin/ze-analyze replay --target 10.0.0.1:179 --local-as 65000 --peer-as 65001 --speed 10 test/internet/ripe-updates.*.gz
+```
+
+#### convert
+
+Converts MRT records to other formats.
+
+```bash
+bin/ze-analyze convert pcap test/internet/ripe-updates.*.gz output.pcap      # BGP4MP to pcap
+bin/ze-analyze convert json test/internet/ripe-updates.*.gz | jq .           # record headers as JSON
+```
+
+#### export
+
+Send MRT data to network targets.
+
+```bash
+bin/ze-analyze export bmp --target 10.0.0.1:4321 test/internet/ripe-updates.*.gz
+bin/ze-analyze export bmp --target collector:4321 --peer-ip 10.0.0.1 test/internet/ripe-updates.*.gz
+```
+
+Connects to a BMP collector and sends each BGP4MP message as a BMP Route Monitoring message. Optional `--peer-ip` filters to a single peer.
+
+#### record
+
+Record incoming protocol streams to MRT files.
+
+```bash
+bin/ze-analyze record bmp --listen :4321 output.mrt
+```
+
+Listens for incoming BMP (RFC 7854) connections. Received Route Monitoring messages are written as BGP4MP_MESSAGE_AS4 MRT records. Peer Up/Down notifications are written as BGP4MP_STATE_CHANGE_AS4. Multiple concurrent BMP connections are supported (writes are serialized).
+
+#### serve
+
+Passive BGP server that sends MRT file contents to any peer that connects. Useful for IXP traffic replay testing.
+
+```bash
+bin/ze-analyze serve --local-as 65000 --listen :1179 test/internet/latest-bview.gz
+bin/ze-analyze serve --local-as 65000 --per-peer test/internet/ripe-updates.*.gz
+```
+
+With `--per-peer`, only records matching the connecting peer's ASN are sent.
+
+#### statistics
+
+Per-type/subtype counts, AFI breakdown, peer summary, timestamp range, and BGP message type distribution.
+
+```bash
+bin/ze-analyze statistics test/internet/ripe-updates.*.gz
+```
+
+#### filter
+
+Select records by peer IP, peer ASN, prefix, AS-path regex, community regex, MRT type, or timestamp range. Writes matching records verbatim (no re-encoding) to a new MRT file. Multiple filters are AND-composed.
+
+```bash
+bin/ze-analyze filter --peer-asn 13335 -o cloudflare.mrt test/internet/latest-bview.gz
+bin/ze-analyze filter --prefix 1.0.0.0/24 --after 2026-06-01 test/internet/ripe-updates.*.gz
+bin/ze-analyze filter --as-path "174 .* 13335" -o transit.mrt test/internet/latest-bview.gz
+bin/ze-analyze filter --community "13335:" -o tagged.mrt test/internet/latest-bview.gz
+```
+
+AS-path regex matches against space-separated ASNs. Community regex matches per-community strings: standard `high:low`, large `global:local1:local2`, extended `high:low`.
+
+#### mrt-dump
+
+Dumps MRT records as BGP UPDATE hex, one per line. Useful for piping into `ze bgp decode`.
+
+```bash
+bin/ze-analyze mrt-dump test/internet/ripe-updates.*.gz | head -5
+bin/ze-analyze mrt-dump test/internet/latest-bview.gz | bin/ze bgp decode -
+```
+
+### HTTP URL support
+
+HTTP and HTTPS URLs are accepted anywhere a file path is expected. Compression is auto-detected from the URL suffix.
+
+```bash
+bin/ze-analyze statistics https://data.ris.ripe.net/rrc00/2026.06/updates.20260607.0000.gz
 ```
 
 ## MRT formats
 
-`ze-analyse` handles two MRT record types from RFC 6396.
+`ze-analyze` handles two MRT record types from RFC 6396.
 
 | Type | Content | Used by |
 |---|---|---|
-| `TABLE_DUMP_V2` | RIB snapshots (one entry per route per peer). | `attributes`, `aspath`, `communities`, `count-attrs`, `mrt-dump`. |
-| `BGP4MP` | Live UPDATE messages with timestamps. | `density`, `attributes`, `aspath`, `communities`, `mrt-dump`. |
+| `TABLE_DUMP_V2` | RIB snapshots (one entry per route per peer). | attributes, aspath, communities, count-attrs, mrt-dump, show, routes, inject, filter, statistics. |
+| `BGP4MP` | Live UPDATE messages with timestamps. | density, attributes, communities, mrt-dump, show, inject, replay, convert, filter, statistics. |
 
 Both `.gz` and `.bz2` compressed files are supported.
 
 ## See also
 
 - [In-tree MRT analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md) for the full version.
+- [MRT Architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md) for daemon component design.
 - [Update Density Analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/update-density-analysis.md) for the empirical findings that inform forward pool channel sizing.
-- [Forward Congestion Pool architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/forward-congestion-pool.md) for the design that consumes these measurements.
 
 > Adapted from [main/docs/guide/mrt-analysis.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md).
 
@@ -9249,6 +9637,8 @@ bgp monitor peer <addr> event update direction received
 daemon shutdown
 route-refresh <family>
 help
+help command                    # Self-documenting command catalog
+help command --json             # Machine-readable catalog
 command-list
 command-help <name>
 ```
@@ -9265,6 +9655,8 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported by the command. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
 | `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
 
@@ -10429,6 +10821,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 
 The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
 
+## Recording
+
+| Component | Description |
+|---|---|
+| `mrt` | RFC 6396 MRT recording from live BGP sessions. Three independent streams: updates (BGP4MP for UPDATE messages), all (BGP4MP for all messages plus state changes), routes (periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, strftime rotation, async writes. See [MRT Analysis](mrt-analysis). |
+
 ## Management and export
 
 | Component | Description |
@@ -10490,7 +10888,7 @@ Load the plugin and bind it to peers.
 
 ```text
 plugin {
-    external rib { use bgp-rib; encoder json; }
+    internal rib { use bgp-rib }
 }
 
 bgp {
@@ -10575,7 +10973,7 @@ Storage.
 
 ```text
 plugin {
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {
@@ -10622,8 +11020,8 @@ Storage.
 
 ```text
 plugin {
-    external persist { use bgp-persist; encoder json; }
-    external rib     { use bgp-rib;     encoder json; }
+    internal persist { use bgp-persist }
+    internal rib     { use bgp-rib }
 }
 ```
 
@@ -10675,8 +11073,8 @@ Bound per peer alongside `bgp-adj-rib-in` for replay on reconnect.
 
 ```text
 plugin {
-    external rs         { use bgp-rs;         encoder json; }
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal rs         { use bgp-rs }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {
@@ -10803,7 +11201,7 @@ Policy.
 
 ```text
 plugin {
-    external community { use bgp-filter-community; encoder json; }
+    internal community { use bgp-filter-community }
 }
 
 bgp {
@@ -11378,8 +11776,8 @@ Resilience.
 
 ```text
 plugin {
-    external gr  { use bgp-gr;  encoder json; }
-    external rib { use bgp-rib; encoder json; }
+    internal gr  { use bgp-gr }
+    internal rib { use bgp-rib }
 }
 
 bgp {
@@ -11485,7 +11883,7 @@ Load the plugin and enable the capability.
 
 ```text
 plugin {
-    external route-refresh { use bgp-route-refresh; encoder json; }
+    internal route-refresh { use bgp-route-refresh }
 }
 
 bgp {
@@ -11528,8 +11926,8 @@ Validation.
 
 ```text
 plugin {
-    external rpki       { use bgp-rpki;       encoder json; }
-    external adj-rib-in { use bgp-adj-rib-in; encoder json; }
+    internal rpki       { use bgp-rpki }
+    internal adj-rib-in { use bgp-adj-rib-in }
 }
 
 bgp {
@@ -11593,9 +11991,9 @@ Validation.
 
 ```text
 plugin {
-    external rpki-decorator { use bgp-rpki-decorator; encoder json; }
-    external rpki           { use bgp-rpki;           encoder json; }
-    external adj-rib-in     { use bgp-adj-rib-in;     encoder json; }
+    internal rpki-decorator { use bgp-rpki-decorator }
+    internal rpki           { use bgp-rpki }
+    internal adj-rib-in     { use bgp-adj-rib-in }
 }
 
 bgp {
@@ -11654,7 +12052,7 @@ Capabilities.
 
 ```text
 plugin {
-    external aigp { use bgp-aigp; encoder json; }
+    internal aigp { use bgp-aigp }
 }
 
 bgp {
@@ -11694,7 +12092,7 @@ Capabilities.
 
 ```text
 plugin {
-    external hostname { use bgp-hostname; encoder json; }
+    internal hostname { use bgp-hostname }
 }
 
 system {
@@ -11742,7 +12140,7 @@ Capabilities.
 
 ```text
 plugin {
-    external llnh { use bgp-llnh; encoder json; }
+    internal llnh { use bgp-llnh }
 }
 
 bgp {
@@ -11782,7 +12180,7 @@ Capabilities.
 
 ```text
 plugin {
-    external softver { use bgp-softver; encoder json; }
+    internal softver { use bgp-softver }
 }
 
 bgp {
@@ -11822,7 +12220,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-vpn { use bgp-nlri-vpn; encoder json; }
+    internal nlri-vpn { use bgp-nlri-vpn }
 }
 
 bgp {
@@ -11862,7 +12260,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-evpn { use bgp-nlri-evpn; encoder json; }
+    internal nlri-evpn { use bgp-nlri-evpn }
 }
 
 bgp {
@@ -11903,7 +12301,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-flowspec { use bgp-nlri-flowspec; encoder json; }
+    internal nlri-flowspec { use bgp-nlri-flowspec }
 }
 
 bgp {
@@ -11947,7 +12345,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-ls { use bgp-nlri-ls; encoder json; }
+    internal nlri-ls { use bgp-nlri-ls }
 }
 
 bgp {
@@ -11989,7 +12387,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-labeled { use bgp-nlri-labeled; encoder json; }
+    internal nlri-labeled { use bgp-nlri-labeled }
 }
 
 bgp {
@@ -12028,7 +12426,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-vpls { use bgp-nlri-vpls; encoder json; }
+    internal nlri-vpls { use bgp-nlri-vpls }
 }
 
 bgp {
@@ -12069,7 +12467,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-mvpn { use bgp-nlri-mvpn; encoder json; }
+    internal nlri-mvpn { use bgp-nlri-mvpn }
 }
 
 bgp {
@@ -12111,7 +12509,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-rtc { use bgp-nlri-rtc; encoder json; }
+    internal nlri-rtc { use bgp-nlri-rtc }
 }
 
 bgp {
@@ -12152,7 +12550,7 @@ Address families.
 
 ```text
 plugin {
-    external nlri-mup { use bgp-nlri-mup; encoder json; }
+    internal nlri-mup { use bgp-nlri-mup }
 }
 
 bgp {
@@ -12983,7 +13381,7 @@ The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewal
 
 ```text
 plugin {
-    external flowspec-fw { use flowspec-firewall; encoder json; }
+    internal flowspec-fw { use flowspec-firewall }
 }
 
 bgp {
@@ -13729,7 +14127,7 @@ Infrastructure.
 
 ```text
 plugin {
-    external fib-kernel { use fib-kernel; encoder json; }
+    internal fib-kernel { use fib-kernel }
 }
 ```
 
@@ -13918,7 +14316,7 @@ Infrastructure.
 
 ```text
 plugin {
-    external fib-p4 { use fib-p4; encoder json; }
+    internal fib-p4 { use fib-p4 }
 }
 ```
 
@@ -14174,7 +14572,7 @@ Infrastructure.
 
 ```text
 plugin {
-    external sysrib { use sysrib; encoder json; }
+    internal sysrib { use sysrib }
 }
 ```
 
@@ -14637,7 +15035,7 @@ Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's o
 
 ## Configuration in the Ze tree
 
-Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { external <name> { use <plugin-name> } }` declaration. Built-in plugins use the `use` keyword; external process plugins use `run`.
+Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { internal <name> { use <plugin-name> } }` declaration. Built-in plugins use `internal` with the `use` keyword; external process plugins use `external` with `run`.
 
 ```text
 plugin {
@@ -16040,10 +16438,10 @@ Every member has one session with the route server. The route server has no best
 
 ```text
 plugin {
-    external rs          { use bgp-rs;          encoder json; }
-    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
-    external rpki        { use bgp-rpki;        encoder json; }
-    external role        { use bgp-role;        encoder json; }
+    internal rs          { use bgp-rs }
+    internal adj-rib-in  { use bgp-adj-rib-in }
+    internal rpki        { use bgp-rpki }
+    internal role        { use bgp-role }
 }
 
 system {
@@ -16218,11 +16616,11 @@ Two eBGP sessions upstream, one eBGP session downstream. Ze enforces:
 
 ```text
 plugin {
-    external rib         { use bgp-rib;         encoder json; }
-    external adj-rib-in  { use bgp-adj-rib-in;  encoder json; }
-    external rpki        { use bgp-rpki;        encoder json; }
-    external role        { use bgp-role;        encoder json; }
-    external gr          { use bgp-gr;          encoder json; }
+    internal rib         { use bgp-rib }
+    internal adj-rib-in  { use bgp-adj-rib-in }
+    internal rpki        { use bgp-rpki }
+    internal role        { use bgp-role }
+    internal gr          { use bgp-gr }
 }
 
 system {
@@ -16735,8 +17133,8 @@ What ships does not include a high-level "construct a FlowSpec rule from a human
 
 ```text
 plugin {
-    external nlri-flowspec { use bgp-nlri-flowspec; encoder json; }
-    external rib           { use bgp-rib;           encoder json; }
+    internal nlri-flowspec { use bgp-nlri-flowspec }
+    internal rib           { use bgp-rib }
 }
 
 bgp {
@@ -17135,7 +17533,25 @@ make ze-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
 
 ## Build tags
 
-Compile-time features live in `ZE_TAGS`. The `maprib` tag swaps the default BART trie RIB for a Go map implementation, useful for benchmarking.
+Ze uses a unified binary with positive build tags to select personalities. The main binary (`bin/ze`) is built with the `ze_core` tag. Other binaries are build-tag variants of the same source:
+
+| Binary | Build tag | Purpose |
+|---|---|---|
+| `bin/ze` | `ze_core` | Daemon, CLI, SSH server. |
+| `bin/ze-test` | `ze_test` | Functional test driver. |
+| `bin/ze-chaos` | `ze_chaos` | Chaos testing orchestrator. |
+| `bin/ze-perf` | `ze_perf` | Performance benchmark tool. |
+| `bin/ze-analyze` | `ze_analyze` | MRT and RIB analysis tool. |
+
+Additional tags layer features on top:
+
+| Tag | Purpose |
+|---|---|
+| `ze_distro` | Linux distribution features (systemd, package management). |
+| `ze_appliance` | Appliance management commands. |
+| `ze_setup` | Build tooling and setup commands. |
+| `ze_stripped` | Minimal build with reduced feature set. |
+| `maprib` | Swaps the BART trie RIB for a Go map (benchmarking). |
 
 ```bash
 ZE_TAGS=maprib make ze
@@ -18230,6 +18646,10 @@ Scaling impact across the three storage layers:
 | 1M routes, 10 peers | 66 MB | 153 MB | ~70 MB | 289 MB |
 | 1M routes, 50 peers | 66 MB | 763 MB | ~70 MB | 899 MB |
 
+## AttrPool sharding
+
+The attribute deduplication pool (`AttrPool`) uses per-pool shard counts tuned to each attribute type's cardinality. High-cardinality pools (AS_PATH, communities) get more shards; low-cardinality pools (ORIGIN, ATOMIC_AGGREGATE) get fewer. Per-shard compaction runs independently, reducing lock contention and GC pressure proportionally.
+
 ## Hot-path optimization campaign
 
 Ze has undergone a systematic optimization campaign targeting the UPDATE processing pipeline. Key results:
@@ -18245,6 +18665,9 @@ Ze has undergone a systematic optimization campaign targeting the UPDATE process
 | Typed event delivery | Atomic monitor count and typed delivery for hot-path events. |
 | textbuf pooling | sync.Pool for text buffers, freeze-after-extract semantics. |
 | appendJSONSafeString | Skips per-byte escape on safe strings. |
+| Batch RPKI validation | Typed batch-validate bridge path for RPKI dispatches to adj-rib-in. |
+| textbuf.Buffer migration | String building migrated to buffer-based textbuf (safe String). |
+| Forwarding variance reduction | opQueue scaling and allocation removal on the forwarding path. |
 
 The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 
@@ -18482,6 +18905,8 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands. |
+| `\| first N` | Keep only the first N items. Server-side early termination when supported. |
+| `\| last N` | Keep only the last N items (trailing window). |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 
@@ -18567,7 +18992,7 @@ ze resolve ping [--source <addr>] [--count <N>] [--size <bytes>] <target>
 ze resolve traceroute [--source <addr>] <target>
 ```
 
-`ping` wraps the host ICMP ping and has a 15-second timeout. `traceroute` wraps the host traceroute (UDP or ICMP, depending on the underlying tool) and has a 30-second timeout. Both use context-based cancellation so they cannot stall the dispatcher indefinitely. YANG tab-completion suggests the known local interfaces for `--source`.
+`ping` and `traceroute` use an internal ICMP engine (no OS shell-out). `ping` has a 15-second timeout, `traceroute` has a 30-second timeout. Both use context-based cancellation so they cannot stall the dispatcher indefinitely. YANG tab-completion suggests the known local interfaces for `--source`.
 
 | Flag | Subcommand | Purpose |
 |---|---|---|
@@ -18643,7 +19068,6 @@ ze show host dmi                 # DMI/SMBIOS data
 ze show host thermal             # Temperature sensors
 ze show host storage             # Disk, SMART health
 ze show host kernel              # Kernel version, modules
-ze show host platform            # Runtime platform type and capability flags
 ze show host all                 # Everything
 ```
 
@@ -18690,6 +19114,8 @@ The introspection surface for AI assistants and operator scripts.
 
 ```bash
 ze help --ai > ze-commands.json  # Machine-readable command catalogue
+ze help command                  # Self-documenting command catalog
+ze help command --json           # Machine-readable command catalog (JSON)
 ze env list                      # All registered env vars
 ze env list -v                   # Include current values
 ze env get ze.log
@@ -19060,12 +19486,14 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
 | Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
-| Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
+| Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. Internal ICMP engine for ping and traceroute (no OS shell-out). `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
 | Live monitoring | `monitor ping` (continuous ICMP with live stats), `monitor traceroute` (mtr-style continuous trace with `\| log \| origin` and `\| log \| resolve` enrichment), `monitor system netlink` (kernel route/link/address change stream), `monitor interface rate` (per-interface rate tracking). |
 | DNS diagnostics | `show dns lookup` (resolution), `show dns cache list/stats/record` (cache inspection), `clear dns cache` (selective delete and flush). |
 | Runtime diagnostics | FSM history rings, capture rings (BGP, L2TP, BFD), VPP trace, pcap export. RPF lookup (LPM on Loc-RIB for multicast PIM-SM upstream next-hop resolution). |
 | Component health | `/health` endpoint, per-component status registry (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |
-| MRT analysis | Standalone `ze-analyse` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, community, and AS_PATH suffix sharing analyses. |
+| MRT recording | Daemon-side MRT recording (RFC 6396) with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via `request mrt dump-rib`, strftime file rotation, async non-blocking writes. See [MRT Analysis](mrt-analysis). |
+| MRT analysis | Standalone `ze-analyze` tool. Downloads from RIPE RIS and RouteViews, runs density, attribute, community, and AS_PATH suffix sharing analyses. Additional commands: show, routes, inject, replay, convert (pcap/json), export (BMP), record (BMP-to-MRT), serve (MRT-to-BGP), statistics, filter (peer/ASN/prefix/AS-path regex/community regex). HTTP URLs accepted as input. |
+| Chaos MRT recording | `--mrt-file` flag on `ze-chaos` produces standard BGP4MP MRT records from chaos peer events. |
 | Benchmarking | `ze-perf` cross-implementation latency benchmark. OpenBGPd added as 8th DUT. |
 
 ## Chaos testing
@@ -19084,8 +19512,8 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Feature | Detail |
 |---|---|
-| Self-describing | `ze help --ai` (grouped by sections), `ze schema list`, `ze env list`, `ze --plugins`. Unified `show <noun>` grammar for all read commands. Backend-aware completion filtering. `ze help --json` for structured output. |
-| Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. |
+| Self-describing | `ze help --ai` (grouped by sections), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. |
+| Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. Plugin `internal` keyword for declaring in-process built-in plugins in config. |
 | ExaBGP migration | `ze config migrate` converts configs, `ze exabgp plugin` runs existing scripts unchanged. |
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |
 | Fuzz testing | Every external-input parser has a fuzz harness. |
@@ -19095,11 +19523,13 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Kind | Count or scope |
 |---|---|
-| Unit tests | Several thousand test functions. |
-| Functional tests | Hundreds. Config parsing, wire encoding, plugin behaviour. |
-| Fuzz harnesses | Every external-input parser. |
-| Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. |
-| Interop suite | Docker scenarios against FRR, BIRD, GoBGP. |
+| Unit tests | 18,000+ test functions. |
+| Functional tests | 700+ .ci files. Config parsing, wire encoding, plugin behaviour. Per-step trace output, unified parallel scheduling. |
+| Fuzz harnesses | 121 fuzz targets. Every external-input parser. |
+| Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
+| Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
+| Mutation testing | gomu integration for multi-package mutation testing. |
+| QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## See also
 
@@ -19177,6 +19607,8 @@ A short list, all from the in-tree comparison.
 - **Firewall and traffic control.** nftables and VPP backends with commit-time capability checks. Global-options sysctl, masquerade port mapping.
 - **TACACS+ AAA (RFC 8907).** SSH authentication with priv-lvl mapping, accounting, local bcrypt fallback.
 - **Built-in route filters.** AS-path regex, community match, prefix filter, route attribute modifier, all as plugins.
+- **MRT recording and analysis (RFC 6396).** Daemon-side recording with three streams (updates, all, periodic RIB), plus a standalone analysis tool with inject, replay, serve, filter, convert, and export commands.
+- **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Static binary on scratch base (~89 MB). Compose included.
 
 ## What Ze does not have
@@ -19184,7 +19616,6 @@ A short list, all from the in-tree comparison.
 A short list, equally honest.
 
 - **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
-- **No MRT dump for writing (RFC 6396).** Reading works via `ze-analyse`. Most other daemons can write MRT.
 - **No full confederation (RFC 5065).** AS path segment parsing exists, but full confederation deployment behavior is not supported. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
 - **No production deployments.** Pre-alpha, no releases.
 - **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.
@@ -19438,7 +19869,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **MED.** Multi-Exit Discriminator. RFC 4271. Hints to a peer which path to prefer when multiple exits exist. Ze passes it through and uses it in the RIB plugin's best-path selection.
 
-**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze reads MRT through `ze-analyse` but does not produce MRT dumps.
+**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze both records MRT from live BGP sessions (daemon `mrt` component with three streams: updates, all, periodic RIB) and reads MRT for analysis via `ze-analyze`.
 
 **NLRI.** Network Layer Reachability Information. The prefix or identifier being advertised. Each address family has its own NLRI encoding.
 
@@ -19526,11 +19957,17 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
+**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. All commands follow this pattern.
+
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 
 **XFRM.** Linux kernel's IPsec transformation framework. Ze uses XFRM interfaces for route-based IPsec: traffic routed through an XFRM interface is encrypted, traffic arriving on it is decrypted.
 
-**ze-analyse.** The standalone MRT analysis tool.
+**AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
+
+**textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
+
+**ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 
 **ze-chaos.** The chaos testing orchestrator.
 

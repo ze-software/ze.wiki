@@ -38,6 +38,7 @@
 - [RPKI](rpki)
 - [IPsec VPN](ipsec)
 - [TACACS+ AAA](tacacs)
+- [Authorization](authorization)
 - [Fleet](fleet)
 - [BGP](configuration-bgp)
     - [Peers](peers)
