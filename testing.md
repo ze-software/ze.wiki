@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has four test suites: unit, functional, fuzz, and chaos. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit.
+Ze has five test suites: unit, functional, fuzz, chaos, and mutation. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit. Mutation testing is advisory and runs separately.
 
 ## The suites, in order
 
@@ -25,6 +25,10 @@ make ze-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
 make ze-fuzz-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
 make ze-chaos-test              # Unit + functional chaos, and chaos web tests
+make ze-mutation-test            # Mutation testing, all non-excluded packages (advisory)
+make ze-mutation-changed        # Mutation testing, changed files only (advisory)
+make ze-mutation-report         # Mutation testing with HTML report
+make ze-mutation-pkg PKG=<path> # Mutation testing, specific package(s)
 make ze-test                    # Lint, unit, functional, ExaBGP, and fuzz combined
 make ze-verify                  # Lint, unit, functional, and ExaBGP, pre-submission
 make ze-verify-changed          # Same as ze-verify, only on packages your branch touched
@@ -107,6 +111,25 @@ The interop suite runs Ze against FRR, BIRD, and GoBGP in Docker containers and 
 ## Live testing
 
 `make ze-live-test` runs tests against real RPKI caches (stayrtr container). It requires network access and external services that may be unavailable. It is optional for development and mandatory before a release.
+
+## Mutation testing
+
+Coverage tells you which lines ran. It does not tell you whether the tests would notice if those lines did something different. [gomu](https://github.com/sivchari/gomu) fills that gap: it rewrites the AST (arithmetic, conditional, logical, bitwise, branch, return value, and error handling operators), runs the test suite against each mutation, and reports which mutations survived.
+
+gomu uses overlay-based execution, so it never modifies source files on disk. It runs mutants in parallel and supports incremental mode against a base branch, which keeps iteration fast on a codebase this size.
+
+```bash
+make ze-mutation-test           # All non-excluded packages (slow on full repo)
+make ze-mutation-changed        # Changed files only, incremental (fast)
+make ze-mutation-pkg PKG=./internal/core/textbuf/   # One package
+make ze-mutation-report         # Full run with HTML report
+```
+
+Mutation testing is advisory. It never gates `ze-verify` or CI. A surviving mutant is a signal that a test could be stronger, not a blocking failure. The tool is young (single maintainer, no build tag support), and treating it as a gate would erode trust before a baseline is established.
+
+gomu is vendored in `tools.go` and runs via `go run`, so no separate install is needed. Files with custom build tags and `cmd/ze/` are excluded via `.gomuignore` because gomu cannot handle them. Reports land in `tmp/` (gitignored). Mutation score history is tracked in `test/mutation/history.ndjson`, committed alongside the run that produced it.
+
+Tuning: `GOMU_WORKERS` (default: half the CPU cores), `GOMU_TIMEOUT` (default: 120s per test), `GOMU_THRESHOLD` (default: 0%).
 
 ## Coverage
 

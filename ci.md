@@ -18,6 +18,7 @@ This page covers what actually runs when you push a branch, what to expect, and 
 
 A few suites are optional because they are slow or require external services.
 
+- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only, never gates CI. Run it to check whether surviving mutants reveal weak assertions. See [Testing](testing#mutation-testing) for details.
 - `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP. Runs on a nightly schedule, not on every PR.
 - `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses. Runs on demand.
 - `make ze-stress-test`. Long-duration stress runs. Runs on demand.
