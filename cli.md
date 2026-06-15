@@ -9,9 +9,12 @@ ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command, exits after
 ze show peer upstream detail        # Read-only query, safe in scripts
 ze start --cli                      # Start daemon + interactive CLI attached
+ze debug show | ze format match reactor  # Offline pipe formatting
+ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
+
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
@@ -127,6 +130,9 @@ show tcp-check <ip> <port>      # TCP connectivity probe
 show traceroute <target>        # ICMP path trace
 show capture interface <iface>  # Live packet capture (replaces tcpdump)
 show crashes                    # Panic crash reports
+show debug                      # Live debug module state (YANG-dispatched)
+show class-of-service           # CoS profiles and assignments
+show bgp irr                    # IRR filter status per ASN
 monitor ping <target>           # Continuous ping with live stats
 monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes

@@ -123,6 +123,23 @@ peer upstream1 {
 
 ExaBGP operational messages (ASM, ADM, RPCQ) are not supported. The capability advertisement is dropped, the block is ignored.
 
+## set format: inactive prefix replaced by nop keyword
+
+The old set format used `set` + `inactive:` prefix to mark nodes inactive:
+
+```text
+set system ntp
+inactive: system ntp
+```
+
+The new set format uses the `nop` keyword:
+
+```text
+nop system ntp
+```
+
+The old syntax is still accepted during parsing for backward compatibility.
+
 ## The migration workflow
 
 ```bash

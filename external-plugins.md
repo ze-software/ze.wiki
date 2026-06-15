@@ -78,6 +78,10 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine.
 
+## Show enricher callbacks
+
+External plugins can contribute data to `show` commands via the enricher protocol. At registration (Stage 1), declare enricher support in the `declare-registration` payload. At runtime, the engine sends `ze-plugin-callback:enrich-show` requests when a `show` command needs plugin-contributed data. The plugin returns a JSON object with its fields within a 2-second timeout. If the plugin does not respond in time, the show command proceeds without its data.
+
 ## Writing one in a language that is not Go
 
 The protocol is text and JSON. Any language that can open a TLS socket (or use stdin/stdout in standalone mode), read newline-terminated lines, and parse JSON can implement it.

@@ -34,6 +34,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
+| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 
@@ -76,6 +77,7 @@ The IPv4 and IPv6 unicast and multicast families are part of the engine. Everyth
 | `bgp-nlri-mvpn` | Multicast VPN. |
 | `bgp-nlri-rtc` | Route Target Constrain. |
 | `bgp-nlri-mup` | Mobile User Plane. |
+| `bgp-nlri-srpolicy` | SR-Policy (SAFI 73) with Tunnel Encapsulation. |
 
 Run `ze --plugins` to list every plugin compiled into the binary you are running.
 
@@ -99,6 +101,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
 | `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
+| `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |

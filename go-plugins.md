@@ -106,6 +106,27 @@ After startup, the plugin can call back into the engine through methods on the `
 | `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
 | `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
 
+## Doctor checks
+
+Plugins can register their own `ze doctor` checks via the `DoctorChecks` field on the `Registration` struct. Each check is a function that returns a diagnostic code, severity, and message. Plugin-registered checks run alongside the built-in doctor checks.
+
+```go
+reg := registry.Registration{
+    Name: "my-plugin",
+    DoctorChecks: []registry.DoctorCheck{
+        {
+            Code:     "doctor-myplugin-reachable",
+            Severity: "error",
+            Check:    func() (bool, string) { /* ... */ },
+        },
+    },
+}
+```
+
+## Show enricher
+
+Plugins can contribute data to `show` commands through the show enricher registry. In-process plugins register via `show.MustRegister()` in `init()`. When a `show` command calls `show.Enrich()`, registered enrichers are invoked to add plugin-contributed fields to the output. External plugins use the `ze-plugin-callback:enrich-show` callback protocol instead. See [External Plugins](external-plugins#show-enricher-callbacks) for the wire-level details.
+
 ## Prometheus metrics
 
 A Go plugin that wants to expose Prometheus metrics declares a `ConfigureMetrics` callback in its `Registration`. The engine calls it with a `metrics.Registry` before `RunEngine`. The plugin uses the registry to register counters and gauges, then holds them in package-level state:

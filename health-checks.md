@@ -42,6 +42,8 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-platform-perm` | Gokrazy /perm not writable. |
 | `doctor-platform-container-ro` | Container with read-only root. |
 
+Plugins can register their own doctor checks via the `DoctorChecks` field on the plugin `Registration` struct. This makes the health check system extensible: a plugin that knows about its own runtime dependencies (e.g., an external service, a kernel module, a file path) can declare checks that run alongside the built-in ones.
+
 Exit code 0 means ready; exit code 1 means at least one error-severity issue.
 
 ## Offline: `ze support`

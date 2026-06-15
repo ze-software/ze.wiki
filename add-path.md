@@ -115,6 +115,54 @@ ADD-PATH is particularly useful with the `bgp-rs` plugin. Without ADD-PATH, the 
 
 The combination is documented in the [route reflection page](route-reflection) and the [route server blueprint](route-server-at-an-ixp) when that lands.
 
+## PATHS-LIMIT
+
+PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit) lets the ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family. This prevents uncontrolled path proliferation when a route server forwards all available paths.
+
+### Configuration
+
+The path count limit is configured under `capability { add-path }` alongside the ADD-PATH direction:
+
+```text
+capability {
+    add-path {
+        direction send/receive;
+        limit 10;
+    }
+}
+```
+
+The `limit` on the container is the default for all families. Per-family entries can override it:
+
+```text
+capability {
+    add-path {
+        direction send;
+        family {
+            ipv4/unicast {
+                direction send/receive;
+                limit 10;
+            }
+            ipv6/unicast {
+                direction receive;
+                limit 5;
+            }
+        }
+    }
+}
+```
+
+### Behaviour
+
+When configured:
+- The receiver advertises the PATHS-LIMIT capability during OPEN, declaring the maximum paths per prefix it wants for each family.
+- The sender enforces the limit, suppressing excess paths.
+- Route server fast-path peers suppress the PATHS-LIMIT capability (the RS forwards everything, path limiting is the client's responsibility).
+
+### Mode enforcement
+
+Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configured with `mode require` rejects the peer if ADD-PATH cannot be negotiated for that family. A family configured with `mode refuse` rejects the peer if the remote side advertises ADD-PATH for that family. This enforcement is per-family, not global.
+
 ## See also
 
 - [BGP peers](peers) for the surrounding configuration.

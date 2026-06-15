@@ -13,7 +13,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | Area | Status |
 |------|--------|
 | Session establishment (FSM) | Working. Tested against real peers and built-in test peers. |
-| OPEN capability negotiation | Working. ASN4, ADD-PATH, Extended Messages, Extended Next-Hop, Graceful Restart, Route Refresh, Role, Hostname, Software Version. |
+| OPEN capability negotiation | Working. ASN4, ADD-PATH, PATHS-LIMIT, Extended Messages, Extended Next-Hop, Graceful Restart, Route Refresh, Role, Hostname, Software Version. |
 | UPDATE encode/decode | Working. Every address family decodes. Most encode. |
 | NOTIFICATION handling | Working. All standard codes including the RFC 9003 shutdown communication. |
 | Keepalive and hold timer | Working. |
@@ -37,6 +37,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 | MVPN | Yes | No | No |
 | Route Target Constraint | Yes | No | No |
 | Mobile User Plane | Yes | Yes | Yes |
+| SR-Policy (IPv4, IPv6) | Yes | Yes | Yes |
 
 ### Plugins
 
@@ -66,7 +67,9 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-filter-remove-private-as (private ASN stripping) | Working |
 | bgp-redistribute (cross-protocol route advertising) | Working |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
-| All nine NLRI plugins | Working, decode and encode |
+| bgp-filter-irr (IRR-based prefix filtering, AS-SET expansion, periodic refresh) | Working |
+| bgp-nlri-srpolicy (SR-Policy NLRI SAFI 73, Tunnel Encap) | Working |
+| All ten NLRI plugins | Working, decode and encode |
 
 ### Beyond BGP
 
@@ -86,6 +89,7 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
 | MRT analysis | Working. Standalone `ze-analyze` tool with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. |
+| Class of Service (802.1p QoS, named profiles, RADIUS dynamic CoS) | Working. VLAN QoS maps, named profiles via cos plugin, dynamic per-subscriber CoS via RADIUS Filter-Id/VSA, VPP qos-record/mark. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
@@ -124,7 +128,11 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
 | System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
 | Tech-support bundle (ze support) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
-| Debug flags | Working. Persistent per-subsystem flags in ZeFS, `ze debug enable/disable/show`. |
+| Debug flags | Working. Granular debug with toggle semantics, per-module flag/direction/scope filtering, named profiles, `show debug` live state query. Stored in `debug.zefs`. |
+| Config nop keyword | Working. `nop` replaces `set` + `inactive:` in set format. |
+| ze format | Working. Offline pipe formatting for any command output (json, table, match, count, resolve). |
+| Show enricher registry | Working. Plugins contribute data to show commands via `show.MustRegister()`. External plugins use callback protocol. |
+| Env-key autocomplete | Working. Tab completion for env var keys in operational CLI and shell. |
 | Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. |
 | Crash capture | Working. Automatic panic capture to syslog and crash files with build/runtime metadata and ring buffer context. |
 | Config schema stamp | Working. Schema version stamp with downgrade recovery. |

@@ -103,7 +103,7 @@ Or import into Proxmox:
 qm importdisk <vmid> tmp/gokrazy/ze.img <storage>
 ```
 
-The machine boots to a serial console (115200 baud). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
+The machine boots to a serial console (115200 baud). An authenticated serial console login gate requires valid credentials before granting shell access (the built-in admin can be disabled via ZeFS config with a user override). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
 
 ## Configuration
 
@@ -239,14 +239,16 @@ This prevents a bad config push from leaving a device unreachable.
 
 ## ISO installer media
 
-`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot.
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot. Makefile targets (`make ze-iso`, `make ze-iso-run`) provide a streamlined workflow for building and testing ISOs.
 
 ```bash
 ze appliance iso <name>
 ze appliance iso <name> --arch arm64
+make ze-iso                    # Build ISO from current appliance
+make ze-iso-run                # Boot ISO in QEMU for testing
 ```
 
-The ISO verifies the embedded image checksum before writing. After installation, the system powers off so removable media can be removed before the next boot.
+The ISO verifies the embedded image checksum before writing. The boot display has been improved for clearer progress feedback during installation. After installation, the system powers off so removable media can be removed before the next boot. The `--force-reinit` flag on `ze-iso` rebuild forces a clean reinit when the appliance image changes.
 
 ## Kernel profiles
 

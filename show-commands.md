@@ -21,6 +21,7 @@ ze show health                    # Component health registry
 ze show warnings                  # Active operational warnings
 ze show errors                    # Recent error events
 ze show version                   # Version, build, plugin list
+ze show debug                     # Live debug module state
 ```
 
 ## peer list
@@ -155,6 +156,16 @@ ze show pki certificates          # Certificate store
 ze show pki certificate <name> pem        # Export a certificate as PEM
 ze show pki certificate <name> bundle pem # Export the full chain as PEM
 ze show pki certificate <name> fingerprint
+```
+
+## Debug, Class of Service, and IRR
+
+```bash
+ze show debug                             # Live daemon debug state (not stored profile)
+ze show class-of-service                  # CoS profiles and assignments
+ze show bgp irr                           # IRR filter status per ASN
+ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
+ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ```
 
 ## Live monitoring

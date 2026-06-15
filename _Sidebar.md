@@ -32,6 +32,7 @@
 - [Policy Routing](policy-routing)
 - [Firewall](firewall)
 - [Traffic Control](traffic-control)
+- [Class of Service](class-of-service)
 - [L2TP/PPP](l2tp)
 - [PPPoE](pppoe)
 - [VPP Data Plane](vpp)
@@ -89,6 +90,7 @@
     - [bgp-filter-prefix](bgp-filter-prefix)
     - [bgp-filter-aspath](bgp-filter-aspath)
     - [bgp-route-modify](bgp-route-modify)
+    - [bgp-filter-irr](bgp-filter-irr)
     - [bgp-redistribute](bgp-redistribute)
     - [bgp-role](bgp-role)
 - Core
@@ -118,6 +120,7 @@
     - [bgp-nlri-mvpn](bgp-nlri-mvpn)
     - [bgp-nlri-rtc](bgp-nlri-rtc)
     - [bgp-nlri-mup](bgp-nlri-mup)
+    - [bgp-nlri-srpolicy](bgp-nlri-srpolicy)
 - Protocol
     - [bfd](bfd)
     - [bgp-bmp](bmp)
@@ -132,6 +135,7 @@
     - [static-routes](static-routes)
     - [policy-routes](policy-routing)
     - [dhcp-server](dhcp-server)
+    - [cos](class-of-service)
 - Infrastructure
     - [fib-kernel](fib-kernel)
     - [fib-vpp](vpp)

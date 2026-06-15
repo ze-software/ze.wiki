@@ -78,6 +78,22 @@ interface {
 
 Creating a unit with a VLAN tag creates a VLAN subinterface. Removing the unit removes the subinterface.
 
+### VLAN 802.1p QoS maps
+
+VLAN units support ingress and egress QoS maps that translate between 802.1p PCP values and internal Linux priority levels. Configure them under the unit:
+
+```text
+unit vlan100 {
+    vlan-id 100;
+    qos {
+        ingress-map [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
+        egress-map  [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
+    }
+}
+```
+
+Each entry is `priority:pcp` (ingress) or `priority:pcp` (egress). Named class-of-service profiles can be assigned at the interface or unit level via the `cos` plugin. See [Class of Service](class-of-service) for the full profile and RADIUS integration.
+
 ## Addressing
 
 IPv4 and IPv6 addresses live under per-family containers inside units. Use bracket syntax for the address list.

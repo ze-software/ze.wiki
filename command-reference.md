@@ -105,7 +105,9 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes` |
+| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes`, `show debug` |
+| Class of Service | `show class-of-service` |
+| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
 | IPsec | `show ipsec tunnels`, `show ipsec sa`, `clear ipsec tunnel <name>` |
@@ -281,6 +283,54 @@ ze plugin test --plugin <name> --json <config-file>      # Show plugin config as
 ```
 
 Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
+
+## ze debug
+
+Granular debug with toggle semantics and named profiles. Stored in `debug.zefs`.
+
+```bash
+ze debug <module>                                # Toggle debug on/off for a module
+ze debug <module> flag <flag>                    # Toggle a specific flag
+ze debug <module> scope direction <dir>          # Set direction filter
+ze debug <module> scope <kind> <value>           # Set scope filter
+ze debug show                                    # Show current debug state
+ze debug show saved                              # Show saved profile
+ze debug restore                                 # Load and apply default profile
+ze debug restore profile <name>                  # Load and apply named profile
+ze debug clear                                   # Clear default profile
+ze debug profile save <name>                     # Save current state as named profile
+ze debug profile list                            # List profiles
+ze debug profile delete <name>                   # Delete a profile
+```
+
+Hierarchical prefixes work: `ze debug bgp` covers all `bgp.*` subsystems. Each plugin declares its valid flags via the debug YANG registry. Profiles are not auto-applied on reboot (safety).
+
+`debug show` reads the stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI.
+
+## ze format
+
+Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon.
+
+```bash
+<command> | ze format json [compact]     # Format as JSON (pretty or compact)
+<command> | ze format yaml               # YAML output
+<command> | ze format table              # Box-drawing table
+<command> | ze format text               # Space-aligned columns
+<command> | ze format ndjson             # One compact JSON object per line
+<command> | ze format match <pattern>    # Grep lines (case-insensitive)
+<command> | ze format count              # Count items (JSON-aware)
+<command> | ze format first <n>          # Take first N items
+<command> | ze format last <n>           # Take last N items
+<command> | ze format resolve            # Add reverse DNS for IP values
+```
+
+## ze validate
+
+Post-verify configuration validation check.
+
+```bash
+make ze-validate                          # Run after ze-verify
+```
 
 ## show host
 

@@ -108,6 +108,8 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 **No high-level encoder.** Constructing FlowSpec NLRIs by hand is error-prone. Use canned rules with parameter substitution, and test every variation before using it in production.
 
+**Available traffic actions.** FlowSpec rules support three traffic actions: `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
+
 **Upstream policy.** Most transit providers apply their own policy to FlowSpec rules they receive from customers. A well-constructed rule may still be rejected because the provider does not trust customer FlowSpec in general. Check with your upstream before building anything on top of this.
 
 ## See also

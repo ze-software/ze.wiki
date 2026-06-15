@@ -415,7 +415,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | Area | Status |
 |------|--------|
 | Session establishment (FSM) | Working. Tested against real peers and built-in test peers. |
-| OPEN capability negotiation | Working. ASN4, ADD-PATH, Extended Messages, Extended Next-Hop, Graceful Restart, Route Refresh, Role, Hostname, Software Version. |
+| OPEN capability negotiation | Working. ASN4, ADD-PATH, PATHS-LIMIT, Extended Messages, Extended Next-Hop, Graceful Restart, Route Refresh, Role, Hostname, Software Version. |
 | UPDATE encode/decode | Working. Every address family decodes. Most encode. |
 | NOTIFICATION handling | Working. All standard codes including the RFC 9003 shutdown communication. |
 | Keepalive and hold timer | Working. |
@@ -439,6 +439,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 | MVPN | Yes | No | No |
 | Route Target Constraint | Yes | No | No |
 | Mobile User Plane | Yes | Yes | Yes |
+| SR-Policy (IPv4, IPv6) | Yes | Yes | Yes |
 
 ### Plugins
 
@@ -468,7 +469,9 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-filter-remove-private-as (private ASN stripping) | Working |
 | bgp-redistribute (cross-protocol route advertising) | Working |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
-| All nine NLRI plugins | Working, decode and encode |
+| bgp-filter-irr (IRR-based prefix filtering, AS-SET expansion, periodic refresh) | Working |
+| bgp-nlri-srpolicy (SR-Policy NLRI SAFI 73, Tunnel Encap) | Working |
+| All ten NLRI plugins | Working, decode and encode |
 
 ### Beyond BGP
 
@@ -488,6 +491,7 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
 | MRT analysis | Working. Standalone `ze-analyze` tool with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. |
+| Class of Service (802.1p QoS, named profiles, RADIUS dynamic CoS) | Working. VLAN QoS maps, named profiles via cos plugin, dynamic per-subscriber CoS via RADIUS Filter-Id/VSA, VPP qos-record/mark. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
@@ -526,7 +530,11 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
 | System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
 | Tech-support bundle (ze support) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
-| Debug flags | Working. Persistent per-subsystem flags in ZeFS, `ze debug enable/disable/show`. |
+| Debug flags | Working. Granular debug with toggle semantics, per-module flag/direction/scope filtering, named profiles, `show debug` live state query. Stored in `debug.zefs`. |
+| Config nop keyword | Working. `nop` replaces `set` + `inactive:` in set format. |
+| ze format | Working. Offline pipe formatting for any command output (json, table, match, count, resolve). |
+| Show enricher registry | Working. Plugins contribute data to show commands via `show.MustRegister()`. External plugins use callback protocol. |
+| Env-key autocomplete | Working. Tab completion for env var keys in operational CLI and shell. |
 | Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. |
 | Crash capture | Working. Automatic panic capture to syslog and crash files with build/runtime metadata and ring buffer context. |
 | Config schema stamp | Working. Schema version stamp with downgrade recovery. |
@@ -958,7 +966,7 @@ Or import into Proxmox:
 qm importdisk <vmid> tmp/gokrazy/ze.img <storage>
 ```
 
-The machine boots to a serial console (115200 baud). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
+The machine boots to a serial console (115200 baud). An authenticated serial console login gate requires valid credentials before granting shell access (the built-in admin can be disabled via ZeFS config with a user override). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
 
 ## Configuration
 
@@ -1094,14 +1102,16 @@ This prevents a bad config push from leaving a device unreachable.
 
 ## ISO installer media
 
-`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot.
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot. Makefile targets (`make ze-iso`, `make ze-iso-run`) provide a streamlined workflow for building and testing ISOs.
 
 ```bash
 ze appliance iso <name>
 ze appliance iso <name> --arch arm64
+make ze-iso                    # Build ISO from current appliance
+make ze-iso-run                # Boot ISO in QEMU for testing
 ```
 
-The ISO verifies the embedded image checksum before writing. After installation, the system powers off so removable media can be removed before the next boot.
+The ISO verifies the embedded image checksum before writing. The boot display has been improved for clearer progress feedback during installation. After installation, the system powers off so removable media can be removed before the next boot. The `--force-reinit` flag on `ze-iso` rebuild forces a clean reinit when the appliance image changes.
 
 ## Kernel profiles
 
@@ -2724,6 +2734,22 @@ interface {
 ```
 
 Creating a unit with a VLAN tag creates a VLAN subinterface. Removing the unit removes the subinterface.
+
+### VLAN 802.1p QoS maps
+
+VLAN units support ingress and egress QoS maps that translate between 802.1p PCP values and internal Linux priority levels. Configure them under the unit:
+
+```text
+unit vlan100 {
+    vlan-id 100;
+    qos {
+        ingress-map [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
+        egress-map  [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
+    }
+}
+```
+
+Each entry is `priority:pcp` (ingress) or `priority:pcp` (egress). Named class-of-service profiles can be assigned at the interface or unit level via the `cos` plugin. See [Class of Service](class-of-service) for the full profile and RADIUS integration.
 
 ## Addressing
 
@@ -4414,11 +4440,116 @@ All filter types are currently rejected under the VPP backend.
 
 > Adapted from [main/docs/guide/traffic-control.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md).
 
+# Class of Service
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Class-of-Service (CoS) in Ze maps the 3-bit IEEE 802.1p Priority Code Point (PCP) in 802.1Q VLAN headers to internal priorities and back. The feature has two layers: named profiles defined under `class-of-service`, and per-interface or per-unit bindings that reference those profiles.
+
+The `cos` plugin owns this surface. Removing the plugin removes all QoS configuration from interfaces.
+
+## Named profiles
+
+Profiles live under `class-of-service { ieee-802.1p { ... } }`. Each profile defines an ingress map (PCP to priority) and an egress map (priority to PCP). PCP and priority values are 0 through 7.
+
+```text
+class-of-service {
+    ieee-802.1p voip {
+        ingress {
+            pcp 5 { priority 7; }
+            pcp 0 { priority 0; }
+        }
+        egress {
+            priority 7 { pcp 5; }
+            priority 0 { pcp 0; }
+        }
+    }
+}
+```
+
+Unmapped PCP values keep priority 0 on ingress. Unmapped priorities are sent with PCP 0 on egress.
+
+## Interface binding
+
+Reference a profile on an interface to apply it to all VLAN units on that interface:
+
+```text
+interface {
+    ethernet eth0 {
+        class-of-service voip;
+        unit 0 {
+            vlan-id 100;
+        }
+        unit mgmt {
+            vlan-id 200;
+            class-of-service none;
+        }
+    }
+}
+```
+
+All units inherit the interface-level profile. A unit can override it with a different profile name, or opt out entirely with `none`.
+
+## Inline QoS maps
+
+Instead of referencing a named profile, a unit can define its maps inline. Inline maps and a profile reference are mutually exclusive on the same unit.
+
+```text
+interface {
+    ethernet eth0 {
+        unit 0 {
+            vlan-id 100;
+            ingress-qos-map 5 { priority 7; }
+            egress-qos-map 7 { pcp 5; }
+        }
+    }
+}
+```
+
+## Dynamic per-subscriber CoS via RADIUS
+
+For L2TP/PPPoE subscribers, the CoS profile can be assigned dynamically at session establishment through RADIUS attributes:
+
+| Source | Attribute | Format |
+|---|---|---|
+| Filter-Id (11) | `cos:<profile-name>` | Selects a named 802.1p profile for the subscriber's access VLAN |
+| Cisco-AVPair (vendor 9) | `subscriber:sub-qos-policy-in`, `subscriber:sub-qos-policy-out` | CoS profile name |
+| Juniper ERX (vendor 4874) | Ingress-Policy-Name, Egress-Policy-Name | CoS profile name |
+| Nokia (vendor 6527) | Alc-Subscriber-QoS-Override | CoS profile name |
+| Huawei (vendor 2011) | HW-Subscriber-QoS-Profile | CoS profile name |
+| MikroTik (vendor 14988) | Mikrotik-Rate-Limit | Shaper rate extraction (not CoS profile) |
+
+Ze `cos:` Filter-Id takes priority over vendor-specific attributes. Unknown vendor IDs are silently ignored.
+
+The profile is applied on session-up. Mid-session CoA (Change of Authorization) updates are supported: a new `cos:` Filter-Id in a CoA message switches the active profile. On session-down, the subscriber's QoS state reverts.
+
+## VPP support
+
+When the VPP interface backend is active, CoS maps are applied through the VPP `qos-record` (ingress) and `qos-mark` (egress) APIs instead of netlink VLAN QoS map ioctls.
+
+## CLI
+
+```bash
+show class-of-service          # List all registered profiles with their maps
+show subscriber detail <id>    # Includes CoS profile when the cos plugin is loaded
+```
+
+## See also
+
+- [Interfaces](configuration-interfaces) for the interface configuration surface.
+- [L2TP/PPP](l2tp) for the subscriber session model and RADIUS integration.
+- [Plugins](plugins) for the plugin catalogue.
+- [Traffic Control](traffic-control) for per-interface queueing disciplines.
+
+> Adapted from the cos plugin YANG schema and source code.
+
 # L2TP/PPP
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
 Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component. It terminates L2TP tunnels over UDP, runs PPP negotiation (LCP, authentication, IPCP/IPv6CP), assigns peer IPs, and hands the kernel data plane to the `l2tp_ppp` module via netlink. Subscriber routes are tracked for redistribution into BGP.
+
+The reliable delivery engine supports control message priority: Hello keepalives and StopCCN teardowns are sent ahead of bulk ICRQ/ICRP session-setup traffic, preventing tunnel liveness issues under high session churn.
 
 ## Configuration
 
@@ -4456,7 +4587,7 @@ PPP negotiation proceeds through these phases:
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via `ze.l2tp.auth.reauth-interval`.
+LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 
@@ -6327,6 +6458,8 @@ The rest ship as `bgp-nlri-*` plugins. Run `ze --plugins` to list the ones compi
 | IPv4 RTC | `ipv4/rtc` | `bgp-nlri-rtc` | No | Yes |
 | IPv4 MUP | `ipv4/mup` | `bgp-nlri-mup` | Yes | Yes |
 | IPv6 MUP | `ipv6/mup` | `bgp-nlri-mup` | Yes | Yes |
+| IPv4 SR-Policy | `ipv4/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
+| IPv6 SR-Policy | `ipv6/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
 
 The "Encode" and "Decode" columns are worth reading carefully. BGP-LS, MVPN, and RTC are decode-only: Ze parses received NLRIs for these families but does not encode them. If you need to send routes in those families, Ze is not the answer.
 
@@ -6527,6 +6660,54 @@ Mixing ADD-PATH peers with non-ADD-PATH peers means you have two encoding contex
 ADD-PATH is particularly useful with the `bgp-rs` plugin. Without ADD-PATH, the route server can only forward one path per prefix to each client. With ADD-PATH, every received path is forwarded, which is what you want when the downstream routers should be making their own policy decisions.
 
 The combination is documented in the [route reflection page](route-reflection) and the [route server blueprint](route-server-at-an-ixp) when that lands.
+
+## PATHS-LIMIT
+
+PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit) lets the ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family. This prevents uncontrolled path proliferation when a route server forwards all available paths.
+
+### Configuration
+
+The path count limit is configured under `capability { add-path }` alongside the ADD-PATH direction:
+
+```text
+capability {
+    add-path {
+        direction send/receive;
+        limit 10;
+    }
+}
+```
+
+The `limit` on the container is the default for all families. Per-family entries can override it:
+
+```text
+capability {
+    add-path {
+        direction send;
+        family {
+            ipv4/unicast {
+                direction send/receive;
+                limit 10;
+            }
+            ipv6/unicast {
+                direction receive;
+                limit 5;
+            }
+        }
+    }
+}
+```
+
+### Behaviour
+
+When configured:
+- The receiver advertises the PATHS-LIMIT capability during OPEN, declaring the maximum paths per prefix it wants for each family.
+- The sender enforces the limit, suppressing excess paths.
+- Route server fast-path peers suppress the PATHS-LIMIT capability (the RS forwards everything, path limiting is the client's responsibility).
+
+### Mode enforcement
+
+Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configured with `mode require` rejects the peer if ADD-PATH cannot be negotiated for that family. A family configured with `mode refuse` rejects the peer if the remote side advertises ADD-PATH for that family. This enforcement is per-family, not global.
 
 ## See also
 
@@ -7530,6 +7711,7 @@ ze show health                    # Component health registry
 ze show warnings                  # Active operational warnings
 ze show errors                    # Recent error events
 ze show version                   # Version, build, plugin list
+ze show debug                     # Live debug module state
 ```
 
 ## peer list
@@ -7664,6 +7846,16 @@ ze show pki certificates          # Certificate store
 ze show pki certificate <name> pem        # Export a certificate as PEM
 ze show pki certificate <name> bundle pem # Export the full chain as PEM
 ze show pki certificate <name> fingerprint
+```
+
+## Debug, Class of Service, and IRR
+
+```bash
+ze show debug                             # Live daemon debug state (not stored profile)
+ze show class-of-service                  # CoS profiles and assignments
+ze show bgp irr                           # IRR filter status per ASN
+ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
+ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ```
 
 ## Live monitoring
@@ -8127,6 +8319,8 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-platform-unknown` | Unrecognized runtime platform. |
 | `doctor-platform-perm` | Gokrazy /perm not writable. |
 | `doctor-platform-container-ro` | Container with read-only root. |
+
+Plugins can register their own doctor checks via the `DoctorChecks` field on the plugin `Registration` struct. This makes the health check system extensible: a plugin that knows about its own runtime dependencies (e.g., an external service, a kernel module, a file path) can declare checks that run alongside the built-in ones.
 
 Exit code 0 means ready; exit code 1 means at least one error-severity issue.
 
@@ -9510,9 +9704,12 @@ ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command, exits after
 ze show peer upstream detail        # Read-only query, safe in scripts
 ze start --cli                      # Start daemon + interactive CLI attached
+ze debug show | ze format match reactor  # Offline pipe formatting
+ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
+
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
@@ -9628,6 +9825,9 @@ show tcp-check <ip> <port>      # TCP connectivity probe
 show traceroute <target>        # ICMP path trace
 show capture interface <iface>  # Live packet capture (replaces tcpdump)
 show crashes                    # Panic crash reports
+show debug                      # Live debug module state (YANG-dispatched)
+show class-of-service           # CoS profiles and assignments
+show bgp irr                    # IRR filter status per ASN
 monitor ping <target>           # Continuous ping with live stats
 monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes
@@ -9854,18 +10054,18 @@ The `/admin/` tree exposes administrative RPCs through the same finder-style col
 
 Leaf commands (those with no sub-commands) render a parameter form in the detail panel. POST to `/admin/<group>/<command>` executes the command and returns the result.
 
-## Workbench V2 (experimental)
+## Workbench V2 (default)
 
-An alternative RouterOS-style operator workbench UI is available behind the `ZE_WEB_UI=workbench` environment variable. It provides:
+The Workbench is now the default web UI. It provides:
 
 - **Two-level navigation**: top bar for domains (Dashboard, BGP, Config, System, Specs), sidebar for sub-pages.
-- **Dashboard**: hostname, uptime, version, memory usage at a glance.
-- **Domain pages**: per-peer detail with capabilities, statistics, flush, and teardown controls.
+- **Dashboard**: hostname, uptime, version, memory usage at a glance. Live BGP summary data and SSE log stream.
+- **Domain pages**: per-peer detail with capabilities, statistics, flush, and teardown controls. Configured interfaces with canonical kernel types.
 - **Integrated CLI page**: full terminal-mode CLI in the browser.
 - **Structured log viewer**: parses and displays JSON log output with filtering.
 - **Theme**: unified CSS custom properties, switchable at runtime.
 
-The workbench is experimental and will eventually replace the Finder-style UI as the default.
+The previous Finder-style UI is still accessible by setting `ZE_WEB_UI=finder`. The `--web-only` flag on `ze cli` launches the daemon with only the web UI (no interactive CLI session).
 
 ## See also
 
@@ -10728,6 +10928,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
+| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 
@@ -10770,6 +10971,7 @@ The IPv4 and IPv6 unicast and multicast families are part of the engine. Everyth
 | `bgp-nlri-mvpn` | Multicast VPN. |
 | `bgp-nlri-rtc` | Route Target Constrain. |
 | `bgp-nlri-mup` | Mobile User Plane. |
+| `bgp-nlri-srpolicy` | SR-Policy (SAFI 73) with Tunnel Encapsulation. |
 
 Run `ze --plugins` to list every plugin compiled into the binary you are running.
 
@@ -10793,6 +10995,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
 | `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
+| `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |
@@ -11405,6 +11608,89 @@ Each value must be a positive integer. Increment saturates at the uint32 maximum
 ## Source
 
 `internal/component/bgp/plugins/filter_modify/`
+
+# bgp-filter-irr
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists derived from Internet Routing Registry (IRR) data. For each eBGP peer, it resolves the peer's AS-SET (via RADB whois by default) into a set of allowed prefixes, and rejects routes whose prefix is not in that set.
+
+## How it works
+
+1. On startup and at each refresh interval, the plugin queries the configured IRR server for each peer's AS-SET.
+2. The AS-SET is expanded to member ASNs, then each ASN's announced prefixes are resolved.
+3. The resulting prefix list becomes the import filter for that peer.
+4. Routes not matching any prefix in the list are rejected on the import path.
+
+When a peer's ASN has no registered AS-SET, the plugin falls back to looking up prefixes directly under the peer's ASN. PeeringDB is queried to discover the AS-SET name when it is not configured explicitly.
+
+## Configuration
+
+Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`.
+
+```text
+bgp {
+    policy {
+        irr {
+            server whois.radb.net;
+            peeringdb-url "https://www.peeringdb.com";
+            refresh-interval 3600;
+        }
+    }
+
+    peer upstream {
+        connection { remote { ip 10.0.0.1; } }
+        session {
+            asn { local 65000; remote 65001; }
+            irr {
+                as-set AS-EXAMPLE;
+            }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+            }
+        }
+    }
+}
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `server` | `whois.radb.net` | IRR whois server for AS-SET and prefix queries |
+| `peeringdb-url` | `https://www.peeringdb.com` | PeeringDB API URL for AS-SET discovery |
+| `refresh-interval` | `3600` | Seconds between prefix list refreshes (range: 60 to 86400) |
+| `as-set` (per-peer) | (auto-discovered) | Explicit AS-SET name for this peer |
+| `enable` (per-peer) | `enable` | Set to `disable` to skip IRR filtering for this peer |
+
+## CLI commands
+
+| Command | Mode | Description |
+|---|---|---|
+| `show bgp irr` | read-only | Per-ASN IRR filter status: AS-SET, prefix count, server, last and next refresh |
+| `show bgp irr prefix <peer>` | read-only | List all IRR-resolved prefixes for a peer |
+| `show bgp irr check <peer> <prefix>` | read-only | Test whether a prefix would be accepted by the IRR filter |
+| `update bgp irr all` | write | Refresh all IRR prefix-lists immediately |
+| `update bgp irr asn <asn>` | write | Refresh IRR prefix-list for a specific ASN |
+| `update bgp irr as-set <as-set>` | write | Refresh IRR prefix-list for a specific AS-SET |
+
+## Filter behaviour
+
+The plugin operates as an import filter. It runs in the per-prefix modify path, which means it evaluates each prefix in a multi-prefix UPDATE independently. A single UPDATE with ten prefixes might accept seven and reject three.
+
+When the IRR data changes on refresh, sessions are not reset. The new prefix list takes effect on the next incoming UPDATE. To force re-evaluation, use `update bgp irr all` followed by a route refresh for the affected families.
+
+## Metrics
+
+The plugin registers Prometheus metrics for prefix list sizes and refresh timing under the `ze_bgp_filter_irr_*` namespace.
+
+## See also
+
+- [Route Filters](redistribution) for the filter chain overview.
+- [bgp-filter-prefix](bgp-filter-prefix) for static prefix filters.
+- [bgp-filter-aspath](bgp-filter-aspath) for AS-path regex filters.
+- [Plugins](plugins) for the plugin catalogue.
+- [Command Reference](command-reference) for the full CLI reference.
+
+> Adapted from the bgp-filter-irr plugin source code and YANG schema.
 
 # bgp-redistribute
 
@@ -12318,7 +12604,7 @@ bgp {
 
 ## Behaviour
 
-The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 133), IPv6 (AFI 2 / SAFI 133), and the two VPN variants (SAFI 134). Rules carry a set of match conditions (source prefix, destination prefix, protocol, port ranges, TCP flags, ICMP types) and traffic actions (drop, rate-limit, redirect to VRF).
+The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 133), IPv6 (AFI 2 / SAFI 133), and the two VPN variants (SAFI 134). Rules carry a set of match conditions (source prefix, destination prefix, protocol, port ranges, TCP flags, ICMP types) and traffic actions (drop, rate-limit, redirect to VRF). The `rate-limit:N:bytes` action (RFC 8955) specifies a byte-per-second cap. The ExaBGP bridge version is 6.0.0.
 
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
@@ -12577,6 +12863,70 @@ MUP is a specialised family. Most deployments do not need it. Enable it when you
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/mup/`
+
+# bgp-nlri-srpolicy
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+SR-Policy NLRI (SAFI 73, RFC 9830) carries Segment Routing policy information over BGP. Ze ships the `bgp-nlri-srpolicy` plugin for both IPv4 and IPv6 SR-Policy families.
+
+## Families
+
+| Family | Config name | AFI / SAFI | Encode | Decode |
+|---|---|---|---|---|
+| IPv4 SR-Policy | `ipv4/sr-policy` | 1 / 73 | Yes | Yes |
+| IPv6 SR-Policy | `ipv6/sr-policy` | 2 / 73 | Yes | Yes |
+
+## Configuration
+
+Enable SR-Policy as an address family on a peer:
+
+```text
+bgp {
+    peer controller {
+        connection { remote { ip 10.0.0.1; } }
+        session {
+            asn { local 65000; remote 65100; }
+            family {
+                ipv4/sr-policy { prefix { maximum 10000; } }
+                ipv6/sr-policy { prefix { maximum 10000; } }
+            }
+        }
+    }
+}
+```
+
+## NLRI format
+
+Each SR-Policy NLRI encodes a Distinguisher (4 bytes), Color (4 bytes), and Endpoint address (4 bytes for IPv4, 16 bytes for IPv6). The NLRI is carried in MP_REACH_NLRI / MP_UNREACH_NLRI attributes.
+
+## Tunnel Encapsulation attribute
+
+SR-Policy routes typically carry the Tunnel Encapsulation attribute (type 23, RFC 9012) containing the segment list and binding SID. Ze parses Tunnel Encapsulation TLVs on received updates and preserves them on forwarded updates.
+
+## ExaBGP bridge
+
+SR-Policy NLRIs are supported through the ExaBGP bridge (`ze exabgp plugin`), allowing existing scripts to announce and withdraw SR-Policy routes.
+
+## Behaviour
+
+The plugin registers the two SR-Policy families with the NLRI splitter. It decodes incoming SR-Policy NLRIs, makes them available to the RIB and filter chain, and re-encodes them on the egress path. ADD-PATH is supported.
+
+## Interactions
+
+| Plugin | Interaction |
+|---|---|
+| `bgp-rib` | Stores SR-Policy routes alongside other families. |
+| `bgp-rs` | Route server forwards SR-Policy NLRIs to clients. |
+| `bgp-filter-community` | Community filters apply to SR-Policy routes. |
+
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [SRv6](srv6) for Segment Routing over IPv6 with Prefix-SID.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the srpolicy plugin source code and RFC 9830.
 
 # bfd
 
@@ -12891,6 +13241,8 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 
 Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component. It terminates L2TP tunnels over UDP, runs PPP negotiation (LCP, authentication, IPCP/IPv6CP), assigns peer IPs, and hands the kernel data plane to the `l2tp_ppp` module via netlink. Subscriber routes are tracked for redistribution into BGP.
 
+The reliable delivery engine supports control message priority: Hello keepalives and StopCCN teardowns are sent ahead of bulk ICRQ/ICRP session-setup traffic, preventing tunnel liveness issues under high session churn.
+
 ## Configuration
 
 ```text
@@ -12927,7 +13279,7 @@ PPP negotiation proceeds through these phases:
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via `ze.l2tp.auth.reauth-interval`.
+LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 
@@ -14113,6 +14465,109 @@ Leases are tracked with expiry timers. Expired leases return their address to th
 
 `main/internal/plugins/dhcpserver/`
 
+# cos
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Class-of-Service (CoS) in Ze maps the 3-bit IEEE 802.1p Priority Code Point (PCP) in 802.1Q VLAN headers to internal priorities and back. The feature has two layers: named profiles defined under `class-of-service`, and per-interface or per-unit bindings that reference those profiles.
+
+The `cos` plugin owns this surface. Removing the plugin removes all QoS configuration from interfaces.
+
+## Named profiles
+
+Profiles live under `class-of-service { ieee-802.1p { ... } }`. Each profile defines an ingress map (PCP to priority) and an egress map (priority to PCP). PCP and priority values are 0 through 7.
+
+```text
+class-of-service {
+    ieee-802.1p voip {
+        ingress {
+            pcp 5 { priority 7; }
+            pcp 0 { priority 0; }
+        }
+        egress {
+            priority 7 { pcp 5; }
+            priority 0 { pcp 0; }
+        }
+    }
+}
+```
+
+Unmapped PCP values keep priority 0 on ingress. Unmapped priorities are sent with PCP 0 on egress.
+
+## Interface binding
+
+Reference a profile on an interface to apply it to all VLAN units on that interface:
+
+```text
+interface {
+    ethernet eth0 {
+        class-of-service voip;
+        unit 0 {
+            vlan-id 100;
+        }
+        unit mgmt {
+            vlan-id 200;
+            class-of-service none;
+        }
+    }
+}
+```
+
+All units inherit the interface-level profile. A unit can override it with a different profile name, or opt out entirely with `none`.
+
+## Inline QoS maps
+
+Instead of referencing a named profile, a unit can define its maps inline. Inline maps and a profile reference are mutually exclusive on the same unit.
+
+```text
+interface {
+    ethernet eth0 {
+        unit 0 {
+            vlan-id 100;
+            ingress-qos-map 5 { priority 7; }
+            egress-qos-map 7 { pcp 5; }
+        }
+    }
+}
+```
+
+## Dynamic per-subscriber CoS via RADIUS
+
+For L2TP/PPPoE subscribers, the CoS profile can be assigned dynamically at session establishment through RADIUS attributes:
+
+| Source | Attribute | Format |
+|---|---|---|
+| Filter-Id (11) | `cos:<profile-name>` | Selects a named 802.1p profile for the subscriber's access VLAN |
+| Cisco-AVPair (vendor 9) | `subscriber:sub-qos-policy-in`, `subscriber:sub-qos-policy-out` | CoS profile name |
+| Juniper ERX (vendor 4874) | Ingress-Policy-Name, Egress-Policy-Name | CoS profile name |
+| Nokia (vendor 6527) | Alc-Subscriber-QoS-Override | CoS profile name |
+| Huawei (vendor 2011) | HW-Subscriber-QoS-Profile | CoS profile name |
+| MikroTik (vendor 14988) | Mikrotik-Rate-Limit | Shaper rate extraction (not CoS profile) |
+
+Ze `cos:` Filter-Id takes priority over vendor-specific attributes. Unknown vendor IDs are silently ignored.
+
+The profile is applied on session-up. Mid-session CoA (Change of Authorization) updates are supported: a new `cos:` Filter-Id in a CoA message switches the active profile. On session-down, the subscriber's QoS state reverts.
+
+## VPP support
+
+When the VPP interface backend is active, CoS maps are applied through the VPP `qos-record` (ingress) and `qos-mark` (egress) APIs instead of netlink VLAN QoS map ioctls.
+
+## CLI
+
+```bash
+show class-of-service          # List all registered profiles with their maps
+show subscriber detail <id>    # Includes CoS profile when the cos plugin is loaded
+```
+
+## See also
+
+- [Interfaces](configuration-interfaces) for the interface configuration surface.
+- [L2TP/PPP](l2tp) for the subscriber session model and RADIUS integration.
+- [Plugins](plugins) for the plugin catalogue.
+- [Traffic Control](traffic-control) for per-interface queueing disciplines.
+
+> Adapted from the cos plugin YANG schema and source code.
+
 # fib-kernel
 
 > **Pre-Alpha.** This page describes behavior that may change.
@@ -14989,6 +15444,27 @@ After startup, the plugin can call back into the engine through methods on the `
 | `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
 | `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
 
+## Doctor checks
+
+Plugins can register their own `ze doctor` checks via the `DoctorChecks` field on the `Registration` struct. Each check is a function that returns a diagnostic code, severity, and message. Plugin-registered checks run alongside the built-in doctor checks.
+
+```go
+reg := registry.Registration{
+    Name: "my-plugin",
+    DoctorChecks: []registry.DoctorCheck{
+        {
+            Code:     "doctor-myplugin-reachable",
+            Severity: "error",
+            Check:    func() (bool, string) { /* ... */ },
+        },
+    },
+}
+```
+
+## Show enricher
+
+Plugins can contribute data to `show` commands through the show enricher registry. In-process plugins register via `show.MustRegister()` in `init()`. When a `show` command calls `show.Enrich()`, registered enrichers are invoked to add plugin-contributed fields to the output. External plugins use the `ze-plugin-callback:enrich-show` callback protocol instead. See [External Plugins](external-plugins#show-enricher-callbacks) for the wire-level details.
+
 ## Prometheus metrics
 
 A Go plugin that wants to expose Prometheus metrics declares a `ConfigureMetrics` callback in its `Registration`. The engine calls it with a `metrics.Registry` before `RunEngine`. The plugin uses the registry to register counters and gauges, then holds them in package-level state:
@@ -15154,6 +15630,10 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Validate incoming OPEN messages.
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine.
+
+## Show enricher callbacks
+
+External plugins can contribute data to `show` commands via the enricher protocol. At registration (Stage 1), declare enricher support in the `declare-registration` payload. At runtime, the engine sends `ze-plugin-callback:enrich-show` requests when a `show` command needs plugin-contributed data. The plugin returns a JSON object with its fields within a 2-second timeout. If the plugin does not respond in time, the show command proceeds without its data.
 
 ## Writing one in a language that is not Go
 
@@ -17227,6 +17707,8 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 **No high-level encoder.** Constructing FlowSpec NLRIs by hand is error-prone. Use canned rules with parameter substitution, and test every variation before using it in production.
 
+**Available traffic actions.** FlowSpec rules support three traffic actions: `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
+
 **Upstream policy.** Most transit providers apply their own policy to FlowSpec rules they receive from customers. A well-constructed rule may still be rejected because the provider does not trust customer FlowSpec in general. Check with your upstream before building anything on top of this.
 
 ## See also
@@ -17899,7 +18381,7 @@ The `.claude/patterns/` directory has the "how to add a thing" patterns: CLI com
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has four test suites: unit, functional, fuzz, and chaos. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit.
+Ze has five test suites: unit, functional, fuzz, chaos, and mutation. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit. Mutation testing is advisory and runs separately.
 
 ## The suites, in order
 
@@ -17924,6 +18406,10 @@ make ze-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
 make ze-fuzz-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
 make ze-chaos-test              # Unit + functional chaos, and chaos web tests
+make ze-mutation-test            # Mutation testing, all non-excluded packages (advisory)
+make ze-mutation-changed        # Mutation testing, changed files only (advisory)
+make ze-mutation-report         # Mutation testing with HTML report
+make ze-mutation-pkg PKG=<path> # Mutation testing, specific package(s)
 make ze-test                    # Lint, unit, functional, ExaBGP, and fuzz combined
 make ze-verify                  # Lint, unit, functional, and ExaBGP, pre-submission
 make ze-verify-changed          # Same as ze-verify, only on packages your branch touched
@@ -18007,6 +18493,25 @@ The interop suite runs Ze against FRR, BIRD, and GoBGP in Docker containers and 
 
 `make ze-live-test` runs tests against real RPKI caches (stayrtr container). It requires network access and external services that may be unavailable. It is optional for development and mandatory before a release.
 
+## Mutation testing
+
+Coverage tells you which lines ran. It does not tell you whether the tests would notice if those lines did something different. [gomu](https://github.com/sivchari/gomu) fills that gap: it rewrites the AST (arithmetic, conditional, logical, bitwise, branch, return value, and error handling operators), runs the test suite against each mutation, and reports which mutations survived.
+
+gomu uses overlay-based execution, so it never modifies source files on disk. It runs mutants in parallel and supports incremental mode against a base branch, which keeps iteration fast on a codebase this size.
+
+```bash
+make ze-mutation-test           # All non-excluded packages (slow on full repo)
+make ze-mutation-changed        # Changed files only, incremental (fast)
+make ze-mutation-pkg PKG=./internal/core/textbuf/   # One package
+make ze-mutation-report         # Full run with HTML report
+```
+
+Mutation testing is advisory. It never gates `ze-verify` or CI. A surviving mutant is a signal that a test could be stronger, not a blocking failure. The tool is young (single maintainer, no build tag support), and treating it as a gate would erode trust before a baseline is established.
+
+gomu is vendored in `tools.go` and runs via `go run`, so no separate install is needed. Files with custom build tags and `cmd/ze/` are excluded via `.gomuignore` because gomu cannot handle them. Reports land in `tmp/` (gitignored). Mutation score history is tracked in `test/mutation/history.ndjson`, committed alongside the run that produced it.
+
+Tuning: `GOMU_WORKERS` (default: half the CPU cores), `GOMU_TIMEOUT` (default: 120s per test), `GOMU_THRESHOLD` (default: 0%).
+
 ## Coverage
 
 `make ze-unit-test-cover` produces a coverage profile. Coverage is a sanity check, not a target: the goal is that every non-trivial code path has a test, not that a percentage number stays above a threshold. The maintainer cares about whether the test actually exercises the logic, not whether the line is counted.
@@ -18053,6 +18558,8 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 | `ze show warnings`, `ze show errors` | Operational report bus. |
 | `ze bgp decode` | Decode raw BGP wire bytes into structured JSON. |
 | `ze bgp encode` | Encode route commands into BGP wire bytes. |
+| `ze debug <module>` | Granular debug toggle (persistent in `debug.zefs`). |
+| `show debug` | Live debug module state from the running daemon. |
 | `ze --pprof <addr:port>` | Start the pprof HTTP profiler. |
 | `ze signal quit` | Goroutine dump to stderr (kills the daemon). |
 | `ze-test --server N` / `--client N` | Interactive functional test debugging. |
@@ -18076,6 +18583,23 @@ ze cli -c "bgp log levels"
 ```
 
 The hierarchical naming means `bgp.reactor=debug` turns on debug for every `bgp.reactor.*` child subsystem at once. Use this when you need to see everything a single area is doing.
+
+### Granular debug (persistent)
+
+For longer debugging sessions, the granular debug system stores state in `debug.zefs` and survives daemon restarts (but is not auto-applied on reboot for safety).
+
+```bash
+ze debug bgp.reactor                              # Toggle debug on/off
+ze debug bgp.reactor flag wire                    # Toggle a specific flag
+ze debug bgp.reactor scope direction received     # Filter by direction
+ze debug profile save my-debug                    # Save current state as named profile
+ze debug restore profile my-debug                 # Restore a named profile
+ze debug clear                                    # Clear all debug state
+```
+
+Duration units are required on the timeout command: `ze debug bgp.reactor timeout 30s` (not bare integers).
+
+`ze debug show` reads the stored profile offline. To see the daemon's actual live state, use `show debug` inside the CLI or `ze show debug` from the shell. The two commands read different sources: `debug show` reads `debug.zefs`, `show debug` queries the running daemon via YANG dispatch.
 
 ## The live event stream
 
@@ -18206,6 +18730,7 @@ This page covers what actually runs when you push a branch, what to expect, and 
 
 A few suites are optional because they are slow or require external services.
 
+- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only, never gates CI. Run it to check whether surviving mutants reveal weak assertions. See [Testing](testing#mutation-testing) for details.
 - `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP. Runs on a nightly schedule, not on every PR.
 - `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses. Runs on demand.
 - `make ze-stress-test`. Long-duration stress runs. Runs on demand.
@@ -18668,6 +19193,11 @@ Ze has undergone a systematic optimization campaign targeting the UPDATE process
 | Batch RPKI validation | Typed batch-validate bridge path for RPKI dispatches to adj-rib-in. |
 | textbuf.Buffer migration | String building migrated to buffer-based textbuf (safe String). |
 | Forwarding variance reduction | opQueue scaling and allocation removal on the forwarding path. |
+| Lock-free EBGPWire | eBGP forwarding path avoids mutex contention on the wire cache. |
+| Lazy community JSON | Community attributes serialized to JSON only when a consumer requests it. |
+| Struct filter parse | Filter expressions parsed into typed structs at config time, not per-UPDATE string matching. |
+| Parse-filter-text-once | Filter text on the modify path parsed once and reused across routes. |
+| textbuf Slice/Bytes | Hot-path `String()` calls replaced with `Slice()`/`Bytes()` to avoid copy allocations. |
 
 The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 
@@ -18878,7 +19408,9 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes` |
+| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes`, `show debug` |
+| Class of Service | `show class-of-service` |
+| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
 | IPsec | `show ipsec tunnels`, `show ipsec sa`, `clear ipsec tunnel <name>` |
@@ -19055,6 +19587,54 @@ ze plugin test --plugin <name> --json <config-file>      # Show plugin config as
 
 Registered plugins are listed dynamically; the set depends on the plugins compiled into the binary. The `test` subcommand is a debugging tool for plugin authors.
 
+## ze debug
+
+Granular debug with toggle semantics and named profiles. Stored in `debug.zefs`.
+
+```bash
+ze debug <module>                                # Toggle debug on/off for a module
+ze debug <module> flag <flag>                    # Toggle a specific flag
+ze debug <module> scope direction <dir>          # Set direction filter
+ze debug <module> scope <kind> <value>           # Set scope filter
+ze debug show                                    # Show current debug state
+ze debug show saved                              # Show saved profile
+ze debug restore                                 # Load and apply default profile
+ze debug restore profile <name>                  # Load and apply named profile
+ze debug clear                                   # Clear default profile
+ze debug profile save <name>                     # Save current state as named profile
+ze debug profile list                            # List profiles
+ze debug profile delete <name>                   # Delete a profile
+```
+
+Hierarchical prefixes work: `ze debug bgp` covers all `bgp.*` subsystems. Each plugin declares its valid flags via the debug YANG registry. Profiles are not auto-applied on reboot (safety).
+
+`debug show` reads the stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI.
+
+## ze format
+
+Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon.
+
+```bash
+<command> | ze format json [compact]     # Format as JSON (pretty or compact)
+<command> | ze format yaml               # YAML output
+<command> | ze format table              # Box-drawing table
+<command> | ze format text               # Space-aligned columns
+<command> | ze format ndjson             # One compact JSON object per line
+<command> | ze format match <pattern>    # Grep lines (case-insensitive)
+<command> | ze format count              # Count items (JSON-aware)
+<command> | ze format first <n>          # Take first N items
+<command> | ze format last <n>           # Take last N items
+<command> | ze format resolve            # Add reverse DNS for IP values
+```
+
+## ze validate
+
+Post-verify configuration validation check.
+
+```bash
+make ze-validate                          # Run after ze-verify
+```
+
 ## show host
 
 Hardware inventory and tuning. Available as `show host` inside the CLI, or `ze show host` from the shell.
@@ -19224,8 +19804,8 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 
 | Area | Detail |
 |---|---|
-| Address families | 21, covering IPv4/IPv6 unicast, multicast, labelled unicast, VPN, FlowSpec, EVPN, VPLS, BGP-LS, MVPN, RTC, and MUP. IPv4/IPv6 unicast and multicast are built into the engine; everything else ships as an `nlri` plugin. |
-| Capabilities | Multiprotocol, 4-byte ASN, Route Refresh, Enhanced Route Refresh, ADD-PATH, Extended Messages, Extended Next Hop, Graceful Restart, Long-Lived GR, BGP Role, Hostname, Software Version, Link-Local Next Hop. |
+| Address families | 22, covering IPv4/IPv6 unicast, multicast, labelled unicast, VPN, FlowSpec, EVPN, VPLS, BGP-LS, MVPN, RTC, MUP, and SR-Policy. IPv4/IPv6 unicast and multicast are built into the engine; everything else ships as an `nlri` plugin. |
+| Capabilities | Multiprotocol, 4-byte ASN, Route Refresh, Enhanced Route Refresh, ADD-PATH, PATHS-LIMIT, Extended Messages, Extended Next Hop, Graceful Restart, Long-Lived GR, BGP Role, Hostname, Software Version, Link-Local Next Hop. |
 | Path attributes | ORIGIN, AS_PATH, NEXT_HOP, MED, LOCAL_PREF, ATOMIC_AGGREGATE, AGGREGATOR, COMMUNITY, ORIGINATOR_ID, CLUSTER_LIST, MP_REACH_NLRI, MP_UNREACH_NLRI, EXTENDED_COMMUNITY, LARGE_COMMUNITY, PREFIX_SID, AIGP (RFC 7311). |
 | Route loop detection | AS loop (RFC 4271 section 9), ORIGINATOR_ID (RFC 4456), CLUSTER_LIST (RFC 4456). All three run before prefix-limit counting and silently treat the route as withdrawn. |
 | UPDATE coalescing | Consecutive IPv4 unicast UPDATEs with identical attributes are merged into a single UPDATE message. |
@@ -19243,6 +19823,9 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Keepalive timer | Configurable keepalive interval (RFC 4271 Section 10 MAY). Default 0 = hold-time/3 derivation. Non-zero overrides. Clamped to negotiated-hold/3 if peer negotiates a lower hold time. |
 | Session resilience | TCP_NODELAY, DSCP CS6, graceful close, Send Hold Timer (RFC 9687), congestion extension for hold timer, bounded overflow pool with GR-aware teardown. |
 | Deactivate/activate | Mark any node (container or leaf) inactive. Kept in the config file, skipped at apply time. |
+| Config nop keyword | `nop` keyword in set format replaces `set` + `inactive:` for easier scripting. |
+| Env var promotion | Aliases and deprecation support for env vars. Reactor tuning, L2TP auth/NCP, route server worker-queue-size, web UI mode, and log color promoted from env vars to YANG config leaves. |
+| Granular debug | Persistent per-subsystem debug with toggle semantics, per-module flag/direction/scope filtering, named profiles (`ze debug profile save/list/delete`). Stored in `debug.zefs`. `show debug` queries live daemon state. |
 
 ## Interface management
 
@@ -19274,7 +19857,7 @@ VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP
 | Surface | Transport | Auth |
 |---|---|---|
 | CLI | SSH, port 2222 by default. | User database with bcrypt passwords, SSH public keys (ed25519, RSA, ECDSA), ED25519 host key. |
-| Web UI | HTTPS, port 3443 by default. Workbench V2 (experimental). | Same user database. Session cookies for browsers, Basic Auth for API clients. |
+| Web UI | HTTPS, port 3443 by default. Workbench V2 (default). | Same user database. Session cookies for browsers, Basic Auth for API clients. |
 | Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). | None. Read-only by design. |
 | MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. Task-augmented tools/call, Apps resources. |
 | REST API | Dedicated HTTP(S) server on port 8081 by default, `/api/v1/execute`, `/api/v1/commands`, typed config sessions, Swagger UI. | Bearer per-user or single token. |
@@ -19288,13 +19871,13 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Category | Plugins |
 |---|---|
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
+| Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
 | Validation | `bgp-rpki` (ROA origin validation RFC 6811, ASPA path verification with policy enforcement reject/log-only/accept, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
-| Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge). |
+| Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`, `bgp-nlri-srpolicy`. |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
 | Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
@@ -19372,6 +19955,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Prometheus metrics | L2TP session, CQM, and RADIUS counters. |
 | Web management UI | Sessions, CQM chart, event timeline, disconnect. |
 | Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
+| Control message priority | Priority queue in the reliable engine send queue for time-sensitive control messages. |
 | CLI | `show l2tp tunnels/sessions/statistics`, `l2tp tunnel/session teardown`. |
 
 ## PPPoE
@@ -19460,7 +20044,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Self-update | Periodic version check with optional automated download, SHA-256 verification, atomic binary replacement via rename with `.prev` rollback. Fleet-scale: deterministic spread scheduling, maintenance windows, server-side pause. CLI: `update system firmware {check,download,apply,restart,rollback}`. Server: `ze update-serve`. |
 | System readiness | `ze doctor` offline pre-start checks: runtime platform detection (gokrazy, systemd, container, plain-linux, darwin) with capability probing, config syntax, TLS certs, VPP socket/configured-socket, BGP MD5, IPsec path, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, disk space, DNS resolver, clock skew, NTP/RPKI/BMP/writable checks, random-seed persistence, machine-id. `--json` output with stable diagnostic codes. `ze explain <code>` for remediation. |
 | Tech-support bundle | `ze support` offline archive generator with 20 pure-Go modules (no shell-outs, gokrazy-safe): version, doctor, host, platform, config (sanitized), crashes, disk, interfaces, routes, neighbors, env, sysctl, runtime, dmesg, sockets, kernel modules, conntrack, file descriptors, DNS, firewall. `--module`/`--exclude`/`--since`/`--sensitive`/`--reason`/`--json`. Archive: `ze-support-<hostname>-<timestamp>.tar.gz`. |
-| Debug flags | Persistent per-subsystem debug flags in ZeFS. `ze debug enable/disable/show`, hierarchical prefixes (`ze debug enable bgp` covers `bgp.*`), three-tier resolution, survives restart. |
+| Debug flags | Granular debug with toggle semantics, per-module flag/direction/scope filtering, named profiles (`ze debug profile save/list/delete`). Stored in `debug.zefs`. `show debug` queries live daemon state. Hierarchical prefixes (`ze debug bgp` covers `bgp.*`). `ze format` provides offline pipe formatting (json, table, match, count, resolve) for any command output. |
 | Audit trail | Structured local audit log for config commit/discard, daemon reload, and failed authentication across SSH, web, REST, gRPC, MCP, CLI, system. `show audit` filters by action, actor, surface, time, count. Disk-backed JSON-lines (file configs) or memory-only (stdin configs). See [Audit](audit). |
 | Health registry | `show health` and `/health` HTTP endpoint. Per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). HTTP 503 when any component is down. |
 | Crash capture | Automatic stderr redirect captures panic stack traces. Forwarded to syslog and persisted to crash files with ring buffer context. CLI: `show crashes`, `show crashes latest`. |
@@ -19512,7 +20096,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 
 | Feature | Detail |
 |---|---|
-| Self-describing | `ze help --ai` (grouped by sections), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. |
+| Self-describing | `ze help --ai` (grouped by sections), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. `ze format` for offline pipe formatting (json, table, match, count, resolve). `ze validate` post-verify config check. |
 | Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. Plugin `internal` keyword for declaring in-process built-in plugins in config. |
 | ExaBGP migration | `ze config migrate` converts configs, `ze exabgp plugin` runs existing scripts unchanged. |
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |
@@ -19610,6 +20194,10 @@ A short list, all from the in-tree comparison.
 - **MRT recording and analysis (RFC 6396).** Daemon-side recording with three streams (updates, all, periodic RIB), plus a standalone analysis tool with inject, replay, serve, filter, convert, and export commands.
 - **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Static binary on scratch base (~89 MB). Compose included.
+- **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. CLI commands for inspection and manual refresh.
+- **PATHS-LIMIT capability.** Per-family path count limit for ADD-PATH (draft-abraitis-idr-addpath-paths-limit). Sender enforcement, RS fast-path suppression.
+- **Class of Service.** 802.1p VLAN QoS maps with named profiles, dynamic per-subscriber CoS via RADIUS (Filter-Id, Cisco/Juniper/Nokia/Huawei VSAs), VPP qos-record/mark integration.
+- **SR-Policy NLRI.** SAFI 73 with Tunnel Encapsulation attribute.
 
 ## What Ze does not have
 
@@ -19795,6 +20383,23 @@ peer upstream1 {
 
 ExaBGP operational messages (ASM, ADM, RPCQ) are not supported. The capability advertisement is dropped, the block is ignored.
 
+## set format: inactive prefix replaced by nop keyword
+
+The old set format used `set` + `inactive:` prefix to mark nodes inactive:
+
+```text
+set system ntp
+inactive: system ntp
+```
+
+The new set format uses the `nop` keyword:
+
+```text
+nop system ntp
+```
+
+The old syntax is still accepted during parsing for backward compatibility.
+
 ## The migration workflow
 
 ```bash
@@ -19863,6 +20468,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 
+**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze ships `bgp-filter-irr` to filter prefixes against IRR data. See [bgp-filter-irr](bgp-filter-irr).
+
 **iBGP.** Internal BGP. Peers in the same AS. Ze uses the same peer configuration as eBGP, with matching `local { as }` and `remote { as }`.
 
 **LOCAL_PREF.** Local preference. The first tie-breaker in best-path selection, for iBGP peers.
@@ -19878,6 +20485,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Origin AS.** The last ASN in an AS_PATH. The AS that introduced the prefix into BGP.
 
 **OTC.** Only To Customer. RFC 9234 attribute. Stamped by the Role plugin on eligible egress updates to prevent leaks from provider to non-customer peers.
+
+**PATHS-LIMIT.** draft-abraitis-idr-addpath-paths-limit. Capability that lets an ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family, preventing uncontrolled path proliferation.
 
 **Peer.** In Ze, a named configuration entry representing a BGP session. The name is an operator label, not the peer's IP.
 
@@ -19913,6 +20522,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **RTR.** RPKI to Router protocol. RFC 6810 and RFC 8210. The protocol between a router and an RPKI cache.
 
+**SR-Policy.** Segment Routing Policy. SAFI 73. Carries SR policy state over BGP for traffic-engineering headend programming. Ze ships `bgp-nlri-srpolicy` for it.
+
 **UPDATE.** The BGP message carrying route announcements and withdrawals. Ze parses UPDATE lazily into a `WireUpdate`.
 
 ## Ze-specific terms
@@ -19921,6 +20532,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Bus.** The content-agnostic pub/sub backbone (`internal/component/bus/`). Topics are hierarchical, subscriptions match on prefixes, payloads are opaque. Not the hot path for BGP data: that goes through direct calls.
 
+**CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
+
 **Commit confirmed.** Commit with an auto-rollback timer. If you do not `commit confirm` before the timer expires, Ze reverts the change. Use it for remote changes that might lock you out.
 
 **Config archive.** Every committed config is kept. `rollback N` jumps back N commits. `show archive` lists what is available.
@@ -19928,6 +20541,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **ContextID.** An identifier for a peer's negotiated encoding context: ASN4, ADD-PATH, Extended Message, Extended Next Hop, iBGP vs eBGP, ASN values. Two peers with the same ContextID can receive the same cached wire bytes unchanged.
 
 **DirectBridge.** The in-process plugin transport. Internal plugins bypass the IPC layer entirely and call through a direct bridge.
+
+**Enricher.** A plugin-contributed data source for show commands. Plugins register enrichers via `show.MustRegister()` to add supplemental data to output. External plugins use a callback protocol with a 2-second timeout.
 
 **EventDispatcher.** The plugin-facing bridge. Delivers events to subscribed plugins, routes commands back.
 
@@ -19938,6 +20553,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **In-process vs external plugin.** In-process plugins are Go code compiled into the binary. External plugins are separate processes started by Ze. Same APIs; different transport.
 
 **ModAccumulator.** The lazy data structure an egress filter writes into when it needs to modify an outgoing UPDATE. If nothing writes to it, no copy happens.
+
+**nop.** A keyword in Ze's set config format that replaces the previous `set` + `inactive:` combination. `nop system ntp` marks the ntp container inactive in a single line.
 
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
@@ -19958,6 +20575,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
 **Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. All commands follow this pattern.
+
+**ze format.** Offline pipe formatting tool. Applies the same pipe operators (json, table, match, count, resolve, origin, first, last) to any command's stdout without a running daemon.
 
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 

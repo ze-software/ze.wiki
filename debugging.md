@@ -14,6 +14,8 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 | `ze show warnings`, `ze show errors` | Operational report bus. |
 | `ze bgp decode` | Decode raw BGP wire bytes into structured JSON. |
 | `ze bgp encode` | Encode route commands into BGP wire bytes. |
+| `ze debug <module>` | Granular debug toggle (persistent in `debug.zefs`). |
+| `show debug` | Live debug module state from the running daemon. |
 | `ze --pprof <addr:port>` | Start the pprof HTTP profiler. |
 | `ze signal quit` | Goroutine dump to stderr (kills the daemon). |
 | `ze-test --server N` / `--client N` | Interactive functional test debugging. |
@@ -37,6 +39,23 @@ ze cli -c "bgp log levels"
 ```
 
 The hierarchical naming means `bgp.reactor=debug` turns on debug for every `bgp.reactor.*` child subsystem at once. Use this when you need to see everything a single area is doing.
+
+### Granular debug (persistent)
+
+For longer debugging sessions, the granular debug system stores state in `debug.zefs` and survives daemon restarts (but is not auto-applied on reboot for safety).
+
+```bash
+ze debug bgp.reactor                              # Toggle debug on/off
+ze debug bgp.reactor flag wire                    # Toggle a specific flag
+ze debug bgp.reactor scope direction received     # Filter by direction
+ze debug profile save my-debug                    # Save current state as named profile
+ze debug restore profile my-debug                 # Restore a named profile
+ze debug clear                                    # Clear all debug state
+```
+
+Duration units are required on the timeout command: `ze debug bgp.reactor timeout 30s` (not bare integers).
+
+`ze debug show` reads the stored profile offline. To see the daemon's actual live state, use `show debug` inside the CLI or `ze show debug` from the shell. The two commands read different sources: `debug show` reads `debug.zefs`, `show debug` queries the running daemon via YANG dispatch.
 
 ## The live event stream
 

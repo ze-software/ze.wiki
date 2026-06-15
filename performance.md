@@ -134,6 +134,11 @@ Ze has undergone a systematic optimization campaign targeting the UPDATE process
 | Batch RPKI validation | Typed batch-validate bridge path for RPKI dispatches to adj-rib-in. |
 | textbuf.Buffer migration | String building migrated to buffer-based textbuf (safe String). |
 | Forwarding variance reduction | opQueue scaling and allocation removal on the forwarding path. |
+| Lock-free EBGPWire | eBGP forwarding path avoids mutex contention on the wire cache. |
+| Lazy community JSON | Community attributes serialized to JSON only when a consumer requests it. |
+| Struct filter parse | Filter expressions parsed into typed structs at config time, not per-UPDATE string matching. |
+| Parse-filter-text-once | Filter text on the modify path parsed once and reused across routes. |
+| textbuf Slice/Bytes | Hot-path `String()` calls replaced with `Slice()`/`Bytes()` to avoid copy allocations. |
 
 The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 

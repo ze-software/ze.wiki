@@ -2,6 +2,8 @@
 
 Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component. It terminates L2TP tunnels over UDP, runs PPP negotiation (LCP, authentication, IPCP/IPv6CP), assigns peer IPs, and hands the kernel data plane to the `l2tp_ppp` module via netlink. Subscriber routes are tracked for redistribution into BGP.
 
+The reliable delivery engine supports control message priority: Hello keepalives and StopCCN teardowns are sent ahead of bulk ICRQ/ICRP session-setup traffic, preventing tunnel liveness issues under high session churn.
+
 ## Configuration
 
 ```text
@@ -38,7 +40,7 @@ PPP negotiation proceeds through these phases:
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via `ze.l2tp.auth.reauth-interval`.
+LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 

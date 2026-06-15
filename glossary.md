@@ -38,6 +38,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 
+**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze ships `bgp-filter-irr` to filter prefixes against IRR data. See [bgp-filter-irr](bgp-filter-irr).
+
 **iBGP.** Internal BGP. Peers in the same AS. Ze uses the same peer configuration as eBGP, with matching `local { as }` and `remote { as }`.
 
 **LOCAL_PREF.** Local preference. The first tie-breaker in best-path selection, for iBGP peers.
@@ -53,6 +55,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Origin AS.** The last ASN in an AS_PATH. The AS that introduced the prefix into BGP.
 
 **OTC.** Only To Customer. RFC 9234 attribute. Stamped by the Role plugin on eligible egress updates to prevent leaks from provider to non-customer peers.
+
+**PATHS-LIMIT.** draft-abraitis-idr-addpath-paths-limit. Capability that lets an ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family, preventing uncontrolled path proliferation.
 
 **Peer.** In Ze, a named configuration entry representing a BGP session. The name is an operator label, not the peer's IP.
 
@@ -88,6 +92,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **RTR.** RPKI to Router protocol. RFC 6810 and RFC 8210. The protocol between a router and an RPKI cache.
 
+**SR-Policy.** Segment Routing Policy. SAFI 73. Carries SR policy state over BGP for traffic-engineering headend programming. Ze ships `bgp-nlri-srpolicy` for it.
+
 **UPDATE.** The BGP message carrying route announcements and withdrawals. Ze parses UPDATE lazily into a `WireUpdate`.
 
 ## Ze-specific terms
@@ -96,6 +102,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Bus.** The content-agnostic pub/sub backbone (`internal/component/bus/`). Topics are hierarchical, subscriptions match on prefixes, payloads are opaque. Not the hot path for BGP data: that goes through direct calls.
 
+**CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
+
 **Commit confirmed.** Commit with an auto-rollback timer. If you do not `commit confirm` before the timer expires, Ze reverts the change. Use it for remote changes that might lock you out.
 
 **Config archive.** Every committed config is kept. `rollback N` jumps back N commits. `show archive` lists what is available.
@@ -103,6 +111,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **ContextID.** An identifier for a peer's negotiated encoding context: ASN4, ADD-PATH, Extended Message, Extended Next Hop, iBGP vs eBGP, ASN values. Two peers with the same ContextID can receive the same cached wire bytes unchanged.
 
 **DirectBridge.** The in-process plugin transport. Internal plugins bypass the IPC layer entirely and call through a direct bridge.
+
+**Enricher.** A plugin-contributed data source for show commands. Plugins register enrichers via `show.MustRegister()` to add supplemental data to output. External plugins use a callback protocol with a 2-second timeout.
 
 **EventDispatcher.** The plugin-facing bridge. Delivers events to subscribed plugins, routes commands back.
 
@@ -113,6 +123,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **In-process vs external plugin.** In-process plugins are Go code compiled into the binary. External plugins are separate processes started by Ze. Same APIs; different transport.
 
 **ModAccumulator.** The lazy data structure an egress filter writes into when it needs to modify an outgoing UPDATE. If nothing writes to it, no copy happens.
+
+**nop.** A keyword in Ze's set config format that replaces the previous `set` + `inactive:` combination. `nop system ntp` marks the ntp container inactive in a single line.
 
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
@@ -133,6 +145,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
 **Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. All commands follow this pattern.
+
+**ze format.** Offline pipe formatting tool. Applies the same pipe operators (json, table, match, count, resolve, origin, first, last) to any command's stdout without a running daemon.
 
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 

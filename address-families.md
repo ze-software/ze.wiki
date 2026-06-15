@@ -53,6 +53,8 @@ The rest ship as `bgp-nlri-*` plugins. Run `ze --plugins` to list the ones compi
 | IPv4 RTC | `ipv4/rtc` | `bgp-nlri-rtc` | No | Yes |
 | IPv4 MUP | `ipv4/mup` | `bgp-nlri-mup` | Yes | Yes |
 | IPv6 MUP | `ipv6/mup` | `bgp-nlri-mup` | Yes | Yes |
+| IPv4 SR-Policy | `ipv4/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
+| IPv6 SR-Policy | `ipv6/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
 
 The "Encode" and "Decode" columns are worth reading carefully. BGP-LS, MVPN, and RTC are decode-only: Ze parses received NLRIs for these families but does not encode them. If you need to send routes in those families, Ze is not the answer.
 
