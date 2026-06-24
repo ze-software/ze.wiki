@@ -16,6 +16,44 @@ ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 `ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
+## Interactive launcher (no arguments)
+
+Run `ze` with no arguments in an interactive terminal and it opens a hierarchical, navigable menu of every command instead of printing static help. The launcher groups commands by section, lets you drill into subcommands, and returns the command you select so you can run it.
+
+```bash
+ze                                  # Interactive command menu (TTY only)
+```
+
+| Behaviour | Detail |
+|---|---|
+| TTY detection | The menu opens only when stdin is a terminal. When piped or scripted, `ze` prints static help and exits with status 1. |
+| Grouping | Commands are listed under section headers. The Operations section also folds in YANG-dispatched verbs, sorted alphabetically. |
+| Drill-down | Entries with subcommands show a `>` arrow; selecting one descends a level. A breadcrumb at the top shows where you are. |
+| Type-to-filter | Typing narrows the visible entries by name prefix. The filter is shown at the bottom. |
+| Keys | Up/Down navigate, Enter selects (or descends), Left/Backspace go back a level, Esc clears the filter then quits. |
+
+The launcher renders in an alternate screen and uses the semantic color system below (structure magenta for the `ze` title and section headers, identity cyan for command names, blue for the breadcrumb, gray for descriptions and hints).
+
+## Color system
+
+Every terminal surface (the launcher, help output, autocomplete, the config editor, the BGP dashboard, ping and traceroute monitors, and structured logs) shares one semantic palette. The rule is consistency: the same color always means the same thing, so you read meaning, not decoration. Hierarchy comes from weight (normal, dim, bold), not hue.
+
+There are seven foreground roles, the practical ceiling before colors stop carrying meaning. The palette is dark-terminal-first and uses ANSI 256-color codes (not true-color) for maximum compatibility, including SSH sessions over constrained links. It degrades automatically: 16-color terminals get the base ANSI mapping, monochrome terminals get bold and dim only.
+
+| Role | Meaning | Color | Used for |
+|---|---|---|---|
+| structure | "what kind of thing am I looking at?" | 205 magenta | Headers, section titles, prompt path, mode indicators |
+| identity | "what can I type or act on?" | 73 cyan | Commands, keywords, completion entries |
+| value | "what is the system telling me?" | 82 green | Data values, counts, addresses, ASNs, route counts |
+| caution | "something is off, not broken" | 214 orange | Warnings, flags, non-default or degraded state |
+| danger | "something is broken, act now" | 196 red | Errors, down state, validation failures |
+| muted | "background info, skip on fast scan" | 241 gray | Descriptions, secondary text, timestamps, hints |
+| context | "where am I?" | 33 blue | Navigation breadcrumb, current path, positional info |
+
+Two modifiers layer on top of a role rather than acting as roles: **bold** for emphasis (selected row, active state) and a paired dark **background** for inline validation and selected-row highlight.
+
+SSH sessions render the same TUI as local sessions. The Wish middleware detects terminal capabilities per connection and the 256-color codes degrade automatically, so no separate palette is needed.
+
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
 ## Connecting
@@ -234,4 +272,4 @@ The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and 
 - [Command reference](command-reference) for the long list.
 - [Web UI](web-ui) for the same operations through a browser.
 
-> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), and [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).
+> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md), [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md), and [main/docs/architecture/cli/color-system.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/cli/color-system.md).

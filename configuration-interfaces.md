@@ -1,6 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze manages Linux network interfaces through the `iface` component, backed by pure netlink. No `iproute2` shell-outs. The model is two-layer JunOS-style: physical interfaces at the top level, logical units underneath. Interfaces are named by the operator, bound to physical hardware by their MAC address, and discovered automatically when you run `ze init`.
+Ze manages Linux network interfaces through the `iface` component, backed by pure netlink. No `iproute2` shell-outs. The model is two-layer JunOS-style: physical interfaces at the top level, logical units underneath. Interfaces carry a logical name chosen by the operator, are bound to a kernel device through a shared resolver, and are discovered automatically when you run `ze init`.
+
+The logical name is decoupled from the kernel device. Every subsystem that takes an interface (IS-IS, routing, DHCP, the `iface` CLI ops) refers to the logical name and goes through one central resolver in the `iface` component. Consumers never resolve a kernel device directly, so the binding selectors (`os-name`, `mac { match }`) are honored uniformly everywhere.
 
 This page covers the configuration surface. The in-tree [features list](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
 
@@ -9,15 +11,21 @@ This page covers the configuration surface. The in-tree [features list](https://
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
     }
     ethernet mgmt {
-        mac-address 00:1a:2b:3c:4d:5f;
-        mtu         1500;
+        mac {
+            address 00:1a:2b:3c:4d:5f;
+        }
+        mtu 1500;
     }
     bridge fabric {
-        mac-address 00:1a:2b:3c:4d:60;
-        stp         true;
+        mac {
+            address 00:1a:2b:3c:4d:60;
+        }
+        stp true;
     }
     dummy blackhole {
     }
@@ -38,17 +46,53 @@ interface {
 | `pppoe-client` | No | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
 | `xfrm` | No | XFRM interface for route-based IPsec. See [IPsec VPN](ipsec). |
 
-## Name and MAC binding
+The `mac` container carries two independent leaves. `mac { address }` overrides the operational MAC and is the binding shown above. `mac { match }` selects which kernel device a logical name resolves to by hardware MAC (see [Binding by hardware MAC](#binding-by-hardware-mac)). They are independent: a NIC can be matched by its permanent MAC and have its operational MAC overridden at once.
 
-The name under `interface { ethernet <name> { } }` is a label you choose. It is not the OS interface name. The MAC address is the physical binding, and it must be unique within each list. This separation means you can rename the config entry without losing the binding to the hardware: the OS interface can keep its current name while your Ze config calls it something descriptive.
+## Logical name and the resolver
 
-For ethernet, veth, and bridge interfaces, `mac-address` is required. For dummy and loopback, it is not.
+The name under `interface { ethernet <name> { } }` is a logical, human-readable handle you choose. It is not necessarily the OS interface name.
+
+By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the `iface` CLI ops (set MTU, add/remove address, admin up/down, bridge, mirror), the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device.
+
+No consumer resolves a kernel device on its own. A checks gate, `make ze-iface-resolution-check`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
+
+### The `os-name` selector
+
+To alias a logical name to a *different* kernel device, set the `os-name` selector on an ethernet interface:
+
+```text
+interface {
+    ethernet uplink {
+        os-name eth0;   # logical "uplink" binds to kernel device eth0
+    }
+}
+```
+
+Now `isis { interface uplink { } }`, an address add on `uplink`, and every other reference resolve to kernel device `eth0`. The `os-name` selector applies to **ethernet** interfaces, the kind Ze matches against pre-existing kernel devices. Created kinds (dummy, veth, bridge, tunnels, wireguard, xfrm) are made by Ze under their logical name, so `os-name` is ignored on them and the logical name is always the kernel device name.
+
+## Binding by hardware MAC
+
+Names and OS device names can change between boots (NIC reordering, slot moves). To pin a logical interface to a physical NIC regardless of the name the kernel gives it, select the device by its hardware MAC with `mac { match }`:
+
+```text
+interface {
+    ethernet uplink {
+        mac {
+            match a0:36:9f:12:34:56;   # bind "uplink" to the NIC with this MAC
+        }
+    }
+}
+```
+
+The resolver scans every interface and binds `uplink` to the one carrying that MAC. It matches the device's **permanent (factory) address** (`IFLA_PERM_ADDRESS`) when the NIC reports one, so the binding **survives an operational MAC override** (`mac { address }`) on the very same interface. For virtual devices that report no permanent address it matches the current address instead. When no device carries the MAC the binding **defers** until the device appears; the resolver fires a link event then and attaches. So a logical name follows the NIC across kernel renames.
+
+`mac { match }` **takes precedence over `os-name`** and, like `os-name`, applies to **ethernet** only. For ethernet, veth, and bridge interfaces, `mac { address }` is required to override the operational MAC and must be unique within each type; `mac { match }` is optional and independent.
 
 ## Discovery during `ze init`
 
-`ze init` discovers every OS network interface via netlink and writes initial configuration entries. Each discovered interface gets an entry named after its OS name at discovery time, with `mac-address` populated and a hidden `os-name` leaf preserving the original name.
+`ze init` discovers every OS network interface via netlink (Linux) or stdlib (other platforms) and writes initial configuration entries. Each discovered interface gets an entry named after its OS name at discovery time, with `mac { address }` populated and the `os-name` selector recording the original OS device name. Loopback appears as an empty `loopback { }` container.
 
-The generated config is a starting point. Rename the entries to something descriptive, and the MAC binding keeps the link to the physical hardware.
+The generated config is a starting point. Rename the entries to something descriptive: the `os-name` selector keeps mapping the renamed entry back to the kernel device, and switching to `mac { match }` keeps the link to the physical NIC even when the kernel renames it.
 
 ## Logical units
 
@@ -57,7 +101,9 @@ A physical interface can carry multiple logical units, in the JunOS sense. Units
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         unit main {
             ipv4 {
                 address [ 10.0.0.1/24 ];
@@ -118,7 +164,9 @@ DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit inside
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         unit main {
             ipv4 {
                 dhcp {
@@ -144,15 +192,21 @@ Bridges carry member ports in their sub-container.
 ```text
 interface {
     bridge fabric {
-        mac-address 00:1a:2b:3c:4d:60;
+        mac {
+            address 00:1a:2b:3c:4d:60;
+        }
         stp true;
         member [ port1 port2 ];
     }
     ethernet port1 {
-        mac-address 00:11:22:33:44:55;
+        mac {
+            address 00:11:22:33:44:55;
+        }
     }
     ethernet port2 {
-        mac-address 00:11:22:33:44:56;
+        mac {
+            address 00:11:22:33:44:56;
+        }
     }
 }
 ```
@@ -183,7 +237,9 @@ Per-interface offload settings live in an `offload` container on L2 interface ki
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         offload {
             gro true;
             tso false;
@@ -241,7 +297,9 @@ interface {
             gretap {
                 local  { ip 192.0.2.1; }
                 remote { ip 198.51.100.1; }
-                mac-address 00:1a:2b:3c:4d:70;
+                mac {
+                    address 00:1a:2b:3c:4d:70;
+                }
             }
         }
         unit main {
@@ -269,11 +327,11 @@ interface {
 | Type | Description |
 |------|-------------|
 | `gre` | GRE point-to-point tunnel. |
-| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac-address`. |
+| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac { address }`. |
 | `ipip` | IPv4-in-IPv4 tunnel. |
 | `sit` | IPv6-in-IPv4 tunnel. |
 | `ip6gre` | GRE over IPv6. |
-| `ip6gretap` | GRE L2 over IPv6. Requires `mac-address`. |
+| `ip6gretap` | GRE L2 over IPv6. Requires `mac { address }`. |
 | `ip6tnl` | IPv6-in-IPv6 tunnel. |
 
 ## WireGuard interfaces
@@ -333,6 +391,30 @@ The VPP backend manages interface lifecycle (create, delete, admin up/down, MTU)
 ## IPv6 Router Advertisements
 
 Ze manages IPv6 default routes from Router Advertisements. When an interface has `accept-ra` enabled, RA-derived default routes are installed and removed as advertisements arrive and expire.
+
+## Showing an interface
+
+`show interface <name>` renders a detail block keyed by the logical name. The resolver translates the logical name to its kernel device first, so the output reports the actual bound device and its hardware identity, including the permanent (factory) MAC the `mac { match }` selector binds against.
+
+```text
+Name:       uplink
+OS Name:    eth0
+Index:      3
+Type:       ethernet
+State:      up
+MTU:        1500
+MAC:        02:11:22:33:44:55
+Perm MAC:   a0:36:9f:12:34:56
+Addresses:
+  10.0.0.1/24 (inet)
+```
+
+| Field | Meaning |
+|---|---|
+| `Name` | The logical name from config. |
+| `OS Name` | The kernel device the logical name resolved to. Shown when it differs from, or aliases, the logical name. |
+| `MAC` | The operational (current) MAC, including any `mac { address }` override. |
+| `Perm MAC` | The permanent (factory) MAC (`IFLA_PERM_ADDRESS`). Omitted for virtual devices that report none. This is the address `mac { match }` binds to, so it stays stable across an operational override. |
 
 ## Interface scanning
 

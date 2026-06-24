@@ -84,6 +84,8 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
 | RSVP-TE (RFC 3209/2205) | Working. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. Live-kernel interop pending. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | Working. PREFIX_SID parse/transposition for VPN/EVPN, Linux SEG6 and VPP SR-steering programming (ingress PE). |
+| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ip ospf` tree. FRR ospfd/ospf6d interop tested. |
+| IS-IS (ISO/IEC 10589, RFC 1195) | Working. Native link-state IGP: L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6 (RFC 5308), HMAC-MD5/SHA auth, bidirectional redistribution (TLV 135/236). FRR isisd interop tested. |
 | Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |

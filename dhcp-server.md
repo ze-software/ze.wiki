@@ -84,6 +84,38 @@ Static mappings take priority over the dynamic pool. A client whose MAC matches 
 
 Leases are tracked with expiry timers. Expired leases return their address to the pool. The server handles RELEASE and DECLINE messages to free addresses early.
 
+## Robustness
+
+Two operational safeguards keep the server honest about what it is actually doing.
+
+### Guard against zero listeners
+
+The server binds one UDP listener per configured interface. If none of them bind (a missing or misnamed interface, a permission failure), the server does not pretend it started. Instead of logging a false "started" line, it logs an error naming the interfaces it could not bind and serves nothing. This matches the same silent-failure class already fixed in the TFTP and image servers: a server with zero listeners must never look healthy in the logs.
+
+```text
+ERROR dhcpserver: no interfaces bound; server not serving  interfaces=[eth1]
+```
+
+When at least one listener binds, the "started" line reports the count of shared networks, the interface list, and the number of listeners that actually bound, so a partial bind is visible rather than hidden.
+
+### Name the competing server in unanswered-REQUEST logs
+
+A DHCPREQUEST goes unanswered only when it is not addressed to this server: either the client's option 54 (server-id) names a different DHCP server, or the requested address is outside any configured subnet. When the server-id is valid but is not one of our own, the log line names it explicitly:
+
+```text
+INFO dhcpserver: no reply to REQUEST (client selected another DHCP server)
+     mac=... selected-server-id=192.168.1.250 our-server-ids=[192.168.1.1] requested-ip=...
+```
+
+This makes a competing DHCP server on the provisioning segment diagnosable from this log alone. A booted kernel's `ip=dhcp` racing a second server is the classic cause of a target that PXE-boots but then cannot reach us. When the REQUEST is simply outside our subnet (no foreign server-id), the log says so without the extra detail.
+
+## See also
+
+- [Zero-Touch Provisioning](ze-install) for the PXE boot flow this server bootstraps.
+- [Plugins](plugins) for the plugin list.
+
 ## Source
 
 `main/internal/plugins/dhcpserver/`
+
+> Adapted from [main/docs/plugin-overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.

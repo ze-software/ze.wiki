@@ -6,6 +6,10 @@ Ze can act as a Linux MPLS label-switching router (LSR). BGP labeled-unicast rou
 
 Labeled-unicast next-hops become label-push entries in the Linux MPLS FIB. Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel`. Other control-plane components (BGP labeled-unicast, LDP, RSVP-TE) emit push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). This keeps `fib-kernel` the single kernel-FIB owner.
 
+### BGP labeled-unicast to the kernel
+
+BGP labeled-unicast routes (RFC 8277) received from peers carry an MPLS label per prefix. `fib-kernel` programs each into the Linux MPLS FIB as a label-push entry over the resolved next-hop (an IP route plus the label, via netlink lwtunnel), so Ze forwards labeled traffic without VPP. See [Labeled Unicast](bgp-nlri-labeled) for the BGP family that feeds these labels.
+
 ## Enabling MPLS
 
 MPLS label processing is per-interface. Enable it on each interface that should accept labeled packets:
@@ -47,7 +51,7 @@ Each row reports the incoming label (`in-label`), the `operation` (`swap` or `po
 Two label-distribution protocols are available (both experimental):
 
 - **LDP** (RFC 5036) for IGP-shortest-path label distribution.
-- **RSVP-TE** (RFC 3209) for traffic-engineered explicit-path LSPs with bandwidth reservation. See [RSVP-TE](rsvp-te).
+- **RSVP-TE** (RFC 3209) for traffic-engineered explicit-path LSPs with bandwidth reservation, including RFC 4090 facility-backup fast reroute. See [RSVP-TE](rsvp-te).
 
 ### LDP
 
@@ -71,9 +75,11 @@ ldp {
 
 Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry in the kernel MPLS FIB toward that neighbor.
 
+LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) when the port cannot be bound: it needs `CAP_NET_BIND_SERVICE` or root, or the port is already in use.
+
 ## Status
 
-End-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
+LDP and RSVP-TE are working in the control plane and emit to the `mpls-fib` bus, but end-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
 
 ## See also
 

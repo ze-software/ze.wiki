@@ -96,6 +96,48 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **UPDATE.** The BGP message carrying route announcements and withdrawals. Ze parses UPDATE lazily into a `WireUpdate`.
 
+## Routing, MPLS, and operations terms
+
+**ABR.** Area Border Router. An OSPF router active in the backbone (`0.0.0.0`) and at least one other area; originates Type 3 and Type 4 summary LSAs. See [OSPF](ospf).
+
+**ASBR.** AS Boundary Router. An OSPF router that originates external LSAs, by redistributing another protocol or via `default-information originate`.
+
+**CSNP / PSNP.** Complete / Partial Sequence Number PDU. IS-IS PDUs carrying LSP-entry digests for link-state database synchronisation.
+
+**DIS.** Designated IS. The IS-IS router elected per level on a broadcast LAN; originates the pseudo-node LSP. See [IS-IS](isis).
+
+**Fast Reroute (FRR).** RFC 4090. Local repair at a point of local repair (PLR): a pre-signaled bypass LSP carries protected traffic within tens of milliseconds of a link or node failure while the head-end re-optimizes (make-before-break). Ze implements facility backup, where one bypass protects many LSPs. See [RSVP-TE](rsvp-te).
+
+**gokrazy.** The minimal appliance operating system Ze builds on: read-only SquashFS root, an ext4 `/perm` partition, A/B updates, and no shell or PATH (internal plugins only). See [Appliance](appliance).
+
+**IGP.** Interior Gateway Protocol. Routes within one autonomous system. Ze ships native OSPF and IS-IS.
+
+**IIH.** IS-IS Hello PDU. Discovers neighbours and maintains adjacencies (LAN IIH on broadcast links, point-to-point IIH on serial or p2p links).
+
+**IS-IS.** Intermediate System to Intermediate System. ISO/IEC 10589, RFC 1195. Native link-state IGP running directly over Layer 2. See [IS-IS](isis).
+
+**Label.** A 20-bit MPLS shim-header value. Routers push, swap, and pop labels to forward a packet along a label-switched path. See [MPLS / LDP / RSVP-TE](mpls).
+
+**LSA.** Link State Advertisement. The unit of OSPF topology information (Router, Network, Summary, AS-External, NSSA, Link).
+
+**LSDB.** Link State Database. The synchronised store of LSAs (OSPF) or LSPs (IS-IS) that feeds the SPF computation.
+
+**LSP.** Overloaded acronym: in MPLS/RSVP-TE context, a Label-Switched Path (the path a labeled packet follows); in IS-IS context, a Link State PDU (the advertisement a router floods).
+
+**NET.** Network Entity Title. The IS-IS router address: area address, 6-octet System ID, and NSEL. Source of the System ID.
+
+**NSSA.** Not-So-Stubby Area. RFC 3101. A stub-like OSPF area that permits local external redistribution via Type 7 LSAs, with election-based Type 7 to Type 5 translation. See [OSPF](ospf).
+
+**OSPF.** Open Shortest Path First. Link-state IGP. Ze runs OSPFv2 (RFC 2328, IPv4) and OSPFv3 (RFC 5340, IPv6) on one engine. See [OSPF](ospf).
+
+**Pseudo-node.** A virtual IS-IS node representing a broadcast LAN, collapsing the full adjacency mesh into a star centred on the DIS.
+
+**SPF.** Shortest Path First (Dijkstra). The algorithm that builds the OSPF or IS-IS route table from the link-state database.
+
+**TUI launcher.** The interactive hierarchical command menu shown when `ze` runs in a terminal with no arguments. See [CLI](cli).
+
+**ZTP.** Zero-Touch Provisioning. Bare-metal install with no per-device manual setup, driven by `ze install remote` over DHCP, TFTP, and HTTP. See [Zero-Touch Provisioning](ze-install).
+
 ## Ze-specific terms
 
 **bgp-\*.** Plugin name prefix for BGP plugins. `bgp-rib`, `bgp-gr`, `bgp-rpki`, `bgp-nlri-evpn`, and so on.

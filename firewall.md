@@ -180,6 +180,82 @@ firewall {
 
 These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are applied through the sysctl plugin for three-layer precedence.
 
+## IRR prefix-list filtering
+
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+
+Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
+
+The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
+
+### Operator workflow
+
+1. Fetch prefix data: `update firewall irr asn 13335`
+2. Inspect cached data: `show firewall irr`
+3. Commit config referencing the ASN or AS-SET in a term's `from` block.
+4. Refresh all cached entries: `update firewall irr all`
+
+### Match leaves
+
+These leaves are used inside a term `from` block:
+
+| Leaf | Type | Match |
+|---|---|---|
+| `source-asn` | uint32 | Source address against the ASN's IRR prefixes |
+| `source-as-set` | string | Source address against the AS-SET's IRR prefixes |
+| `destination-asn` | uint32 | Destination address against the ASN's IRR prefixes |
+| `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
+
+```text
+firewall {
+    irr {
+        server whois.radb.net;
+        peeringdb-url "https://www.peeringdb.com";
+        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+    }
+    table wan {
+        family inet;
+        chain forward {
+            type filter;
+            hook forward;
+            priority 0;
+            policy drop;
+            term from-cloudflare {
+                from {
+                    source-asn 13335;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+```
+
+Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+
+Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+
+### Per-interface source validation
+
+Bind an AS-SET to a customer-facing interface to enforce ingress source validation (BCP 38). Packets arriving on that interface whose source address is not in the AS-SET's IRR-resolved prefixes are dropped.
+
+```text
+firewall {
+    irr {
+        interface eth1 {
+            source-as-set AS-CUSTOMER-A;
+        }
+        interface eth2 {
+            source-as-set AS-CUSTOMER-B;
+        }
+    }
+}
+```
+
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+
 ## FlowSpec-to-firewall bridge
 
 The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewall entries. When a peer announces FlowSpec routes, the plugin translates the FlowSpec match/action into an nftables rule in a dedicated `ze_flowspec` table.
@@ -203,9 +279,15 @@ bgp {
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
+| `show firewall irr` | IRR filter status for all cached entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
+| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
+| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
+| `update firewall irr all` | Refresh all cached IRR entries. |
 
 ## See also
 
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.

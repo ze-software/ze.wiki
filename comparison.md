@@ -38,7 +38,8 @@ A short list, all from the in-tree comparison.
 - **YANG-modeled config end to end.** Plugins extend the YANG tree with their own schemas. FRR has partial YANG. The rest have none.
 - **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
 - **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, and REST + gRPC (both share one API engine).
-- **Schema discovery from the CLI.** `ze help --ai` — all features of the CLI available via command line for AI.
+- **Interactive TUI launcher.** Running `ze` with no arguments opens a hierarchical, filterable command menu; a single 7-role semantic color system (structure, identity, value, caution, danger, muted, context) spans the CLI, help, editor, dashboard, and monitors.
+- **Schema discovery from the CLI.** `ze help --ai` makes all features of the CLI available via command line for AI.
 - **Built-in SSH server over TLS.** Only the configuration is stored on disk; credentials live in blob storage.
 - **Built-in PeeringDB integration** for prefix limits.
 - **Built-in Team Cymru ASN-name decoration** in the CLI, web UI, and Looking Glass.
@@ -55,7 +56,8 @@ A short list, all from the in-tree comparison.
 - **Zero-touch provisioning.** `ze install remote` PXE-boots target machines with DHCP, TFTP, and HTTP image server, plus a busybox installer initrd and a first-boot bootstrap mode.
 - **gNMI server.** Industry-standard gRPC Network Management Interface (Capabilities, Get, Set, Subscribe ONCE and STREAM) over the same YANG config tree.
 - **Flow export.** sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011) with tc/psample sampling, conntrack per-flow records, and BGP next-hop enrichment.
-- **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission and make-before-break. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
+- **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission, make-before-break, and RFC 4090 facility-backup fast reroute. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
+- **Native OSPFv2 / OSPFv3 and IS-IS IGPs.** One OSPF engine for IPv4 (RFC 2328) and IPv6 (RFC 5340) with areas, ABR, stub and NSSA (RFC 3101), and bidirectional BGP redistribution; native IS-IS (ISO/IEC 10589, RFC 1195) with L1/L2 levels, wide metrics, dual-stack IPv6 (RFC 5308), and HMAC-SHA authentication. No external IGP daemon.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, subscriber route redistribution.
@@ -83,7 +85,7 @@ A short list, equally honest.
 
 ## Quick "if you want X, use Y"
 
-- **A full routing stack with kernel FIB, OSPF, IS-IS, BFD, and a long production history**: FRR.
+- **A full routing stack with mature kernel-FIB programming at scale and a long production history**: FRR. (Ze now ships native OSPF, IS-IS, and BFD, so the IGP gap has narrowed; FRR's remaining edge is production maturity and FIB scale.)
 - **An IXP route server at the largest scale, with a powerful filter language**: BIRD 3.
 - **An API-first BGP daemon with the broadest AFI/SAFI coverage**: GoBGP.
 - **A security-focused, lean, OpenBSD-heritage daemon**: OpenBGPd.

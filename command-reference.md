@@ -9,9 +9,12 @@ This page is the wiki view of the command set. The canonical, full reference (ev
 Start the daemon or dispatch to a subcommand.
 
 ```bash
+ze                         # No args in a terminal: interactive hierarchical TUI command launcher
 ze <config-file>           # Start the daemon with a config file
 ze start                   # Start from the database
 ```
+
+With no arguments in an interactive terminal, `ze` opens a filterable command menu grouped by section (Up/Down navigate, Enter select or descend, Left/Backspace go back, Esc clears the filter then quits). Piped or non-interactive invocation prints static help and exits non-zero.
 
 | Flag | Purpose |
 |---|---|
@@ -117,6 +120,10 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Config archive | `config archive <name>` (triggers a named archive destination via RPC) |
 | Static routes | `show static`, `show static summary` |
 | Policy routes | `show policy-routes` |
+| OSPF | `show ip ospf`, `show ip ospf neighbor`, `show ip ospf interface`, `show ip ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ip ospf route`, `show ip ospf spf`, `show ip ospf border-routers`, `clear ip ospf process`, `clear ip ospf neighbor`, `clear ip ospf counters` |
+| IS-IS | `show isis neighbor`, `show isis database [detail]`, `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
+| RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
+| Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `rib rpf <prefix>` (reverse-path forwarding LPM lookup on sharded Loc-RIB) |

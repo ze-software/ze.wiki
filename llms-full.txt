@@ -486,6 +486,8 @@ The binary reports 65 registered plugins. The plugin lifecycle (five-stage hands
 | LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
 | RSVP-TE (RFC 3209/2205) | Working. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. Live-kernel interop pending. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | Working. PREFIX_SID parse/transposition for VPN/EVPN, Linux SEG6 and VPP SR-steering programming (ingress PE). |
+| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ip ospf` tree. FRR ospfd/ospf6d interop tested. |
+| IS-IS (ISO/IEC 10589, RFC 1195) | Working. Native link-state IGP: L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6 (RFC 5308), HMAC-MD5/SHA auth, bidirectional redistribution (TLV 135/236). FRR isisd interop tested. |
 | Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
@@ -718,27 +720,44 @@ sudo install -m 0755 bin/ze /usr/local/bin/ze
 
 Or leave it in `bin/ze` and run it from there. Ze does not assume a specific install location and all its state lives in a single database file that you control.
 
-Alternatively, `ze install local` copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`), auto-detects systemd, and scaffolds the config directory when no `database.zefs` exists yet:
+Alternatively, the Go installer (`ze install local`) copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`) and scaffolds the config directory when no `database.zefs` exists yet. The whole installer is Go; there is no shell installer to source or trust. Run without `--prefix` for an interactive prefix menu, or pass it for non-interactive use:
 
 ```bash
-sudo ze install local --prefix /usr/local --no-systemd
+sudo ze install local --prefix /usr/local
 ```
 
-Use `--systemd` / `--no-systemd` to force or skip the systemd unit, and `--dry-run` to preview without making changes. `ze uninstall` reverses a local installation (removing the binary and unit, and the config directory with `--purge`).
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--prefix` | interactive menu | Installation prefix (binary goes to `<prefix>/bin/ze`). |
+| `--dry-run` | | Print what would be done without making changes. |
+
+The config directory is derived from the binary path: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. After installing, run `ze init` to bootstrap the database.
+
+`ze uninstall local` reverses a local installation. It removes the binary, and with `--purge` also removes the config directory and database. Without `--yes` it prints what will be removed and asks for confirmation.
+
+```bash
+ze uninstall local              # remove binary
+ze uninstall local --purge      # also remove config directory and database
+ze uninstall local --dry-run    # preview only
+```
 
 ## Running as a service
 
 You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
 
-To let Ze own the service unit, install the binary, initialise the database, then run `ze service install`:
+To let Ze own the service unit, install the binary, initialise the database, then run `ze install systemd`:
 
 ```bash
-sudo ze install local --prefix /usr/local --no-systemd
+sudo ze install local --prefix /usr/local
 sudo ze init
-sudo ze service install --start
+sudo ze install systemd --start
 ```
 
-`ze service install` requires an existing `database.zefs`. It creates the `ze` user and group, writes `/etc/systemd/system/ze.service` with the needed network capabilities, runs `systemctl daemon-reload`, enables the unit, and starts it with `--start`. `ze service uninstall` stops, disables, and removes only the service unit (leaving the binary and config in place).
+`ze install systemd` refuses to run unless `<config-dir>/database.zefs` exists. It creates the `ze` user and group if missing, changes ownership of the config directory and database to `ze:ze`, writes `/etc/systemd/system/ze.service` (with `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `NoNewPrivileges`, and `XDG_RUNTIME_DIR=/run/ze`), runs `systemctl daemon-reload`, and enables the unit. Add `--start` to start it. Use `--dry-run` to print the unit without root, `--config <dir>` to override the config directory, and `--force` to overwrite an existing unit.
+
+Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/ze.socket`. For local operator CLI access, configure `daemon { socket "/run/ze/ze.socket"; }` or export `XDG_RUNTIME_DIR=/run/ze`.
+
+`ze uninstall systemd` stops, disables, and removes the service unit (`--purge` also removes the `ze` user and group). Check status with `systemctl status ze.service`.
 
 ## What next
 
@@ -871,10 +890,12 @@ If you just want to run Ze on an existing Linux host, use the binary or containe
 
 | Component | Purpose |
 |---|---|
-| Linux kernel (x86_64) | Boot and hardware drivers. |
-| Gokrazy init | Process supervisor, DHCP client, NTP, web status UI. |
-| Ze | BGP daemon with all internal plugins compiled in. |
-| serial-busybox | Emergency shell on the serial console (not started by default). |
+| Linux kernel | Boot and hardware drivers. |
+| Gokrazy init | Process supervisor, entropy seeding, watchdog heartbeat. |
+| Ze | BGP daemon with DHCP client, NTP, and all internal plugins compiled in. |
+| ze-serial-shell | Authenticated emergency shell on the serial console (login required). |
+
+Ze owns network configuration (DHCP) and time (NTP), so the gokrazy default DHCP and NTP packages are excluded from the image. `interface { dhcp-auto true }` discovers all ethernet interfaces and runs DHCP on each; `environment { ntp { enabled true } }` syncs the clock.
 
 The root filesystem is a read-only SquashFS. Persistent data lives on a separate ext4 partition mounted at `/perm`.
 
@@ -887,7 +908,9 @@ brew install e2fsprogs    # ext4 filesystem tools
 brew install qemu         # VM runtime (testing only)
 ```
 
-The gokrazy build tooling is vendored in the repo at `gokrazy/tools/vendor/` and invoked directly via `go run` (it replaced the earlier `bin/gok` shell-out). A vendored gokrazy updater handles OTA pushes. No separate install is needed.
+For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `ze appliance iso` checks for them before staging.
+
+The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
 ## First-time setup
 
@@ -919,14 +942,19 @@ To use a database from a running instance or from another machine:
 make ze-gokrazy ZEFS=/path/to/database.zefs
 ```
 
-The first build does six things:
+The first build does these things:
 
 1. Builds `bin/ze` for the host.
-2. Runs `ze init` with the supplied credentials and generates a self-signed TLS certificate (the `--web-cert` flag wires this up).
-3. Cross-compiles Ze for `linux/amd64`.
+2. Runs `ze init` with the supplied credentials and generates a self-signed TLS certificate.
+3. Cross-compiles Ze for the target arch (`linux/amd64` by default, `linux/arm64` with `GOKRAZY_ARCH=arm64` or `image.arch` in `appliance.json`).
 4. Builds a 2 GB disk image.
 5. Formats the persistent `/perm` partition.
 6. Injects `database.zefs` (credentials plus TLS cert) into `/perm/ze/`.
+7. Bakes a build manifest (appliance, timestamp, arch, image name) into `/perm/ze/build.json` so `ze version` on the installed box can report which build it runs.
+
+### Build verification
+
+After injecting the database, the builder verifies the write rather than trusting the tool's exit code. It reads the `/perm` image back and confirms the source database bytes are present (catching silent `debugfs` failures, which can exit 0 on internal errors), runs `e2fsck -fn` for ext4 structural integrity, and on a Linux root also loop-mounts the partition. The build fails loudly on the first error.
 
 The database is kept at `tmp/gokrazy/init/database.zefs` between builds, so browsers that trust the certificate on first use will not prompt again after image rebuilds. The final image lands at `tmp/gokrazy/ze.img`.
 
@@ -966,7 +994,9 @@ Or import into Proxmox:
 qm importdisk <vmid> tmp/gokrazy/ze.img <storage>
 ```
 
-The machine boots to a serial console (115200 baud). An authenticated serial console login gate requires valid credentials before granting shell access (the built-in admin can be disabled via ZeFS config with a user override). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
+The machine boots to a serial console (`ttyS0`, 115200 baud; the gokrazy config sets `SerialConsole: ttyS0,115200` and `loglevel=8`). `ze-serial-shell` requires authentication with the local admin credentials before granting shell access. If the credentials database is missing or unreadable, access is granted without authentication for emergency recovery. When `admin-enabled: false` is set in the appliance config, the serial console denies the built-in admin (fail-closed) and prints "local admin login disabled".
+
+On first boot the device auto-inits: if it has a `database.zefs` but no committed config, Ze enters bootstrap mode (DHCP client on every ethernet interface, SSH enabled) so the box is reachable before any operator config exists. See [Zero-Touch Provisioning](ze-install) for the bootstrap details. Once configured, Ze starts automatically, gets a DHCP address, and listens for BGP connections per the effective config.
 
 ## Configuration
 
@@ -1021,12 +1051,12 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 Gokrazy supports atomic A/B partition updates over the network. Push the most recent image to the running instance:
 
 ```bash
-ze install appliance push <name>
+bin/ze-setup appliance push <name>
 ```
 
 This pushes the new root filesystem without touching `/perm`. The machine reboots into the new version. If the update fails mid-flight, the previous root partition is still intact, so you cannot brick the box with a bad update.
 
-For full image rebuilds (when you also want to update the kernel or partition layout), run `ze install appliance build <name>` again and re-flash.
+For full image rebuilds (when you also want to update the kernel or partition layout), run `ze appliance build <name>` again and re-flash.
 
 ## Architecture notes
 
@@ -1047,10 +1077,6 @@ The `/perm` partition (ext4) survives image updates. Ze stores its database (`da
 ```text
 gokrazy/
   .gitignore              # excludes *.img
-  tools/
-    tools.go              # blank import pinning the gok version
-    go.mod, go.sum        # gok dependency pins
-    vendor/               # vendored gok source (~16 MB, committed)
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
     builddir/
@@ -1065,30 +1091,41 @@ gokrazy/
         cmd/ntp/          # NTP client
         cmd/heartbeat/    # watchdog heartbeat
         cmd/randomd/      # entropy seeder
-      github.com/gokrazy/serial-busybox/
-        go.mod, go.sum    # emergency serial shell
+cmd/ze-serial-shell/      # serial console login gate (replaces serial-busybox)
+cmd/ze-gok/               # gok wrapper (built by make bin/gok)
 ```
 
-The `tools/vendor/` directory holds the `gok` tool source, committed to git. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
+The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
+
+## ze-setup binary
+
+Appliance build commands (`ze appliance`) and PXE provisioning (`ze install remote`) live in the build-host `ze-setup` binary, which keeps build-host tooling out of the on-device `ze` binary. Build it from the repo root:
+
+```bash
+make ze-setup              # produces bin/ze-setup
+```
 
 ## Appliance management CLI
 
-The `ze install appliance` command provides a structured workflow for managing appliance fleets from a bastion host. (`ze appliance` is a deprecated alias that prints a warning.)
+The `ze appliance` command (in the `ze-setup` binary) provides a structured workflow for managing appliance fleets from a bastion host. Each appliance has its own directory under `~/.config/ze/appliances/<name>/` with a JSON config, encrypted secrets, and a TLS certificate (override the location with `--dir` or `ZE_APPLIANCE_DIR`).
 
 | Command | Purpose |
 |---|---|
-| `ze install appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
-| `ze install appliance build <name>` | Build a full disk image for the named appliance. |
-| `ze install appliance run <name>` | Boot the image in QEMU for local testing. |
-| `ze install appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
-| `ze install appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
-| `ze install appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
-| `ze install appliance list` | List all configured appliances. |
-| `ze install appliance show <name>` | Show appliance details. |
-| `ze install appliance export <name>` | Export encrypted archive for disaster recovery. |
-| `ze install appliance import <archive>` | Restore appliance from encrypted archive. |
+| `bin/ze-setup appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates the encrypted appliance directory. |
+| `bin/ze-setup appliance build <name>` | Build a full disk image (assemble ZeFS + gok + ext4 inject + checksum + manifest). `--all` builds every appliance. |
+| `bin/ze-setup appliance kernel <name>` | Download or build the installer kernel (reads arch/profile from config). |
+| `bin/ze-setup appliance initrd` | Download or build the installer initrd. |
+| `bin/ze-setup appliance iso <name>` | Build a bootable installer ISO from an existing image. |
+| `bin/ze-setup appliance run <name>` | Boot the image in QEMU for local testing. |
+| `bin/ze-setup appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `bin/ze-setup appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `bin/ze-setup appliance config-push --all --parallel 4` | Push config to all addressed appliances in parallel. |
+| `bin/ze-setup appliance list` | List all configured appliances. |
+| `bin/ze-setup appliance show <name>` | Show config summary, cert expiry, managed status. |
+| `bin/ze-setup appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
+| `bin/ze-setup appliance import <archive>` | Restore appliance from encrypted archive. |
 
-Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set.
+Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set. For fleet operations, `ze appliance unlock` starts a passphrase agent (like ssh-agent) holding the derived key in memory.
 
 ### Device-side config behavior
 
@@ -1102,45 +1139,57 @@ This prevents a bad config push from leaving a device unreachable.
 
 ## ISO installer media
 
-`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot. Makefile targets (`make ze-iso`, `make ze-iso-run`) provide a streamlined workflow for building and testing ISOs.
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The image is gzip-compressed inside the ISO (a 2 GiB image with ~100 MiB of content compresses to roughly 100 MiB), and a minimal initrd decompresses and writes it to the target disk on boot. The architecture comes from the appliance config (`image.arch`); amd64 produces `BOOTX64.EFI`, arm64 produces `BOOTAA64.EFI`.
 
 ```bash
-ze appliance iso <name>
-ze appliance iso <name> --arch arm64
-make ze-iso                    # Build ISO from current appliance
-make ze-iso-run                # Boot ISO in QEMU for testing
+bin/ze-setup appliance build prod
+bin/ze-setup appliance kernel --profile hardware prod   # installer kernel (reads arch from config)
+bin/ze-setup appliance initrd                           # installer initrd
+bin/ze-setup appliance iso prod
 ```
 
-The ISO verifies the embedded image checksum before writing. The boot display has been improved for clearer progress feedback during installation. After installation, the system powers off so removable media can be removed before the next boot. The `--force-reinit` flag on `ze-iso` rebuild forces a clean reinit when the appliance image changes.
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
 
-## Kernel profiles
+The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 
-The appliance kernel build supports named kernel profiles that customize the kernel configuration for specific hardware targets.
-
-| Profile | Purpose |
-|---|---|
-| (default) | Generic server, headless operation. |
-| `hardware-kms` | Intel iGPU KMS support for hardware with integrated graphics. |
-
-Specify a profile with `--kernel-profile`:
+With more than one fixed disk, pass an explicit whole-disk target at ISO creation time:
 
 ```bash
-ze appliance build <name> --kernel-profile hardware-kms
+bin/ze-setup appliance iso --target /dev/vda prod
 ```
 
-The kernel profile is included in the ISO and doctor cache keys.
+The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
 
-## Kernel version
+## Installer kernel profiles
 
-The appliance kernel has been updated from 6.6.58 to 7.0.11.
+The installer kernel (`ze appliance kernel`, for PXE and ISO installs) supports named profiles that select the driver set. This is separate from the on-device runtime kernel below.
+
+| Profile | Drivers | Use case |
+|---|---|---|
+| `qemu` (default) | virtio NIC + block | QEMU tests, fast build. |
+| `hardware` | virtio + EFI + framebuffer + Intel/Realtek/Broadcom/Mellanox NICs + AHCI + NVMe | Bare-metal PXE/ISO install. |
+| `hardware-kms` | `hardware` plus Intel iGPU KMS | Boxes with integrated graphics. |
+
+Set `image.kernel-profile` in `appliance.json` so `ze appliance kernel <name>` picks it up, or pass `--profile`. The build script verifies every required option resolved to `=y` and fails loudly otherwise. The build backend defaults to Docker when available and falls back to the shared QEMU backend; force one with `--builder docker` or `--builder qemu`.
+
+## Runtime kernel (L2TP / PPP / tunnels)
+
+The on-device runtime kernel is built separately from the installer kernel. Ze's L2TP LNS and PPPoE paths need PPP/L2TP support compiled into the runtime kernel, which the pinned upstream gokrazy kernel is not assumed to provide. The repo-local runtime kernel config keeps these built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP`, and `CONFIG_L2TP_V3` (the former `CONFIG_L2TP_NETLINK` was removed in kernel 7.0, where netlink is always built with L2TP). Tunnel and WireGuard support comes from `CONFIG_NET_UDP_TUNNEL`, `CONFIG_WIREGUARD`, and `CONFIG_TUN`. The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box.
+
+Build the runtime kernel before building an appliance that terminates L2TP subscribers:
+
+```bash
+make ze-kernel                                   # default: docker, amd64
+make ze-kernel KERNEL_BUILDER=qemu               # force the shared QEMU backend
+make ze-kernel KERNEL_ARCH=arm64                 # runtime arm64 kernel
+make ze-gokrazy USER=admin PASS=secret
+```
+
+`make ze-kernel` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. The pinned appliance kernel is version 7.1.1.
 
 ## ze.wait kernel parameter
 
-The `ze.wait` kernel command-line parameter adds a delay before the installer begins, useful for slow NIC carrier detection or debugging PXE boot sequences.
-
-## Build system
-
-The appliance uses QEMU-based kernel builds (replacing the previous Docker-based approach). Features include multi-threaded TCG, ccache for incremental builds, and architecture-aware cross-compilation. The kernel source is extracted to a separate directory for cache efficiency.
+The `ze.wait` installer kernel parameter sets the maximum number of server probe attempts before giving up (default 30, `0` to skip the probe). It is useful for slow NIC carrier detection or debugging PXE boot sequences. See [Zero-Touch Provisioning](ze-install) for the full installer kernel command line.
 
 ## See also
 
@@ -2657,7 +2706,9 @@ When a config reload changes listener endpoints (web UI, Looking Glass, REST, gR
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze manages Linux network interfaces through the `iface` component, backed by pure netlink. No `iproute2` shell-outs. The model is two-layer JunOS-style: physical interfaces at the top level, logical units underneath. Interfaces are named by the operator, bound to physical hardware by their MAC address, and discovered automatically when you run `ze init`.
+Ze manages Linux network interfaces through the `iface` component, backed by pure netlink. No `iproute2` shell-outs. The model is two-layer JunOS-style: physical interfaces at the top level, logical units underneath. Interfaces carry a logical name chosen by the operator, are bound to a kernel device through a shared resolver, and are discovered automatically when you run `ze init`.
+
+The logical name is decoupled from the kernel device. Every subsystem that takes an interface (IS-IS, routing, DHCP, the `iface` CLI ops) refers to the logical name and goes through one central resolver in the `iface` component. Consumers never resolve a kernel device directly, so the binding selectors (`os-name`, `mac { match }`) are honored uniformly everywhere.
 
 This page covers the configuration surface. The in-tree [features list](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
 
@@ -2666,15 +2717,21 @@ This page covers the configuration surface. The in-tree [features list](https://
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
     }
     ethernet mgmt {
-        mac-address 00:1a:2b:3c:4d:5f;
-        mtu         1500;
+        mac {
+            address 00:1a:2b:3c:4d:5f;
+        }
+        mtu 1500;
     }
     bridge fabric {
-        mac-address 00:1a:2b:3c:4d:60;
-        stp         true;
+        mac {
+            address 00:1a:2b:3c:4d:60;
+        }
+        stp true;
     }
     dummy blackhole {
     }
@@ -2695,17 +2752,53 @@ interface {
 | `pppoe-client` | No | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
 | `xfrm` | No | XFRM interface for route-based IPsec. See [IPsec VPN](ipsec). |
 
-## Name and MAC binding
+The `mac` container carries two independent leaves. `mac { address }` overrides the operational MAC and is the binding shown above. `mac { match }` selects which kernel device a logical name resolves to by hardware MAC (see [Binding by hardware MAC](#binding-by-hardware-mac)). They are independent: a NIC can be matched by its permanent MAC and have its operational MAC overridden at once.
 
-The name under `interface { ethernet <name> { } }` is a label you choose. It is not the OS interface name. The MAC address is the physical binding, and it must be unique within each list. This separation means you can rename the config entry without losing the binding to the hardware: the OS interface can keep its current name while your Ze config calls it something descriptive.
+## Logical name and the resolver
 
-For ethernet, veth, and bridge interfaces, `mac-address` is required. For dummy and loopback, it is not.
+The name under `interface { ethernet <name> { } }` is a logical, human-readable handle you choose. It is not necessarily the OS interface name.
+
+By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the `iface` CLI ops (set MTU, add/remove address, admin up/down, bridge, mirror), the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device.
+
+No consumer resolves a kernel device on its own. A checks gate, `make ze-iface-resolution-check`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
+
+### The `os-name` selector
+
+To alias a logical name to a *different* kernel device, set the `os-name` selector on an ethernet interface:
+
+```text
+interface {
+    ethernet uplink {
+        os-name eth0;   # logical "uplink" binds to kernel device eth0
+    }
+}
+```
+
+Now `isis { interface uplink { } }`, an address add on `uplink`, and every other reference resolve to kernel device `eth0`. The `os-name` selector applies to **ethernet** interfaces, the kind Ze matches against pre-existing kernel devices. Created kinds (dummy, veth, bridge, tunnels, wireguard, xfrm) are made by Ze under their logical name, so `os-name` is ignored on them and the logical name is always the kernel device name.
+
+## Binding by hardware MAC
+
+Names and OS device names can change between boots (NIC reordering, slot moves). To pin a logical interface to a physical NIC regardless of the name the kernel gives it, select the device by its hardware MAC with `mac { match }`:
+
+```text
+interface {
+    ethernet uplink {
+        mac {
+            match a0:36:9f:12:34:56;   # bind "uplink" to the NIC with this MAC
+        }
+    }
+}
+```
+
+The resolver scans every interface and binds `uplink` to the one carrying that MAC. It matches the device's **permanent (factory) address** (`IFLA_PERM_ADDRESS`) when the NIC reports one, so the binding **survives an operational MAC override** (`mac { address }`) on the very same interface. For virtual devices that report no permanent address it matches the current address instead. When no device carries the MAC the binding **defers** until the device appears; the resolver fires a link event then and attaches. So a logical name follows the NIC across kernel renames.
+
+`mac { match }` **takes precedence over `os-name`** and, like `os-name`, applies to **ethernet** only. For ethernet, veth, and bridge interfaces, `mac { address }` is required to override the operational MAC and must be unique within each type; `mac { match }` is optional and independent.
 
 ## Discovery during `ze init`
 
-`ze init` discovers every OS network interface via netlink and writes initial configuration entries. Each discovered interface gets an entry named after its OS name at discovery time, with `mac-address` populated and a hidden `os-name` leaf preserving the original name.
+`ze init` discovers every OS network interface via netlink (Linux) or stdlib (other platforms) and writes initial configuration entries. Each discovered interface gets an entry named after its OS name at discovery time, with `mac { address }` populated and the `os-name` selector recording the original OS device name. Loopback appears as an empty `loopback { }` container.
 
-The generated config is a starting point. Rename the entries to something descriptive, and the MAC binding keeps the link to the physical hardware.
+The generated config is a starting point. Rename the entries to something descriptive: the `os-name` selector keeps mapping the renamed entry back to the kernel device, and switching to `mac { match }` keeps the link to the physical NIC even when the kernel renames it.
 
 ## Logical units
 
@@ -2714,7 +2807,9 @@ A physical interface can carry multiple logical units, in the JunOS sense. Units
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         unit main {
             ipv4 {
                 address [ 10.0.0.1/24 ];
@@ -2775,7 +2870,9 @@ DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit inside
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         unit main {
             ipv4 {
                 dhcp {
@@ -2801,15 +2898,21 @@ Bridges carry member ports in their sub-container.
 ```text
 interface {
     bridge fabric {
-        mac-address 00:1a:2b:3c:4d:60;
+        mac {
+            address 00:1a:2b:3c:4d:60;
+        }
         stp true;
         member [ port1 port2 ];
     }
     ethernet port1 {
-        mac-address 00:11:22:33:44:55;
+        mac {
+            address 00:11:22:33:44:55;
+        }
     }
     ethernet port2 {
-        mac-address 00:11:22:33:44:56;
+        mac {
+            address 00:11:22:33:44:56;
+        }
     }
 }
 ```
@@ -2840,7 +2943,9 @@ Per-interface offload settings live in an `offload` container on L2 interface ki
 ```text
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac {
+            address 00:1a:2b:3c:4d:5e;
+        }
         offload {
             gro true;
             tso false;
@@ -2898,7 +3003,9 @@ interface {
             gretap {
                 local  { ip 192.0.2.1; }
                 remote { ip 198.51.100.1; }
-                mac-address 00:1a:2b:3c:4d:70;
+                mac {
+                    address 00:1a:2b:3c:4d:70;
+                }
             }
         }
         unit main {
@@ -2926,11 +3033,11 @@ interface {
 | Type | Description |
 |------|-------------|
 | `gre` | GRE point-to-point tunnel. |
-| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac-address`. |
+| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac { address }`. |
 | `ipip` | IPv4-in-IPv4 tunnel. |
 | `sit` | IPv6-in-IPv4 tunnel. |
 | `ip6gre` | GRE over IPv6. |
-| `ip6gretap` | GRE L2 over IPv6. Requires `mac-address`. |
+| `ip6gretap` | GRE L2 over IPv6. Requires `mac { address }`. |
 | `ip6tnl` | IPv6-in-IPv6 tunnel. |
 
 ## WireGuard interfaces
@@ -2990,6 +3097,30 @@ The VPP backend manages interface lifecycle (create, delete, admin up/down, MTU)
 ## IPv6 Router Advertisements
 
 Ze manages IPv6 default routes from Router Advertisements. When an interface has `accept-ra` enabled, RA-derived default routes are installed and removed as advertisements arrive and expire.
+
+## Showing an interface
+
+`show interface <name>` renders a detail block keyed by the logical name. The resolver translates the logical name to its kernel device first, so the output reports the actual bound device and its hardware identity, including the permanent (factory) MAC the `mac { match }` selector binds against.
+
+```text
+Name:       uplink
+OS Name:    eth0
+Index:      3
+Type:       ethernet
+State:      up
+MTU:        1500
+MAC:        02:11:22:33:44:55
+Perm MAC:   a0:36:9f:12:34:56
+Addresses:
+  10.0.0.1/24 (inet)
+```
+
+| Field | Meaning |
+|---|---|
+| `Name` | The logical name from config. |
+| `OS Name` | The kernel device the logical name resolved to. Shown when it differs from, or aliases, the logical name. |
+| `MAC` | The operational (current) MAC, including any `mac { address }` override. |
+| `Perm MAC` | The permanent (factory) MAC (`IFLA_PERM_ADDRESS`). Omitted for virtual devices that report none. This is the address `mac { match }` binds to, so it stays stable across an operational override. |
 
 ## Interface scanning
 
@@ -3455,6 +3586,484 @@ fib {
 
 > Adapted from [main/docs/architecture/route-selection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md).
 
+# OSPF
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze includes an experimental native OSPF engine under the `ospf` config root. One engine drives OSPFv2 for IPv4 and OSPFv3 for IPv6. The root container configures IPv4; `ospf { address-family ipv6 { ... } }` enables the OSPFv3 instance on the same engine.
+
+Interface and neighbor state, LSDB flooding, SPF, ABR and NSSA policy, redistribution, and route installation are shared between the two families. Only the wire codec, the raw transport, and the prefix strategy are address-family specific. The IPv4 codec and IPv4 raw transport (protocol 89, `224.0.0.5` / `224.0.0.6`) live in `internal/plugins/ospf`; the OSPFv3 IPv6 codec and IPv6 transport (protocol 89, `ff02::5` / `ff02::6`, link-local source) live in `internal/plugins/ospfv3`.
+
+SPF builds one graph per area from Router-LSAs and Network-LSAs, enforces the RFC 2328 two-way check, derives next-hops from the Router-LSA link data, merges equal-cost next-hops, and installs one route per next-hop. Selected routes go through the shared Loc-RIB to sysrib to fibkernel path with OSPF administrative distance 110. OSPF does not use redistribution events to reach the kernel FIB.
+
+## Areas and ABR
+
+Areas are declared under `areas`, and each interface binds to a declared area through `interfaces/interface/area`. A router is treated as an Area Border Router (ABR) only when it is active in the backbone (`0.0.0.0`) and at least one other area.
+
+An ABR originates Type 3 Summary-Network LSAs and Type 4 Summary-ASBR LSAs, applies configured area ranges (with optional cost or `not-advertise`), withdraws stale self-originated summaries, accepts backbone summaries when calculating on an ABR, and computes the inter-area cost as the cost to the advertising ABR plus the summary metric.
+
+```
+ospf {
+    router-id 10.0.0.1
+    reference-bandwidth 100000
+    maximum-paths 8
+
+    areas {
+        area 0.0.0.0 {
+            area-type normal
+        }
+    }
+
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+            network-type point-to-point
+            hello-interval 10
+            dead-interval 40
+            priority 1
+        }
+        interface lo0 {
+            area 0.0.0.0
+            network-type loopback
+        }
+    }
+}
+```
+
+`network-type` accepts `broadcast`, `point-to-point`, or `loopback`. A loopback record sends no Hellos and opens no raw socket. `router-id` must be a dotted quad when set; if it is omitted, Ze derives one from the highest loopback IPv4 address, then the highest interface IPv4 address. YANG range-checks the numeric leaves: `maximum-paths 1..32`, interface cost `1..65535`, priority `0..255`, and OSPF metrics `0..16777215`.
+
+## OSPFv3 (IPv6)
+
+The IPv6 address family mirrors the area and interface model under `address-family ipv6`. The presence of the `ipv6` container enables the OSPFv3 instance; `instance-id` defaults to 0 and is used for the RFC 5340 per-link demultiplex.
+
+```
+ospf {
+    router-id 172.30.0.2
+    address-family ipv6 {
+        instance-id 0
+        areas {
+            area 0.0.0.0 {
+                area-type normal
+            }
+            area 0.0.0.9 {
+                area-type nssa
+            }
+        }
+        interfaces {
+            interface eth0 {
+                area 0.0.0.0
+                network-type point-to-point
+            }
+            interface eth1 {
+                area 0.0.0.9
+                network-type point-to-point
+            }
+        }
+    }
+}
+```
+
+The OSPFv3 transport uses the interface IPv6 link-local (`fe80::/10`) address as the source. If that address is not ready yet (IPv6 Duplicate Address Detection), the interface open is marked pending and retried by the periodic rescan and on `interface/addr-added`. The OSPFv3 packet checksum is the IPv6 upper-layer checksum over a pseudo-header that includes the IPv6 source and destination (RFC 5340), so the transport finalizes it from the egress link-local source on transmit. OSPFv3 sends with IPv6 Hop Limit 1, matching FRR `ospf6d`.
+
+## Stub and NSSA areas
+
+`area-type` selects `normal`, `stub`, or `nssa`. A stub or NSSA area can set `default-cost` (the injected default metric) and `no-summary true` for a totally-stubby or totally-NSSA area.
+
+A stub area carries no AS-External information. The E-bit is clear in every Hello and Router-LSA originated within it (a Hello whose E-bit does not match is dropped and no adjacency forms), Type 4 ASBR-Summary and Type 5 AS-External LSAs are neither accepted from nor flooded into the area, and each attached ABR injects a single Type 3 default (`0.0.0.0/0`; OSPFv3 injects the equivalent `::/0` as an Inter-Area-Prefix-LSA) at the configured `default-cost`. A totally-stubby area (`no-summary true`) additionally suppresses every inter-area Type 3 summary except that default, so a spoke holds only intra-area routes plus one default.
+
+An NSSA (`area-type nssa`, RFC 3101) is stub-like but permits local external redistribution. The N-bit must match between neighbours (the E-bit stays clear as in a stub). An NSSA ASBR originates Type 7 / NSSA LSAs for the routes it redistributes. In OSPFv3 the P-bit lives in the prefix options and a non-zero IPv6 forwarding address is carried in the external body. A router that cannot inject a Type 5 directly sets the P-bit so its Type 7 is translatable; one that can clears it. The ABR may also originate a Type 7 default (`nssa { default-originate true }`).
+
+```
+ospf {
+    router-id 10.0.0.1
+    areas {
+        area 0.0.0.0 {
+            area-type normal
+        }
+        area 0.0.0.9 {
+            area-type nssa
+            no-summary true
+            default-cost 20
+            nssa {
+                translate-role candidate
+                stability-interval 40
+                default-originate true
+            }
+        }
+    }
+    interfaces {
+        interface eth0 { area 0.0.0.0 }
+        interface eth1 { area 0.0.0.9 }
+    }
+}
+```
+
+### Type 7 to Type 5 translation
+
+Among the ABRs attached to an NSSA, exactly one is elected the Type 7 to Type 5 translator (RFC 3101 section 3.5): the translator-candidate ABR with the highest Router ID. Each ABR whose role is not `never` advertises the Nt-bit in its Router-LSA to stand as a candidate. A `never` ABR clears the Nt-bit and is excluded, so it cannot wedge translation off for a willing lower-Router-ID candidate. The role is configurable per area (`nssa { translate-role candidate|always|never }`) and is sticky across a `stability-interval` (default 40 seconds).
+
+The elected translator re-originates each P=1, non-zero forwarding-address Type 7 as a Type 5 onto the backbone (P cleared, Advertising Router set to the translator, forwarding address / metric / tag preserved), counted by `ze_ospf_nssa_translations_total{area}`. A non-elected ABR does not translate, so no duplicate Type 5 reaches the backbone. When the same external prefix is known via a Type 7 (P=1), a Type 5, and a Type 7 (P=0), the route computation prefers them in that order (RFC 3101 section 2.5).
+
+## AS-external routes and redistribution
+
+A router becomes an AS Boundary Router (ASBR) when it originates external LSAs, either by redistributing routes from another protocol or through `default-information originate`. The ASBR and ABR roles are independent. OSPFv2 uses Type 5 AS-External-LSAs; OSPFv3 uses AS-External-LSAs (`0x4005`) in normal areas and NSSA-LSAs (`0x2007`) in attached NSSA areas. AS-scoped Type 5 / `0x4005` LSAs live in an AS-wide store, separate from the per-area LSDBs.
+
+Redistribution uses the shared `redistribute` orchestrator. The `ospf` container sets the per-source external metric, metric-type (`type-1` / `type-2`), and route tag. The top-level `redistribute` block enrols the actual route flow:
+
+- `redistribute { destination ospf { import connected static bgp } }` injects each accepted route as an external LSA in the configured address family (Type 5 for IPv4, AS-External-LSA for normal IPv6 areas, NSSA-LSA for attached IPv6 NSSA areas).
+- `redistribute { destination bgp { import ospf } }` exports OSPF-selected routes back into BGP.
+
+`import ospf` into OSPF itself is a runtime no-op (loop prevention: the import source equals the importing protocol). An unenrolled source falls back to metric 20, type-2. The source list accepts `connected`, `static`, `kernel`, `bgp`, and `isis`.
+
+```
+ospf {
+    router-id 10.0.0.1
+
+    default-information {
+        originate true
+        always false
+        metric 10
+        metric-type type-2
+    }
+
+    redistribute {
+        connected {
+            metric 20
+            metric-type type-2
+            tag 100
+        }
+        static {
+        }
+    }
+
+    areas { area 0.0.0.0 { } }
+    interfaces { interface eth0 { area 0.0.0.0 } }
+}
+
+redistribute {
+    destination ospf {
+        import connected
+        import static
+        import bgp
+    }
+    destination bgp {
+        import ospf
+    }
+}
+```
+
+### External SPF and metric types
+
+Received external LSAs are resolved by the external SPF stage, which runs after the intra-area and inter-area route tables are built. Each external is resolved against its ASBR (or a non-zero forwarding address, re-resolved through the route table; unreachable externals are skipped).
+
+| Metric type | Cost formula | Tie-break |
+|---|---|---|
+| Type 1 (E1) | distance to the forwarding target plus the advertised metric | shortest path wins |
+| Type 2 (E2) | the advertised metric only | the forwarding distance |
+
+A Type 1 external always wins over a Type 2 regardless of cost, and any external ranks below an intra-area or inter-area route for the same prefix. Unlike IS-IS, OSPF externals carry an explicit metric type, so E1 routes accumulate the IGP distance while E2 routes do not.
+
+### Default-information originate
+
+`default-information originate` advertises a Type 5 default (`0.0.0.0/0`). With `always true` it originates unconditionally; with `always false` it originates only while a non-OSPF default route exists in the Loc-RIB (OSPF's own default does not satisfy the condition). The engine re-evaluates the condition at config-apply and live on Loc-RIB default-route changes, withdrawing the Type 5 when the condition lapses.
+
+## OSPFv3 Link-LSAs
+
+OSPFv3 Link-LSAs (`0x0008`) are stored in a link-scoped LSDB keyed by the receiving interface, not in the area or AS-wide stores. Ze originates one self Link-LSA per active OSPFv3 interface, carrying the interface link-local address and the routable IPv6 prefixes, floods it only on that link, and releases the link store when the interface is removed. During database exchange, link-scoped LSAs participate in DD summaries and LS Request lookup using the interface context.
+
+## Authentication
+
+OSPFv2 packets can be authenticated per interface with a named key chain (RFC 2328 Appendix D, RFC 5709, RFC 7474). The scheme is selected by the key algorithm and the chain's `extended-sequence` flag.
+
+| AuType | Scheme | Selected by |
+|---|---|---|
+| 0 | None | no chain bound |
+| 1 | Simple 8-byte cleartext password | `algorithm simple` |
+| 2 | Keyed-MD5 or HMAC-SHA-1/256/384/512 | `algorithm md5` / `hmac-sha-*`, `extended-sequence false` |
+| 3 | Same HMAC-SHA algorithms with a 64-bit extended cryptographic sequence number | `algorithm hmac-sha-*`, `extended-sequence true` |
+
+Every outgoing packet is signed and every incoming packet is verified before it reaches the ISM/NSM/LSDB. A packet that fails is dropped before any protocol processing and increments `ze_ospf_auth_failures_total{interface,reason}`. All digest and password comparisons are constant-time. The cryptographic sequence number is non-decreasing per neighbour, key-id, and packet type, so a replayed packet is rejected; the send counter is seeded from a monotonic clock so it does not regress across a restart. For AuType 3 the IP source address is bound into the digest (RFC 7474), so a spoofed source fails verification.
+
+Keys are organised as named chains for hitless rotation: a chain holds multiple keys, the first signs, and any chain key is accepted on receive during the overlap window. Bind a chain to an interface directly, or set the interface `authentication { mode inherit }` so it uses the chain bound to its area. Secrets are stored `$9$`-encoded and never appear in plaintext in `show configuration` or backups.
+
+```
+ospf {
+    router-id 10.0.0.1
+    key-chains core {
+        extended-sequence true
+        key 1 {
+            algorithm hmac-sha-256
+            secret $9$encoded
+        }
+    }
+    areas {
+        area 0.0.0.0 {
+            authentication { key-chain core }
+        }
+    }
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+            authentication { mode inherit }
+        }
+    }
+}
+```
+
+OSPFv3 packets can carry an RFC 7166 Authentication Trailer; when its signer is installed the OSPFv3 packet checksum is left zero and the trailer provides integrity.
+
+## Web UI
+
+The neighbor and database views are available in the web UI, with live updates over SSE.
+
+| URL | Purpose |
+|---|---|
+| `/ospf` | OSPF process and neighbor view. |
+| `/ospf/database` | LSDB browser, live SSE updates. |
+
+## CLI commands
+
+Operational state is available through the `show ip ospf` command tree.
+
+| Command | Output |
+|---|---|
+| `show ip ospf` | Process summary: router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state. |
+| `show ip ospf neighbor` | Neighbour adjacencies and their states. |
+| `show ip ospf interface` | Per-interface OSPF state. |
+| `show ip ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]` | Every LSA, or one LS Type (1/2/3/4/5/7) filtered view. |
+| `show ip ospf route` | Area, prefix, metric, path type, advertising router, and the equal-cost next-hop set. |
+| `show ip ospf spf` | Per-area SPF run state: last run time, duration, node count, pending state, current throttle delay. |
+| `show ip ospf border-routers` | Reachable ABRs and ASBRs with area, metric, and next-hop set. |
+
+The runtime can be reset without reconfiguring:
+
+| Command | Effect |
+|---|---|
+| `clear ip ospf process` | Tear down adjacencies and re-run SPF. |
+| `clear ip ospf neighbor` | Re-form adjacencies. |
+| `clear ip ospf counters` | Reset the SPF-run log. |
+
+## See also
+
+- [Redistribution](redistribution) for the cross-protocol import/export model OSPF shares with BGP and IS-IS.
+- [FIB](fib) for the Loc-RIB to sysrib to fibkernel installation path.
+- [BFD](bfd) for sub-second forwarding-failure detection.
+- [Web UI](web-ui) for the browser surfaces, including `/ospf`.
+- [Plugins](plugins) for the plugin list.
+
+*Adapted from docs/guide/ospf.md.*
+
+# IS-IS
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+Ze implements IS-IS (Intermediate System to Intermediate System, ISO/IEC 10589 as updated by RFC 1195 / RFC 5305 / RFC 5308 / RFC 5301) as a native link-state interior gateway protocol that runs directly over Layer 2. It builds adjacencies, floods a link-state database, runs SPF, and installs the resulting routes into the kernel FIB through the same Loc-RIB path as every other protocol (`AdminDistance` 115, tagged `RTPROT_ze`).
+
+IS-IS runs as the `isis` plugin. It needs a raw `AF_PACKET` socket (`CAP_NET_RAW`); without it the engine forms no adjacencies.
+
+## Levels and areas (NET addressing)
+
+IS-IS routers belong to an area and operate at Level 1 (intra-area), Level 2 (inter-area / backbone), or both. The router's identity comes from its Network Entity Title (`net`): at least one NET is required, and the System ID is derived from the 6 octets before the NSEL of the first NET unless an explicit `system-id` is given.
+
+| Leaf | Meaning |
+|------|---------|
+| `net` | Network Entity Title, e.g. `49.0001.0000.0000.0001.00`. Area address + System ID + NSEL. |
+| `level` | `l1`, `l2`, or `l1-l2` (operate at both levels). |
+| `system-id` | Optional explicit 6-octet System ID; must match the System ID embedded in the first NET. |
+| `hostname` | Dynamic hostname advertised in TLV 137 (RFC 5301). |
+| `lsp-lifetime` | Maximum LSP age in seconds (default 1200). |
+
+## Interface configuration
+
+Interfaces are configured under a single `interfaces { }` container holding a keyed `interface <name>` list. The name is the Ze *logical* interface name, which equals the kernel device by default but can be bound to a different kernel device through an `os-name` selector; IS-IS resolves the logical name to its kernel device through the shared iface resolver.
+
+```text
+isis {
+    net 49.0001.0000.0000.0001.00
+    level l1-l2
+    lsp-lifetime 1200
+    hostname r1
+    interfaces {
+        interface eth0 {
+            circuit-type point-to-point
+            metric 10
+            hello-interval 10
+            hold-multiplier 3
+            priority 64
+            address-family ipv4-unicast { }
+        }
+        interface eth1 {
+            passive true
+        }
+    }
+}
+```
+
+| Leaf | Meaning |
+|------|---------|
+| `circuit-type` | `broadcast` (LAN) or `point-to-point`. |
+| `metric` | Link cost advertised in the wide-metric IS Reachability TLV. |
+| `hello-interval` | Seconds between Hellos. |
+| `hold-multiplier` | Hold time = `hello-interval * hold-multiplier`. |
+| `priority` | DIS election priority on broadcast circuits (0..127, default 64). |
+| `passive` | Form no adjacency, but still advertise the interface prefix. |
+| `address-family` | Enable `ipv4-unicast` and/or `ipv6-unicast` on the circuit. |
+
+Per-interface `level-1 { }` / `level-2 { }` containers override metric, timers, and DIS priority per level, and carry the per-circuit `auth-key-chain` used for Hellos.
+
+## LAN versus point-to-point
+
+A **point-to-point** circuit forms a single adjacency with the neighbour directly: no DIS, no pseudo-node. It uses the P2P IIH PDU and three-way handshake (RFC 5303, TLV 240).
+
+A **broadcast** (Ethernet, multi-access) circuit does not form a full mesh. Routers exchange LAN IIH PDUs, elect a Designated IS (DIS) per level, and represent the segment as a single pseudo-node.
+
+**DIS election.** Every router advertises a DIS priority (0..127, default 64) in its LAN Hello. The highest priority wins; an equal priority breaks to the higher interface MAC. Priority 0 is allowed (it lowers preference but does not stop a MAC-tiebreak win). Election runs independently for Level 1 and Level 2, so one router can be the L1 DIS and another the L2 DIS on the same segment.
+
+**Pseudo-node.** The elected DIS originates a pseudo-node LSP that lists every router on the segment as a neighbour at metric 0. Every router then advertises the LAN as a single link to the pseudo-node, so a LAN with N routers appears as one node with N spokes instead of an N*(N-1) mesh. This is automatic; nothing to configure beyond the priority. If the DIS leaves, the survivors elect a new DIS and a router that loses the role purges its pseudo-node before yielding, so the topology never shows a stale LAN node. Election is damped against flaps.
+
+## Adjacencies
+
+Routers discover each other by exchanging Hellos (IIH). When the holding time on a circuit elapses without a Hello, the adjacency times out and is torn down. Inspect adjacencies with `show isis neighbor` (system-id, interface, level, state, hold time).
+
+`clear isis adjacency` tears down every adjacency without closing the circuit; each neighbour re-learns from the next Hello, driving a full LSP re-origination and SPF re-run.
+
+## Link-state database and SPF
+
+Each router floods Link State PDUs (LSPs) describing its own links and reachable prefixes; the union of every router's LSPs forms the link-state database (LSDB). LSPs are stored verbatim (a single owned copy of the PDU bytes) with parsed freshness metadata, and re-flood byte-for-byte even when they carry TLVs Ze does not understand. Sequence numbers, Fletcher checksums, aging, purges, and 256-fragment fragmentation follow ISO/IEC 10589.
+
+From the synchronised LSDB, Ze runs a Dijkstra SPF over the topology and extracts routes. Inspect the database with `show isis database` (one row per LSP) or `show isis database detail` (each LSP's TLVs decoded), and recent SPF runs with `show isis spf-log` (time, level, trigger, duration, node count).
+
+## ECMP
+
+When SPF finds several equal-cost paths to a prefix, all of them are installed as next-hops, so traffic load-shares across equal-cost links. The installed routes appear (with their next-hops) in `show isis route`.
+
+## Wide metrics
+
+Ze originates wide metrics only (RFC 5305 / RFC 5308). The Extended IS Reachability TLV (22) carries a 24-bit metric; the Extended IP Reachability (TLV 135, IPv4) and IPv6 Reachability (TLV 236) TLVs carry a full 32-bit metric. Narrow IS Reachability (TLV 2) is decoded for interop but never originated. An IPv6 prefix advertised with a metric above `MAX_V6_PATH_METRIC` (`0xFE000000`) is decoded but excluded from SPF (RFC 5308 sec 2).
+
+## Dual-stack IPv6
+
+Ze runs IPv6 over the same IS-IS instance as IPv4 (RFC 5308, single-topology). Enable `address-family ipv6-unicast` on a circuit and both families ride a single shared shortest-path tree, so one adjacency carries IPv4 and IPv6 reachability.
+
+```text
+isis {
+    net 49.0001.0000.0000.0001.00
+    level l1-l2
+    interfaces {
+        interface eth0 {
+            address-family ipv4-unicast { }
+            address-family ipv6-unicast { }
+        }
+    }
+}
+```
+
+With IPv6 enabled, the node advertises the IPv6 NLPID `0x8E` in the Protocols Supported TLV (129), carries its link-local address in the Hello TLV 232 and its non-link-local addresses in the LSP TLV 232, advertises IPv6 prefixes as TLV 236 (link-local prefixes are never advertised), and extracts IPv6 routes from the same Dijkstra tree (no second SPF). Inspect them with `show isis route ipv6`.
+
+Single-topology assumes the IPv4 and IPv6 topologies are congruent. On a non-congruent topology (an IPv4-only or IPv6-only link, or per-family metric differences) an IPv6 route may resolve to a next-hop with no IPv6 reachability. RFC 5120 Multi-Topology is not implemented; for the common congruent dual-stack deployment, single-topology is correct and simpler.
+
+## Authentication
+
+IS-IS PDUs can be authenticated so a router accepts adjacencies and link-state information only from peers that share a key. Three types are carried in the Authentication TLV (type 10):
+
+| Type | Wire code | Standard | Use |
+|------|-----------|----------|-----|
+| `cleartext` | 1 | ISO/IEC 10589 | Sanity check only; the password rides the wire in clear. |
+| `hmac-md5` | 54 | RFC 5304 | HMAC-MD5 integrity protection. |
+| `hmac-sha-256` (and `-1`/`224`/`384`/`512`) | 3 | RFC 5310 | Generic cryptographic authentication; SHA-256 recommended. |
+
+Keys are configured as named `key-chains`, each holding one or more keys with a `key-id`, `algorithm`, `$9$`-encoded `secret`, and optional `send-lifetime` / `accept-lifetime` windows for hitless rotation. The secret is stored with the reversible `$9$` encoding (like PPPoE and WireGuard keys) so it never appears as plaintext in `show configuration`, logs, or backups.
+
+```text
+isis {
+    net 49.0001.0000.0000.0001.00
+    key-chains area-key {
+        key 1 {
+            algorithm hmac-sha-256
+            secret $9$....               # entered plaintext, $9$-encoded on commit
+        }
+    }
+    key-chains iih-key {
+        key 1 { algorithm hmac-sha-256  secret ... }
+    }
+    level-1 { auth-key-chain area-key }       # L1 LSP/CSNP/PSNP
+    interfaces {
+        interface eth0 {
+            level-1 { auth-key-chain iih-key }    # L1 Hellos on this circuit
+        }
+    }
+}
+```
+
+Hellos (IIH) authenticate with the per-interface chain; LSPs and the CSNP/PSNP sequence-number PDUs authenticate with the per-level chain (the area key for Level 1, the domain key for Level 2). The two are independent. A PDU that arrives with no Authentication TLV, with the TLV not first, or with a digest no current key matches is rejected before it can form an adjacency or enter the database, and `ze_isis_auth_failures_total{level,interface}` is incremented. Authenticated purges are enforced per RFC 5304.
+
+## Redistribution
+
+IS-IS plugs into Ze's protocol-agnostic redistribution framework in both directions, using the same `redistribute { }` block as every other protocol.
+
+**Export IS-IS into BGP.** IS-IS registers a single redistribution source named `isis`. Both levels (L1 and L2) export under it; the single name is what lets loop prevention auto-reject IS-IS self-import.
+
+```text
+redistribute {
+    destination bgp {
+        import isis
+    }
+}
+```
+
+**Import other protocols into IS-IS.** An `isis` consumer turns connected, static, and BGP routes into Extended IP Reachability (TLV 135, IPv4) or IPv6 Reachability (TLV 236) entries in the node's own LSPs, which flood like any other prefix.
+
+```text
+redistribute {
+    destination isis {
+        import connected
+        import static
+        import bgp
+    }
+}
+```
+
+Each redistributed prefix gets a fixed default metric. TLV 135 carries no external bit (a redistributed IPv4 route is an ordinary reachability entry); TLV 236 sets the external (X) bit for IPv6. `destination isis { import isis }` is accepted by the schema but is a no-op (loop prevention rejects redistributing IS-IS into itself). IS-IS also advertises its own enabled and passive interface prefixes as internal reachability, so loopbacks and edge networks are reachable without running the protocol on them.
+
+## Observability
+
+```text
+show isis neighbor            # adjacencies: system-id, interface, level, state, hold time
+show isis database            # LSDB summary (one row per LSP)
+show isis database detail     # LSDB with each LSP's TLVs decoded
+show isis route               # IS-IS-computed IPv4 routes
+show isis route ipv6          # IS-IS-computed IPv6 routes (RFC 5308)
+show isis interface           # circuits: type, metric, hello/hold, passive, DIS, adjacency count
+show isis hostname            # system-id -> dynamic hostname (TLV 137, RFC 5301)
+show isis spf-log             # recent SPF runs: time, level, trigger, duration, node count
+
+clear isis adjacency          # tear down all adjacencies; they re-form from the next Hello
+clear isis counters           # reset the SPF-run log
+```
+
+Every `show isis ...` command routes its JSON through the pipe machinery, so you can append `| json`, `| table`, `| text`, `| count`, `| match <pat>`, `| resolve`, or `| origin`. `clear isis counters` clears only the observational SPF-run history; the monotonic Prometheus series are process counters and are intentionally not reset.
+
+The neighbour and database views are also available in the web UI at `/isis` and `/isis/database`, refreshing live over Server-Sent Events. Metrics are exported under the `ze_isis_*` prefix (adjacencies, LSDB, flooding/SNP, DIS, SPF, authentication, redistribution, and the raw L2 transport). `ze doctor` reports readiness problems (`doctor-isis-raw-socket`, `doctor-isis-net-missing`, `doctor-isis-system-id-mismatch`) before the engine starts; each is explainable with `ze explain <code>`.
+
+## Offline decode
+
+`ze isis-decode` reads one IS-IS PDU from stdin (ASCII hex or raw bytes) and prints a JSON view, without a daemon. Add `--pretty` for indented output.
+
+```text
+echo 831b0100... | ze isis-decode --pretty
+```
+
+## See also
+
+- [OSPF](ospf) for the other native link-state IGP.
+- [Redistribution](redistribution) for the protocol-agnostic redistribute framework.
+- [FIB](fib) for how IS-IS routes reach the kernel.
+- [MPLS / LDP / RSVP-TE](mpls) for label distribution over the IGP.
+- [BFD](bfd) for sub-second failure detection.
+- [Plugins](plugins) for the plugin list.
+
+*Adapted from docs/guide/isis.md.*
+
 # MPLS / LDP / RSVP-TE
 
 > **Pre-Alpha.** This page describes behavior that may change.
@@ -3464,6 +4073,10 @@ Ze can act as a Linux MPLS label-switching router (LSR). BGP labeled-unicast rou
 ## Kernel MPLS forwarding
 
 Labeled-unicast next-hops become label-push entries in the Linux MPLS FIB. Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel`. Other control-plane components (BGP labeled-unicast, LDP, RSVP-TE) emit push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). This keeps `fib-kernel` the single kernel-FIB owner.
+
+### BGP labeled-unicast to the kernel
+
+BGP labeled-unicast routes (RFC 8277) received from peers carry an MPLS label per prefix. `fib-kernel` programs each into the Linux MPLS FIB as a label-push entry over the resolved next-hop (an IP route plus the label, via netlink lwtunnel), so Ze forwards labeled traffic without VPP. See [Labeled Unicast](bgp-nlri-labeled) for the BGP family that feeds these labels.
 
 ## Enabling MPLS
 
@@ -3506,7 +4119,7 @@ Each row reports the incoming label (`in-label`), the `operation` (`swap` or `po
 Two label-distribution protocols are available (both experimental):
 
 - **LDP** (RFC 5036) for IGP-shortest-path label distribution.
-- **RSVP-TE** (RFC 3209) for traffic-engineered explicit-path LSPs with bandwidth reservation. See [RSVP-TE](rsvp-te).
+- **RSVP-TE** (RFC 3209) for traffic-engineered explicit-path LSPs with bandwidth reservation, including RFC 4090 facility-backup fast reroute. See [RSVP-TE](rsvp-te).
 
 ### LDP
 
@@ -3530,9 +4143,11 @@ ldp {
 
 Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry in the kernel MPLS FIB toward that neighbor.
 
+LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) when the port cannot be bound: it needs `CAP_NET_BIND_SERVICE` or root, or the port is already in use.
+
 ## Status
 
-End-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
+LDP and RSVP-TE are working in the control plane and emit to the `mpls-fib` bus, but end-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
 
 ## See also
 
@@ -3553,7 +4168,7 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP t
 
 ## Status
 
-The control plane (signaling, admission, reroute) and the dataplane wiring are implemented and unit-tested: the engine emits push/swap/pop forwarding entries on the `mpls-fib` event bus and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). End-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
+The control plane (signaling, admission, reroute, RFC 4090 fast reroute) and the dataplane wiring are implemented and unit-tested: the engine emits push/swap/pop forwarding entries on the `mpls-fib` event bus and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). End-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
 
 ## Configuration
 
@@ -3577,16 +4192,31 @@ rsvp-te {
         explicit-route 2 {
             address 10.0.0.9/32
         }
+        fast-reroute {
+            backup          facility
+            node-protection false
+        }
+    }
+
+    bypass around-eth0 {
+        merge-point 10.0.0.5
+        explicit-route 1 {
+            address 10.1.0.5/32
+        }
     }
 }
 ```
 
 | Field | Meaning |
 |-------|---------|
-| `router-id` | This LSR's address; also the raw-socket source and the SESSION extended-tunnel-id. |
+| `router-id` | This LSR's address; also the raw-socket source and the SESSION extended-tunnel-id. A reload that changes it is rejected (restart-class) and the running value is kept. |
 | `interface` | Per-link `max-bandwidth` / `max-reservable-bandwidth` used by admission control. |
 | `address` | The local link prefix (e.g. `10.0.0.4/30`). Lets admission map an LSP to this interface when more than one is configured: the neighbor's address is matched against each interface's prefix. Optional with a single interface. An interface without it is not admission-enforced in a multi-interface config (a startup warning lists how many). |
 | `tunnel` | An ingress (head-end) LSP. Each `explicit-route <index>` names a hop `address` (IPv4 prefix) from this node toward the `destination` (the egress tunnel endpoint); `type strict\|loose` defaults to strict. |
+| `fast-reroute` (on a tunnel) | Request RFC 4090 local protection. `backup` is `facility` (one bypass protects many LSPs, the default) or `one-to-one`; `node-protection true` asks for a backup around the next node (not just the next link); `bandwidth-protection` and `hop-limit` (default 16) tune the backup. Presence of the container enables protection. |
+| `bypass` | A facility-backup bypass LSP from this node (a Point of Local Repair) to a `merge-point` along an `explicit-route` that avoids the protected resource. ze has no IGP/CSPF, so bypass paths are explicit. `node-protection true` marks a bypass that merges at a next-next hop. |
+| `refresh-period` / `refresh-multiplier` | Optional soft-state timers (defaults 30s / 3 missed refreshes). |
+| `setup-priority` / `hold-priority` (on a tunnel) | RSVP setup/hold priority (0 = highest, default 7). |
 
 ## How signaling works
 
@@ -3598,23 +4228,49 @@ rsvp-te {
 
 Admission control reserves the requested bandwidth per interface; an oversubscribed link is rejected with a `PathErr` (admission-control failure). Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT style) and tears the old one down only once the new one is up.
 
+## Fast Reroute (RFC 4090)
+
+Fast Reroute pre-signals a backup so an LSP survives a link or node failure with local repair instead of waiting for the head-end to re-signal from scratch. ze implements **facility backup** (one bypass LSP protects every LSP crossing a resource):
+
+1. A tunnel with `fast-reroute` sends a PATH carrying a `FAST_REROUTE` object and a `SESSION_ATTRIBUTE` with "local protection desired" set.
+2. A transit node that can protect the next resource (a **Point of Local Repair**) selects a configured `bypass` whose `merge-point` is the next hop (link protection) or the next-next hop (node protection), arms it, and records "local protection available" in its RESV `RECORD_ROUTE`.
+3. On a link failure the PLR redirects the protected LSP onto the bypass by pushing the bypass label over the protected label (a 2-label stack) and forwarding via the bypass next hop, within the link-down event handling and with no re-signaling round trip. It records "local protection in use".
+4. The PLR sends a `PathErr` "Notify" (code 25, value 3 "Tunnel locally repaired") toward the head-end and **keeps the LSP up** (it does not tear it down). For node protection it pushes the next-next hop's recorded label (label recording is requested automatically).
+5. The head-end re-optimizes onto a fresh path (make-before-break) and tears the locally-repaired LSP once the replacement is up.
+
+An LSP with no matching bypass keeps the base behavior (tear down plus `PathErr` on a link failure). One-to-one (detour) backup is tracked separately and not yet implemented.
+
 ## Dataplane
 
 The signaling engine does not touch the kernel directly. It emits push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them (IP route plus label for push, AF_MPLS routes for swap/pop), keeping `fib-kernel` the single kernel-FIB owner.
 
+## Reload semantics
+
+`rsvp-te` reconciles its tunnel set on reload without restarting the engine:
+
+| Change | Reload behaviour |
+|--------|------------------|
+| Added tunnel | Signaled (PATH sent along its ERO). |
+| Changed ERO / bandwidth | Rerouted make-before-break (new LSP-ID, old torn down once the new one is up). |
+| Removed tunnel | Torn down with `PathTear`. |
+| Interface bandwidth | Hot-applied to admission; live reservations are preserved (the link is not opened past `max-reservable-bandwidth` until pre-reload LSPs drain). |
+| Bypass set | Reloaded; FRR re-arms against the new bypasses. |
+| `router-id` | Restart-class. A configured change is rejected with a WARN and the running value is kept (no split-brain). |
+
 ## Inspecting LSPs
 
-The RSVP-TE component exposes three introspection commands that report LSP, interface, and tunnel state as JSON, available both under the top-level `show` grammar and as direct plugin commands. The `show` forms proxy to the plugin commands through the dispatcher.
+The RSVP-TE component exposes four introspection commands that report LSP, interface, tunnel, and protection state as JSON, available both under the top-level `show` grammar and as direct plugin commands. The `show` forms proxy to the plugin commands through the dispatcher.
 
-| Command | Plugin command | Reports |
-|---------|----------------|---------|
-| `show rsvp-te lsp` | `rsvp-te show-session` | All LSPs: state, role, bandwidth, in/out labels. |
-| `show rsvp-te interface` | `rsvp-te show-interface` | Per-interface reserved / available / max bandwidth. |
-| `show rsvp-te tunnel` | `rsvp-te show-tunnel` | Configured tunnels and their state. |
+| Command | Reports |
+|---------|---------|
+| `show rsvp-te lsp` (= `show rsvp-te session`) | All LSPs: state, role, bandwidth, in/out labels. |
+| `show rsvp-te interface` | Per-interface reserved / available / max bandwidth. |
+| `show rsvp-te tunnel` | Configured tunnels and their state. |
+| `show rsvp-te fast-reroute` | RFC 4090 protection state: each configured bypass LSP and each protected LSP with its armed bypass and whether protection is available / in use. |
 
 ## Metrics
 
-`ze_rsvpte_lsps_active`, `ze_rsvpte_lsps_total`, `ze_rsvpte_path_sent_total`, `ze_rsvpte_path_recv_total`, `ze_rsvpte_resv_sent_total`, `ze_rsvpte_resv_recv_total`, `ze_rsvpte_patherr_recv_total`, `ze_rsvpte_admission_denied_total`.
+`ze_rsvpte_lsps_active`, `ze_rsvpte_lsps_total`, `ze_rsvpte_path_sent_total`, `ze_rsvpte_path_recv_total`, `ze_rsvpte_resv_sent_total`, `ze_rsvpte_resv_recv_total`, `ze_rsvpte_patherr_recv_total`, `ze_rsvpte_admission_denied_total`, `ze_rsvpte_local_repairs_total`, `ze_rsvpte_protected_lsps`, `ze_rsvpte_bypass_lsps`.
 
 ## See also
 
@@ -3631,6 +4287,8 @@ The RSVP-TE component exposes three introspection commands that report LSP, inte
 SRv6 (Segment Routing over IPv6) Prefix-SID support (RFC 8669, RFC 9252).
 
 Ze receives BGP routes carrying SRv6 Prefix-SID attributes, extracts SRv6 SIDs, validates them, and programs encapsulation into the FIB. It operates as an ingress PE: it consumes received SRv6 SIDs but does not originate them.
+
+An external review of the Prefix-SID code found and fixed eight RFC 9252 compliance bugs (see [RFC compliance](#rfc-compliance) for the per-bug list). The wire format is now cross-checked against the RFC byte diagrams, the validator and the SID extractor agree on minimum lengths, and the SID Structure Sub-Sub-TLV is parsed with the correct field layout and length.
 
 ## Category
 
@@ -3766,6 +4424,23 @@ Implemented via GoVPP `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 | Path ineligibility (no valid SID) | 5 | Implemented |
 | SID resolvability check | 5 | Implemented (Loc-RIB LPM) |
 
+### Compliance fixes
+
+An external review found eight RFC compliance bugs. Five were wire-format encoding errors and three were state-machine gaps. All are fixed.
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 1 | SID Information Sub-TLV emitted 20 bytes | Now 21 bytes: Reserved(1) + SID(16) + Flags(1) + Behavior(2) + Reserved(1) (RFC 9252 Section 3.2) |
+| 2 | Endpoint Behavior parsed as uint8 | Parsed as uint16 |
+| 3 | Wrong Label-Index TLV field layout | Corrected to the RFC wire diagram |
+| 4 | Validator and extractor disagreed on minimum length | Both now require `subLen >= 21` |
+| 5 | SID Structure Sub-Sub-TLV length / layout | 6-byte value: LBL + LNL + FL + AL + TransposLen + TransposOffset, accepted with `length >= 6` |
+| 6 | Transposition read low-order label bits | Reads high-order bits using the label field width (20 for VPN, 24 for EVPN), per errata 7652 |
+| 7 | Best-change short-circuit ignored the SRv6 SID | SID-only changes now trigger re-emission |
+| 8 | sysrib stored `resolvedNH` before the SID resolvability check | Derived state persists only after every gate (NH resolution and SID resolvability) passes |
+
+The `LBL + LNL + FL + AL <= 128` check uses `> 128` per errata 7817.
+
 ## Limitations
 
 - **Ingress PE only.** Ze consumes SRv6 SIDs from received routes. It does not allocate or advertise local SRv6 SIDs. When re-advertising with a changed next-hop, PrefixSID is stripped.
@@ -3776,6 +4451,7 @@ Implemented via GoVPP `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 ## See also
 
 - [Address Families](address-families)
+- [SR-Policy NLRI](bgp-nlri-srpolicy) for the SAFI 73 policy family
 - [FIB](fib)
 - [MPLS / LDP / RSVP-TE](mpls)
 - [RFC Implementation](rfc-implementation)
@@ -4349,6 +5025,82 @@ firewall {
 
 These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are applied through the sysctl plugin for three-layer precedence.
 
+## IRR prefix-list filtering
+
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+
+Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
+
+The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
+
+### Operator workflow
+
+1. Fetch prefix data: `update firewall irr asn 13335`
+2. Inspect cached data: `show firewall irr`
+3. Commit config referencing the ASN or AS-SET in a term's `from` block.
+4. Refresh all cached entries: `update firewall irr all`
+
+### Match leaves
+
+These leaves are used inside a term `from` block:
+
+| Leaf | Type | Match |
+|---|---|---|
+| `source-asn` | uint32 | Source address against the ASN's IRR prefixes |
+| `source-as-set` | string | Source address against the AS-SET's IRR prefixes |
+| `destination-asn` | uint32 | Destination address against the ASN's IRR prefixes |
+| `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
+
+```text
+firewall {
+    irr {
+        server whois.radb.net;
+        peeringdb-url "https://www.peeringdb.com";
+        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+    }
+    table wan {
+        family inet;
+        chain forward {
+            type filter;
+            hook forward;
+            priority 0;
+            policy drop;
+            term from-cloudflare {
+                from {
+                    source-asn 13335;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+```
+
+Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+
+Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+
+### Per-interface source validation
+
+Bind an AS-SET to a customer-facing interface to enforce ingress source validation (BCP 38). Packets arriving on that interface whose source address is not in the AS-SET's IRR-resolved prefixes are dropped.
+
+```text
+firewall {
+    irr {
+        interface eth1 {
+            source-as-set AS-CUSTOMER-A;
+        }
+        interface eth2 {
+            source-as-set AS-CUSTOMER-B;
+        }
+    }
+}
+```
+
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+
 ## FlowSpec-to-firewall bridge
 
 The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewall entries. When a peer announces FlowSpec routes, the plugin translates the FlowSpec match/action into an nftables rule in a dedicated `ze_flowspec` table.
@@ -4372,9 +5124,15 @@ bgp {
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
+| `show firewall irr` | IRR filter status for all cached entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
+| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
+| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
+| `update firewall irr all` | Refresh all cached IRR entries. |
 
 ## See also
 
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.
@@ -6663,7 +7421,9 @@ The combination is documented in the [route reflection page](route-reflection) a
 
 ## PATHS-LIMIT
 
-PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit) lets the ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family. This prevents uncontrolled path proliferation when a route server forwards all available paths.
+PATHS-LIMIT (capability code 76, draft-abraitis-idr-addpath-paths-limit) lets the ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family. This prevents uncontrolled path proliferation when a route server forwards all available paths.
+
+The limit is direction-aware. The receiver's advertised limit constrains what the sender may send, and Ze keeps separate send-side and receive-side limit maps. The per-direction limit is folded into the encoding-context hash, so peers that negotiate the same ADD-PATH direction and the same path limit still share an encoding context and the zero-copy forward path.
 
 ### Configuration
 
@@ -7832,6 +8592,9 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
 ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
+ze show ip ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
+ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
+ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
 ```
 
@@ -9241,15 +10004,17 @@ If the server sets `minimum-version`, devices running an older version are block
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-`ze install remote` is a one-command provisioning server that PXE-boots target machines with a gokrazy image containing Ze.
+`ze install remote` is a one-command, zero-touch provisioning (ZTP) server that PXE-boots target machines with a gokrazy appliance image containing Ze. It is part of the build-host `ze-setup` binary, not the on-device `ze` binary. The whole installer is Go (the install verbs `local`, `systemd`, `remote`, and the initrd-side `disk` writer all register through the `install` dispatcher); there is no shell installer.
+
+> **Warning: the provisioning network MUST be isolated.** Run `ze install remote` only on a dedicated segment with no other DHCP server. On a shared network a foreign DHCP server (for example a corporate one) can win the boot-time race and hand the target a lease with no route back to `ze.server`. See [Foreign DHCP recovery](#foreign-dhcp-recovery).
 
 ## How it works
 
 1. The operator runs `ze install remote` on an existing Ze device connected to the provisioning network.
 2. Ze generates a config enabling DHCP (with PXE extensions), TFTP, and an HTTP image server, then forks itself (`ze -`) with the config piped to stdin.
 3. A target machine PXE-boots: DHCP assigns an IP and directs it to the TFTP bootloader, which chain-loads the installer kernel and initrd via HTTP.
-4. The installer writes the gokrazy image to disk and reboots.
-5. The target boots into Ze in bootstrap mode: discovers all interfaces, enables a DHCP client on each ethernet NIC, and starts SSH for operator access.
+4. The installer writes the gokrazy image to disk, injects the credential `database.zefs`, and reboots.
+5. The target boots into Ze in [bootstrap mode](#bootstrap-mode): discovers all interfaces, enables a DHCP client on each ethernet NIC, and starts SSH for operator access.
 
 ## Quick start
 
@@ -9270,7 +10035,17 @@ This starts three servers on `eth0`:
 | TFTP | 69/udp | Bootloader delivery (iPXE for BIOS/UEFI), read-only per RFC 1350. |
 | HTTP | 80/tcp | Disk image and boot file serving (supports Range requests). |
 
-The server IP is resolved from the interface's first IPv4 address. Use `--address` to override.
+## Auto-configured interface address
+
+The server IP is resolved from the interface's first IPv4 address. If the interface has no IPv4 address, the address from `--network` is added via netlink and removed again on exit. When `--network` is a network address such as `192.168.1.0/24`, the first host (`192.168.1.1`) is used. Pass `--address` to override.
+
+The DHCP pool scales with the subnet size and excludes the server IP:
+
+| Network | Server | Pool start | Pool stop |
+|---------|--------|------------|-----------|
+| 10.0.0.0/24 | 10.0.0.1 | 10.0.0.2 | 10.0.0.254 |
+| 192.168.1.0/28 | 192.168.1.1 | 192.168.1.2 | 192.168.1.14 |
+| 10.1.1.0/30 | 10.1.1.1 | 10.1.1.2 | 10.1.1.2 |
 
 ## Flags
 
@@ -9280,33 +10055,41 @@ The server IP is resolved from the interface's first IPv4 address. Use `--addres
 | `--network` | Yes | | Provisioning subnet CIDR (/8 to /30). |
 | `--image` | Yes | | Path to gokrazy disk image file. |
 | `--ssh-username` | Yes | | Admin username for the installed target. |
-| `--ssh-password` | Yes | | Admin password (bcrypt-hashed before embedding). |
-| `--address` | No | First IPv4 on interface | Server IP override. |
-| `--kernel` | No | | Path to installer kernel (auto-staged to TFTP). |
-| `--initrd` | No | | Path to installer initrd (auto-staged to TFTP). |
+| `--ssh-password` | Yes | | Admin password (bcrypt-hashed, cost 10, before embedding). |
+| `--address` | No | First IPv4 on interface (or first host of `--network`) | Server IP override. |
+| `--kernel` | No | | Path to installer kernel (copied to the boot directory). |
+| `--initrd` | No | | Path to installer initrd (copied to the boot directory). |
+
+`--kernel` and `--initrd` copy the installer files to `/var/lib/ze/install/boot/`. Stock iPXE binaries from `tools/ipxe-binaries/` are staged to `/var/lib/ze/install/tftp/` automatically. Once staged from a previous run, omit both flags.
+
+The `--ssh-password` plaintext is never written to disk or config (only its bcrypt hash is embedded), but it is visible in the process listing (`ps aux`) while the server runs.
 
 ## PXE boot
 
-The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile. It also serves PXE-related options 43 (vendor-specific), 66 (next-server / TFTP server name), 67 (bootfile name), and 77 (user-class for iPXE detection).
+The DHCP server detects PXE clients via option 60 (`PXEClient:`) and reads option 93 (client architecture) to select the bootfile.
 
 | Architecture | Bootfile |
 |-------------|----------|
 | BIOS (type 0) | `ipxe.pxe` |
 | UEFI (type 6, 7, 9) | `ipxe.efi` |
 
-iPXE chainloading is automatic: the DHCP server detects iPXE clients via user-class option 77 and responds with a boot-script-url pointing to a dynamically generated `boot.ipxe` script that includes `ze.server`, `ze.image`, and `ze.port` kernel command-line parameters. Stock iPXE binaries are bundled in `tools/ipxe-binaries/` and auto-staged to the TFTP directory.
+iPXE chainloading is automatic. The DHCP server detects iPXE via the option 77 user-class prefix `iPXE` and, instead of the TFTP binary, returns the HTTP boot-script URL pointing at a dynamically generated `boot.ipxe`. That script sets the kernel command line with `ze.server`, `ze.image` (lexicographically last `.img`), `ze.port` (when not 80), and `ip=dhcp`. A static `boot.ipxe` in the boot directory takes precedence for operator customization. This two-stage chainload (firmware -> iPXE via TFTP -> `boot.ipxe` via HTTP) removes the need for custom-embedded iPXE builds.
 
-The TFTP server implements RFC 2347 option negotiation (OACK), which is required for UEFI PXE boot.
+The TFTP server implements RFC 2347 option negotiation (OACK), required for UEFI PXE boot.
+
+## Installer kernel
+
+The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `ze appliance kernel` (two profiles: `qemu` for tests, `hardware` for bare metal) and the build script fails loudly if a required option did not resolve to `=y`. See [Appliance](appliance) for the kernel build.
 
 ## Installer initrd
 
-The target PXE-boots an installer kernel plus initrd, not the disk image directly. The installer initrd (`tools/installer-initrd/`) is a minimal busybox-based Linux image that performs the disk write on the target:
+The target PXE-boots an installer kernel plus initrd, not the disk image directly. The installer initrd (`tools/installer-initrd/`) is a single static busybox image that performs the disk write on the target:
 
-1. Parses `ze.server`, `ze.port`, and `ze.image` from the kernel command line.
-2. Downloads the gokrazy disk image over HTTP from the install server.
-3. Writes it to the first non-removable block device (selected via the sysfs `removable` attribute; virtual, optical, floppy, and `mtdblock` flash devices are skipped).
-4. Mounts partition 4 (ext4, `/perm`) and injects `database.zefs` (the pre-provisioned SSH credentials) onto it.
-5. Reboots into Ze.
+1. Parses `ze.source`, `ze.server`, `ze.port`, `ze.image`, `ze.target`, and `ze.media-id` from the kernel command line.
+2. In HTTP (PXE) mode, downloads the gokrazy disk image over HTTP from the install server.
+3. Writes it to the first non-removable block device (selected via the sysfs `removable` attribute; virtual, optical, floppy, and `mtdblock` flash devices are skipped). Supported targets include `/dev/sda`, `/dev/vda`, `/dev/nvme0n1`, and `/dev/mmcblk0`.
+4. In HTTP mode, mounts partition 4 (ext4, `/perm`) and writes the pre-provisioned `database.zefs` (SSH credentials) to `/perm/ze/database.zefs`.
+5. Reboots (HTTP mode) or powers off (ISO mode, so the media can be removed first).
 
 Build it with:
 
@@ -9314,29 +10097,71 @@ Build it with:
 make -C tools/installer-initrd
 ```
 
-On a download failure, missing disk, or missing server IP, the init script drops to a shell for debugging instead of rebooting.
+On a missing server IP, no writable disk, or a download that fails three times, the init script drops to a debug shell instead of rebooting.
+
+## Visible installer console output
+
+The installer fans its progress and `FATAL:` lines to every console listed in `/sys/class/tty/console/active`, not just the single `/dev/console` the kernel marks preferred. On a headless box the preferred console can be a dead VGA tty while kernel messages still reach the serial line, which would otherwise hide all installer output. The generated `boot.ipxe` selects the console set per client architecture: x86 clients get `console=tty0 console=ttyS0`, while arm64 also keeps `console=ttyAMA0`. The rescue shell on error is bound to a real working console, preferring serial since headless installs are driven over serial.
+
+On the server side, `ze install remote` runs at `info` log level by default, so the terminal shows the live boot sequence:
+
+- **dhcpserver** logs each lease: `dhcpserver: lease request=DISCOVER reply=OFFER mac=... ip=... bootfile=...`
+- **tftpserver** logs each bootloader fetch: `tftpserver: read request file=ipxe.efi client=...`
+- **imageserver** logs each HTTP request and, at startup, the image it serves with its build identity: `imageserver: image to install image=ze-<ts>.img built=<ts> ze-version=... sha256=...`
+
+If you see the iPXE downloads (`boot.ipxe`, `vmlinuz`, `initrd.img.gz`) but never an `/install/image/<name>` request, the target booted the kernel but its initrd could not reach the server to pull the image (commonly a foreign DHCP lease on a non-isolated network) and the install did not complete.
+
+## Foreign DHCP recovery
+
+On some hardware (for example Intel I226-V) the kernel `ip=dhcp` autoconfiguration races against NIC carrier detection, and on a non-isolated network it can win a lease from a foreign DHCP server whose default route cannot reach `ze.server`. The initrd guards against both:
+
+- It trusts the kernel-provided default route only when `ze.server` actually answers an HTTP probe.
+- If there is no default route, or the route present cannot reach the server, it brings up all non-loopback interfaces, waits up to 10 seconds for carrier, and runs `udhcpc` on each interface, verifying the server is reachable before accepting the lease.
+- Interfaces that obtain a lease but cannot route to `ze.server:ze.port` are flushed and skipped.
+- If no interface produces a working route, the installer drops to a debug shell.
+
+Even after the network is up, the server may not be reachable yet (switch STP port transitions can block traffic for 30-50 seconds after a reboot). The initrd probes the server with a 2-second timeout, retrying up to 30 times, distinguishing "TCP unreachable" from "HTTP error response" so a 404 still counts as reachable. A foreign DHCP server on a shared segment can still defeat this if it also wins the per-interface lease race, which is why the provisioning network must be isolated.
 
 ## Bootstrap mode
 
-When Ze starts with a zefs database but no config file and no template (the state after a freshly-provisioned device boots), it enters bootstrap mode:
+When Ze starts with a zefs database but no config file and no template (the state after a freshly-provisioned device boots), it auto-inits into bootstrap mode on first boot:
 
 1. Interface discovery enumerates all OS network interfaces.
 2. A minimal config is generated: a DHCP client on every ethernet interface, SSH server enabled.
 3. DHCP clients acquire addresses and SSH becomes reachable.
 
-Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are skipped. The SSH credentials come from zefs (written by the installer initrd), not from the generated config. Once you SSH in, configure Ze with `ze config edit` and commit; the committed config replaces the bootstrap config on the next restart.
+Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are skipped. The SSH credentials come from zefs (written by the installer initrd), not from the generated config. Once you SSH in, configure Ze with `ze config edit` and commit; the committed config replaces the bootstrap config on the next restart, and Ze then starts in normal mode.
+
+Bootstrap mode is intended only for trusted provisioning networks (SSH is enabled on all interfaces). If no ethernet interface is found, or the netlink backend is unavailable, bootstrap mode does not activate.
+
+## Generated config
+
+`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze <config-file>`.
+
+SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which shuts down cleanly. Closing the parent sends EOF on the stdin pipe, which Ze treats as a shutdown signal.
 
 ## Requirements
 
-- Root privileges (DHCP, TFTP, and HTTP bind to privileged ports).
-- Bootloader files in `/var/lib/ze/install/tftp/` (iPXE binaries).
-- Installer kernel and initrd in `/var/lib/ze/install/boot/`.
-- Disk image at the path specified by `--image`.
+- An **isolated** provisioning network: no second DHCP server on the L2 segment.
+- Root privileges (DHCP, TFTP, and HTTP bind to privileged ports; interface auto-configuration uses netlink).
+- Disk image at the path given to `--image`.
+- Installer kernel and initrd: pass `--kernel`/`--initrd` on first run, or pre-stage them in `/var/lib/ze/install/boot/`.
+- iPXE binaries: bundled in `tools/ipxe-binaries/`, auto-staged if not present.
+
+## End-to-end QEMU verification
+
+`make ze-install-qemu-test` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
+
+```bash
+ZE_INSTALL_KERNEL=$PWD/tools/installer-kernel/build/Image make ze-install-qemu-test
+```
+
+`make ze-install-iso-qemu-test` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.
 
 ## See also
 
-- [Appliance](appliance) for building gokrazy images.
-- [Install](install) for other installation methods.
+- [Appliance](appliance) for building gokrazy images, the installer kernel, and ISO media.
+- [Install](install) for installing Ze on an existing Linux host (`ze install local`, `ze install systemd`).
 
 > Adapted from [main/docs/guide/ze-install.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/ze-install.md).
 
@@ -9711,6 +10536,44 @@ ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 `ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
+## Interactive launcher (no arguments)
+
+Run `ze` with no arguments in an interactive terminal and it opens a hierarchical, navigable menu of every command instead of printing static help. The launcher groups commands by section, lets you drill into subcommands, and returns the command you select so you can run it.
+
+```bash
+ze                                  # Interactive command menu (TTY only)
+```
+
+| Behaviour | Detail |
+|---|---|
+| TTY detection | The menu opens only when stdin is a terminal. When piped or scripted, `ze` prints static help and exits with status 1. |
+| Grouping | Commands are listed under section headers. The Operations section also folds in YANG-dispatched verbs, sorted alphabetically. |
+| Drill-down | Entries with subcommands show a `>` arrow; selecting one descends a level. A breadcrumb at the top shows where you are. |
+| Type-to-filter | Typing narrows the visible entries by name prefix. The filter is shown at the bottom. |
+| Keys | Up/Down navigate, Enter selects (or descends), Left/Backspace go back a level, Esc clears the filter then quits. |
+
+The launcher renders in an alternate screen and uses the semantic color system below (structure magenta for the `ze` title and section headers, identity cyan for command names, blue for the breadcrumb, gray for descriptions and hints).
+
+## Color system
+
+Every terminal surface (the launcher, help output, autocomplete, the config editor, the BGP dashboard, ping and traceroute monitors, and structured logs) shares one semantic palette. The rule is consistency: the same color always means the same thing, so you read meaning, not decoration. Hierarchy comes from weight (normal, dim, bold), not hue.
+
+There are seven foreground roles, the practical ceiling before colors stop carrying meaning. The palette is dark-terminal-first and uses ANSI 256-color codes (not true-color) for maximum compatibility, including SSH sessions over constrained links. It degrades automatically: 16-color terminals get the base ANSI mapping, monochrome terminals get bold and dim only.
+
+| Role | Meaning | Color | Used for |
+|---|---|---|---|
+| structure | "what kind of thing am I looking at?" | 205 magenta | Headers, section titles, prompt path, mode indicators |
+| identity | "what can I type or act on?" | 73 cyan | Commands, keywords, completion entries |
+| value | "what is the system telling me?" | 82 green | Data values, counts, addresses, ASNs, route counts |
+| caution | "something is off, not broken" | 214 orange | Warnings, flags, non-default or degraded state |
+| danger | "something is broken, act now" | 196 red | Errors, down state, validation failures |
+| muted | "background info, skip on fast scan" | 241 gray | Descriptions, secondary text, timestamps, hints |
+| context | "where am I?" | 33 blue | Navigation breadcrumb, current path, positional info |
+
+Two modifiers layer on top of a role rather than acting as roles: **bold** for emphasis (selected row, active state) and a paired dark **background** for inline validation and selected-row highlight.
+
+SSH sessions render the same TUI as local sessions. The Wish middleware detects terminal capabilities per connection and the 256-color codes degrade automatically, so no separate palette is needed.
+
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
 ## Connecting
@@ -9929,7 +10792,7 @@ The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and 
 - [Command reference](command-reference) for the long list.
 - [Web UI](web-ui) for the same operations through a browser.
 
-> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), and [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).
+> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md), [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md), and [main/docs/architecture/cli/color-system.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/cli/color-system.md).
 
 # Web UI
 
@@ -10994,6 +11857,8 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
 | `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
+| `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
 | `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
@@ -11065,7 +11930,7 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
-Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
 
 ## See also
 
@@ -11682,8 +12547,13 @@ When the IRR data changes on refresh, sessions are not reset. The new prefix lis
 
 The plugin registers Prometheus metrics for prefix list sizes and refresh timing under the `ze_bgp_filter_irr_*` namespace.
 
+## Shared prefix store
+
+IRR expansion and the on-disk prefix cache live in a shared store (the `resolve` IRR client plus its cache file). The firewall's `firewall-irr` plugin reuses the same store, so a prefix list fetched for BGP import filtering is also available to firewall rules and vice versa. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
+
 ## See also
 
+- [Firewall](firewall) for IRR-based packet filtering and per-interface source validation using the same prefix store.
 - [Route Filters](redistribution) for the filter chain overview.
 - [bgp-filter-prefix](bgp-filter-prefix) for static prefix filters.
 - [bgp-filter-aspath](bgp-filter-aspath) for AS-path regex filters.
@@ -12577,7 +13447,7 @@ EVPN is what you use for L2VPN services over a BGP control plane. Pair with the 
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-BGP FlowSpec (RFC 8955) for IPv4 and IPv6, plus the VPN variants. Carries traffic filtering rules instead of routing information.
+BGP FlowSpec (RFC 8955, RFC 8956) for IPv4 and IPv6, plus the VPN variants. Carries traffic filtering rules instead of routing information. All four families are decoded, encoded, and originated through the plugin NLRI pipeline, not the legacy core path.
 
 ## Category
 
@@ -12608,6 +13478,10 @@ The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 13
 
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
+## Plugin pipeline
+
+The `bgp-nlri-flowspec` plugin registers four in-process callbacks: `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessRouteEncoder`, and `InProcessConfigRouteParser`. Decode, encode, route origination, and config parsing all live in the plugin, so the RIB, filter chain, and central config code need no FlowSpec-specific knowledge. JSON output is rendered through the attribute JSON registry with ExaBGP-compatible key ordering. The plugin ships its own YANG schema for the FlowSpec match-and-action grammar.
+
 ## Interactions
 
 - Supports both encode and decode for all four families.
@@ -12616,6 +13490,14 @@ FlowSpec rules are what you advertise to upstream providers for remote-triggered
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/flowspec/`
+
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [FlowSpec injection](flowspec-injection) for a worked example.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the flowspec plugin source code (RFC 8955 / RFC 8956).
 
 # bgp-nlri-ls
 
@@ -12702,7 +13584,7 @@ Encode and decode labelled unicast NLRIs. Each route carries one or more MPLS la
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-L2VPN VPLS (AFI 25 / SAFI 65). The older L2VPN family, largely superseded by EVPN for new deployments.
+L2VPN VPLS (AFI 25 / SAFI 65), RFC 4761 / RFC 4762. The older L2VPN family, largely superseded by EVPN for new deployments. The family is decoded, encoded, and originated through the plugin NLRI pipeline, not the legacy core path.
 
 ## Category
 
@@ -12730,6 +13612,10 @@ Encode and decode VPLS NLRIs. Routes carry a Route Distinguisher, a Virtual Edge
 
 VPLS is a legacy family. For new deployments, prefer `bgp-nlri-evpn`. The plugin exists for interoperability with networks that still run VPLS.
 
+## Plugin pipeline
+
+The `bgp-nlri-vpls` plugin registers four in-process callbacks: `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessRouteEncoder`, and `InProcessConfigRouteParser`. Decode, encode, route origination, and config parsing all live in the plugin, so the RIB, filter chain, and central config code need no VPLS-specific knowledge. JSON output is rendered through the attribute JSON registry with ExaBGP-compatible key ordering.
+
 ## Interactions
 
 - Supports both encode and decode.
@@ -12739,11 +13625,19 @@ VPLS is a legacy family. For new deployments, prefer `bgp-nlri-evpn`. The plugin
 
 `main/internal/component/bgp/plugins/nlri/vpls/`
 
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [EVPN NLRI](bgp-nlri-evpn) for the modern L2VPN family.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the vpls plugin source code (RFC 4761 / RFC 4762).
+
 # bgp-nlri-mvpn
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Multicast VPN (RFC 6513, RFC 6514) for IPv4 (AFI 1 / SAFI 5) and IPv6 (AFI 2 / SAFI 5). Decode-only: Ze parses received MVPN NLRI. Encoding is not implemented.
+Multicast VPN (RFC 6513, RFC 6514) for IPv4 (AFI 1 / SAFI 5) and IPv6 (AFI 2 / SAFI 5). Decode-only: Ze parses received MVPN NLRI. Encoding is not implemented. Decoding runs through the plugin NLRI pipeline, not the legacy core path.
 
 ## Category
 
@@ -12772,6 +13666,10 @@ Decodes MVPN NLRIs for both address families, parsing the seven standard MVPN ro
 
 If your deployment requires MVPN as a route originator, Ze is not the answer. If you need to consume MVPN routes for monitoring or analysis, the decode path is enough.
 
+## Plugin pipeline
+
+The `bgp-nlri-mvpn` plugin registers the `InProcessNLRIDecoder` callback (and a config route parser for migration tooling), so MVPN NLRIs flow through the same plugin pipeline as the other families. Because the family is decode-only, no NLRI or route encoder is registered. The plugin also registers the PMSI Tunnel path attribute (type 22, RFC 6514) so received MVPN updates render correctly. JSON output is produced through the attribute JSON registry with ExaBGP-compatible key ordering.
+
 ## Interactions
 
 - Decode-only.
@@ -12780,6 +13678,14 @@ If your deployment requires MVPN as a route originator, Ze is not the answer. If
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/mvpn/`
+
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [VPN NLRI](bgp-nlri-vpn) for unicast L3VPN.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the mvpn plugin source code (RFC 6513 / RFC 6514).
 
 # bgp-nlri-rtc
 
@@ -12826,7 +13732,7 @@ Encoding is not implemented. Ze can participate as a passive receiver of RTC inf
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Mobile User Plane SAFI for IPv4 (AFI 1 / SAFI 85) and IPv6 (AFI 2 / SAFI 85).
+Mobile User Plane SAFI for IPv4 (AFI 1 / SAFI 85) and IPv6 (AFI 2 / SAFI 85). The family is decoded, encoded, and originated through the plugin NLRI pipeline, not the legacy core path.
 
 ## Category
 
@@ -12855,6 +13761,10 @@ MUP is the control plane for 5G Mobile User Plane integration with BGP. The plug
 
 MUP is a specialised family. Most deployments do not need it. Enable it when you are integrating Ze into a 5G mobile user plane setup.
 
+## Plugin pipeline
+
+The `bgp-nlri-mup` plugin registers four in-process callbacks: `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessRouteEncoder`, and `InProcessConfigRouteParser`. Decode, encode, route origination, and config parsing all live in the plugin, so the RIB, filter chain, and central config code need no MUP-specific knowledge. JSON output is rendered through the attribute JSON registry with ExaBGP-compatible key ordering.
+
 ## Interactions
 
 - Supports both encode and decode.
@@ -12864,11 +13774,23 @@ MUP is a specialised family. Most deployments do not need it. Enable it when you
 
 `main/internal/component/bgp/plugins/nlri/mup/`
 
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [SR-Policy NLRI](bgp-nlri-srpolicy) for the SAFI 73 policy family.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the mup plugin source code (draft-mpmz-bess-mup-safi).
+
 # bgp-nlri-srpolicy
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-SR-Policy NLRI (SAFI 73, RFC 9830) carries Segment Routing policy information over BGP. Ze ships the `bgp-nlri-srpolicy` plugin for both IPv4 and IPv6 SR-Policy families.
+SR-Policy NLRI (SAFI 73, RFC 9830) carries Segment Routing policy information over BGP. Ze ships the `bgp-nlri-srpolicy` plugin for both IPv4 and IPv6 SR-Policy families. The family is decoded, encoded, and originated entirely through the plugin NLRI pipeline, not the legacy core path.
+
+## Category
+
+Address families.
 
 ## Families
 
@@ -12896,21 +13818,58 @@ bgp {
 }
 ```
 
+## Plugin pipeline
+
+The plugin registers as `bgp-nlri-srpolicy` and wires four in-process callbacks into the registry:
+
+| Callback | Role |
+|---|---|
+| `InProcessNLRIDecoder` | Decodes received SR-Policy NLRI hex into structured fields. |
+| `InProcessNLRIEncoder` | Encodes the NLRI key fields (distinguisher, color, endpoint) to wire hex. |
+| `InProcessRouteEncoder` | Builds a full UPDATE from a route command, including the Tunnel Encapsulation attribute. |
+| `InProcessConfigRouteParser` | Parses config and ExaBGP-migrated route text into a pre-built NLRI plus attribute bytes. |
+
+The two SR-Policy families also register with the NLRI splitter so the RIB and filter chain see them like any other family. Decoding, JSON rendering, and re-encoding all happen in the plugin, so the central config and reactor code carry no SR-Policy-specific knowledge.
+
 ## NLRI format
 
 Each SR-Policy NLRI encodes a Distinguisher (4 bytes), Color (4 bytes), and Endpoint address (4 bytes for IPv4, 16 bytes for IPv6). The NLRI is carried in MP_REACH_NLRI / MP_UNREACH_NLRI attributes.
 
+## JSON output
+
+SR-Policy NLRIs render through the attribute JSON registry. The plugin's `AppendJSON` writes the fields directly into the output buffer with keys in alphabetical order (`color`, `distinguisher`, `endpoint`) so the result matches `json.Marshal(map[string]any)` and stays ExaBGP-compatible.
+
+```json
+{"color":100,"distinguisher":0,"endpoint":"10.0.0.1"}
+```
+
 ## Tunnel Encapsulation attribute
 
-SR-Policy routes typically carry the Tunnel Encapsulation attribute (type 23, RFC 9012) containing the segment list and binding SID. Ze parses Tunnel Encapsulation TLVs on received updates and preserves them on forwarded updates.
+SR-Policy routes carry the Tunnel Encapsulation attribute (type 23, RFC 9012) holding the candidate path: preference, binding SID, SRv6 binding SID, one or more segment lists, and optional policy or candidate-path names. Ze parses Tunnel Encapsulation TLVs on received updates and preserves them on forwarded updates.
+
+Sub-TLVs are parsed on demand: the attribute keeps each Tunnel Type TLV as raw bytes and only walks the sub-TLVs when a caller asks for a field (for example the Preference value). Sub-TLV types 0-127 use a 1-byte length and 128-255 use a 2-byte length per RFC 9012 Section 3. Unknown tunnel types and sub-TLVs are preserved unchanged for forwarding.
+
+The config route parser builds the Tunnel Encapsulation attribute from a route command:
+
+```text
+neighbor controller announce route \
+    distinguisher 0 color 100 endpoint 10.0.0.1 next-hop 10.0.0.254 \
+    preference 200 \
+    binding-sid mpls 24000 \
+    segment-list weight 1 \
+        segment type-a mpls 16001 \
+        segment type-b srv6 2001:db8::1
+```
+
+The TunnelEncap sub-TLV building lives entirely in the plugin, following the registration pattern. Segment type-A (MPLS) and type-B (SRv6) sub-sub-TLVs use the draft numbering (type 1 and type 13) that ExaBGP emits, which is intentional for migration wire-format compatibility.
 
 ## ExaBGP bridge
 
-SR-Policy NLRIs are supported through the ExaBGP bridge (`ze exabgp plugin`), allowing existing scripts to announce and withdraw SR-Policy routes.
+SR-Policy NLRIs are supported through the ExaBGP bridge (`ze exabgp plugin`), allowing existing scripts to announce and withdraw SR-Policy routes. The ExaBGP config migration pipeline also routes `ipv4/sr-policy` and `ipv6/sr-policy` blocks to the plugin's config route parser, so migrated SR-Policy routes build correctly instead of falling through to the standard prefix parser.
 
 ## Behaviour
 
-The plugin registers the two SR-Policy families with the NLRI splitter. It decodes incoming SR-Policy NLRIs, makes them available to the RIB and filter chain, and re-encodes them on the egress path. ADD-PATH is supported.
+The plugin registers the two SR-Policy families with the NLRI splitter. It decodes incoming SR-Policy NLRIs, makes them available to the RIB and filter chain, and re-encodes them on the egress path. SR-Policy NLRIs do not use ADD-PATH.
 
 ## Interactions
 
@@ -12920,13 +13879,17 @@ The plugin registers the two SR-Policy families with the NLRI splitter. It decod
 | `bgp-rs` | Route server forwards SR-Policy NLRIs to clients. |
 | `bgp-filter-community` | Community filters apply to SR-Policy routes. |
 
+## Source
+
+`main/internal/component/bgp/plugins/nlri/srpolicy/`
+
 ## See also
 
 - [Address Families](address-families) for the full family list.
 - [SRv6](srv6) for Segment Routing over IPv6 with Prefix-SID.
 - [Plugins](plugins) for the plugin catalogue.
 
-> Adapted from the srpolicy plugin source code and RFC 9830.
+> Adapted from the srpolicy plugin source code and RFC 9830 / RFC 9012.
 
 # bfd
 
@@ -13727,6 +14690,82 @@ firewall {
 
 These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are applied through the sysctl plugin for three-layer precedence.
 
+## IRR prefix-list filtering
+
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+
+Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
+
+The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
+
+### Operator workflow
+
+1. Fetch prefix data: `update firewall irr asn 13335`
+2. Inspect cached data: `show firewall irr`
+3. Commit config referencing the ASN or AS-SET in a term's `from` block.
+4. Refresh all cached entries: `update firewall irr all`
+
+### Match leaves
+
+These leaves are used inside a term `from` block:
+
+| Leaf | Type | Match |
+|---|---|---|
+| `source-asn` | uint32 | Source address against the ASN's IRR prefixes |
+| `source-as-set` | string | Source address against the AS-SET's IRR prefixes |
+| `destination-asn` | uint32 | Destination address against the ASN's IRR prefixes |
+| `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
+
+```text
+firewall {
+    irr {
+        server whois.radb.net;
+        peeringdb-url "https://www.peeringdb.com";
+        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+    }
+    table wan {
+        family inet;
+        chain forward {
+            type filter;
+            hook forward;
+            priority 0;
+            policy drop;
+            term from-cloudflare {
+                from {
+                    source-asn 13335;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+```
+
+Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+
+Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+
+### Per-interface source validation
+
+Bind an AS-SET to a customer-facing interface to enforce ingress source validation (BCP 38). Packets arriving on that interface whose source address is not in the AS-SET's IRR-resolved prefixes are dropped.
+
+```text
+firewall {
+    irr {
+        interface eth1 {
+            source-as-set AS-CUSTOMER-A;
+        }
+        interface eth2 {
+            source-as-set AS-CUSTOMER-B;
+        }
+    }
+}
+```
+
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+
 ## FlowSpec-to-firewall bridge
 
 The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewall entries. When a peer announces FlowSpec routes, the plugin translates the FlowSpec match/action into an nftables rule in a dedicated `ze_flowspec` table.
@@ -13750,9 +14789,15 @@ bgp {
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
+| `show firewall irr` | IRR filter status for all cached entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
+| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
+| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
+| `update firewall irr all` | Refresh all cached IRR entries. |
 
 ## See also
 
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.
@@ -14461,9 +15506,41 @@ Static mappings take priority over the dynamic pool. A client whose MAC matches 
 
 Leases are tracked with expiry timers. Expired leases return their address to the pool. The server handles RELEASE and DECLINE messages to free addresses early.
 
+## Robustness
+
+Two operational safeguards keep the server honest about what it is actually doing.
+
+### Guard against zero listeners
+
+The server binds one UDP listener per configured interface. If none of them bind (a missing or misnamed interface, a permission failure), the server does not pretend it started. Instead of logging a false "started" line, it logs an error naming the interfaces it could not bind and serves nothing. This matches the same silent-failure class already fixed in the TFTP and image servers: a server with zero listeners must never look healthy in the logs.
+
+```text
+ERROR dhcpserver: no interfaces bound; server not serving  interfaces=[eth1]
+```
+
+When at least one listener binds, the "started" line reports the count of shared networks, the interface list, and the number of listeners that actually bound, so a partial bind is visible rather than hidden.
+
+### Name the competing server in unanswered-REQUEST logs
+
+A DHCPREQUEST goes unanswered only when it is not addressed to this server: either the client's option 54 (server-id) names a different DHCP server, or the requested address is outside any configured subnet. When the server-id is valid but is not one of our own, the log line names it explicitly:
+
+```text
+INFO dhcpserver: no reply to REQUEST (client selected another DHCP server)
+     mac=... selected-server-id=192.168.1.250 our-server-ids=[192.168.1.1] requested-ip=...
+```
+
+This makes a competing DHCP server on the provisioning segment diagnosable from this log alone. A booted kernel's `ip=dhcp` racing a second server is the classic cause of a target that PXE-boots but then cannot reach us. When the REQUEST is simply outside our subnet (no foreign server-id), the log says so without the extra detail.
+
+## See also
+
+- [Zero-Touch Provisioning](ze-install) for the PXE boot flow this server bootstraps.
+- [Plugins](plugins) for the plugin list.
+
 ## Source
 
 `main/internal/plugins/dhcpserver/`
+
+> Adapted from [main/docs/plugin-overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.
 
 # cos
 
@@ -19312,9 +20389,12 @@ This page is the wiki view of the command set. The canonical, full reference (ev
 Start the daemon or dispatch to a subcommand.
 
 ```bash
+ze                         # No args in a terminal: interactive hierarchical TUI command launcher
 ze <config-file>           # Start the daemon with a config file
 ze start                   # Start from the database
 ```
+
+With no arguments in an interactive terminal, `ze` opens a filterable command menu grouped by section (Up/Down navigate, Enter select or descend, Left/Backspace go back, Esc clears the filter then quits). Piped or non-interactive invocation prints static help and exits non-zero.
 
 | Flag | Purpose |
 |---|---|
@@ -19420,6 +20500,10 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Config archive | `config archive <name>` (triggers a named archive destination via RPC) |
 | Static routes | `show static`, `show static summary` |
 | Policy routes | `show policy-routes` |
+| OSPF | `show ip ospf`, `show ip ospf neighbor`, `show ip ospf interface`, `show ip ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ip ospf route`, `show ip ospf spf`, `show ip ospf border-routers`, `clear ip ospf process`, `clear ip ospf neighbor`, `clear ip ospf counters` |
+| IS-IS | `show isis neighbor`, `show isis database [detail]`, `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
+| RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
+| Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `rib rpf <prefix>` (reverse-path forwarding LPM lookup on sharded Loc-RIB) |
@@ -19990,6 +21074,34 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Interface binding | Per-interface or wildcard (`l2tp*`) policy application. |
 | Implementation | nftables fwmark + kernel ip rules. |
 
+## OSPF
+
+Native OSPFv2 (IPv4) and OSPFv3 (IPv6) on one engine. `ospf` config root; `address-family ipv6` for OSPFv3.
+
+| Feature | Detail |
+|---|---|
+| Unified engine | One engine drives OSPFv2 (IPv4) and OSPFv3 (IPv6). Interface/neighbor state, LSDB flooding, SPF, ABR/NSSA policy, redistribution, and route install are shared; wire codec, raw transport, and prefix strategy are address-family specific. |
+| Areas and ABR | Per-interface area binding. ABR originates Type 3 Summary-Network and Type 4 Summary-ASBR LSAs, applies area ranges (cost / not-advertise), computes inter-area cost as cost-to-ABR plus summary metric. |
+| Stub / totally-stubby | E-bit cleared, Type 4/5 blocked, single Type 3 default at `default-cost` (OSPFv3: a `::/0` Inter-Area-Prefix-LSA). `no-summary true` suppresses all inter-area summaries except the default. |
+| NSSA (RFC 3101) | Local external redistribution via Type 7 / NSSA-LSAs. Highest-Router-ID translator election (`translate-role candidate/always/never`, `stability-interval`), Type 7 to Type 5 translation, optional Type 7 default. |
+| AS-external / ASBR | Type 5 (IPv4), AS-External-LSA `0x4005` (normal IPv6), NSSA-LSA `0x2007` (NSSA IPv6). E1/E2 metric types. `default-information originate` (with `always`). Bidirectional BGP redistribution (`import ospf` / `destination ospf`). |
+| OSPFv3 Link-LSAs | Per-link link-scoped LSDB carrying link-local address and routable IPv6 prefixes. |
+| Authentication | Per-interface named key chains. AuType 0/1/2/3 (RFC 2328/5709/7474): simple, keyed-MD5, HMAC-SHA-1/256/384/512, extended sequence. Constant-time compare, replay protection. |
+| Route install | Selected routes via shared Loc-RIB to sysrib to fibkernel, admin distance 110. |
+| Web UI | `/ospf` (process/neighbor), `/ospf/database` (LSDB, SSE live). |
+| CLI | `show ip ospf` tree (neighbor, interface, database, route, spf, border-routers); `clear ip ospf process/neighbor/counters`. |
+
+## IS-IS
+
+Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
+
+| Feature | Detail |
+|---|---|
+| Link-state IGP | L1/L2 levels, NET addressing, broadcast (DIS + pseudo-node) and point-to-point circuits, LSDB flooding with SNP sync, Dijkstra SPF, ECMP, wide metrics only (RFC 5305). |
+| Dual-stack | IPv6 over the same instance (RFC 5308, single-topology): one adjacency carries IPv4 + IPv6 on a shared SPF tree. No RFC 5120 Multi-Topology. |
+| Authentication | Cleartext, HMAC-MD5 (RFC 5304), HMAC-SHA (RFC 5310) via Authentication TLV 10. Named key-chains, `$9$`-encoded secrets, hitless rotation, authenticated purges. |
+| Redistribution | Single `isis` source/consumer, both directions, IPv4 (TLV 135) and IPv6 (TLV 236). Loop-prevention auto-rejects IS-IS self-import. |
+
 ## MPLS and traffic engineering
 
 | Feature | Detail |
@@ -19997,6 +21109,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Kernel MPLS FIB | BGP labeled-unicast routes programmed into the Linux MPLS FIB (label push via netlink lwtunnel). 20-bit label / 16-deep stack validation. `net.mpls.platform_labels` and per-interface `mpls { enable }` (`net.mpls.conf.<iface>.input`) sysctls. `ze doctor` kernel-module check, `ze_fibkernel_mpls_*` metrics, `show mpls forwarding`. See [MPLS / LDP / RSVP-TE](mpls). |
 | LDP (RFC 5036) | UDP multicast discovery, TCP session FSM, label information base. `ldp` component. |
 | RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvp-te` plugin. See [RSVP-TE](rsvp-te). |
+| Fast Reroute (RFC 4090) | Facility backup: a tunnel's `fast-reroute { backup facility }` pre-signals protection; a PLR redirects the protected LSP onto a configured `bypass { }` (2-label stack push) on link or node failure, keeps the LSP up, sends a PathErr Notify, and the head-end re-optimizes make-before-break. `show rsvp-te fast-reroute`. See [RSVP-TE](rsvp-te). |
 | Dataplane ownership | LDP and RSVP-TE emit push/swap/pop entries on the `mpls-fib` event bus; `fib-kernel` programs them and remains the single kernel-FIB owner. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | PREFIX_SID attribute parse/transposition for VPN and EVPN families, EBGP opt-in filtering, Linux SEG6 and VPP SR-steering FIB programming (ingress PE). See [SRv6](srv6). |
 
@@ -20166,7 +21279,8 @@ A short list, all from the in-tree comparison.
 - **YANG-modeled config end to end.** Plugins extend the YANG tree with their own schemas. FRR has partial YANG. The rest have none.
 - **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
 - **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, and REST + gRPC (both share one API engine).
-- **Schema discovery from the CLI.** `ze help --ai` — all features of the CLI available via command line for AI.
+- **Interactive TUI launcher.** Running `ze` with no arguments opens a hierarchical, filterable command menu; a single 7-role semantic color system (structure, identity, value, caution, danger, muted, context) spans the CLI, help, editor, dashboard, and monitors.
+- **Schema discovery from the CLI.** `ze help --ai` makes all features of the CLI available via command line for AI.
 - **Built-in SSH server over TLS.** Only the configuration is stored on disk; credentials live in blob storage.
 - **Built-in PeeringDB integration** for prefix limits.
 - **Built-in Team Cymru ASN-name decoration** in the CLI, web UI, and Looking Glass.
@@ -20183,7 +21297,8 @@ A short list, all from the in-tree comparison.
 - **Zero-touch provisioning.** `ze install remote` PXE-boots target machines with DHCP, TFTP, and HTTP image server, plus a busybox installer initrd and a first-boot bootstrap mode.
 - **gNMI server.** Industry-standard gRPC Network Management Interface (Capabilities, Get, Set, Subscribe ONCE and STREAM) over the same YANG config tree.
 - **Flow export.** sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011) with tc/psample sampling, conntrack per-flow records, and BGP next-hop enrichment.
-- **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission and make-before-break. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
+- **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission, make-before-break, and RFC 4090 facility-backup fast reroute. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
+- **Native OSPFv2 / OSPFv3 and IS-IS IGPs.** One OSPF engine for IPv4 (RFC 2328) and IPv6 (RFC 5340) with areas, ABR, stub and NSSA (RFC 3101), and bidirectional BGP redistribution; native IS-IS (ISO/IEC 10589, RFC 1195) with L1/L2 levels, wide metrics, dual-stack IPv6 (RFC 5308), and HMAC-SHA authentication. No external IGP daemon.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, subscriber route redistribution.
@@ -20211,7 +21326,7 @@ A short list, equally honest.
 
 ## Quick "if you want X, use Y"
 
-- **A full routing stack with kernel FIB, OSPF, IS-IS, BFD, and a long production history**: FRR.
+- **A full routing stack with mature kernel-FIB programming at scale and a long production history**: FRR. (Ze now ships native OSPF, IS-IS, and BFD, so the IGP gap has narrowed; FRR's remaining edge is production maturity and FIB scale.)
 - **An IXP route server at the largest scale, with a powerful filter language**: BIRD 3.
 - **An API-first BGP daemon with the broadest AFI/SAFI coverage**: GoBGP.
 - **A security-focused, lean, OpenBSD-heritage daemon**: OpenBGPd.
@@ -20525,6 +21640,48 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **SR-Policy.** Segment Routing Policy. SAFI 73. Carries SR policy state over BGP for traffic-engineering headend programming. Ze ships `bgp-nlri-srpolicy` for it.
 
 **UPDATE.** The BGP message carrying route announcements and withdrawals. Ze parses UPDATE lazily into a `WireUpdate`.
+
+## Routing, MPLS, and operations terms
+
+**ABR.** Area Border Router. An OSPF router active in the backbone (`0.0.0.0`) and at least one other area; originates Type 3 and Type 4 summary LSAs. See [OSPF](ospf).
+
+**ASBR.** AS Boundary Router. An OSPF router that originates external LSAs, by redistributing another protocol or via `default-information originate`.
+
+**CSNP / PSNP.** Complete / Partial Sequence Number PDU. IS-IS PDUs carrying LSP-entry digests for link-state database synchronisation.
+
+**DIS.** Designated IS. The IS-IS router elected per level on a broadcast LAN; originates the pseudo-node LSP. See [IS-IS](isis).
+
+**Fast Reroute (FRR).** RFC 4090. Local repair at a point of local repair (PLR): a pre-signaled bypass LSP carries protected traffic within tens of milliseconds of a link or node failure while the head-end re-optimizes (make-before-break). Ze implements facility backup, where one bypass protects many LSPs. See [RSVP-TE](rsvp-te).
+
+**gokrazy.** The minimal appliance operating system Ze builds on: read-only SquashFS root, an ext4 `/perm` partition, A/B updates, and no shell or PATH (internal plugins only). See [Appliance](appliance).
+
+**IGP.** Interior Gateway Protocol. Routes within one autonomous system. Ze ships native OSPF and IS-IS.
+
+**IIH.** IS-IS Hello PDU. Discovers neighbours and maintains adjacencies (LAN IIH on broadcast links, point-to-point IIH on serial or p2p links).
+
+**IS-IS.** Intermediate System to Intermediate System. ISO/IEC 10589, RFC 1195. Native link-state IGP running directly over Layer 2. See [IS-IS](isis).
+
+**Label.** A 20-bit MPLS shim-header value. Routers push, swap, and pop labels to forward a packet along a label-switched path. See [MPLS / LDP / RSVP-TE](mpls).
+
+**LSA.** Link State Advertisement. The unit of OSPF topology information (Router, Network, Summary, AS-External, NSSA, Link).
+
+**LSDB.** Link State Database. The synchronised store of LSAs (OSPF) or LSPs (IS-IS) that feeds the SPF computation.
+
+**LSP.** Overloaded acronym: in MPLS/RSVP-TE context, a Label-Switched Path (the path a labeled packet follows); in IS-IS context, a Link State PDU (the advertisement a router floods).
+
+**NET.** Network Entity Title. The IS-IS router address: area address, 6-octet System ID, and NSEL. Source of the System ID.
+
+**NSSA.** Not-So-Stubby Area. RFC 3101. A stub-like OSPF area that permits local external redistribution via Type 7 LSAs, with election-based Type 7 to Type 5 translation. See [OSPF](ospf).
+
+**OSPF.** Open Shortest Path First. Link-state IGP. Ze runs OSPFv2 (RFC 2328, IPv4) and OSPFv3 (RFC 5340, IPv6) on one engine. See [OSPF](ospf).
+
+**Pseudo-node.** A virtual IS-IS node representing a broadcast LAN, collapsing the full adjacency mesh into a star centred on the DIS.
+
+**SPF.** Shortest Path First (Dijkstra). The algorithm that builds the OSPF or IS-IS route table from the link-state database.
+
+**TUI launcher.** The interactive hierarchical command menu shown when `ze` runs in a terminal with no arguments. See [CLI](cli).
+
+**ZTP.** Zero-Touch Provisioning. Bare-metal install with no per-device manual setup, driven by `ze install remote` over DHCP, TFTP, and HTTP. See [Zero-Touch Provisioning](ze-install).
 
 ## Ze-specific terms
 

@@ -196,6 +196,34 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Interface binding | Per-interface or wildcard (`l2tp*`) policy application. |
 | Implementation | nftables fwmark + kernel ip rules. |
 
+## OSPF
+
+Native OSPFv2 (IPv4) and OSPFv3 (IPv6) on one engine. `ospf` config root; `address-family ipv6` for OSPFv3.
+
+| Feature | Detail |
+|---|---|
+| Unified engine | One engine drives OSPFv2 (IPv4) and OSPFv3 (IPv6). Interface/neighbor state, LSDB flooding, SPF, ABR/NSSA policy, redistribution, and route install are shared; wire codec, raw transport, and prefix strategy are address-family specific. |
+| Areas and ABR | Per-interface area binding. ABR originates Type 3 Summary-Network and Type 4 Summary-ASBR LSAs, applies area ranges (cost / not-advertise), computes inter-area cost as cost-to-ABR plus summary metric. |
+| Stub / totally-stubby | E-bit cleared, Type 4/5 blocked, single Type 3 default at `default-cost` (OSPFv3: a `::/0` Inter-Area-Prefix-LSA). `no-summary true` suppresses all inter-area summaries except the default. |
+| NSSA (RFC 3101) | Local external redistribution via Type 7 / NSSA-LSAs. Highest-Router-ID translator election (`translate-role candidate/always/never`, `stability-interval`), Type 7 to Type 5 translation, optional Type 7 default. |
+| AS-external / ASBR | Type 5 (IPv4), AS-External-LSA `0x4005` (normal IPv6), NSSA-LSA `0x2007` (NSSA IPv6). E1/E2 metric types. `default-information originate` (with `always`). Bidirectional BGP redistribution (`import ospf` / `destination ospf`). |
+| OSPFv3 Link-LSAs | Per-link link-scoped LSDB carrying link-local address and routable IPv6 prefixes. |
+| Authentication | Per-interface named key chains. AuType 0/1/2/3 (RFC 2328/5709/7474): simple, keyed-MD5, HMAC-SHA-1/256/384/512, extended sequence. Constant-time compare, replay protection. |
+| Route install | Selected routes via shared Loc-RIB to sysrib to fibkernel, admin distance 110. |
+| Web UI | `/ospf` (process/neighbor), `/ospf/database` (LSDB, SSE live). |
+| CLI | `show ip ospf` tree (neighbor, interface, database, route, spf, border-routers); `clear ip ospf process/neighbor/counters`. |
+
+## IS-IS
+
+Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
+
+| Feature | Detail |
+|---|---|
+| Link-state IGP | L1/L2 levels, NET addressing, broadcast (DIS + pseudo-node) and point-to-point circuits, LSDB flooding with SNP sync, Dijkstra SPF, ECMP, wide metrics only (RFC 5305). |
+| Dual-stack | IPv6 over the same instance (RFC 5308, single-topology): one adjacency carries IPv4 + IPv6 on a shared SPF tree. No RFC 5120 Multi-Topology. |
+| Authentication | Cleartext, HMAC-MD5 (RFC 5304), HMAC-SHA (RFC 5310) via Authentication TLV 10. Named key-chains, `$9$`-encoded secrets, hitless rotation, authenticated purges. |
+| Redistribution | Single `isis` source/consumer, both directions, IPv4 (TLV 135) and IPv6 (TLV 236). Loop-prevention auto-rejects IS-IS self-import. |
+
 ## MPLS and traffic engineering
 
 | Feature | Detail |
@@ -203,6 +231,7 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Kernel MPLS FIB | BGP labeled-unicast routes programmed into the Linux MPLS FIB (label push via netlink lwtunnel). 20-bit label / 16-deep stack validation. `net.mpls.platform_labels` and per-interface `mpls { enable }` (`net.mpls.conf.<iface>.input`) sysctls. `ze doctor` kernel-module check, `ze_fibkernel_mpls_*` metrics, `show mpls forwarding`. See [MPLS / LDP / RSVP-TE](mpls). |
 | LDP (RFC 5036) | UDP multicast discovery, TCP session FSM, label information base. `ldp` component. |
 | RSVP-TE (RFC 3209/2205) | Control plane over raw IP (protocol 46): PATH/RESV for ingress/transit/egress, ERO explicit routing, per-interface bandwidth admission with PathErr, soft-state refresh, PathTear, make-before-break (SE). `rsvp-te` plugin. See [RSVP-TE](rsvp-te). |
+| Fast Reroute (RFC 4090) | Facility backup: a tunnel's `fast-reroute { backup facility }` pre-signals protection; a PLR redirects the protected LSP onto a configured `bypass { }` (2-label stack push) on link or node failure, keeps the LSP up, sends a PathErr Notify, and the head-end re-optimizes make-before-break. `show rsvp-te fast-reroute`. See [RSVP-TE](rsvp-te). |
 | Dataplane ownership | LDP and RSVP-TE emit push/swap/pop entries on the `mpls-fib` event bus; `fib-kernel` programs them and remains the single kernel-FIB owner. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | PREFIX_SID attribute parse/transposition for VPN and EVPN families, EBGP opt-in filtering, Linux SEG6 and VPP SR-steering FIB programming (ingress PE). See [SRv6](srv6). |
 

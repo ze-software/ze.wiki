@@ -4,6 +4,8 @@ SRv6 (Segment Routing over IPv6) Prefix-SID support (RFC 8669, RFC 9252).
 
 Ze receives BGP routes carrying SRv6 Prefix-SID attributes, extracts SRv6 SIDs, validates them, and programs encapsulation into the FIB. It operates as an ingress PE: it consumes received SRv6 SIDs but does not originate them.
 
+An external review of the Prefix-SID code found and fixed eight RFC 9252 compliance bugs (see [RFC compliance](#rfc-compliance) for the per-bug list). The wire format is now cross-checked against the RFC byte diagrams, the validator and the SID extractor agree on minimum lengths, and the SID Structure Sub-Sub-TLV is parsed with the correct field layout and length.
+
 ## Category
 
 Address families.
@@ -138,6 +140,23 @@ Implemented via GoVPP `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 | Path ineligibility (no valid SID) | 5 | Implemented |
 | SID resolvability check | 5 | Implemented (Loc-RIB LPM) |
 
+### Compliance fixes
+
+An external review found eight RFC compliance bugs. Five were wire-format encoding errors and three were state-machine gaps. All are fixed.
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 1 | SID Information Sub-TLV emitted 20 bytes | Now 21 bytes: Reserved(1) + SID(16) + Flags(1) + Behavior(2) + Reserved(1) (RFC 9252 Section 3.2) |
+| 2 | Endpoint Behavior parsed as uint8 | Parsed as uint16 |
+| 3 | Wrong Label-Index TLV field layout | Corrected to the RFC wire diagram |
+| 4 | Validator and extractor disagreed on minimum length | Both now require `subLen >= 21` |
+| 5 | SID Structure Sub-Sub-TLV length / layout | 6-byte value: LBL + LNL + FL + AL + TransposLen + TransposOffset, accepted with `length >= 6` |
+| 6 | Transposition read low-order label bits | Reads high-order bits using the label field width (20 for VPN, 24 for EVPN), per errata 7652 |
+| 7 | Best-change short-circuit ignored the SRv6 SID | SID-only changes now trigger re-emission |
+| 8 | sysrib stored `resolvedNH` before the SID resolvability check | Derived state persists only after every gate (NH resolution and SID resolvability) passes |
+
+The `LBL + LNL + FL + AL <= 128` check uses `> 128` per errata 7817.
+
 ## Limitations
 
 - **Ingress PE only.** Ze consumes SRv6 SIDs from received routes. It does not allocate or advertise local SRv6 SIDs. When re-advertising with a changed next-hop, PrefixSID is stripped.
@@ -148,6 +167,7 @@ Implemented via GoVPP `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 ## See also
 
 - [Address Families](address-families)
+- [SR-Policy NLRI](bgp-nlri-srpolicy) for the SAFI 73 policy family
 - [FIB](fib)
 - [MPLS / LDP / RSVP-TE](mpls)
 - [RFC Implementation](rfc-implementation)

@@ -142,6 +142,9 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
 ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
+ze show ip ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
+ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
+ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
 ```
 

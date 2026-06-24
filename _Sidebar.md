@@ -25,6 +25,8 @@
 - [Interfaces](configuration-interfaces)
 - [BFD](bfd)
 - [FIB](fib)
+- [OSPF](ospf)
+- [IS-IS](isis)
 - [MPLS / LDP / RSVP-TE](mpls)
 - [RSVP-TE](rsvp-te)
 - [SRv6](srv6)

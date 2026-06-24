@@ -38,6 +38,8 @@
 - [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the iface component, backed by pure netlink.
 - [BFD](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [FIB](https://codeberg.org/thomas-mangin/ze/wiki/fib): The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table.
+- [OSPF](https://codeberg.org/thomas-mangin/ze/wiki/ospf): Ze includes an experimental native OSPF engine under the ospf config root.
+- [IS-IS](https://codeberg.org/thomas-mangin/ze/wiki/isis): Ze implements IS-IS (Intermediate System to Intermediate System, ISO/IEC 10589 as updated by RFC 1195 / RFC 5305 / RFC 5308 / RFC 5301) as a native link-state interior gateway protocol that runs di...
 - [MPLS / LDP / RSVP-TE](https://codeberg.org/thomas-mangin/ze/wiki/mpls): Ze can act as a Linux MPLS label-switching router (LSR).
 - [RSVP-TE](https://codeberg.org/thomas-mangin/ze/wiki/rsvp-te): RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP tunnels with bandwidth reservation.
 - [SRv6](https://codeberg.org/thomas-mangin/ze/wiki/srv6): SRv6 (Segment Routing over IPv6) Prefix-SID support (RFC 8669, RFC 9252).
@@ -79,7 +81,7 @@
 - [Operational Reports](https://codeberg.org/thomas-mangin/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: ze show warnings and ze show errors.
 - [Healthcheck](https://codeberg.org/thomas-mangin/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
 - [Self-Update](https://codeberg.org/thomas-mangin/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
-- [Zero-Touch Provisioning](https://codeberg.org/thomas-mangin/ze/wiki/ze-install): ze install remote is a one-command provisioning server that PXE-boots target machines with a gokrazy image containing Ze.
+- [Zero-Touch Provisioning](https://codeberg.org/thomas-mangin/ze/wiki/ze-install): ze install remote is a one-command, zero-touch provisioning (ZTP) server that PXE-boots target machines with a gokrazy appliance image containing Ze.
 - [MRT Analysis](https://codeberg.org/thomas-mangin/ze/wiki/mrt-analysis): Ze provides both daemon-side MRT recording and a standalone analysis tool.
 - [Upgrade and Restart](https://codeberg.org/thomas-mangin/ze/wiki/upgrade-and-restart): The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic.
 
@@ -125,10 +127,10 @@
 - [bgp-softver](https://codeberg.org/thomas-mangin/ze/wiki/bgp-softver): Software version capability.
 - [bgp-nlri-vpn](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-vpn): MPLS-VPN address families: IPv4 VPN (AFI 1 / SAFI 128) and IPv6 VPN (AFI 2 / SAFI 128), per RFC 4364.
 - [bgp-nlri-evpn](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-evpn): L2VPN EVPN (AFI 25 / SAFI 70), per RFC 7432.
-- [bgp-nlri-flowspec](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-flowspec): BGP FlowSpec (RFC 8955) for IPv4 and IPv6, plus the VPN variants.
+- [bgp-nlri-flowspec](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-flowspec): BGP FlowSpec (RFC 8955, RFC 8956) for IPv4 and IPv6, plus the VPN variants.
 - [bgp-nlri-ls](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-ls): BGP Link-State (RFC 7752) and its VPN variant.
 - [bgp-nlri-labeled](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-labeled): MPLS labelled unicast for IPv4 (AFI 1 / SAFI 4) and IPv6 (AFI 2 / SAFI 4).
-- [bgp-nlri-vpls](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-vpls): L2VPN VPLS (AFI 25 / SAFI 65).
+- [bgp-nlri-vpls](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-vpls): L2VPN VPLS (AFI 25 / SAFI 65), RFC 4761 / RFC 4762.
 - [bgp-nlri-mvpn](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-mvpn): Multicast VPN (RFC 6513, RFC 6514) for IPv4 (AFI 1 / SAFI 5) and IPv6 (AFI 2 / SAFI 5).
 - [bgp-nlri-rtc](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-rtc): Route Target Constrain (RFC 4684).
 - [bgp-nlri-mup](https://codeberg.org/thomas-mangin/ze/wiki/bgp-nlri-mup): Mobile User Plane SAFI for IPv4 (AFI 1 / SAFI 85) and IPv6 (AFI 2 / SAFI 85).

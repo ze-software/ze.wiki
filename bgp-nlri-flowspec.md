@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-BGP FlowSpec (RFC 8955) for IPv4 and IPv6, plus the VPN variants. Carries traffic filtering rules instead of routing information.
+BGP FlowSpec (RFC 8955, RFC 8956) for IPv4 and IPv6, plus the VPN variants. Carries traffic filtering rules instead of routing information. All four families are decoded, encoded, and originated through the plugin NLRI pipeline, not the legacy core path.
 
 ## Category
 
@@ -31,6 +31,10 @@ The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 13
 
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
+## Plugin pipeline
+
+The `bgp-nlri-flowspec` plugin registers four in-process callbacks: `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessRouteEncoder`, and `InProcessConfigRouteParser`. Decode, encode, route origination, and config parsing all live in the plugin, so the RIB, filter chain, and central config code need no FlowSpec-specific knowledge. JSON output is rendered through the attribute JSON registry with ExaBGP-compatible key ordering. The plugin ships its own YANG schema for the FlowSpec match-and-action grammar.
+
 ## Interactions
 
 - Supports both encode and decode for all four families.
@@ -39,3 +43,11 @@ FlowSpec rules are what you advertise to upstream providers for remote-triggered
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/flowspec/`
+
+## See also
+
+- [Address Families](address-families) for the full family list.
+- [FlowSpec injection](flowspec-injection) for a worked example.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from the flowspec plugin source code (RFC 8955 / RFC 8956).

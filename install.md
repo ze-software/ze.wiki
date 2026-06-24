@@ -52,27 +52,44 @@ sudo install -m 0755 bin/ze /usr/local/bin/ze
 
 Or leave it in `bin/ze` and run it from there. Ze does not assume a specific install location and all its state lives in a single database file that you control.
 
-Alternatively, `ze install local` copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`), auto-detects systemd, and scaffolds the config directory when no `database.zefs` exists yet:
+Alternatively, the Go installer (`ze install local`) copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`) and scaffolds the config directory when no `database.zefs` exists yet. The whole installer is Go; there is no shell installer to source or trust. Run without `--prefix` for an interactive prefix menu, or pass it for non-interactive use:
 
 ```bash
-sudo ze install local --prefix /usr/local --no-systemd
+sudo ze install local --prefix /usr/local
 ```
 
-Use `--systemd` / `--no-systemd` to force or skip the systemd unit, and `--dry-run` to preview without making changes. `ze uninstall` reverses a local installation (removing the binary and unit, and the config directory with `--purge`).
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--prefix` | interactive menu | Installation prefix (binary goes to `<prefix>/bin/ze`). |
+| `--dry-run` | | Print what would be done without making changes. |
+
+The config directory is derived from the binary path: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. After installing, run `ze init` to bootstrap the database.
+
+`ze uninstall local` reverses a local installation. It removes the binary, and with `--purge` also removes the config directory and database. Without `--yes` it prints what will be removed and asks for confirmation.
+
+```bash
+ze uninstall local              # remove binary
+ze uninstall local --purge      # also remove config directory and database
+ze uninstall local --dry-run    # preview only
+```
 
 ## Running as a service
 
 You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
 
-To let Ze own the service unit, install the binary, initialise the database, then run `ze service install`:
+To let Ze own the service unit, install the binary, initialise the database, then run `ze install systemd`:
 
 ```bash
-sudo ze install local --prefix /usr/local --no-systemd
+sudo ze install local --prefix /usr/local
 sudo ze init
-sudo ze service install --start
+sudo ze install systemd --start
 ```
 
-`ze service install` requires an existing `database.zefs`. It creates the `ze` user and group, writes `/etc/systemd/system/ze.service` with the needed network capabilities, runs `systemctl daemon-reload`, enables the unit, and starts it with `--start`. `ze service uninstall` stops, disables, and removes only the service unit (leaving the binary and config in place).
+`ze install systemd` refuses to run unless `<config-dir>/database.zefs` exists. It creates the `ze` user and group if missing, changes ownership of the config directory and database to `ze:ze`, writes `/etc/systemd/system/ze.service` (with `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `NoNewPrivileges`, and `XDG_RUNTIME_DIR=/run/ze`), runs `systemctl daemon-reload`, and enables the unit. Add `--start` to start it. Use `--dry-run` to print the unit without root, `--config <dir>` to override the config directory, and `--force` to overwrite an existing unit.
+
+Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/ze.socket`. For local operator CLI access, configure `daemon { socket "/run/ze/ze.socket"; }` or export `XDG_RUNTIME_DIR=/run/ze`.
+
+`ze uninstall systemd` stops, disables, and removes the service unit (`--purge` also removes the `ze` user and group). Check status with `systemctl status ze.service`.
 
 ## What next
 

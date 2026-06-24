@@ -8,10 +8,12 @@ If you just want to run Ze on an existing Linux host, use the binary or containe
 
 | Component | Purpose |
 |---|---|
-| Linux kernel (x86_64) | Boot and hardware drivers. |
-| Gokrazy init | Process supervisor, DHCP client, NTP, web status UI. |
-| Ze | BGP daemon with all internal plugins compiled in. |
-| serial-busybox | Emergency shell on the serial console (not started by default). |
+| Linux kernel | Boot and hardware drivers. |
+| Gokrazy init | Process supervisor, entropy seeding, watchdog heartbeat. |
+| Ze | BGP daemon with DHCP client, NTP, and all internal plugins compiled in. |
+| ze-serial-shell | Authenticated emergency shell on the serial console (login required). |
+
+Ze owns network configuration (DHCP) and time (NTP), so the gokrazy default DHCP and NTP packages are excluded from the image. `interface { dhcp-auto true }` discovers all ethernet interfaces and runs DHCP on each; `environment { ntp { enabled true } }` syncs the clock.
 
 The root filesystem is a read-only SquashFS. Persistent data lives on a separate ext4 partition mounted at `/perm`.
 
@@ -24,7 +26,9 @@ brew install e2fsprogs    # ext4 filesystem tools
 brew install qemu         # VM runtime (testing only)
 ```
 
-The gokrazy build tooling is vendored in the repo at `gokrazy/tools/vendor/` and invoked directly via `go run` (it replaced the earlier `bin/gok` shell-out). A vendored gokrazy updater handles OTA pushes. No separate install is needed.
+For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `ze appliance iso` checks for them before staging.
+
+The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
 ## First-time setup
 
@@ -56,14 +60,19 @@ To use a database from a running instance or from another machine:
 make ze-gokrazy ZEFS=/path/to/database.zefs
 ```
 
-The first build does six things:
+The first build does these things:
 
 1. Builds `bin/ze` for the host.
-2. Runs `ze init` with the supplied credentials and generates a self-signed TLS certificate (the `--web-cert` flag wires this up).
-3. Cross-compiles Ze for `linux/amd64`.
+2. Runs `ze init` with the supplied credentials and generates a self-signed TLS certificate.
+3. Cross-compiles Ze for the target arch (`linux/amd64` by default, `linux/arm64` with `GOKRAZY_ARCH=arm64` or `image.arch` in `appliance.json`).
 4. Builds a 2 GB disk image.
 5. Formats the persistent `/perm` partition.
 6. Injects `database.zefs` (credentials plus TLS cert) into `/perm/ze/`.
+7. Bakes a build manifest (appliance, timestamp, arch, image name) into `/perm/ze/build.json` so `ze version` on the installed box can report which build it runs.
+
+### Build verification
+
+After injecting the database, the builder verifies the write rather than trusting the tool's exit code. It reads the `/perm` image back and confirms the source database bytes are present (catching silent `debugfs` failures, which can exit 0 on internal errors), runs `e2fsck -fn` for ext4 structural integrity, and on a Linux root also loop-mounts the partition. The build fails loudly on the first error.
 
 The database is kept at `tmp/gokrazy/init/database.zefs` between builds, so browsers that trust the certificate on first use will not prompt again after image rebuilds. The final image lands at `tmp/gokrazy/ze.img`.
 
@@ -103,7 +112,9 @@ Or import into Proxmox:
 qm importdisk <vmid> tmp/gokrazy/ze.img <storage>
 ```
 
-The machine boots to a serial console (115200 baud). An authenticated serial console login gate requires valid credentials before granting shell access (the built-in admin can be disabled via ZeFS config with a user override). Ze starts automatically, gets a DHCP address, and begins listening for BGP connections according to the baked-in `/etc/ze/ze.conf`.
+The machine boots to a serial console (`ttyS0`, 115200 baud; the gokrazy config sets `SerialConsole: ttyS0,115200` and `loglevel=8`). `ze-serial-shell` requires authentication with the local admin credentials before granting shell access. If the credentials database is missing or unreadable, access is granted without authentication for emergency recovery. When `admin-enabled: false` is set in the appliance config, the serial console denies the built-in admin (fail-closed) and prints "local admin login disabled".
+
+On first boot the device auto-inits: if it has a `database.zefs` but no committed config, Ze enters bootstrap mode (DHCP client on every ethernet interface, SSH enabled) so the box is reachable before any operator config exists. See [Zero-Touch Provisioning](ze-install) for the bootstrap details. Once configured, Ze starts automatically, gets a DHCP address, and listens for BGP connections per the effective config.
 
 ## Configuration
 
@@ -158,12 +169,12 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 Gokrazy supports atomic A/B partition updates over the network. Push the most recent image to the running instance:
 
 ```bash
-ze install appliance push <name>
+bin/ze-setup appliance push <name>
 ```
 
 This pushes the new root filesystem without touching `/perm`. The machine reboots into the new version. If the update fails mid-flight, the previous root partition is still intact, so you cannot brick the box with a bad update.
 
-For full image rebuilds (when you also want to update the kernel or partition layout), run `ze install appliance build <name>` again and re-flash.
+For full image rebuilds (when you also want to update the kernel or partition layout), run `ze appliance build <name>` again and re-flash.
 
 ## Architecture notes
 
@@ -184,10 +195,6 @@ The `/perm` partition (ext4) survives image updates. Ze stores its database (`da
 ```text
 gokrazy/
   .gitignore              # excludes *.img
-  tools/
-    tools.go              # blank import pinning the gok version
-    go.mod, go.sum        # gok dependency pins
-    vendor/               # vendored gok source (~16 MB, committed)
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
     builddir/
@@ -202,30 +209,41 @@ gokrazy/
         cmd/ntp/          # NTP client
         cmd/heartbeat/    # watchdog heartbeat
         cmd/randomd/      # entropy seeder
-      github.com/gokrazy/serial-busybox/
-        go.mod, go.sum    # emergency serial shell
+cmd/ze-serial-shell/      # serial console login gate (replaces serial-busybox)
+cmd/ze-gok/               # gok wrapper (built by make bin/gok)
 ```
 
-The `tools/vendor/` directory holds the `gok` tool source, committed to git. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
+The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
+
+## ze-setup binary
+
+Appliance build commands (`ze appliance`) and PXE provisioning (`ze install remote`) live in the build-host `ze-setup` binary, which keeps build-host tooling out of the on-device `ze` binary. Build it from the repo root:
+
+```bash
+make ze-setup              # produces bin/ze-setup
+```
 
 ## Appliance management CLI
 
-The `ze install appliance` command provides a structured workflow for managing appliance fleets from a bastion host. (`ze appliance` is a deprecated alias that prints a warning.)
+The `ze appliance` command (in the `ze-setup` binary) provides a structured workflow for managing appliance fleets from a bastion host. Each appliance has its own directory under `~/.config/ze/appliances/<name>/` with a JSON config, encrypted secrets, and a TLS certificate (override the location with `--dir` or `ZE_APPLIANCE_DIR`).
 
 | Command | Purpose |
 |---|---|
-| `ze install appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates encrypted appliance directory at `~/.config/ze/appliances/<name>/`. |
-| `ze install appliance build <name>` | Build a full disk image for the named appliance. |
-| `ze install appliance run <name>` | Boot the image in QEMU for local testing. |
-| `ze install appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
-| `ze install appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
-| `ze install appliance config-push --all --parallel 4` | Push config to all appliances in parallel. |
-| `ze install appliance list` | List all configured appliances. |
-| `ze install appliance show <name>` | Show appliance details. |
-| `ze install appliance export <name>` | Export encrypted archive for disaster recovery. |
-| `ze install appliance import <archive>` | Restore appliance from encrypted archive. |
+| `bin/ze-setup appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates the encrypted appliance directory. |
+| `bin/ze-setup appliance build <name>` | Build a full disk image (assemble ZeFS + gok + ext4 inject + checksum + manifest). `--all` builds every appliance. |
+| `bin/ze-setup appliance kernel <name>` | Download or build the installer kernel (reads arch/profile from config). |
+| `bin/ze-setup appliance initrd` | Download or build the installer initrd. |
+| `bin/ze-setup appliance iso <name>` | Build a bootable installer ISO from an existing image. |
+| `bin/ze-setup appliance run <name>` | Boot the image in QEMU for local testing. |
+| `bin/ze-setup appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `bin/ze-setup appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `bin/ze-setup appliance config-push --all --parallel 4` | Push config to all addressed appliances in parallel. |
+| `bin/ze-setup appliance list` | List all configured appliances. |
+| `bin/ze-setup appliance show <name>` | Show config summary, cert expiry, managed status. |
+| `bin/ze-setup appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
+| `bin/ze-setup appliance import <archive>` | Restore appliance from encrypted archive. |
 
-Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set.
+Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set. For fleet operations, `ze appliance unlock` starts a passphrase agent (like ssh-agent) holding the derived key in memory.
 
 ### Device-side config behavior
 
@@ -239,45 +257,57 @@ This prevents a bad config push from leaving a device unreachable.
 
 ## ISO installer media
 
-`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The ISO contains a compressed disk image and a minimal initrd that writes it to the target disk on boot. Makefile targets (`make ze-iso`, `make ze-iso-run`) provide a streamlined workflow for building and testing ISOs.
+`ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The image is gzip-compressed inside the ISO (a 2 GiB image with ~100 MiB of content compresses to roughly 100 MiB), and a minimal initrd decompresses and writes it to the target disk on boot. The architecture comes from the appliance config (`image.arch`); amd64 produces `BOOTX64.EFI`, arm64 produces `BOOTAA64.EFI`.
 
 ```bash
-ze appliance iso <name>
-ze appliance iso <name> --arch arm64
-make ze-iso                    # Build ISO from current appliance
-make ze-iso-run                # Boot ISO in QEMU for testing
+bin/ze-setup appliance build prod
+bin/ze-setup appliance kernel --profile hardware prod   # installer kernel (reads arch from config)
+bin/ze-setup appliance initrd                           # installer initrd
+bin/ze-setup appliance iso prod
 ```
 
-The ISO verifies the embedded image checksum before writing. The boot display has been improved for clearer progress feedback during installation. After installation, the system powers off so removable media can be removed before the next boot. The `--force-reinit` flag on `ze-iso` rebuild forces a clean reinit when the appliance image changes.
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
 
-## Kernel profiles
+The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 
-The appliance kernel build supports named kernel profiles that customize the kernel configuration for specific hardware targets.
-
-| Profile | Purpose |
-|---|---|
-| (default) | Generic server, headless operation. |
-| `hardware-kms` | Intel iGPU KMS support for hardware with integrated graphics. |
-
-Specify a profile with `--kernel-profile`:
+With more than one fixed disk, pass an explicit whole-disk target at ISO creation time:
 
 ```bash
-ze appliance build <name> --kernel-profile hardware-kms
+bin/ze-setup appliance iso --target /dev/vda prod
 ```
 
-The kernel profile is included in the ISO and doctor cache keys.
+The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
 
-## Kernel version
+## Installer kernel profiles
 
-The appliance kernel has been updated from 6.6.58 to 7.0.11.
+The installer kernel (`ze appliance kernel`, for PXE and ISO installs) supports named profiles that select the driver set. This is separate from the on-device runtime kernel below.
+
+| Profile | Drivers | Use case |
+|---|---|---|
+| `qemu` (default) | virtio NIC + block | QEMU tests, fast build. |
+| `hardware` | virtio + EFI + framebuffer + Intel/Realtek/Broadcom/Mellanox NICs + AHCI + NVMe | Bare-metal PXE/ISO install. |
+| `hardware-kms` | `hardware` plus Intel iGPU KMS | Boxes with integrated graphics. |
+
+Set `image.kernel-profile` in `appliance.json` so `ze appliance kernel <name>` picks it up, or pass `--profile`. The build script verifies every required option resolved to `=y` and fails loudly otherwise. The build backend defaults to Docker when available and falls back to the shared QEMU backend; force one with `--builder docker` or `--builder qemu`.
+
+## Runtime kernel (L2TP / PPP / tunnels)
+
+The on-device runtime kernel is built separately from the installer kernel. Ze's L2TP LNS and PPPoE paths need PPP/L2TP support compiled into the runtime kernel, which the pinned upstream gokrazy kernel is not assumed to provide. The repo-local runtime kernel config keeps these built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP`, and `CONFIG_L2TP_V3` (the former `CONFIG_L2TP_NETLINK` was removed in kernel 7.0, where netlink is always built with L2TP). Tunnel and WireGuard support comes from `CONFIG_NET_UDP_TUNNEL`, `CONFIG_WIREGUARD`, and `CONFIG_TUN`. The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box.
+
+Build the runtime kernel before building an appliance that terminates L2TP subscribers:
+
+```bash
+make ze-kernel                                   # default: docker, amd64
+make ze-kernel KERNEL_BUILDER=qemu               # force the shared QEMU backend
+make ze-kernel KERNEL_ARCH=arm64                 # runtime arm64 kernel
+make ze-gokrazy USER=admin PASS=secret
+```
+
+`make ze-kernel` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. The pinned appliance kernel is version 7.1.1.
 
 ## ze.wait kernel parameter
 
-The `ze.wait` kernel command-line parameter adds a delay before the installer begins, useful for slow NIC carrier detection or debugging PXE boot sequences.
-
-## Build system
-
-The appliance uses QEMU-based kernel builds (replacing the previous Docker-based approach). Features include multi-threaded TCG, ccache for incremental builds, and architecture-aware cross-compilation. The kernel source is extracted to a separate directory for cache efficiency.
+The `ze.wait` installer kernel parameter sets the maximum number of server probe attempts before giving up (default 30, `0` to skip the probe). It is useful for slow NIC carrier detection or debugging PXE boot sequences. See [Zero-Touch Provisioning](ze-install) for the full installer kernel command line.
 
 ## See also
 

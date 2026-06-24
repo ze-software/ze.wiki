@@ -69,8 +69,13 @@ When the IRR data changes on refresh, sessions are not reset. The new prefix lis
 
 The plugin registers Prometheus metrics for prefix list sizes and refresh timing under the `ze_bgp_filter_irr_*` namespace.
 
+## Shared prefix store
+
+IRR expansion and the on-disk prefix cache live in a shared store (the `resolve` IRR client plus its cache file). The firewall's `firewall-irr` plugin reuses the same store, so a prefix list fetched for BGP import filtering is also available to firewall rules and vice versa. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
+
 ## See also
 
+- [Firewall](firewall) for IRR-based packet filtering and per-interface source validation using the same prefix store.
 - [Route Filters](redistribution) for the filter chain overview.
 - [bgp-filter-prefix](bgp-filter-prefix) for static prefix filters.
 - [bgp-filter-aspath](bgp-filter-aspath) for AS-path regex filters.
