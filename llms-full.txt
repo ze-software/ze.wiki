@@ -6514,7 +6514,7 @@ Traffic selectors are not listed per tunnel: route-based IPsec sends whatever th
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
 | DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. |
 | Rekeying | Real CREATE_CHILD_SA rekeying of both the IKE SA and the Child SAs, make-before-break. Collision handling. See Rekeying below. |
-| MOBIKE (RFC 4555) | Address update on interface change for mobile/multihomed clients. |
+| MOBIKE (RFC 4555) | Not implemented; an endpoint address change requires the SA to be re-established. |
 | Virtual IP pool | Remote-access server assigns addresses from a configured pool. |
 
 ## IKEv2 responder role
