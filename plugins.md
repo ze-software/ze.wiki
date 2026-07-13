@@ -108,12 +108,32 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |
 
+## DNS
+
+| Plugin | Description |
+|---|---|
+| `as112` | AS112 anycast sink for misdirected reverse-DNS queries (RFC 7534/7535), with watchdog-gated BGP origination of the covering prefixes and optional DoT/DoH. See [AS112 DNS](as112). |
+| `geodns` | GeoDNS authoritative server with per-source-IP answers on the shared DNS harness, and optional DoT (RFC 7858) and DoH (RFC 8484). |
+
 ## Security
 
 | Plugin | Description |
 |---|---|
 | `ipsec` | Native IKEv2 in Go with XFRM dataplane. See [IPsec VPN](ipsec). |
 | `pki` | X.509 certificate store for IPsec and TLS. Health monitoring with certificate expiry warnings. Prometheus metrics. |
+
+## DDoS mitigation and anomaly detection
+
+| Plugin | Description |
+|---|---|
+| `ddos-detect-flow-source` | Automatic volumetric DDoS detection from live traffic stats: per-source packet-rate and bandwidth (BPS) p99 baselines, attack characterization, and incident confidence scoring. See [DDoS Mitigation](ddos). |
+| `ddos-local` | Local firewall responder (INPUT drop) for box-directed attacks. |
+| `ddos-flowspec` | FlowSpec origination responder for transit attacks, announced upstream to peers. |
+| `ddos-flowtriq` | Flowtriq incident reporter. |
+| `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
+| `copp-input-chain` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
+| `anomaly-detect-feature-source` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
+| `anomaly-shape-firewall` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
 
 ## Provisioning
 
@@ -145,6 +165,9 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `gnmi` | gNMI server (gRPC Network Management Interface) for YANG-modeled config: Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). |
 | `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
 | `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
+| `traffic-usage` | Per-interface and per-subscriber traffic accounting and usage reporting. |
+| `flow-export-conntrack-tracking` | nf_conntrack-backed flow tracking that feeds DDoS attack characterization. |
+| `exabgp-bridge` | Internal ExaBGP process bridge: runs an ExaBGP-style controller script sourced from config delivery. See [ExaBGP Migration](exabgp-migration). |
 
 ## Infrastructure
 

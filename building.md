@@ -69,6 +69,36 @@ Additional tags layer features on top:
 ZE_TAGS=maprib make ze
 ```
 
+## Feature gates
+
+Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
+
+The default-on set lives in one place, `feature-gates.txt`, and the Makefile derives the `ZE_FEATURES` variable from it. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+
+| Tag | Subsystem |
+|---|---|
+| `ze_ssh` | SSH server (the base operator management plane). |
+| `ze_web` | Web interface. |
+| `ze_lg` | Looking Glass. |
+| `ze_gnmi` | gNMI server. |
+| `ze_mcp` | MCP server. |
+| `ze_rest` | REST API transport. |
+| `ze_grpc` | gRPC API transport. |
+| `ze_telemetry` | Prometheus / telemetry exporter. |
+| `ze_isis` | IS-IS. |
+| `ze_ldp` | LDP. |
+| `ze_ospf` | OSPF. |
+| `ze_rsvpte` | RSVP-TE. |
+
+Build a hardened, minimal daemon or add specific features on top:
+
+```bash
+make ze-stripped                                 # SSH only, all optional features dropped
+go build -tags 'ze_core ze_ssh ze_web' ./cmd/ze  # SSH plus web only
+```
+
+REST and gRPC gate independently, so a build can ship one transport without the other. Metric collection stays linked in every build; only the HTTP exporter is behind `ze_telemetry`, so a no-telemetry binary still records counters but cannot expose them over HTTP.
+
 ## Tests
 
 The Makefile splits tests into a few targets so you can run only what you need.

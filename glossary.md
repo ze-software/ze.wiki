@@ -138,6 +138,30 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ZTP.** Zero-Touch Provisioning. Bare-metal install with no per-device manual setup, driven by `ze install remote` over DHCP, TFTP, and HTTP. See [Zero-Touch Provisioning](ze-install).
 
+**AS112.** Anycast DNS sink for misdirected reverse-DNS queries (RFC 7534 / 7535). Ze runs an AS112 node and originates the covering prefixes into BGP under a watchdog.
+
+**CoPP (Control-Plane Policing).** Rate-limiting of traffic destined to the control plane, for example TCP/179, to keep the daemon responsive under load.
+
+**DoH (DNS-over-HTTPS).** RFC 8484. DNS queries carried over HTTPS. Ze offers DoH listeners for AS112 and GeoDNS.
+
+**DoT (DNS-over-TLS).** RFC 7858. DNS queries carried over TLS. Ze offers DoT listeners for AS112 and GeoDNS.
+
+**DNSSEC.** DNS Security Extensions. Ze's stub resolver can validate upstream answers in permissive or strict mode (`ze resolve dns --dnssec`).
+
+**GeoDNS.** An authoritative DNS server that answers based on the querying source IP.
+
+**GTSM (Generalized TTL Security Mechanism).** RFC 5082. Rejects BGP packets whose TTL is below a threshold, enforced on the socket via IP_MINTTL. Also called TTL security.
+
+**LAC (L2TP Access Concentrator).** The initiator side of an L2TP tunnel: it dials the tunnel and places calls. Ze can act as both LAC and LNS.
+
+**LNS (L2TP Network Server).** The answering side of an L2TP tunnel that terminates PPP sessions.
+
+**LDP-IGP sync.** Holds an IGP link's metric high until LDP label bindings are ready, avoiding traffic black holes during convergence.
+
+**TI-LFA (Topology-Independent Loop-Free Alternate).** A fast-reroute technique that computes a guaranteed loop-free backup path using segment routing. Ze's OSPF supports both LFA and TI-LFA.
+
+**Virtual link (OSPF).** A logical link across a transit area that connects an area to a discontiguous backbone.
+
 ## Ze-specific terms
 
 **bgp-\*.** Plugin name prefix for BGP plugins. `bgp-rib`, `bgp-gr`, `bgp-rpki`, `bgp-nlri-evpn`, and so on.
@@ -213,6 +237,20 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **ze-test.** The functional test driver.
 
 **ZeFS.** Ze File System. The blob storage format used for credentials, config, and certificates. Supports per-record CRC32c integrity checks and in-place writes.
+
+**Anomaly detection.** Ze's behavioral security domain, separate from volumetric DDoS: a per-source pattern-of-life detector plus a shadow-first firewall responder. Surfaced via `show anomaly detect` and `show anomaly shape`.
+
+**Direction-aware mitigation.** DDoS mitigation that classifies a victim as box-local (dropped at INPUT) or transit (dropped at FORWARD, or blackholed upstream via FlowSpec).
+
+**Feature gate.** A build tag that compiles a subsystem out of the binary (for example gNMI, MCP, OSPF), producing smaller images with less attack surface.
+
+**Flowtriq.** A DDoS incident reporter integration that exports characterized incidents to a Flowtriq collector.
+
+**Freeze-learn.** An anomaly-detector guard that stops a sustained attack from training the baseline to accept it.
+
+**Linux Control Plane (LCP) pair.** A VPP feature that shadows a VPP interface into a Linux TAP so kernel networking, such as the BGP listener, can bind to a VPP-owned NIC. Distinct from PPP's Link Control Protocol.
+
+**Traffic-feature.** A neutral facts layer computed from traffic that both the DDoS and anomaly subsystems consume. Surfaced via `show traffic-feature`.
 
 ## ExaBGP terms
 

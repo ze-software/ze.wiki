@@ -16,6 +16,25 @@ ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 `ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
+## Verb-first grammar
+
+Operational commands read verb first: the action comes first, then the object, then any filters. Queries start with `show`, live streams with `monitor`, and runtime actions with `request` (or a dedicated action verb such as `announce`, `withdraw`, `clear`, `set`, `delete`, `update`, `route-refresh`).
+
+```bash
+show host                                   # read-only query
+show crashes                                # read-only query
+show event list                             # read-only query
+show metrics pool                           # read-only query
+monitor traffic-stat                        # live stream
+request config archive backup-2026          # runtime action
+request l2tp outgoing-call remote lns1 called 5551234
+announce flowspec destination 192.0.2.0/24 discard
+```
+
+After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
+
+The grammar is now uniform: the last noun-first reads were nested under `show` (`event list` became `show event list`, `command list`/`help`/`complete` became `show command ...`), enabling debug for a subsystem became `set debug module <name>` and disabling it `delete debug module <name>`, and `clear interface counters [<name>]` puts the action ahead of the interface name.
+
 ## Interactive launcher (no arguments)
 
 Run `ze` with no arguments in an interactive terminal and it opens a hierarchical, navigable menu of every command instead of printing static help. The launcher groups commands by section, lets you drill into subcommands, and returns the command you select so you can run it.
@@ -146,8 +165,8 @@ show bmp collectors             # BMP sender collector status
 show bmp rib                    # BMP monitored routes
 show rr status                  # Route reflector running state
 show rr peers                   # Route reflector peer states
-show ipsec tunnels              # IPsec tunnel status
-show ipsec sa                   # Active IKE and Child SA details
+show vpn ipsec status              # IPsec tunnel status
+show vpn ipsec sa                   # Active IKE and Child SA details
 show pki certificates           # Loaded certificates with expiry
 rpki status
 rpki cache
@@ -171,10 +190,19 @@ show crashes                    # Panic crash reports
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
+show traffic-stat               # Aggregated traffic snapshot (top talkers, ports)
+show traffic usage              # Per-interface eBPF byte accounting
+show traffic-feature            # Neutral per-source traffic signals (facts, not verdicts)
+show anomaly detect             # Behavioral anomaly incidents (report-only)
+show anomaly shape              # Anomaly responder mode and armed sources
+show ddos status                # DDoS observation status
+show ddos incidents             # Recent DDoS incident ring (newest first)
+show metrics pool               # Per-attribute-pool occupancy and dedup rates
 monitor ping <target>           # Continuous ping with live stats
 monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes
 monitor interface rate          # Live interface rate tracking
+monitor traffic-stat            # Full-screen live traffic monitor
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
 daemon shutdown
@@ -185,6 +213,10 @@ help command --json             # Machine-readable catalog
 command-list
 command-help <name>
 ```
+
+`show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic-stat`, `show traffic usage`, `show traffic-feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
+
+On-demand route origination uses its own verbs: `announce flowspec <match> (rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]` originates a tracked FlowSpec rule (with siblings `announce unicast` and `announce blackhole`), `withdraw` removes announcements by tag, id, or all, and `show announcements` lists the active set.
 
 ## Pipes
 

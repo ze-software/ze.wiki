@@ -29,6 +29,43 @@ environment {
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
 
+## Originating tunnels (LAC / initiator)
+
+L2TP previously only answered tunnels (the LNS role). It can now also originate them (the LAC / initiator role). It implements the initiator half of the L2TPv2 control channel: it encodes the request messages it previously only parsed (SCCRQ, SCCCN, ICRQ, ICCN, OCRQ) and parses the replies it previously only encoded (SCCRP, ICRP, OCRP). A dial sends SCCRQ, completes the SCCRP handshake with mutual CHAP-MD5, and adopts the tunnel ID the peer assigns in its SCCRP as the tunnel ID of every message it sends afterwards.
+
+A `remote` list under `l2tp {}` declares dial targets. Declaring a remote grants no dial by itself: an operator command (RPC) or a PPPoE relay binding drives the actual dial.
+
+```text
+l2tp {
+    enabled true;
+    remote lns-retail {
+        address 203.0.113.10;   // control-plane IP to dial (SCCRQ destination)
+        port 1701;              // remote UDP port (default 1701)
+        shared-secret <secret>; // per-remote CHAP-MD5 (empty = no Challenge)
+        outgoing-calls true;    // permit `request l2tp outgoing-call` to this remote
+    }
+    relay internet {            // PPPoE Service-Name -> L2TP incoming call (LAC)
+        remote lns-retail;      // must reference an l2tp/remote above
+    }
+}
+```
+
+### Outgoing call
+
+Place an LNS-side outgoing call (RFC 2661 S10.4) with:
+
+```text
+request l2tp outgoing-call remote lns-retail called <number>
+```
+
+The command dials the remote if no tunnel is up, sends an OCRQ, and blocks until the call establishes (returning the local and remote session IDs) or fails. On failure it reports the cause and, when known, the RFC 2661 Result Code: tunnel auth reject, tie-breaker loss, peer CDN, or timeout. The remote must have `outgoing-calls true`.
+
+### Relay binding
+
+The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name matches is relayed into an L2TP incoming call (ICRQ) toward the bound remote instead of terminating PPP locally. The binding key is the PPPoE Service-Name (empty string matches a subscriber that requests no specific service), and `remote` must name a declared `l2tp/remote`. See [PPPoE](pppoe) for the subscriber-side view.
+
+Initiator tunnel interop is verified against xl2tpd.
+
 ## PPP negotiation
 
 When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.

@@ -95,16 +95,17 @@ Native IKEv2 implementation in Go. No external IKE daemon.
 | Feature | Detail |
 |---|---|
 | IKEv2 (RFC 7296) | Full IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, INFORMATIONAL exchange support. |
+| Connection roles | Initiator (dial out) and responder (accept an unsolicited IKE_SA_INIT, answer IKE_AUTH, act as the EAP authenticator, install the first Child SA). |
 | Proposals | AES-CBC, AES-GCM (128/256), ChaCha20-Poly1305. DH: MODP 2048/3072/4096/8192, ECP 256/384/521. PRF: SHA-256/384/512. |
-| Authentication | X.509 certificates, EAP-MSCHAPv2, EAP-TLS. |
+| Authentication | PSK, X.509 certificates, EAP-MSCHAPv2, EAP-TLS (as EAP server). |
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
 | DPD | Dead Peer Detection via INFORMATIONAL exchange. |
-| Rekeying | IKE SA and Child SA rekeying with collision handling. |
+| Rekeying | Real on-the-wire CREATE_CHILD_SA rekeying for both Child SA and IKE SA, make-before-break, collision handling. |
 | MOBIKE (RFC 4555) | Address update on interface change. |
 | Virtual IP pool | Remote-access server assigns addresses from a configured pool. |
 | XFRM dataplane | Route-based IPsec via XFRM interfaces. |
-| Interop testing | Docker-based interop tests against strongSwan. |
-| CLI | `show ipsec tunnels`, `show ipsec sa`, `clear ipsec tunnel`. |
+| Interop testing | Docker-based interop tests against strongSwan 5.9.14. |
+| CLI | `show vpn ipsec sa`, `show vpn ipsec status`, `show vpn ipsec peer`, `clear vpn ipsec sa`, `monitor vpn ipsec`. |
 | Health | IPsec component in health registry. Prometheus metrics. |
 
 ## PKI certificate store
@@ -152,6 +153,8 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 |---|---|
 | Tunnel FSM | SCCRQ/SCCRP/SCCCN handshake, CHAP-MD5 tunnel auth, tie-breaker resolution. |
 | Session FSM | ICRQ/ICRP/ICCN, OCRQ/OCRP, CDN/WEN/SLI. |
+| Roles | LNS (answering) and LAC (initiator): dials tunnels, drives the SCCRQ/SCCRP handshake with mutual CHAP-MD5, adopts the peer Assigned Tunnel ID, and places incoming and outgoing calls. |
+| PPPoE relay | Relays a PPPoE subscriber into an L2TP incoming call (LAC role) via a kernel channel bridge instead of terminating PPP locally. xl2tpd interop. |
 | PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
 | Kernel data plane | `l2tp_ppp` via netlink. |
 | RADIUS | Authentication and accounting. CoA/DM listener. Configurable source address. |
@@ -162,7 +165,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Web management UI | Sessions, CQM chart, event timeline, disconnect. |
 | Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
 | Control message priority | Priority queue in the reliable engine send queue for time-sensitive control messages. |
-| CLI | `show l2tp tunnels/sessions/statistics`, `l2tp tunnel/session teardown`. |
+| CLI | `show l2tp tunnels/sessions/statistics`, `l2tp tunnel/session teardown`, `request l2tp outgoing-call remote <name> called <number>`. |
 
 ## PPPoE
 
@@ -211,7 +214,17 @@ Native OSPFv2 (IPv4) and OSPFv3 (IPv6) on one engine. `ospf` config root; `addre
 | Authentication | Per-interface named key chains. AuType 0/1/2/3 (RFC 2328/5709/7474): simple, keyed-MD5, HMAC-SHA-1/256/384/512, extended sequence. Constant-time compare, replay protection. |
 | Route install | Selected routes via shared Loc-RIB to sysrib to fibkernel, admin distance 110. |
 | Web UI | `/ospf` (process/neighbor), `/ospf/database` (LSDB, SSE live). |
-| CLI | `show ip ospf` tree (neighbor, interface, database, route, spf, border-routers); `clear ip ospf process/neighbor/counters`. |
+| CLI | `show ospf` tree (instance, neighbor, interface, database, route, spf, border-routers, graceful-restart, segment-routing, te-database, ldp-sync, virtual-links; `show ospf ipv6` for OSPFv3); `clear ospf process/neighbor/counters`. |
+| Segment Routing | SR-MPLS prefix-SID and adjacency-SID origination and reception, SRGB, inter-area, OSPFv3 SR, and TI-LFA backup computation. |
+| Traffic engineering | TE opaque LSAs and a traffic-engineering database (TED) of link attributes and bandwidth. |
+| Fast reroute | LFA and TI-LFA loop-free-alternate backup next-hops. |
+| Graceful restart | Restart signaling and helper mode for OSPFv2 and OSPFv3. |
+| LDP-IGP sync | Holds a link's metric high until LDP is ready, avoiding black holes during convergence. |
+| Virtual links | Transit-area virtual links to a discontiguous backbone (OSPFv2 and OSPFv3). |
+| Network types | NBMA and point-to-multipoint in addition to broadcast and point-to-point. |
+| Multi-instance | Multiple independent OSPF instances on one daemon. |
+| BFD | Per-interface BFD-triggered fast neighbor teardown. |
+| OSPFv3 IPsec | AH/ESP authentication of OSPFv3 adjacencies via XFRM. |
 
 ## IS-IS
 
@@ -252,6 +265,13 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Process lifecycle | Startup, crash recovery (exponential backoff), DPDK NIC binding, GoVPP connection. |
 | FIB programming | `fib-vpp` installs best routes via GoVPP binary API. Replays RIB on reconnect. MPLS label programming from labeled unicast. |
 | Interface backend | GoVPP-backed lifecycle, addressing, bridge, monitor via `interface { backend vpp; }`. |
+| Tunnels | GRE, GRETAP, IPIP, and VXLAN tunnels programmed on the VPP backend. |
+| Port mirroring | SPAN mirror (ingress, egress, or both) via VPP. |
+| WireGuard | WireGuard interfaces on the VPP backend. |
+| Linux Control Plane | LCP pairs shadow a VPP interface into a Linux TAP so kernel networking (the BGP listener) can still bind. |
+| Traffic policing | Policing by DSCP and multi-class classification steering. |
+| Static routes | Static routes programmed into VPP when the VPP data plane is active. |
+| Host tuning | Poll-sleep control and appliance hugepage reservation, with doctor checks. |
 | Telemetry | Per-interface rx/tx counters, per-node clocks, system vector rates via stats segment. |
 | External mode | `vpp.external true` for systemd-managed or container VPP. |
 
@@ -262,7 +282,9 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Local users | Multi-user YANG login, bcrypt passwords, ED25519 host key. `ze passwd` command. |
 | SSH public keys | Per-user multi-key support. ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp{256,384,521}. |
 | TACACS+ (RFC 8907) | PAP authentication, priv-lvl mapping to local authz profiles, accounting. Local bcrypt fallback. |
-| AAA chain | Pluggable backend registry (VFS-shaped). TACACS+ priority 100, local bcrypt priority 200. |
+| RADIUS (RFC 2865) | PAP operator authentication (SSH, web, MCP) in the AAA chain: reply-attribute to authz-profile mapping (default Filter-Id). A reject stops the chain, unreachable falls through to local. Separate from the L2TP subscriber RADIUS path. |
+| AAA chain | Pluggable backend registry (VFS-shaped). RADIUS priority 50, TACACS+ priority 100, local bcrypt priority 200. |
+| Web RBAC | Read-only web sessions gated (403) from the admin console and config editor; web login runs through the AAA chain. Config download and upload with commit-equivalent validation. |
 | Junos format | `$9$` encrypted passwords supported in config. |
 
 ## System
@@ -284,11 +306,13 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Health registry | `show health` and `/health` HTTP endpoint. Per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). HTTP 503 when any component is down. |
 | Crash capture | Automatic stderr redirect captures panic stack traces. Forwarded to syslog and persisted to crash files with ring buffer context. CLI: `show crashes`, `show crashes latest`. |
 | Config schema stamp | Schema version stamp in config files with downgrade recovery. |
+| Build-time feature gates | Subsystems compile out via build tags (gNMI, MCP, REST/gRPC APIs, telemetry exporter, and ISIS/LDP/OSPF/RSVP-TE) for smaller images and less attack surface. |
+| Startup resilience | Unreachable external services (NTP, RADIUS CoA, managed hub) never block boot or a config commit; a missing physical interface is skipped, not fatal. |
 | Config graph | `ze config graph` for config dependency analysis. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
 | Docker | Static binary on scratch base (~89 MB). `make ze-docker`. Compose support. |
 | Local install | `ze install local`: copies the binary to an FHS prefix, sets up a systemd unit (auto-detected), scaffolds the config directory. `ze service install/uninstall` manages the unit separately. `ze uninstall` reverses it (`--purge` removes config). |
-| Zero-touch provisioning | `ze install remote`: PXE-based bare-metal provisioning. Forks `ze -` to run DHCP+PXE (options 43/60/66/67/93, BIOS/UEFI bootfile), TFTP (RFC 1350), and HTTP image server (Range). Installer initrd (`tools/installer-initrd/`) PXE-boots, downloads the gokrazy image over HTTP, writes the first non-removable disk, injects zefs onto partition 4, reboots. Bootstrap mode: zefs-but-no-config boots DHCP client on every ethernet NIC plus SSH. |
+| Zero-touch provisioning | `ze install remote`: PXE-based bare-metal provisioning. Forks `ze -` to run DHCP+PXE (options 43/60/66/67/93, BIOS/UEFI bootfile), TFTP (RFC 1350), and HTTP image server (Range). A pure-Go PID-1 installer initrd (a single static binary, no busybox shell) PXE-boots, downloads the gokrazy image over HTTP, writes the first non-removable disk, injects zefs onto partition 4, reboots. Boot-NIC pinning, DHCP recovery, MAC-pinned recovery, and an admin-password-gated rescue shell. Bootstrap mode: zefs-but-no-config boots DHCP client on every ethernet NIC plus SSH. |
 | Config management interfaces | gNMI server (`environment { gnmi {} }`, default port 9339, env-gated) for YANG-modeled config via Capabilities/Get/Set/Subscribe. See [gNMI](gnmi). |
 | ZeFS integrity | Per-record CRC32c checksums, in-place writes, `ze data check`/`ze data repair` CLI. |
 | Remote credentials | Per-service SSH credential storage in ZeFS. `ze remote` CLI for remote operations. |
@@ -298,6 +322,8 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Feature | Where |
 |---|---|
 | Prometheus metrics | `telemetry { prometheus { ... } }`. Peer state, message counters, prefix counters, forward-pool utilisation, connection timing histograms, plugin health. Basic auth support. |
+| Runtime metrics | Go runtime and process collectors (`go_*`, `process_*`) on the Prometheus endpoint, plus AS_PATH-loop-reject and ASPA-validation-outcome counters. |
+| DDoS and anomaly | `show ddos status/incidents`, `show anomaly detect`, `show anomaly shape`, `show traffic-feature`, `show traffic usage`. Incident confidence scoring and the neutral traffic-feature facts layer both families read. |
 | Host metrics | `ze_host_*` namespace: memory, CPU, ECC, NIC speed/carrier, thermal, storage. |
 | OS metrics | Netdata-compatible collectors: CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
 | Flow export | sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011) over UDP. tc/psample packet sampling, conntrack per-flow records, optional BGP next-hop enrichment. `show flow-export [<collector>]`, `ze_flowexport_*` metrics. See [Flow Export](flow-export). |
@@ -349,6 +375,48 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Mutation testing | gomu integration for multi-package mutation testing. |
 | QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
+
+## DDoS mitigation
+
+Automatic volumetric DDoS detection and surgical mitigation. See [DDoS Mitigation](ddos).
+
+| Feature | Detail |
+|---|---|
+| Detection triggers | Per-source packet-rate (PPS) and bandwidth (BPS) p99 baselines. The BPS trigger catches low-packet, high-volume amplification (NTP, memcached, CLDAP). |
+| Baseline persistence | Baselines are saved and restored across restarts, so a reconfigure does not re-warm from scratch. |
+| Incident confidence | Each incident carries a 0-100 confidence score, shown in `show ddos incidents`. |
+| Characterization | Attack-family classification from live traffic stats, with an on-demand conntrack dump on detect (appliance nf_conntrack init). |
+| Direction-aware mitigation | Box-local victims dropped at INPUT, transit victims dropped at FORWARD or blackholed upstream via FlowSpec. |
+| Traffic policy | One allow/deny policy (default-action plus prefix-keyed rules, longest-prefix match, per-rule source/destination match and detection/mitigation scope) replaces per-responder allowlists. |
+| FlowSpec origination | Wired end to end with the `announce flowspec` verb. |
+| Flowtriq reporting | Incident export to a Flowtriq collector. |
+| Control-plane protection | GTSM / TTL-security (RFC 5082), CoPP policing on TCP/179, egress CS6 scheduling. |
+| Plugins | `ddos-detect-flow-source`, `ddos-observe`, `ddos-local`, `ddos-flowspec`, `ddos-flowtriq`, `copp-input-chain`. |
+
+## Anomaly detection
+
+Behavioral anomaly detection, a separate domain from volumetric DDoS. See [Anomaly Detection](anomaly).
+
+| Feature | Detail |
+|---|---|
+| Detector | Report-only per-source pattern-of-life: fan-out, out/in ratio, destination-port entropy, new-peer and rare-port activity, coarse beaconing. `show anomaly detect`. |
+| Scoring | Self-deviation plus cohort rarity, correlated into a single incident with a confirm/clear lifecycle. |
+| Poisoning guards | Freeze-learn (a sustained attack cannot train the baseline) and no first-sight false positive for a never-seen source. |
+| Responder | Shadow-first per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, a kill switch, and an allowlist. `show anomaly shape`. |
+| Facts layer | The neutral traffic-feature facts layer that both DDoS and anomaly read, surfaced via `show traffic-feature`. |
+| Plugins | `anomaly-detect-feature-source`, `anomaly-shape-firewall`. |
+
+## DNS
+
+Authoritative DNS services and resolver validation. See [AS112 DNS](as112).
+
+| Feature | Detail |
+|---|---|
+| AS112 anycast | RFC 7534/7535 sink for misdirected reverse-DNS (RFC 1918, link-local) and the EMPTY.AS112.ARPA DNAME zone. Watchdog-gated BGP origination of the covering prefixes with an operator-chosen origin AS (default 112). FRR and BIRD interop tested. |
+| GeoDNS | Authoritative per-source-IP DNS server on the shared DNS harness. |
+| Encrypted transports | DoT (RFC 7858) and DoH (RFC 8484) listeners for AS112 and GeoDNS, sharing the same authoritative answer policy as cleartext. |
+| DNSSEC validation | Stub-resolver DNSSEC modes (off, permissive, strict): strict fails closed on a broken chain, permissive fails open. `ze resolve dns --dnssec`. |
+| Plugins | `as112`, `geodns`. |
 
 ## See also
 

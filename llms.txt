@@ -54,6 +54,8 @@
 - [RPKI](https://codeberg.org/thomas-mangin/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
 - [IPsec VPN](https://codeberg.org/thomas-mangin/ze/wiki/ipsec): Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels.
 - [TACACS+ AAA](https://codeberg.org/thomas-mangin/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
+- [RADIUS AAA](https://codeberg.org/thomas-mangin/ze/wiki/radius): Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present.
+- [AS112 DNS](https://codeberg.org/thomas-mangin/ze/wiki/as112): Ze's as112 plugin runs an AS112 anycast DNS node: an authoritative sink for misdirected reverse-DNS queries about RFC 1918 and link-local address space (RFC 7534), plus the EMPTY.AS112.ARPA DNAME-r...
 - [Authorization](https://codeberg.org/thomas-mangin/ze/wiki/authorization): Ze supports profile-based command authorization.
 - [Fleet](https://codeberg.org/thomas-mangin/ze/wiki/fleet): Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place".
 - [BGP](https://codeberg.org/thomas-mangin/ze/wiki/configuration-bgp): The BGP subtree of the config.
@@ -74,6 +76,8 @@
 - [Show Commands](https://codeberg.org/thomas-mangin/ze/wiki/show-commands): This is the day-2 operator's quick reference for the ze show family.
 - [Monitoring](https://codeberg.org/thomas-mangin/ze/wiki/monitoring): Ze gives you three different ways to watch a running daemon: an auto-refreshing peer dashboard for the operator at the keyboard, a live event stream for the engineer chasing a bug, and a Prometheus...
 - [Flow Export](https://codeberg.org/thomas-mangin/ze/wiki/flow-export): Ze exports interface counters and per-flow records to external collectors over UDP.
+- [DDoS Mitigation](https://codeberg.org/thomas-mangin/ze/wiki/ddos): Ze can automatically detect volumetric DDoS attacks on its interfaces, mitigate them on the host or upstream, and report incidents to the Flowtriq cloud.
+- [Anomaly Detection](https://codeberg.org/thomas-mangin/ze/wiki/anomaly): Ze has a behavioral anomaly detector: a report-only subsystem that builds a per-source behavioral baseline, scores how far each source deviates from its own history and from its peers, and correlat...
 - [Health Checks](https://codeberg.org/thomas-mangin/ze/wiki/health-checks): Ze provides two complementary systems for monitoring operational health: offline doctor checks (pre-start readiness) and runtime health monitoring (continuous anomaly detection during operation).
 - [Audit Trail](https://codeberg.org/thomas-mangin/ze/wiki/audit): Ze keeps a local structured audit log for operator actions that change state or fail authentication.
 - [Production Diagnostics](https://codeberg.org/thomas-mangin/ze/wiki/production-diagnostics): Symptom-based troubleshooting using Ze's built-in diagnostic commands.

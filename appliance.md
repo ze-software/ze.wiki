@@ -17,6 +17,8 @@ Ze owns network configuration (DHCP) and time (NTP), so the gokrazy default DHCP
 
 The root filesystem is a read-only SquashFS. Persistent data lives on a separate ext4 partition mounted at `/perm`.
 
+The bundled gokrazy init is kept current. The pinned release pulls in `golang.org/x/net` 0.56.0 or newer, which clears CVE-2026-25680.
+
 ## Prerequisites
 
 Install once on the build machine. macOS:
@@ -190,6 +192,12 @@ Gokrazy's init restarts Ze if it exits with a non-zero status, except exit code 
 
 The `/perm` partition (ext4) survives image updates. Ze stores its database (`database.zefs`), TLS certificates, and config state there. The pointer is `ze.config.dir=/perm/ze`.
 
+### Startup resilience
+
+Ze reaches out to external services from background workers, off the critical boot and commit path. An unreachable NTP time source, RADIUS change-of-authorization server, or managed fleet hub no longer stalls startup or a config commit/apply. The daemon comes up (or the commit completes) and the worker keeps retrying in the background.
+
+A physical interface named in the config but absent from the machine is warned and skipped rather than aborting the whole apply. One image can boot on hardware where a configured NIC is missing or a cable is unplugged, without failing every other interface in the config. A genuine error on a present interface still aborts and rolls back.
+
 ## Repo layout
 
 ```text
@@ -255,6 +263,21 @@ When config is pushed to a device (`config-push`), the device:
 
 This prevents a bad config push from leaving a device unreachable.
 
+## Reserving hugepages for VPP
+
+When the appliance runs the VPP data plane, reserve hugepages at boot so VPP starts on a performant memory layout. Add `image.hugepages` to the appliance config and `ze appliance build` bakes the `hugepages` kernel arguments into the boot command line (the checked-in gokrazy config is left untouched):
+
+```json
+"image": {
+    "arch": "amd64",
+    "size-bytes": 2147483648,
+    "memory": "8gb",
+    "hugepages": { "size": "1gb", "page-size": "2mb" }
+}
+```
+
+`hugepages.size` is the total reservation and `page-size` is `2mb` or `1gb`. Declare `image.memory` so the build rejects a reservation over half of target RAM and `ze appliance run` sizes QEMU's memory to match. 1 GiB pages need CPU `pdpe1gb` support and `CONFIG_HUGETLBFS` in the kernel profile. `ze doctor` surfaces both, and warns when the reservation is missing, insufficient, or clamped.
+
 ## ISO installer media
 
 `ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The image is gzip-compressed inside the ISO (a 2 GiB image with ~100 MiB of content compresses to roughly 100 MiB), and a minimal initrd decompresses and writes it to the target disk on boot. The architecture comes from the appliance config (`image.arch`); amd64 produces `BOOTX64.EFI`, arm64 produces `BOOTAA64.EFI`.
@@ -278,6 +301,21 @@ bin/ze-setup appliance iso --target /dev/vda prod
 
 The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
 
+## Installer initrd (pure Go)
+
+The installer is a single statically-linked Go binary that runs as PID 1 in the initrd. There is no busybox and no shell: the old busybox shell initrd is gone. The same binary drives both install paths, downloading the disk image over HTTP for a PXE install or mounting the appliance ISO read-only for USB/optical media, then writing the selected image to a safe target disk.
+
+It is built to survive an awkward first boot on unknown hardware:
+
+| Feature | Behavior |
+|---|---|
+| Boot-NIC pinning | The kernel command line can pin the installer to the NIC it booted from (by MAC), so it does not race DHCP across every interface. |
+| DHCP recovery | If the pinned NIC has no carrier or DHCP fails, the installer retries rather than aborting. |
+| MAC-pinned recovery | A retry reuses the same boot-NIC identity, so it stays on the interface that has connectivity. |
+| Gated rescue shell | On repeated failure the installer offers a recovery console (retry network and install, show network state, reboot, power off) gated behind the local admin password. With no admin credential set, it reboots after a short delay instead of exposing an open shell. |
+
+After an HTTP install the installer injects the credentials database and reboots. After an ISO install it powers off so the media can be removed before the next boot.
+
 ## Installer kernel profiles
 
 The installer kernel (`ze appliance kernel`, for PXE and ISO installs) supports named profiles that select the driver set. This is separate from the on-device runtime kernel below.
@@ -289,6 +327,12 @@ The installer kernel (`ze appliance kernel`, for PXE and ISO installs) supports 
 | `hardware-kms` | `hardware` plus Intel iGPU KMS | Boxes with integrated graphics. |
 
 Set `image.kernel-profile` in `appliance.json` so `ze appliance kernel <name>` picks it up, or pass `--profile`. The build script verifies every required option resolved to `=y` and fails loudly otherwise. The build backend defaults to Docker when available and falls back to the shared QEMU backend; force one with `--builder docker` or `--builder qemu`.
+
+## Build outputs and incremental kernel builds
+
+Installer artifacts land under a single `build/` tree: the installer kernel at `build/kernel/Image`, the initrd at `build/initrd/initrd.img.gz`, and (for PXE) the assembled TFTP root under `build/pxe/`. Resolved kernel and initrd artifacts are also cached under `~/.cache/ze/` and reused on later runs.
+
+Kernel rebuilds are incremental. The QEMU kernel builder keeps a compiler cache (ccache) across runs, so a second kernel build after a small config change is much faster than the first.
 
 ## Runtime kernel (L2TP / PPP / tunnels)
 

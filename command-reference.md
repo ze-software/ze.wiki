@@ -113,14 +113,15 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
-| IPsec | `show ipsec tunnels`, `show ipsec sa`, `clear ipsec tunnel <name>` |
+| IPsec | `show vpn ipsec status`, `show vpn ipsec sa`, `clear vpn ipsec sa` |
 | PKI | `show pki certificates` |
 | DNS cache | `show dns cache list/stats/record`, `clear dns cache` |
 | Firmware | `update system firmware {check,download,apply,restart,rollback}` |
-| Config archive | `config archive <name>` (triggers a named archive destination via RPC) |
+| Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
+| Announcements | `announce flowspec <match> (rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]` (also `announce unicast`, `announce blackhole`), `withdraw tag <k> <v>`, `withdraw id <N>`, `withdraw all`, `show announcements` |
 | Static routes | `show static`, `show static summary` |
 | Policy routes | `show policy-routes` |
-| OSPF | `show ip ospf`, `show ip ospf neighbor`, `show ip ospf interface`, `show ip ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ip ospf route`, `show ip ospf spf`, `show ip ospf border-routers`, `clear ip ospf process`, `clear ip ospf neighbor`, `clear ip ospf counters` |
+| OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process`, `clear ospf neighbor`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]`, `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
 | Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
@@ -218,6 +219,7 @@ Resolution and connectivity tools: DNS, Team Cymru, PeeringDB, IRR, ICMP ping, a
 
 ```bash
 ze resolve dns [--server <host>] <op> <name>         # DNS queries (a, aaaa, txt, ptr)
+ze resolve dns [--dnssec <mode>] <op> <name>         # DNSSEC validation: off (default), permissive, strict
 ze resolve cymru [--dns-server <host>] asn-name <asn> # Team Cymru ASN-to-name
 ze resolve peeringdb [--url <url>] max-prefix <asn>  # PeeringDB IPv4/IPv6 prefix counts
 ze resolve peeringdb [--url <url>] as-set <asn>      # PeeringDB registered AS-SET names
@@ -233,6 +235,7 @@ ze resolve traceroute [--source <addr>] <target>
 | Flag | Subcommand | Purpose |
 |---|---|---|
 | `--server <host>` | `dns` | DNS server (default: system DNS). |
+| `--dnssec <mode>` | `dns` | DNSSEC validation of upstream answers: `off` (default), `permissive` (log a bogus chain, still answer), `strict` (reject a bogus chain). |
 | `--dns-server <host>` | `cymru` | DNS server for TXT queries (default: system DNS). |
 | `--url <url>` | `peeringdb` | PeeringDB API base URL (default: `https://www.peeringdb.com`). |
 | `--server <host>` | `irr` | IRR whois server (default: `whois.radb.net:43`). |
@@ -293,26 +296,28 @@ Registered plugins are listed dynamically; the set depends on the plugins compil
 
 ## ze debug
 
-Granular debug with toggle semantics and named profiles. Stored in `debug.zefs`.
+Granular debug is edited as persistent state in `debug.zefs` using the same verb-first grammar as any other setting: `set` to enable, `delete` to disable, `show` to inspect, `clear` to reset. This matches VyOS syslog-level configuration, and replaces the earlier one-off toggle command.
 
 ```bash
-ze debug <module>                                # Toggle debug on/off for a module
-ze debug <module> flag <flag>                    # Toggle a specific flag
-ze debug <module> scope direction <dir>          # Set direction filter
-ze debug <module> scope <kind> <value>           # Set scope filter
-ze debug show                                    # Show current debug state
-ze debug show saved                              # Show saved profile
-ze debug restore                                 # Load and apply default profile
-ze debug restore profile <name>                  # Load and apply named profile
-ze debug clear                                   # Clear default profile
-ze debug profile save <name>                     # Save current state as named profile
-ze debug profile list                            # List profiles
-ze debug profile delete <name>                   # Delete a profile
+ze set debug module <name>                          # Enable debug for a subsystem
+ze set debug module <name> level <level>            # Set level (debug/info/warn/error)
+ze set debug module <name> flag <flag>              # Add a debug flag
+ze set debug module <name> scope <kind> <value>     # Add a scope filter (e.g. scope direction receive)
+ze delete debug module <name>                       # Disable debug for a subsystem
+ze delete debug module <name> flag <flag>           # Remove a flag
+ze delete debug module <name> scope <kind> <value>  # Remove a scope filter
+ze show debug profile                               # List stored profiles
+ze show debug profile name <name>                   # Show a stored profile (offline)
+ze set debug profile name <name>                    # Save current state as a named profile
+ze set debug active name <name>                     # Load and apply a named profile
+ze delete debug profile name <name>                 # Delete a named profile
+ze clear debug                                      # Clear the default profile
+ze set debug timeout <duration>                     # Auto-disable timer (e.g. 30m, 1h, 90s; 0=off)
 ```
 
-Hierarchical prefixes work: `ze debug bgp` covers all `bgp.*` subsystems. Each plugin declares its valid flags via the debug YANG registry. Profiles are not auto-applied on reboot (safety).
+Hierarchical prefixes work: `ze set debug module bgp` covers all `bgp.*` subsystems. Each plugin declares its valid flags via the debug YANG registry; invalid flags are rejected. Profiles are not auto-applied on reboot (safety); use `ze set debug active name <name>` after a restart.
 
-`debug show` reads the stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI.
+`show debug profile name <name>` reads a stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI (a YANG-dispatched RPC that needs a running daemon).
 
 ## ze format
 
@@ -341,7 +346,7 @@ make ze-validate                          # Run after ze-verify
 
 ## show host
 
-Hardware inventory and tuning. Available as `show host` inside the CLI, or `ze show host` from the shell.
+Hardware inventory and tuning. Available as `show host` inside the CLI, or `ze show host` from the shell. Like `show crashes`, it is served by the daemon when it is running and falls back to the same in-process detection when it is not, so it works whether or not the daemon is up.
 
 ```bash
 ze show host                     # Full hardware inventory (JSON)
@@ -391,6 +396,8 @@ ze l2tp show ...                 # Forward to daemon (same as show l2tp)
 ze l2tp clear ...                # Forward to daemon (same as clear l2tp)
 ze l2tp decode --pretty          # Offline L2TP wire decode (stdin hex)
 ```
+
+Inside the shell, `request l2tp outgoing-call remote <name> called <number>` places an LNS-side outgoing call toward a configured remote (which must have `outgoing-calls` enabled). It sends an OCRQ and blocks until the session establishes or the call fails.
 
 ## ze help, ze env, ze show warnings, ze show errors
 
@@ -468,8 +475,36 @@ show dns lookup <hostname> type A
 show dns cache list              # All cached entries with TTL
 show dns cache stats             # Hit/miss statistics
 show dns cache record <hostname> # Specific cached name
-clear dns cache                  # Flush entire cache
+clear dns cache                  # Flush all entries and reset all counters
+clear dns cache stats            # Zero counters without removing entries
+clear dns cache record <name>    # Delete all entries matching a name (all types)
+clear dns cache record <name> type <type>  # Delete a single entry by name and type
 ```
+
+Inspect and clear are split into separate per-action commands: `show dns cache stats|list|record` for inspection, `clear dns cache`, `clear dns cache stats`, and `clear dns cache record` for removal.
+
+## Traffic, anomaly, and DDoS visibility (runtime)
+
+All read-only, safe in scripts. The `show traffic-feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
+
+```bash
+show traffic-stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
+show traffic-stat name <iface>   # One interface by name
+monitor traffic-stat             # Full-screen live traffic monitor (Esc/q to quit)
+show traffic usage               # Per-interface eBPF byte accounting (traffic-usage plugin)
+show traffic usage name <iface>  # One interface by name
+show traffic-feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
+show traffic-feature name <addr> # One source entity by address
+show anomaly detect              # Recent behavioral anomaly incidents (report-only)
+show anomaly shape               # Anomaly responder mode and armed sources
+show ddos status                 # DDoS observation status (running, active attacks, ring size)
+show ddos incidents              # Recent DDoS incident ring (newest first)
+show ddos flowspec               # FlowSpec mitigation view (ddos-flowspec plugin)
+show ddos local                  # Local mitigation view (ddos-local plugin)
+show metrics pool                # Per-attribute-pool occupancy and dedup rates
+```
+
+The `traffic`, `anomaly`, and `ddos` command nodes are namespaces shared by their plugins: `show traffic usage` comes from `traffic-usage`, `show anomaly detect` from `anomaly-detect` and `show anomaly shape` from `anomaly-shape`, and `show ddos status` / `show ddos incidents` from `ddos-observe` while `show ddos flowspec` / `show ddos local` come from their own plugins.
 
 ## Firmware update commands (runtime)
 

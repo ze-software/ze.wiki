@@ -36,11 +36,21 @@ Browser sessions go through `/login`. On success, Ze sets a `ze-session` cookie 
 
 API clients use HTTP Basic. Send `Accept: application/json` (or append `?format=json` to the URL) and Ze authenticates the request without creating a session.
 
+Both login paths run through the same AAA chain as the SSH CLI, so RADIUS and TACACS+ administrators can sign in to the web UI. Local users remain the fallback, used when the remote servers are unreachable or do not recognise the account.
+
 ```bash
 curl -k -u admin:password https://localhost:3443/show/bgp/?format=json
 ```
 
 Every authenticated response carries the security headers you would expect: HSTS (`max-age=63072000`), `Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
+
+## Role-based access control
+
+A session's authorization profile decides what it can reach. A read-only session (a profile that denies the edit section) is blocked from every configuration-editing surface: the config edit form and the `/admin/` console return `403 Forbidden`, and the edit controls are hidden from the navigation so they are never offered in the first place.
+
+The same authorizer enforces both layers. The route gate that returns the 403 and the handler that would apply a mutation consult one authorizer, so page visibility and mutation enforcement never diverge. Read paths are unaffected: a read-only user still browses the config tree, runs `show` and `monitor`, and downloads the running config.
+
+Deployments with a single admin and no authorization assignments are unaffected: with nothing to enforce, the gate allows edits.
 
 ## URL scheme
 
@@ -61,6 +71,8 @@ The URL pattern is verb-first and three-tier.
 | Config | `/config/compare/` | GET | Compare pending against committed. |
 | Config | `/config/diff` | GET | Diff modal with content. |
 | Config | `/config/diff-close` | GET | Closed diff modal (empty state). |
+| Config | `/config/download` | GET | Download the committed config as a text attachment. |
+| Config | `/config/upload` | POST | Replace the whole config from an uploaded file. |
 | Fragment | `/fragment/detail` | GET | HTMX fragment for detail panel. |
 | SSE | `/events` | GET | SSE endpoint for real-time config change notifications. |
 | Admin | `/admin/<yang-path>` | GET/POST | Administrative commands. |
@@ -88,6 +100,12 @@ Conflicts with another user are detected at commit time. The conflict report nam
 If a colleague commits while you have the page open, a Server-Sent Events stream pushes a notification banner with their username and a Refresh button. The SSE broker supports up to 100 concurrent clients.
 
 The editor manager allows up to 50 concurrent draft sessions. Idle sessions (no activity for one hour) are evicted when capacity is reached.
+
+## Config download and upload
+
+You can move the whole configuration through the browser. `GET /config/download` streams the committed config as a `ze.conf` text attachment. Any authenticated session may download it, and the download is audit-logged.
+
+`POST /config/upload` replaces the entire configuration from an uploaded file. The upload is validated exactly like a commit: an invalid config is rejected with the validation error (HTTP 400) and nothing is applied. A valid config is applied, the reload fires, and the action is audit-logged. Upload is an edit action, so read-only sessions are refused. The body is capped to reject oversized uploads.
 
 ## The CLI bar
 
@@ -131,6 +149,27 @@ The Workbench is now the default web UI. It provides:
 - **Theme**: unified CSS custom properties, switchable at runtime.
 
 The previous Finder-style UI is still accessible by setting `ZE_WEB_UI=finder`. The `--web-only` flag on `ze cli` launches the daemon with only the web UI (no interactive CLI session).
+
+## Localization and small screens
+
+The UI ships an English base catalog and a French locale. The locale is chosen from the browser's `Accept-Language` header, and any key missing from a non-English catalog falls back to English, so a partial translation never renders a blank label.
+
+The stylesheet carries a small-screen layout down to 390px (iPhone-class portrait), with a horizontal-scroll guard so the page body never scrolls sideways. Wide content scrolls inside its own container instead.
+
+## Display decorators
+
+Some leaves are annotated at render time with a friendlier form beside the raw value:
+
+| Value | Annotation |
+|---|---|
+| An IP address | Its reverse-DNS (PTR) hostname. |
+| A standard community in `ASN:value` form | Its well-known RFC name (for example `65535:65281` shows as `no-export`). |
+
+Decoration is best-effort: a failed DNS lookup, or a community with no well-known name, simply shows the raw value with no annotation. These join the existing ASN-name decorator, which annotates an AS number with its organization name.
+
+## Looking Glass pagination
+
+The Looking Glass route-list API accepts `limit` and `offset` query parameters to page through large tables (for example `?limit=50&offset=100`). Without them a request returns the full list unchanged. `limit=0` means unlimited, an `offset` past the end returns an empty list, and a non-numeric or negative value is rejected with HTTP 400.
 
 ## See also
 

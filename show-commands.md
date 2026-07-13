@@ -134,6 +134,8 @@ ze show system profile cpu duration 10s
 ze show crashes                   # Panic crash reports
 ```
 
+`show crashes` and `show host` fall back to in-process reading when the daemon is not running, so you can inspect a crash or the hardware inventory after the process has died.
+
 See [Production Diagnostics](production-diagnostics) for the full symptom-based guide.
 
 ## Routing and forwarding
@@ -142,7 +144,7 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
 ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
-ze show ip ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
+ze show ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
 ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
@@ -161,6 +163,23 @@ ze show pki certificate <name> bundle pem # Export the full chain as PEM
 ze show pki certificate <name> fingerprint
 ```
 
+## Traffic, anomaly, and DDoS
+
+All read-only and safe in scripts. The feature, anomaly, and DDoS views report facts and status; they do not act.
+
+```bash
+ze show traffic-stat              # Aggregated snapshot: rates, top talkers, top ports, protocol mix
+ze show traffic usage             # Per-interface eBPF byte accounting
+ze show traffic-feature           # Neutral per-source traffic feature signals (facts, not verdicts)
+ze show anomaly detect            # Recent behavioral anomaly incidents (report-only)
+ze show anomaly shape             # Anomaly responder mode and armed sources
+ze show ddos status               # DDoS observation status
+ze show ddos incidents            # Recent DDoS incident ring (newest first)
+ze show metrics pool              # Per-attribute-pool occupancy and dedup rates
+```
+
+`monitor traffic-stat` opens the same data as a full-screen live monitor (top talkers, ports with amplification labels, protocol mix, severity, sparkline history); Esc or q quits.
+
 ## Debug, Class of Service, and IRR
 
 ```bash
@@ -178,6 +197,7 @@ monitor ping <target>             # Continuous ICMP with live stats
 monitor traceroute <target>       # mtr-style continuous traceroute
 monitor system netlink all        # Kernel route/link/address changes
 monitor interface rate            # Live interface rate tracking
+monitor traffic-stat              # Full-screen live traffic monitor (top talkers, ports)
 ```
 
 `monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
