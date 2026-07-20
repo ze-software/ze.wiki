@@ -36,6 +36,7 @@
 - [Archive and Rollback](https://codeberg.org/thomas-mangin/ze/wiki/archive-and-rollback): Every committed configuration in Ze is kept.
 - [System](https://codeberg.org/thomas-mangin/ze/wiki/system): The system { } block carries the identity of the Ze instance and the global settings that do not belong to a specific subsystem.
 - [Interfaces](https://codeberg.org/thomas-mangin/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the iface component, backed by pure netlink.
+- [VRRP](https://codeberg.org/thomas-mangin/ze/wiki/vrrp): VRRP gives a LAN a gateway address that survives the loss of the router holding it.
 - [BFD](https://codeberg.org/thomas-mangin/ze/wiki/bfd): Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin.
 - [FIB](https://codeberg.org/thomas-mangin/ze/wiki/fib): The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table.
 - [OSPF](https://codeberg.org/thomas-mangin/ze/wiki/ospf): Ze includes an experimental native OSPF engine under the ospf config root.

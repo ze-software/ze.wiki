@@ -66,9 +66,10 @@ The total time one login spends talking to RADIUS is bounded, so a slow server f
 Ze's authorization model is name-based, so a RADIUS-accepted user must map to one or more locally-defined `system.authorization.profile` entries.
 
 - With the default `profile-attribute filter-id`, each Filter-Id attribute (RFC 2865 Section 5.11) in the Access-Accept supplies one profile name; multiple Filter-Id attributes yield multiple profiles. `class` reads the Class attribute (Section 5.25) the same way.
-- When the Access-Accept carries no such attribute, the `default-profile` leaf-list applies. If neither is present, the user is authenticated with no profiles and RBAC denies privileged actions.
+- When the Access-Accept carries no such attribute, the `default-profile` leaf-list applies.
+- When neither is present the login resolves to no profile and is **rejected**, with a `RADIUS admin auth rejected: no profiles resolved` warning naming the user. Ze never authorizes a user it cannot attach a profile to: an authenticated login always carries at least one profile name. The rejection stops the chain, exactly as an Access-Reject does, because the server did answer (this is not the unreachable-server case that falls through to local).
 
-Configure the RADIUS server to return `Filter-Id = admin` (or your profile name) for operators, and define a matching `system.authorization.profile`.
+Configure the RADIUS server to return `Filter-Id = admin` (or your profile name) for operators, and define a matching `system.authorization.profile`. If your server does not send a profile attribute, set `default-profile` instead; otherwise no RADIUS user can log in.
 
 A successful login is tagged in the daemon log so you can confirm which backend answered:
 

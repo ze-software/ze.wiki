@@ -62,6 +62,18 @@ TACACS+ servers send a numeric priv-lvl (0-15). Ze's internal authorization mode
 
 Unmapped levels reject the login. Check the daemon log for `TACACS+ unmapped privilege level`.
 
+## What the mapped profiles govern
+
+The mapped profiles decide every command the session may run, not just whether the login succeeds. Ze resolves them once at authentication and authorizes each command against them, so `tacacs-profile 1 { profile [ read-only ]; }` gives that session exactly what the local `read-only` profile allows and refuses the rest with `command restricted by access control`.
+
+Only the profile *names* are fixed at login. Each command is evaluated against the profile as it is defined at that moment, so editing `read-only` and committing applies to sessions already open, without a reconnect.
+
+Authorization is fail-closed. A login that resolves to no usable authorization profile is denied rather than admitted with no privileges, and a `tacacs-profile` naming a profile that is not defined under `system.authorization` is rejected. An authenticated session always carries at least one resolvable profile.
+
+A local `system.authentication.user` block with the same username takes precedence over the mapped profiles: an explicit local assignment is a stated intent for that name, so it is not widened or narrowed by how the user logged in.
+
+Setting `authorization true` moves the per-command decision to the TACACS+ server itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true` makes that case deny.
+
 ## Accounting
 
 When `accounting true` is set, every CLI command emits START and STOP records to the TACACS+ server. Records are queued to a background worker. Accounting failures are logged but never block the command.

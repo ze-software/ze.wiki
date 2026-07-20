@@ -43,6 +43,7 @@ bgp {
                 port 11019;
             }
             route-monitoring-policy pre-policy;
+            loc-rib true;
             statistics-timeout 0;
         }
     }
@@ -53,6 +54,7 @@ bgp {
 |-------|---------|-------------|
 | `collector` | - | Named collector endpoints. |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all`. |
+| `loc-rib` | false | Stream local RIB best-path changes as Loc-RIB Route Monitoring (RFC 9069, Peer Type 3). |
 | `statistics-timeout` | 0 | Seconds between statistics reports (0 = disabled). |
 
 The sender reconnects automatically with exponential backoff (30s to 720s).
@@ -84,6 +86,17 @@ Ze handles all 7 BMP message types:
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
 
+### Loc-RIB monitoring (RFC 9069)
+
+Setting `loc-rib true` on the sender streams the router's own best paths (post best-path selection) to collectors, in addition to the Adj-RIB-In/Adj-RIB-Out feeds. Ze subscribes to the RIB's best-change events and reconstructs a Route Monitoring UPDATE for each change, carrying a Loc-RIB per-peer header (Peer Type 3):
+
+- The Peer Address and Peer AS are 0 (not applicable to a Loc-RIB), and the Peer BGP ID is the local router-id.
+- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring, with zero-length sent/received OPENs.
+- Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
+- A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
+
+Loc-RIB Route Monitoring carries ORIGIN, AS_PATH, and NEXT_HOP with the NLRI. The best-change feed does not carry communities or LOCAL_PREF, so those attributes are absent from the Loc-RIB stream (a documented fidelity limit: RFC 9069 forbids a RIB back-door for the full attribute set).
+
 ## Looking glass integration
 
 When the BMP receiver is enabled, monitored routes are stored in the RIB under a separate "bmp" protocol namespace. These routes are visible through dedicated looking glass endpoints and CLI commands but never enter best-path selection or the FIB.
@@ -110,7 +123,7 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 
 - Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
-- Loc-RIB monitoring (RFC 9069) is not yet wired.
+- Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
 
 ## See also

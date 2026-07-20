@@ -92,6 +92,24 @@ Routes are sent to peers matching a selector. Every selector that applies to a r
 
 `peer * update text ...` announces the route to every established session. `peer !upstream update text ...` announces it to every session except the one named `upstream`.
 
+## Injecting into the local RIB
+
+The commands above announce a route to peers. A separate command, `request bgp rib inject`, inserts a synthetic candidate directly into Ze's own BGP RIB without needing a live session. If the candidate wins best-path selection it continues through the system RIB and the configured FIB backends, so this is how you place a route into forwarding from a script or a test.
+
+```bash
+ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
+ze cli -c "show bgp rib best prefix 198.51.100.0/24"
+ze cli -c "show rib"
+```
+
+Withdraw the same candidate with the matching synthetic peer, family, and prefix:
+
+```bash
+ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+```
+
+An injected IPv4 route may carry an IPv6 next-hop (RFC 5549 extended next-hop). The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection; on Linux, `fib-kernel` programs the selected route through netlink.
+
 ## Commit workflow for atomic batches
 
 When you need to announce several routes as one transaction, the commit workflow is what you want. Start a named window, add routes, end the window. Every route in the window is sent together.

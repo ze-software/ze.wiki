@@ -23,6 +23,7 @@
 - [Archive and Rollback](archive-and-rollback)
 - [System](system)
 - [Interfaces](configuration-interfaces)
+- [VRRP](vrrp)
 - [BFD](bfd)
 - [FIB](fib)
 - [OSPF](ospf)

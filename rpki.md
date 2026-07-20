@@ -40,11 +40,38 @@ bgp {
 | `rpki/cache-server/port` | uint16 | 323 | RTR TCP port. |
 | `rpki/cache-server/preference` | uint8 | 100 | Server preference. Lower is preferred. |
 | `rpki/validation-timeout` | uint16 | 30 | Seconds before fail-open on pending routes. |
-| `rpki/aspa-validation` | boolean | false | Enable ASPA path verification using RTR v2 ASPA records. |
-| `rpki/policy/invalid-action` | enum | `reject` | Action for Invalid routes: `reject`, `log-only`, `accept`. |
-| `rpki/policy/not-found-action` | enum | `accept` | Action for NotFound routes: `accept`, `reject`, `log-only`. |
+| `rpki/aspa/validation` | boolean | false | Enable ASPA path verification using RTR v2 ASPA records. |
+| `rpki/action/invalid` | enum | `reject` | Action for Invalid routes: `reject`, `log-only`, `accept`. |
+| `rpki/action/not-found` | enum | `accept` | Action for NotFound routes: `accept`, `reject`, `log-only`. |
 
 Multiple cache servers are supported for redundancy. The VRP tables from all servers are merged as a union.
+
+### Per-peer and per-group actions
+
+The `action` block (both the origin `action` and the ASPA `action`) can also be set under a
+`peer` or a `group`, overriding the global `rpki/action` for routes learned from that peer.
+Only the action blocks are per-peer; `cache-server`, `validation-timeout`, and `aspa/validation`
+remain global. Resolution is peer > group > global, per leaf: a leaf left unset on the peer
+inherits the group's value, then the global value. Peers with a static `connection/remote/ip`
+can be overridden; dynamically-addressed peers use the global actions.
+
+```
+bgp {
+    rpki {                                  /* global: caches + baseline actions */
+        cache-server 192.0.2.1 { port 323; }
+        action { invalid reject; not-found accept; }
+    }
+    group transit {
+        rpki { action { invalid reject; } }        /* group default for members */
+        peer customer-a {
+            rpki { action { invalid log-only; } }  /* per-peer override; not-found inherits global */
+        }
+    }
+}
+```
+
+`show bgp rpki status` reports the effective global actions and the resolved per-peer overrides
+with the source of each leaf.
 
 ## The validation states
 
@@ -56,7 +83,9 @@ Each received route gets one of three states, per RFC 6811.
 | **Invalid** | A VRP covers the prefix, but the origin AS or the prefix length does not match. | Reject. |
 | **NotFound** | No VRP covers the prefix. | Accept. |
 
-Override the actions with `rpki/policy/invalid-action` and `rpki/policy/not-found-action`. Setting `invalid-action reject` is what you want in production: it implements RPKI-based route origin validation. Setting it to `log-only` is useful during deployment while you build confidence in your cache.
+Override the actions with `rpki/action/invalid` and `rpki/action/not-found`. Setting `action/invalid reject` is what you want in production: it implements RPKI-based route origin validation. Setting it to `log-only` is useful during deployment while you build confidence in your cache. The action can also be overridden per peer or per group (see above).
+
+When the VRP set changes (a cache update adds or removes ROAs), Ze automatically re-validates the routes already installed and applies the current action to any whose state changed, per RFC 6811 Section 4. You do not need to clear or refresh the session to pick up a new ROA.
 
 ## How the validation flows
 
@@ -153,19 +182,19 @@ The merged event is the full UPDATE JSON with an `rpki` section injected. If the
 
 ASPA (Autonomous System Provider Authorization) verifies that AS_PATH hops are authorized by provider-customer relationships. ASPA records are distributed via RTR v2 (RFC 9582) alongside VRPs. Ze implements the upstream path verification algorithm from draft-ietf-sidrops-aspa-verification Section 6.
 
-ASPA is opt-in. Enable it with `aspa-validation true` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise).
+ASPA is opt-in. Enable it with `aspa { validation true; }` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise).
 
 ### ASPA policy enforcement
 
-By default, ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions. To enforce ASPA results, configure the ASPA policy:
+By default, ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions. To enforce ASPA results, set the ASPA action:
 
 ```text
 bgp {
     rpki {
         cache-server 192.0.2.1 { port 323; }
-        aspa-validation true;
-        aspa-policy {
-            invalid-action reject;
+        aspa {
+            validation true;
+            action { invalid reject; }
         }
     }
 }
@@ -173,7 +202,10 @@ bgp {
 
 | Path | Type | Default | Description |
 |---|---|---|---|
-| `rpki/aspa-policy/invalid-action` | enum | `accept` | Action for ASPA Invalid paths: `reject`, `log-only`, `accept`. |
+| `rpki/aspa/action/invalid` | enum | `log-only` | Action for ASPA Invalid paths: `reject`, `log-only`, `accept`. |
+| `rpki/aspa/action/unknown` | enum | `accept` | Action for ASPA Unknown paths (missing records for some ASes): `accept`, `reject`, `log-only`. |
+
+The default for `invalid` is `log-only` (conservative) rather than `reject`, because ASPA deployment is incomplete and missing records can cause false Invalid results. Set it to `reject` once your upstream providers have published ASPA records. Like the origin `action`, the ASPA `action` can be overridden per peer or per group.
 
 ### Configuration
 
@@ -183,7 +215,7 @@ bgp {
         cache-server 192.0.2.1 {
             port 323;
         }
-        aspa-validation true;
+        aspa { validation true; }
     }
 }
 ```

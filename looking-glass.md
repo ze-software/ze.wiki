@@ -85,6 +85,19 @@ The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-gla
 | `GET /api/looking-glass/routes/prefix` | Prefix lookup (via `?prefix=` query param). |
 | `GET /api/looking-glass/routes/search?prefix=X` | Prefix lookup across all peers. |
 
+### Per-peer fields
+
+`/protocols/bgp` reports each peer's `state_changed` (the time of the last FSM transition) and `last_error`, alongside the per-peer route counts. The counts come from the `bgp-rib` plugin's Adj-RIB-In and Adj-RIB-Out sizes, merged into `show bgp summary`:
+
+| Field | Meaning |
+|---|---|
+| `routes_received` | Adj-RIB-In size. Ze retains only accepted routes, so there is no distinct pre-policy received count. |
+| `routes_imported` | Same as `routes_received` (the Adj-RIB-In size). |
+| `routes_exported` | Adj-RIB-Out size (routes sent to the peer). |
+| `routes_filtered` | Always `0`: Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"), so `/routes/filtered/{name}` also returns an empty list. |
+
+Route counts are present only when the `bgp-rib` plugin is loaded.
+
 Point Alice-LG at this API and you have a turn-key looking glass with no extra software in the path.
 
 ```yaml

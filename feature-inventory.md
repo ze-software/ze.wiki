@@ -58,6 +58,8 @@ Additional interface types:
 
 VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
 
+First-hop redundancy: VRRP (`vrrp` plugin, compile-out `ze_vrrp`) implements RFC 9568 (VRRPv3, IPv4 and IPv6) by default and RFC 3768 (VRRPv2, IPv4 only) as a per-group opt-in. Groups live under an interface unit's address family. Each group gets its own virtual-MAC macvlan (`00:00:5e:00:01:{vrid}` / `00:00:5e:00:02:{vrid}`) so failover is transparent at L2, with gratuitous ARP / unsolicited NA on promotion, address-owner priority 255, preempt-delay, and `show vrrp` / `clear vrrp statistics`. Netlink backend only; interoperates with keepalived under QEMU. Experimental. See [VRRP](vrrp).
+
 ## Operator surfaces
 
 | Surface | Transport | Auth |
@@ -79,11 +81,11 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
 | Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
-| Validation | `bgp-rpki` (ROA origin validation RFC 6811, ASPA path verification with policy enforcement reject/log-only/accept, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
+| Validation | `bgp-rpki` (RFC 6811 ROA origin validation with a configurable per-state action reject/log-only/accept plus per-peer/group override, automatic re-validation of installed routes on VRP change, ASPA path verification, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
-| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
+| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`, `bgp-nlri-srpolicy`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `vrrp` (RFC 9568/3768, virtual-MAC macvlan, compile-out `ze_vrrp`), `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
 | Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
@@ -142,6 +144,7 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Receiver | Accepts BMP feeds from routers. Parses all 7 message types. Configurable listener endpoints. |
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
+| Loc-RIB (RFC 9069) | `loc-rib true` on the sender streams local RIB best-path changes as Route Monitoring with a Loc-RIB peer header (Peer Type 3): one Peer Up per RIB instance, a full-table replay on enable, Peer Down on shutdown. Communities and LOCAL_PREF are absent (best-change feed limit). |
 | Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
 | CLI | `ze show bmp sessions`, `ze show bmp peers`, `ze show bmp collectors`, `ze show bmp rib`. |
 
@@ -374,6 +377,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
 | Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Mutation testing | gomu integration for multi-package mutation testing. |
+| RFC requirement gate | `make ze-rfc-check` (part of `make ze-verify`). 138 RFCs enrolled; every MUST-level requirement of an enrolled RFC is bound to a positive and negative tagged test or a reasoned annotation. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
 | QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## DDoS mitigation

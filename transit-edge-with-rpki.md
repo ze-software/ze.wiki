@@ -53,7 +53,7 @@ bgp {
 
     rpki {
         cache-server 10.0.0.50 { port 323; }
-        policy { invalid-action reject; }
+        action { invalid reject; }
     }
 
     group transit {
@@ -164,7 +164,7 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 ## What could go wrong
 
-**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/policy/not-found-action reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
+**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/action/not-found reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
 
 **Transit AS-path regex rejection.** If your policy is "reject routes whose path goes through AS X", use the `bgp-filter-aspath` plugin: a named AS-path regex filter with ordered entries (first match wins, accept/reject). Reference it in the peer's import `filter` chain.
 

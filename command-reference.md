@@ -4,6 +4,19 @@ Ze commands fall into two categories. **Shell commands** run locally from the te
 
 This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
+## Conventions
+
+Every command that takes a **filename argument** accepts `-` as an alias for **stdin** when reading and **stdout** when writing, so configs and data stream through pipes without temp files:
+
+```bash
+generate | ze config show -                 # read a config from stdin
+ssh host cat rib.mrt | ze analyze show -     # analyse an MRT streamed in
+ze config show - | ze config set - bgp session asn local 65001 | ze config validate -
+ze config migrate -o - old.conf              # write the migrated config to stdout
+```
+
+stdin can be consumed once: a second `-` in a single command fails with a clear error rather than reading empty. A file literally named `-` is addressed as `./-`. Interactive or history-dependent editor commands (`ze config edit`, `ze config rollback`, `ze config history`) reject `-`, because they need a TTY or on-disk revision history a pipe does not have.
+
 ## ze
 
 Start the daemon or dispatch to a subcommand.
@@ -108,7 +121,7 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes`, `show debug` |
+| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug` |
 | Class of Service | `show class-of-service` |
 | IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
@@ -120,14 +133,14 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
 | Announcements | `announce flowspec <match> (rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]` (also `announce unicast`, `announce blackhole`), `withdraw tag <k> <v>`, `withdraw id <N>`, `withdraw all`, `show announcements` |
 | Static routes | `show static`, `show static summary` |
-| Policy routes | `show policy-routes` |
+| Policy routes | `show policy routes` |
 | OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process`, `clear ospf neighbor`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]`, `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
 | Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
-| RPF | `rib rpf <prefix>` (reverse-path forwarding LPM lookup on sharded Loc-RIB) |
+| RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
 | Daemon | `daemon shutdown`, `route-refresh <family>`, `show uptime`, `show version`, `who`, `help`, `command-list`, `command-help <name>` |
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!addr`), or a comma-separated list.
@@ -319,21 +332,21 @@ Hierarchical prefixes work: `ze set debug module bgp` covers all `bgp.*` subsyst
 
 `show debug profile name <name>` reads a stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI (a YANG-dispatched RPC that needs a running daemon).
 
-## ze format
+## ze pipe
 
-Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon.
+Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon. (Formerly `ze format`.)
 
 ```bash
-<command> | ze format json [compact]     # Format as JSON (pretty or compact)
-<command> | ze format yaml               # YAML output
-<command> | ze format table              # Box-drawing table
-<command> | ze format text               # Space-aligned columns
-<command> | ze format ndjson             # One compact JSON object per line
-<command> | ze format match <pattern>    # Grep lines (case-insensitive)
-<command> | ze format count              # Count items (JSON-aware)
-<command> | ze format first <n>          # Take first N items
-<command> | ze format last <n>           # Take last N items
-<command> | ze format resolve            # Add reverse DNS for IP values
+<command> | ze pipe json [compact]     # Format as JSON (pretty or compact)
+<command> | ze pipe yaml               # YAML output
+<command> | ze pipe table              # Box-drawing table
+<command> | ze pipe text               # Space-aligned columns
+<command> | ze pipe ndjson             # One compact JSON object per line
+<command> | ze pipe match <pattern>    # Grep lines (case-insensitive)
+<command> | ze pipe count              # Count items (JSON-aware)
+<command> | ze pipe first <n>          # Take first N items
+<command> | ze pipe last <n>           # Take last N items
+<command> | ze pipe resolve            # Add reverse DNS for IP values
 ```
 
 ## ze validate
@@ -459,14 +472,22 @@ show system goroutines summary   # Goroutine dump
 show system file-descriptors summary
 show system profile cpu duration 10s
 show system profile heap
-show system memory-map
+show runtime memory              # Go allocator: alloc, heap, GC (runtime.MemStats)
+show system memory               # OS process memory (VmRSS/VmSize) from /proc/self/status
 show crashes                     # Panic crash reports
 
-monitor ping <target>            # Continuous ICMP with live stats
+show ping <target>                       # Bounded batch (5 probes, 5s timeout), prints a summary
+show ping <target> count 10 timeout 3s   # count 1-100, timeout 1s-30s
+show ping <target> size 1400             # ICMP payload bytes (1-65507), not total packet
+monitor ping <target>                    # Continuous ICMP with live stats, until Ctrl-C
+monitor ping <target> interval 500ms     # send cadence 100ms-30s
+monitor ping <target> count 5 size 1400  # stop after 5 probes carrying a 1400-byte payload
 monitor traceroute <target>      # mtr-style continuous traceroute
 monitor system netlink all       # Kernel event stream (replaces ip monitor)
 monitor interface rate           # Live interface rate tracking
 ```
+
+`show ping` and `monitor ping` take the same `count` (1-100) and `size` (1-65507) keyword arguments; `monitor ping` additionally takes `interval`. `size` is the ICMP **payload** length (so `size 1400` is 1400 payload bytes plus the 8-byte ICMP and 20-byte IPv4 headers), which differs from `ping(8)` counting the whole ICMP message. `show ping` runs a bounded batch and prints a summary; `monitor ping` streams live statistics, and omitting `count` streams until Ctrl-C.
 
 ## DNS cache management (runtime)
 
@@ -485,16 +506,16 @@ Inspect and clear are split into separate per-action commands: `show dns cache s
 
 ## Traffic, anomaly, and DDoS visibility (runtime)
 
-All read-only, safe in scripts. The `show traffic-feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
+All read-only, safe in scripts. The `show traffic feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
 
 ```bash
-show traffic-stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
-show traffic-stat name <iface>   # One interface by name
-monitor traffic-stat             # Full-screen live traffic monitor (Esc/q to quit)
+show traffic stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
+show traffic stat name <iface>   # One interface by name
+monitor traffic stat             # Full-screen live traffic monitor (Esc/q to quit)
 show traffic usage               # Per-interface eBPF byte accounting (traffic-usage plugin)
 show traffic usage name <iface>  # One interface by name
-show traffic-feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
-show traffic-feature name <addr> # One source entity by address
+show traffic feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
+show traffic feature name <addr> # One source entity by address
 show anomaly detect              # Recent behavioral anomaly incidents (report-only)
 show anomaly shape               # Anomaly responder mode and armed sources
 show ddos status                 # DDoS observation status (running, active attacks, ring size)

@@ -96,12 +96,12 @@ ze resolve traceroute --source 192.0.2.1 10.0.0.1
 
 `ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use the internal ICMP engine (no OS shell-out) with context-based cancellation so they cannot stall the dispatcher. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
-## rib rpf
+## show bgp rib rpf
 
-Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path entry for the longest matching prefix. Useful for external multicast daemons (PIM-SM) that need to resolve upstream next-hops.
+Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path entry for the longest matching prefix. Useful for external multicast daemons (PIM-SM) that need to resolve upstream next-hops. CIDR families only (IPv4/IPv6 unicast/multicast).
 
 ```bash
-ze show rib rpf ipv4/unicast 10.0.1.5
+ze show bgp rib rpf ipv4/unicast 10.0.1.5
 ```
 
 ## rpki status, warnings, errors
@@ -153,7 +153,7 @@ ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
 ## Subsystem status
 
 ```bash
-ze show flow-export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
+ze show flow export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
 ze show storage smart             # Per-device SMART health and self-tests
 ze show gnmi                      # gNMI server status and subscriptions
 ze show audit                     # Local audit log (action/actor/surface/time filters)
@@ -168,9 +168,9 @@ ze show pki certificate <name> fingerprint
 All read-only and safe in scripts. The feature, anomaly, and DDoS views report facts and status; they do not act.
 
 ```bash
-ze show traffic-stat              # Aggregated snapshot: rates, top talkers, top ports, protocol mix
+ze show traffic stat              # Aggregated snapshot: rates, top talkers, top ports, protocol mix
 ze show traffic usage             # Per-interface eBPF byte accounting
-ze show traffic-feature           # Neutral per-source traffic feature signals (facts, not verdicts)
+ze show traffic feature           # Neutral per-source traffic feature signals (facts, not verdicts)
 ze show anomaly detect            # Recent behavioral anomaly incidents (report-only)
 ze show anomaly shape             # Anomaly responder mode and armed sources
 ze show ddos status               # DDoS observation status
@@ -178,7 +178,7 @@ ze show ddos incidents            # Recent DDoS incident ring (newest first)
 ze show metrics pool              # Per-attribute-pool occupancy and dedup rates
 ```
 
-`monitor traffic-stat` opens the same data as a full-screen live monitor (top talkers, ports with amplification labels, protocol mix, severity, sparkline history); Esc or q quits.
+`monitor traffic stat` opens the same data as a full-screen live monitor (top talkers, ports with amplification labels, protocol mix, severity, sparkline history); Esc or q quits.
 
 ## Debug, Class of Service, and IRR
 
@@ -193,14 +193,17 @@ ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ## Live monitoring
 
 ```bash
-monitor ping <target>             # Continuous ICMP with live stats
+show ping <target>                # Bounded ICMP batch, prints a summary (5 probes, 5s timeout)
+show ping <target> count 10 size 1400   # count 1-100, size = ICMP payload bytes (1-65507)
+monitor ping <target>             # Continuous ICMP with live stats, until Ctrl-C
+monitor ping <target> interval 500ms count 5   # send cadence 100ms-30s, stop after 5
 monitor traceroute <target>       # mtr-style continuous traceroute
 monitor system netlink all        # Kernel route/link/address changes
 monitor interface rate            # Live interface rate tracking
-monitor traffic-stat              # Full-screen live traffic monitor (top talkers, ports)
+monitor traffic stat              # Full-screen live traffic monitor (top talkers, ports)
 ```
 
-`monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
+`show ping` and `monitor ping` share `count` (1-100) and `size` (1-65507); `monitor ping` also takes `interval`. `size` is the ICMP payload, so `size 1400` sends 1400 payload bytes on top of the 8-byte ICMP and 20-byte IPv4 headers. `monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
 
 ## Pipes
 

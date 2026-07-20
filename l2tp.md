@@ -105,7 +105,7 @@ RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
-- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects.
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
 ```text
 l2tp {
@@ -115,6 +115,7 @@ l2tp {
             timeout 3;
             retries 3;
             acct-interval 300;
+            coa-port 3799;             // RFC 5176 CoA/Disconnect listener; unset = off (no default)
             server 10.0.0.10 {
                 port 1812;
                 shared-key radiussecret;
@@ -225,10 +226,16 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 
 | Command | Effect |
 |---------|--------|
-| `clear l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
-| `clear l2tp tunnel teardown-all` | Same, for every live tunnel. |
-| `clear l2tp session teardown <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
-| `clear l2tp session teardown-all` | Same, for every live session. |
+| `clear l2tp tunnel id <id>` | Sends StopCCN Result Code 6 (administrative). |
+| `clear l2tp tunnel all` | Same, for every live tunnel. |
+| `clear l2tp session id <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session all` | Same, for every live session. |
+
+The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint16) alongside it.
+
+### Offline dispatcher
+
+`ze l2tp show`, `ze l2tp tunnel {id <id> | all}`, and `ze l2tp session {id <id> | all}` are client commands that forward to the running daemon over SSH and print the same JSON the daemon handler returns. Each accepts `--user <name>` (short alias `-u`) to name the SSH login user; without it the login resolves to the zefs super-admin. A flag left in the positional tail is rejected rather than forwarded, so a misplaced `--user` never silently answers for the default user.
 
 ## Route redistribution
 

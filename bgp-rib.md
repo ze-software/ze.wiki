@@ -67,10 +67,10 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 The RIB supports Reverse Path Forwarding queries via longest-prefix-match on the sharded Loc-RIB. This is exposed as a CLI command for external multicast daemons (PIM-SM) to resolve upstream next-hops.
 
 ```
-ze> show rib rpf ipv4/unicast 10.0.1.5
+ze> show bgp rib rpf ipv4/multicast 10.0.1.5
 ```
 
-Returns the best-path entry for the longest matching prefix, including next-hop, AS path, and origin peer.
+The command is `show bgp rib rpf <family> <source-addr>`. It returns the best-path entry for the longest matching prefix, including next-hop, AS path, and origin peer.
 
 ## Interactions
 

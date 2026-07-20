@@ -48,7 +48,7 @@ A short list, all from the in-tree comparison.
 - **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
 - **Update groups, automatic.** Cross-peer UPDATE building and deduplication without explicit peer-group assignment.
 - **BFD with authentication and echo mode (RFC 5880/5881/5882/5883).** Sub-second failure detection with BGP peer opt-in, keyed SHA1/MD5 auth, Prometheus metrics.
-- **BMP receiver and sender (RFC 7854, RFC 8671).** Accepts feeds from routers and streams to collectors. Adj-RIB-Out support.
+- **BMP receiver and sender (RFC 7854, RFC 8671, RFC 9069).** Accepts feeds from routers and streams to collectors, with Adj-RIB-Out and Loc-RIB (Peer Type 3) monitoring.
 - **Native IKEv2 in Go.** No external IKE daemon. Initiator and responder roles, full IKE_SA_INIT/AUTH/CREATE_CHILD_SA with real make-before-break rekeying, EAP-MSCHAPv2, EAP-TLS, NAT-T, DPD, MOBIKE, XFRM dataplane. strongSwan interop.
 - **Self-update with fleet rollout.** SHA-256 verified download, atomic binary replacement, spread scheduling, maintenance windows, server-side pause, rollback.
 - **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze explain` remediation. Runtime health registry.
@@ -58,6 +58,7 @@ A short list, all from the in-tree comparison.
 - **Flow export.** sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011) with tc/psample sampling, conntrack per-flow records, and BGP next-hop enrichment.
 - **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission, make-before-break, and RFC 4090 facility-backup fast reroute. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
 - **Native OSPFv2 / OSPFv3 and IS-IS IGPs.** One OSPF engine for IPv4 (RFC 2328) and IPv6 (RFC 5340) with areas, ABR, stub and NSSA (RFC 3101), bidirectional BGP redistribution, and a full extension family (Segment Routing, TE, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-AF, and OSPFv3 IPsec); native IS-IS (ISO/IEC 10589, RFC 1195) with L1/L2 levels, wide metrics, dual-stack IPv6 (RFC 5308), and HMAC-SHA authentication. No external IGP daemon.
+- **VRRP first-hop redundancy (RFC 9568 / 3768).** A shared gateway address that survives router loss, IPv4 and IPv6, with a per-group virtual-MAC macvlan so failover is transparent at L2. VRRPv2 opt-in for legacy peers. keepalived interop. No other daemon in the table ships a first-hop redundancy protocol.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) in both LNS (answering) and LAC (initiator) roles, with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, PPPoE-to-L2TP relay, and subscriber route redistribution. xl2tpd interop.
@@ -78,7 +79,7 @@ A short list, all from the in-tree comparison.
 - **AS112 anycast DNS and GeoDNS.** An RFC 7534/7535 reverse-DNS sink with watchdog-gated BGP origination, plus an authoritative per-source-IP GeoDNS server, both with optional DoT (RFC 7858) and DoH (RFC 8484). DNSSEC stub validation in the resolver.
 - **RADIUS operator authentication.** RFC 2865 PAP admin auth in the AAA chain (SSH, web, MCP), alongside TACACS+.
 - **Web RBAC.** Read-only operator sessions gated from config edits, with web login through the AAA chain.
-- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE) compile out via build tags for smaller images and less attack surface.
+- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE, VRRP) compile out via build tags for smaller images and less attack surface.
 
 ## What Ze does not have
 

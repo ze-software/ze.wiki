@@ -61,7 +61,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
 | bgp-aigp (RFC 7311, AIGP attribute) | Working |
-| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
+| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration) | Working |
 | bgp-filter-community (tag/strip), bgp-filter-community-match | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
 | bgp-filter-aspath (AS-path regex), bgp-filter-aspath-length | Working |
@@ -173,6 +173,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | IPv6 default routes (RA) | Working. Router Advertisement default route management. |
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
+| VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in. keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. No priority tracking; `accept-mode` not enforced on the dataplane. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
 
 ### Diagnostics
@@ -214,7 +215,6 @@ Tests run with the race detector enabled. Functional test runners support per-st
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
 | Demand mode BFD | Not implemented. Rarely deployed. |
 | Seamless BFD (RFC 7880) | Not implemented. |
-| BMP Loc-RIB (RFC 9069) | Not yet wired. Best-path events exist but are not connected to BMP. |
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |
 | External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | One daemon per config file. |

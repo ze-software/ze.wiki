@@ -42,7 +42,7 @@ bgp {
 
     rpki {
         cache-server 192.0.2.100 { port 323; }
-        policy { invalid-action reject; }
+        action { invalid reject; }
     }
 
     group members {
@@ -137,7 +137,7 @@ This configuration does not show per-member filters. A real IX route server appl
 - **Prefix sanity.** Reject bogons, reject routes with `no-export`, reject routes longer than `/24` (v4) or `/48` (v6), reject routes with a default route.
 - **AS-path sanity.** Reject routes with known bad AS_PATH attributes.
 - **Community scrubbing.** Strip communities the IXP owns to prevent members from injecting control communities.
-- **RPKI Invalid dropping.** Already in this config via `invalid-action reject`.
+- **RPKI Invalid dropping.** Already in this config via `action { invalid reject; }`.
 
 Those filters are implemented as policy plugins. The [redistribution](redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
 

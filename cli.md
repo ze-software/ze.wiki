@@ -9,12 +9,14 @@ ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command, exits after
 ze show peer upstream detail        # Read-only query, safe in scripts
 ze start --cli                      # Start daemon + interactive CLI attached
-ze debug show | ze format match reactor  # Offline pipe formatting
+ze debug show | ze pipe match reactor    # Offline pipe formatting
 ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze pipe` (formerly `ze format`) brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze pipe json` or `ze pipe match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
+
+Every command that takes a **filename argument** treats `-` as stdin (reading) or stdout (writing), so configs stream through pipes without temp files: `generate | ze config show -`, `ze config migrate -o - old.conf`. stdin is consumed once (a second `-` in one command fails cleanly), a file literally named `-` is `./-`, and the TTY-bound editor commands (`ze config edit`, `ze config rollback`, `ze config history`) reject it.
 
 ## Verb-first grammar
 
@@ -25,7 +27,7 @@ show host                                   # read-only query
 show crashes                                # read-only query
 show event list                             # read-only query
 show metrics pool                           # read-only query
-monitor traffic-stat                        # live stream
+monitor traffic stat                        # live stream
 request config archive backup-2026          # runtime action
 request l2tp outgoing-call remote lns1 called 5551234
 announce flowspec destination 192.0.2.0/24 discard
@@ -34,6 +36,8 @@ announce flowspec destination 192.0.2.0/24 discard
 After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
 
 The grammar is now uniform: the last noun-first reads were nested under `show` (`event list` became `show event list`, `command list`/`help`/`complete` became `show command ...`), enabling debug for a subsystem became `set debug module <name>` and disabling it `delete debug module <name>`, and `clear interface counters [<name>]` puts the action ahead of the interface name.
+
+**Hyphen names one thing; a space opens a namespace.** A hyphen inside a token joins words that name a single indivisible thing, so `graceful-restart`, `as-set`, `max-prefix`, and `show class-of-service` keep their hyphens. When the left part is an object with members, it becomes its own token so completion can enumerate the members and the command tree keeps mirroring the plugin tree. Several commands moved to this namespace form: `show traffic stat` (was `show traffic-stat`), `show traffic feature`, `monitor traffic stat`, `show bgp health` (was `show bgp-health`), `show flow export` / `show flow recent`, `show policy routes`, `show runtime memory` (Go allocator) and `show system memory` (OS process, was `show system memory-map`), `ze pipe` (was `ze format`), and `ze isis decode` (was `ze isis-decode`). If you have muscle memory for the old hyphenated spellings, retype them with a space.
 
 ## Interactive launcher (no arguments)
 
@@ -118,7 +122,7 @@ rib clear-in        [peer] [family]
 rib clear-out       [peer] [family]
 rib inject  <peer> <family> <prefix> [attrs...]
 rib withdraw <peer> <family> <prefix>
-rib rpf <family> <source-addr>
+show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-RIB (CIDR families)
 ```
 
 `rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.
@@ -149,6 +153,8 @@ copy <src> <dst>                # Copy a keyed list entry
 
 `deactivate` and `activate` work on both containers and leaf nodes. An inactive node is kept in the config file but skipped at apply time.
 
+In edit mode, `show | compare` diffs the candidate against the committed config and prints **only the parts that differ**, not the whole tree with a few changed lines buried in it, so a large config still shows a small, readable change set before you `commit`.
+
 ### Host, diagnostics, RPKI, monitor, daemon
 
 ```text
@@ -156,7 +162,7 @@ show host [cpu|nic|memory|dmi|thermal|storage|kernel|platform|all]
 show health                     # Component health registry
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
-show policy-routes              # Policy-based routing rules (PBR)
+show policy routes              # Policy-based routing rules (PBR)
 show static                     # Static routes with BFD status
 show interface rate             # Per-interface rate tracking
 show bmp sessions               # BMP receiver sessions
@@ -182,7 +188,8 @@ show system goroutines          # Goroutine dump
 show system file-descriptors    # FD counts and limits
 show system profile cpu         # CPU pprof profile
 show system profile heap        # Heap pprof profile
-show system memory-map          # Process memory map
+show runtime memory             # Go allocator: alloc, heap, GC (runtime.MemStats)
+show system memory              # OS process memory (VmRSS/VmSize) from /proc/self/status
 show tcp-check <ip> <port>      # TCP connectivity probe
 show traceroute <target>        # ICMP path trace
 show capture interface <iface>  # Live packet capture (replaces tcpdump)
@@ -190,19 +197,19 @@ show crashes                    # Panic crash reports
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
-show traffic-stat               # Aggregated traffic snapshot (top talkers, ports)
+show traffic stat               # Aggregated traffic snapshot (top talkers, ports)
 show traffic usage              # Per-interface eBPF byte accounting
-show traffic-feature            # Neutral per-source traffic signals (facts, not verdicts)
+show traffic feature            # Neutral per-source traffic signals (facts, not verdicts)
 show anomaly detect             # Behavioral anomaly incidents (report-only)
 show anomaly shape              # Anomaly responder mode and armed sources
 show ddos status                # DDoS observation status
 show ddos incidents             # Recent DDoS incident ring (newest first)
 show metrics pool               # Per-attribute-pool occupancy and dedup rates
-monitor ping <target>           # Continuous ping with live stats
+monitor ping <target>           # Continuous ping with live stats (count, size, interval)
 monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes
 monitor interface rate          # Live interface rate tracking
-monitor traffic-stat            # Full-screen live traffic monitor
+monitor traffic stat            # Full-screen live traffic monitor
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
 daemon shutdown
@@ -214,7 +221,7 @@ command-list
 command-help <name>
 ```
 
-`show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic-stat`, `show traffic usage`, `show traffic-feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
+`show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic stat`, `show traffic usage`, `show traffic feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
 
 On-demand route origination uses its own verbs: `announce flowspec <match> (rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]` originates a tracked FlowSpec rule (with siblings `announce unicast` and `announce blackhole`), `withdraw` removes announcements by tag, id, or all, and `show announcements` lists the active set.
 
@@ -259,7 +266,7 @@ Some pipe segments are owned by the command rather than the shell. `show bgp rib
 
 ## Interactive features
 
-In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
+In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
 
 Operational command arguments are YANG-typed. The schema that drives completion also declares the type, range, and pattern of each argument, so the same validation that catches a bad value in the config editor catches a bad value typed at an operational command. A family argument that no peer has negotiated, or a port outside `1-65535`, is rejected against the schema before the command is dispatched.
 

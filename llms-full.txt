@@ -463,7 +463,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
 | bgp-aigp (RFC 7311, AIGP attribute) | Working |
-| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out, looking glass integration) | Working |
+| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration) | Working |
 | bgp-filter-community (tag/strip), bgp-filter-community-match | Working |
 | bgp-filter-prefix (per-prefix modify) | Working |
 | bgp-filter-aspath (AS-path regex), bgp-filter-aspath-length | Working |
@@ -575,6 +575,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | IPv6 default routes (RA) | Working. Router Advertisement default route management. |
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
+| VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in. keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. No priority tracking; `accept-mode` not enforced on the dataplane. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
 
 ### Diagnostics
@@ -616,7 +617,6 @@ Tests run with the race detector enabled. Functional test runners support per-st
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
 | Demand mode BFD | Not implemented. Rarely deployed. |
 | Seamless BFD (RFC 7880) | Not implemented. |
-| BMP Loc-RIB (RFC 9069) | Not yet wired. Best-path events exist but are not connected to BMP. |
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |
 | External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | One daemon per config file. |
@@ -3259,6 +3259,176 @@ A few things you would expect on a more mature network OS are not in Ze. The hon
 
 > Adapted from [main/docs/features/interfaces.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
 
+# VRRP
+
+> **Pre-Alpha.** This page describes behavior that may change.
+
+VRRP gives a LAN a gateway address that survives the loss of the router holding it. Two or more routers share a virtual IP; one is Active (Master) and answers for it, the others wait. If the Active router dies, a Backup takes the address over, and the hosts on the segment never change their default gateway.
+
+Ze implements [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html) (VRRPv3, IPv4 and IPv6) by default, and [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html) (VRRPv2, IPv4 only) as a per-group opt-in for talking to older equipment.
+
+> **Status: Experimental.** The implementation is complete, its wire format is asserted against golden frames under QEMU, and it interoperates with keepalived 2.3.1 across election, node-death failover, and graceful-stop scenarios (including virtual-MAC ownership of the virtual IP), but it has not yet been proven in production.
+
+VRRP is a compile-time feature (`ze_vrrp` build tag) and a plugin: remove the plugin and every VRRP feature (config surface, `show vrrp`, metrics, doctor checks) vanishes with it.
+
+## Configuration
+
+A VRRP group lives under the interface unit's address family, next to the addresses it backs:
+
+```
+interface {
+    backend netlink;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group uplink {
+                        vrid 10;
+                        virtual-address [ 192.0.2.1 ];
+                        priority 200;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+`group uplink` is a name you choose, for your own readability: it names the group in `show vrrp` output, in log lines, and in the `group` metric label. It carries no protocol meaning. The protocol identity is `vrid`, which is mandatory, must be 1..255, and must match on every router in the group.
+
+The two routers in a group differ only in `priority`. Give the router you want to win the higher number.
+
+| Leaf | Default | Meaning |
+|------|---------|---------|
+| `vrid` | none (mandatory) | Virtual Router ID, 1..255. The same value on every router in the group. |
+| `virtual-address` | none (at least one) | The address(es) the group backs. A leaf-list: `[ 192.0.2.1 192.0.2.2 ]`. |
+| `priority` | 100 | 1..254. Highest wins. 255 is reserved for the address owner and is assigned by ze, never by you. |
+| `preempt` | true | Whether a higher-priority router takes mastership back when it returns. |
+| `preempt-delay-seconds` | 0 | 0..3600. How long a returning higher-priority router waits before preempting. Useful when a router's uplinks converge more slowly than it boots. |
+| `accept-mode` | false | VRRPv3 only. Records whether a non-owner Active should accept packets addressed to the virtual IP. Not enforced on the dataplane yet (see the limits below). |
+| `advertise-interval-milliseconds` | 1000 | How often the Active router advertises. |
+| `version` | 3 | `2` opts this group into VRRPv2. |
+
+### Choosing a version
+
+VRRPv3 is the default and is what you want unless something else on the segment cannot speak it. Set `version 2` per group for legacy peers:
+
+```
+vrrp {
+    group legacy {
+        vrid 20;
+        version 2;
+        virtual-address [ 192.0.2.5 ];
+        advertise-interval-milliseconds 2000;
+    }
+}
+```
+
+VRRPv2 is IPv4-only and has no `accept-mode`; ze rejects a config that combines them rather than ignoring the leaf. The two versions also encode the advertise interval differently, which constrains what you can ask for:
+
+| Version | Interval encoding | Valid `advertise-interval-milliseconds` |
+|---------|-------------------|------------------------------------------|
+| 3 | centiseconds | any multiple of 10 |
+| 2 | whole seconds | any multiple of 1000 |
+
+Ze refuses an interval it cannot put on the wire instead of silently rounding it, because a rounded interval is a timing mismatch you would only discover as a flapping election.
+
+RFC 3768's authentication types are deliberately not implemented: RFC 9568 Section 9 removed them, as they protect against no real attack.
+
+### IPv6
+
+An IPv6 group's first virtual address must be the link-local one, because RFC 9568 Section 5.2.9 makes the first address the advert's source identity:
+
+```
+ipv6 {
+    vrrp {
+        group uplink-v6 {
+            vrid 10;
+            virtual-address [ fe80::1 2001:db8::1 ];
+            priority 200;
+        }
+    }
+}
+```
+
+IPv4 and IPv6 groups are independent state machines even when they share a `vrid`, so a group of each on one unit is normal and correct. Ze disables Duplicate Address Detection on the group's macvlan (`accept_dad=0`): a virtual IP lives on one router at a time, so DAD would only add a tentative window during which the address is unreachable right after a promotion.
+
+### The address owner
+
+If a group's virtual address equals an address configured on the unit, that router owns the address and ze assigns it priority 255 automatically (RFC 9568 Section 5.2.4). The owner always wins. Do not set `priority 255` yourself; ze rejects it, because the owner is derived from the addresses, and a hand-set 255 on a non-owner would claim an authority the router does not have.
+
+## The virtual MAC
+
+Each group gets its own macvlan device carrying the RFC virtual MAC:
+
+| Family | Virtual MAC |
+|--------|-------------|
+| IPv4 | `00:00:5e:00:01:{vrid}` |
+| IPv6 | `00:00:5e:00:02:{vrid}` |
+
+This is why failover works without the hosts noticing. The virtual MAC moves with the virtual IP, so a host's ARP or neighbour entry for the gateway stays valid: the address it points at simply arrives from a different router. Ze additionally sends gratuitous ARP (IPv4) or unsolicited Neighbor Advertisements (IPv6) on promotion so switches relearn the port immediately.
+
+The macvlan is created and destroyed with the group. It belongs to the plugin, not to your config, and you do not declare it. On Linux, ze arranges for the macvlan to be the sole ARP responder for the virtual IP automatically: the device is created in macvlan *private* mode, the virtual IP is installed with the parent's subnet prefix, and a small set of `arp_ignore`, `arp_filter`, and `rp_filter` sysctls stop the parent answering for the virtual IP while letting the macvlan answer with the virtual MAC. This mirrors what keepalived's `use_vmac` does, and ze restores the sysctls it changed when the last group on an interface goes away.
+
+A few consequences of this mechanism are worth knowing:
+
+- **Ze owns the parent's `arp_ignore`, `arp_filter`, and `rp_filter` while a group is active.** It re-asserts them on every config apply, so if you also set those knobs on the same interface unit, ze's values win for as long as VRRP runs there.
+- **`net.ipv4.conf.all.rp_filter` is set to 0** (host-wide) while any IPv4 group is active, because a per-device `rp_filter` cannot go below the `all` value. Ze restores the previous value when the last group is removed, but a hard kill (SIGKILL, power loss) skips that cleanup and leaves it at 0. This matches keepalived, which never restores it.
+- **The address owner is a special case.** When the virtual IP equals a real address on the unit, that address already lives on the parent, so it keeps answering with the parent's real MAC. Virtual-MAC ownership does not apply to the owner, which never fails the address over anyway.
+- **First-resolution race (IPv4 only).** The very first host to ARP for the virtual IP right as a router becomes Active can, for one resolution, cache the parent's real MAC before the macvlan takes over; it converges to the virtual MAC on its next resolution. keepalived's `use_vmac` behaves identically. IPv6 has no such race.
+
+## Operating
+
+| Command | Shows |
+|---------|-------|
+| `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
+| `show vrrp interface name eth0` | Only the groups on one interface. |
+| `show vrrp statistics` | Per-group counters, including rejected packets and why. |
+| `clear vrrp statistics` | Resets those counters. |
+
+State changes are logged as `vrrp: state change` with `from`, `to`, and a `reason`, so a failover leaves a record of what triggered it.
+
+For Prometheus:
+
+| Metric | Meaning |
+|--------|---------|
+| `ze_vrrp_state{device,group,vrid,family}` | Current state of each group. |
+| `ze_vrrp_transitions_total` | State transitions, for spotting a flapping group. |
+
+## Requirements and limits
+
+**`accept-mode` is not enforced on the dataplane.** RFC 9568 Section 6.4.3 says a non-owner Active with `Accept_Mode` false must not accept packets addressed to the virtual IP, other than the adverts themselves. Ze records the leaf, validates it (rejecting it under `version 2`), and reports it in `show vrrp`, but does not yet install the filtering. In practice an Active ze router answers on the virtual IP, which is what `accept-mode true` asks for and what most deployments want; if you rely on `accept-mode false` to make the virtual IP unreachable except as a forwarding next hop, it will not do that today.
+
+**No priority tracking.** A group's `priority` is fixed at the value you configure. Ze does not decrement it in response to an uplink going down, a route disappearing, or a health check failing. Failover is driven only by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
+
+**Netlink backend only.** VRRP needs macvlan devices and raw sockets, which the VPP backend does not provide. A VPP-backed config carrying a VRRP group is rejected at validation rather than started in a degraded state.
+
+**Raw socket privileges.** Ze needs `CAP_NET_RAW` and `CAP_NET_ADMIN` to send adverts (IP protocol 112) and to manage the macvlan.
+
+**Multicast must reach the segment.** Adverts go to `224.0.0.18` (IPv4) or `ff02::12` (IPv6) with TTL/hop-limit 255, and RFC 9568 requires receivers to discard anything arriving with a lower TTL. A device that rewrites the TTL or filters link-local multicast will break the election.
+
+## Diagnostics
+
+`ze doctor` runs the same verifier a commit runs, so the two can never disagree.
+
+| Code | Meaning |
+|------|---------|
+| `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`). |
+| `doctor-vrrp-backend-unusable` | The tree configures VRRP on a backend that cannot run it. |
+| `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. |
+
+Run `ze explain <code>` for the remediation.
+
+## See also
+
+- [Interfaces](configuration-interfaces) for the interface unit and address-family model VRRP groups live under.
+- [RFC Implementation](rfc-implementation) for how RFC 9568/3768 compliance is tracked and enforced.
+- [Status](status) for the honest ledger of what works.
+- [Plugins](plugins) for the plugin list.
+
+> Adapted from [main/docs/guide/vrrp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vrrp.md).
+
 # BFD
 
 > **Pre-Alpha.** This page describes behavior that may change.
@@ -5689,7 +5859,7 @@ RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
-- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects.
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
 ```text
 l2tp {
@@ -5699,6 +5869,7 @@ l2tp {
             timeout 3;
             retries 3;
             acct-interval 300;
+            coa-port 3799;             // RFC 5176 CoA/Disconnect listener; unset = off (no default)
             server 10.0.0.10 {
                 port 1812;
                 shared-key radiussecret;
@@ -5809,10 +5980,16 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 
 | Command | Effect |
 |---------|--------|
-| `clear l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
-| `clear l2tp tunnel teardown-all` | Same, for every live tunnel. |
-| `clear l2tp session teardown <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
-| `clear l2tp session teardown-all` | Same, for every live session. |
+| `clear l2tp tunnel id <id>` | Sends StopCCN Result Code 6 (administrative). |
+| `clear l2tp tunnel all` | Same, for every live tunnel. |
+| `clear l2tp session id <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session all` | Same, for every live session. |
+
+The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint16) alongside it.
+
+### Offline dispatcher
+
+`ze l2tp show`, `ze l2tp tunnel {id <id> | all}`, and `ze l2tp session {id <id> | all}` are client commands that forward to the running daemon over SSH and print the same JSON the daemon handler returns. Each accepts `--user <name>` (short alias `-u`) to name the SSH login user; without it the login resolves to the zefs super-admin. A flag left in the positional tail is rejected rather than forwarded, so a misplaced `--user` never silently answers for the default user.
 
 ## Route redistribution
 
@@ -6185,11 +6362,38 @@ bgp {
 | `rpki/cache-server/port` | uint16 | 323 | RTR TCP port. |
 | `rpki/cache-server/preference` | uint8 | 100 | Server preference. Lower is preferred. |
 | `rpki/validation-timeout` | uint16 | 30 | Seconds before fail-open on pending routes. |
-| `rpki/aspa-validation` | boolean | false | Enable ASPA path verification using RTR v2 ASPA records. |
-| `rpki/policy/invalid-action` | enum | `reject` | Action for Invalid routes: `reject`, `log-only`, `accept`. |
-| `rpki/policy/not-found-action` | enum | `accept` | Action for NotFound routes: `accept`, `reject`, `log-only`. |
+| `rpki/aspa/validation` | boolean | false | Enable ASPA path verification using RTR v2 ASPA records. |
+| `rpki/action/invalid` | enum | `reject` | Action for Invalid routes: `reject`, `log-only`, `accept`. |
+| `rpki/action/not-found` | enum | `accept` | Action for NotFound routes: `accept`, `reject`, `log-only`. |
 
 Multiple cache servers are supported for redundancy. The VRP tables from all servers are merged as a union.
+
+### Per-peer and per-group actions
+
+The `action` block (both the origin `action` and the ASPA `action`) can also be set under a
+`peer` or a `group`, overriding the global `rpki/action` for routes learned from that peer.
+Only the action blocks are per-peer; `cache-server`, `validation-timeout`, and `aspa/validation`
+remain global. Resolution is peer > group > global, per leaf: a leaf left unset on the peer
+inherits the group's value, then the global value. Peers with a static `connection/remote/ip`
+can be overridden; dynamically-addressed peers use the global actions.
+
+```
+bgp {
+    rpki {                                  /* global: caches + baseline actions */
+        cache-server 192.0.2.1 { port 323; }
+        action { invalid reject; not-found accept; }
+    }
+    group transit {
+        rpki { action { invalid reject; } }        /* group default for members */
+        peer customer-a {
+            rpki { action { invalid log-only; } }  /* per-peer override; not-found inherits global */
+        }
+    }
+}
+```
+
+`show bgp rpki status` reports the effective global actions and the resolved per-peer overrides
+with the source of each leaf.
 
 ## The validation states
 
@@ -6201,7 +6405,9 @@ Each received route gets one of three states, per RFC 6811.
 | **Invalid** | A VRP covers the prefix, but the origin AS or the prefix length does not match. | Reject. |
 | **NotFound** | No VRP covers the prefix. | Accept. |
 
-Override the actions with `rpki/policy/invalid-action` and `rpki/policy/not-found-action`. Setting `invalid-action reject` is what you want in production: it implements RPKI-based route origin validation. Setting it to `log-only` is useful during deployment while you build confidence in your cache.
+Override the actions with `rpki/action/invalid` and `rpki/action/not-found`. Setting `action/invalid reject` is what you want in production: it implements RPKI-based route origin validation. Setting it to `log-only` is useful during deployment while you build confidence in your cache. The action can also be overridden per peer or per group (see above).
+
+When the VRP set changes (a cache update adds or removes ROAs), Ze automatically re-validates the routes already installed and applies the current action to any whose state changed, per RFC 6811 Section 4. You do not need to clear or refresh the session to pick up a new ROA.
 
 ## How the validation flows
 
@@ -6298,19 +6504,19 @@ The merged event is the full UPDATE JSON with an `rpki` section injected. If the
 
 ASPA (Autonomous System Provider Authorization) verifies that AS_PATH hops are authorized by provider-customer relationships. ASPA records are distributed via RTR v2 (RFC 9582) alongside VRPs. Ze implements the upstream path verification algorithm from draft-ietf-sidrops-aspa-verification Section 6.
 
-ASPA is opt-in. Enable it with `aspa-validation true` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise).
+ASPA is opt-in. Enable it with `aspa { validation true; }` under the `rpki` block. It requires a cache server that supports RTR v2 (the session negotiates v2 automatically when the server supports it, falling back to v1 otherwise).
 
 ### ASPA policy enforcement
 
-By default, ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions. To enforce ASPA results, configure the ASPA policy:
+By default, ASPA operates in informational mode: the state is included in the RPKI event JSON but does not trigger accept/reject decisions. To enforce ASPA results, set the ASPA action:
 
 ```text
 bgp {
     rpki {
         cache-server 192.0.2.1 { port 323; }
-        aspa-validation true;
-        aspa-policy {
-            invalid-action reject;
+        aspa {
+            validation true;
+            action { invalid reject; }
         }
     }
 }
@@ -6318,7 +6524,10 @@ bgp {
 
 | Path | Type | Default | Description |
 |---|---|---|---|
-| `rpki/aspa-policy/invalid-action` | enum | `accept` | Action for ASPA Invalid paths: `reject`, `log-only`, `accept`. |
+| `rpki/aspa/action/invalid` | enum | `log-only` | Action for ASPA Invalid paths: `reject`, `log-only`, `accept`. |
+| `rpki/aspa/action/unknown` | enum | `accept` | Action for ASPA Unknown paths (missing records for some ASes): `accept`, `reject`, `log-only`. |
+
+The default for `invalid` is `log-only` (conservative) rather than `reject`, because ASPA deployment is incomplete and missing records can cause false Invalid results. Set it to `reject` once your upstream providers have published ASPA records. Like the origin `action`, the ASPA `action` can be overridden per peer or per group.
 
 ### Configuration
 
@@ -6328,7 +6537,7 @@ bgp {
         cache-server 192.0.2.1 {
             port 323;
         }
-        aspa-validation true;
+        aspa { validation true; }
     }
 }
 ```
@@ -6678,6 +6887,18 @@ TACACS+ servers send a numeric priv-lvl (0-15). Ze's internal authorization mode
 
 Unmapped levels reject the login. Check the daemon log for `TACACS+ unmapped privilege level`.
 
+## What the mapped profiles govern
+
+The mapped profiles decide every command the session may run, not just whether the login succeeds. Ze resolves them once at authentication and authorizes each command against them, so `tacacs-profile 1 { profile [ read-only ]; }` gives that session exactly what the local `read-only` profile allows and refuses the rest with `command restricted by access control`.
+
+Only the profile *names* are fixed at login. Each command is evaluated against the profile as it is defined at that moment, so editing `read-only` and committing applies to sessions already open, without a reconnect.
+
+Authorization is fail-closed. A login that resolves to no usable authorization profile is denied rather than admitted with no privileges, and a `tacacs-profile` naming a profile that is not defined under `system.authorization` is rejected. An authenticated session always carries at least one resolvable profile.
+
+A local `system.authentication.user` block with the same username takes precedence over the mapped profiles: an explicit local assignment is a stated intent for that name, so it is not widened or narrowed by how the user logged in.
+
+Setting `authorization true` moves the per-command decision to the TACACS+ server itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true` makes that case deny.
+
 ## Accounting
 
 When `accounting true` is set, every CLI command emits START and STOP records to the TACACS+ server. Records are queued to a background worker. Accounting failures are logged but never block the command.
@@ -6765,9 +6986,10 @@ The total time one login spends talking to RADIUS is bounded, so a slow server f
 Ze's authorization model is name-based, so a RADIUS-accepted user must map to one or more locally-defined `system.authorization.profile` entries.
 
 - With the default `profile-attribute filter-id`, each Filter-Id attribute (RFC 2865 Section 5.11) in the Access-Accept supplies one profile name; multiple Filter-Id attributes yield multiple profiles. `class` reads the Class attribute (Section 5.25) the same way.
-- When the Access-Accept carries no such attribute, the `default-profile` leaf-list applies. If neither is present, the user is authenticated with no profiles and RBAC denies privileged actions.
+- When the Access-Accept carries no such attribute, the `default-profile` leaf-list applies.
+- When neither is present the login resolves to no profile and is **rejected**, with a `RADIUS admin auth rejected: no profiles resolved` warning naming the user. Ze never authorizes a user it cannot attach a profile to: an authenticated login always carries at least one profile name. The rejection stops the chain, exactly as an Access-Reject does, because the server did answer (this is not the unreachable-server case that falls through to local).
 
-Configure the RADIUS server to return `Filter-Id = admin` (or your profile name) for operators, and define a matching `system.authorization.profile`.
+Configure the RADIUS server to return `Filter-Id = admin` (or your profile name) for operators, and define a matching `system.authorization.profile`. If your server does not send a profile attribute, set `default-profile` instead; otherwise no RADIUS user can log in.
 
 A successful login is tagged in the daemon log so you can confirm which backend answered:
 
@@ -7125,7 +7347,7 @@ system {
 
 ## Web and API enforcement
 
-Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, and the API.
+Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. They are enforced on every deployment, including an SSH-only appliance whose config has no `bgp {}` block: such a box still evaluates each command against the profiles it defines rather than allowing everything. A command a profile denies is refused with `command restricted by access control`. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, and the API.
 
 REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access.
 
@@ -8724,6 +8946,24 @@ Routes are sent to peers matching a selector. Every selector that applies to a r
 
 `peer * update text ...` announces the route to every established session. `peer !upstream update text ...` announces it to every session except the one named `upstream`.
 
+## Injecting into the local RIB
+
+The commands above announce a route to peers. A separate command, `request bgp rib inject`, inserts a synthetic candidate directly into Ze's own BGP RIB without needing a live session. If the candidate wins best-path selection it continues through the system RIB and the configured FIB backends, so this is how you place a route into forwarding from a script or a test.
+
+```bash
+ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
+ze cli -c "show bgp rib best prefix 198.51.100.0/24"
+ze cli -c "show rib"
+```
+
+Withdraw the same candidate with the matching synthetic peer, family, and prefix:
+
+```bash
+ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+```
+
+An injected IPv4 route may carry an IPv6 next-hop (RFC 5549 extended next-hop). The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection; on Linux, `fib-kernel` programs the selected route through netlink.
+
 ## Commit workflow for atomic batches
 
 When you need to announce several routes as one transaction, the commit workflow is what you want. Start a named window, add routes, end the window. Every route in the window is sent together.
@@ -9235,12 +9475,12 @@ ze resolve traceroute --source 192.0.2.1 10.0.0.1
 
 `ping` has a 15-second wall-clock timeout, `traceroute` has 30 seconds. Both use the internal ICMP engine (no OS shell-out) with context-based cancellation so they cannot stall the dispatcher. Tab-completion walks YANG and suggests the known interfaces for the source address.
 
-## rib rpf
+## show bgp rib rpf
 
-Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path entry for the longest matching prefix. Useful for external multicast daemons (PIM-SM) that need to resolve upstream next-hops.
+Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path entry for the longest matching prefix. Useful for external multicast daemons (PIM-SM) that need to resolve upstream next-hops. CIDR families only (IPv4/IPv6 unicast/multicast).
 
 ```bash
-ze show rib rpf ipv4/unicast 10.0.1.5
+ze show bgp rib rpf ipv4/unicast 10.0.1.5
 ```
 
 ## rpki status, warnings, errors
@@ -9292,7 +9532,7 @@ ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
 ## Subsystem status
 
 ```bash
-ze show flow-export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
+ze show flow export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
 ze show storage smart             # Per-device SMART health and self-tests
 ze show gnmi                      # gNMI server status and subscriptions
 ze show audit                     # Local audit log (action/actor/surface/time filters)
@@ -9307,9 +9547,9 @@ ze show pki certificate <name> fingerprint
 All read-only and safe in scripts. The feature, anomaly, and DDoS views report facts and status; they do not act.
 
 ```bash
-ze show traffic-stat              # Aggregated snapshot: rates, top talkers, top ports, protocol mix
+ze show traffic stat              # Aggregated snapshot: rates, top talkers, top ports, protocol mix
 ze show traffic usage             # Per-interface eBPF byte accounting
-ze show traffic-feature           # Neutral per-source traffic feature signals (facts, not verdicts)
+ze show traffic feature           # Neutral per-source traffic feature signals (facts, not verdicts)
 ze show anomaly detect            # Recent behavioral anomaly incidents (report-only)
 ze show anomaly shape             # Anomaly responder mode and armed sources
 ze show ddos status               # DDoS observation status
@@ -9317,7 +9557,7 @@ ze show ddos incidents            # Recent DDoS incident ring (newest first)
 ze show metrics pool              # Per-attribute-pool occupancy and dedup rates
 ```
 
-`monitor traffic-stat` opens the same data as a full-screen live monitor (top talkers, ports with amplification labels, protocol mix, severity, sparkline history); Esc or q quits.
+`monitor traffic stat` opens the same data as a full-screen live monitor (top talkers, ports with amplification labels, protocol mix, severity, sparkline history); Esc or q quits.
 
 ## Debug, Class of Service, and IRR
 
@@ -9332,14 +9572,17 @@ ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ## Live monitoring
 
 ```bash
-monitor ping <target>             # Continuous ICMP with live stats
+show ping <target>                # Bounded ICMP batch, prints a summary (5 probes, 5s timeout)
+show ping <target> count 10 size 1400   # count 1-100, size = ICMP payload bytes (1-65507)
+monitor ping <target>             # Continuous ICMP with live stats, until Ctrl-C
+monitor ping <target> interval 500ms count 5   # send cadence 100ms-30s, stop after 5
 monitor traceroute <target>       # mtr-style continuous traceroute
 monitor system netlink all        # Kernel route/link/address changes
 monitor interface rate            # Live interface rate tracking
-monitor traffic-stat              # Full-screen live traffic monitor (top talkers, ports)
+monitor traffic stat              # Full-screen live traffic monitor (top talkers, ports)
 ```
 
-`monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
+`show ping` and `monitor ping` share `count` (1-100) and `size` (1-65507); `monitor ping` also takes `interval`. `size` is the ICMP payload, so `size 1400` sends 1400 payload bytes on top of the 8-byte ICMP and 20-byte IPv4 headers. `monitor traceroute` supports pipe enrichment: `| log | origin` annotates hops with ASN names, `| log | resolve` adds reverse DNS.
 
 ## Pipes
 
@@ -11663,12 +11906,14 @@ ze cli                              # Interactive shell
 ze cli -c "peer list"               # One-shot command, exits after
 ze show peer upstream detail        # Read-only query, safe in scripts
 ze start --cli                      # Start daemon + interactive CLI attached
-ze debug show | ze format match reactor  # Offline pipe formatting
+ze debug show | ze pipe match reactor    # Offline pipe formatting
 ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze format` brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze format json` or `ze format match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze pipe` (formerly `ze format`) brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze pipe json` or `ze pipe match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
+
+Every command that takes a **filename argument** treats `-` as stdin (reading) or stdout (writing), so configs stream through pipes without temp files: `generate | ze config show -`, `ze config migrate -o - old.conf`. stdin is consumed once (a second `-` in one command fails cleanly), a file literally named `-` is `./-`, and the TTY-bound editor commands (`ze config edit`, `ze config rollback`, `ze config history`) reject it.
 
 ## Verb-first grammar
 
@@ -11679,7 +11924,7 @@ show host                                   # read-only query
 show crashes                                # read-only query
 show event list                             # read-only query
 show metrics pool                           # read-only query
-monitor traffic-stat                        # live stream
+monitor traffic stat                        # live stream
 request config archive backup-2026          # runtime action
 request l2tp outgoing-call remote lns1 called 5551234
 announce flowspec destination 192.0.2.0/24 discard
@@ -11688,6 +11933,8 @@ announce flowspec destination 192.0.2.0/24 discard
 After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
 
 The grammar is now uniform: the last noun-first reads were nested under `show` (`event list` became `show event list`, `command list`/`help`/`complete` became `show command ...`), enabling debug for a subsystem became `set debug module <name>` and disabling it `delete debug module <name>`, and `clear interface counters [<name>]` puts the action ahead of the interface name.
+
+**Hyphen names one thing; a space opens a namespace.** A hyphen inside a token joins words that name a single indivisible thing, so `graceful-restart`, `as-set`, `max-prefix`, and `show class-of-service` keep their hyphens. When the left part is an object with members, it becomes its own token so completion can enumerate the members and the command tree keeps mirroring the plugin tree. Several commands moved to this namespace form: `show traffic stat` (was `show traffic-stat`), `show traffic feature`, `monitor traffic stat`, `show bgp health` (was `show bgp-health`), `show flow export` / `show flow recent`, `show policy routes`, `show runtime memory` (Go allocator) and `show system memory` (OS process, was `show system memory-map`), `ze pipe` (was `ze format`), and `ze isis decode` (was `ze isis-decode`). If you have muscle memory for the old hyphenated spellings, retype them with a space.
 
 ## Interactive launcher (no arguments)
 
@@ -11772,7 +12019,7 @@ rib clear-in        [peer] [family]
 rib clear-out       [peer] [family]
 rib inject  <peer> <family> <prefix> [attrs...]
 rib withdraw <peer> <family> <prefix>
-rib rpf <family> <source-addr>
+show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-RIB (CIDR families)
 ```
 
 `rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.
@@ -11803,6 +12050,8 @@ copy <src> <dst>                # Copy a keyed list entry
 
 `deactivate` and `activate` work on both containers and leaf nodes. An inactive node is kept in the config file but skipped at apply time.
 
+In edit mode, `show | compare` diffs the candidate against the committed config and prints **only the parts that differ**, not the whole tree with a few changed lines buried in it, so a large config still shows a small, readable change set before you `commit`.
+
 ### Host, diagnostics, RPKI, monitor, daemon
 
 ```text
@@ -11810,7 +12059,7 @@ show host [cpu|nic|memory|dmi|thermal|storage|kernel|platform|all]
 show health                     # Component health registry
 show policy list                # BGP filter types and named instances
 show policy chain <peer>        # Effective BGP filter chain for a peer
-show policy-routes              # Policy-based routing rules (PBR)
+show policy routes              # Policy-based routing rules (PBR)
 show static                     # Static routes with BFD status
 show interface rate             # Per-interface rate tracking
 show bmp sessions               # BMP receiver sessions
@@ -11836,7 +12085,8 @@ show system goroutines          # Goroutine dump
 show system file-descriptors    # FD counts and limits
 show system profile cpu         # CPU pprof profile
 show system profile heap        # Heap pprof profile
-show system memory-map          # Process memory map
+show runtime memory             # Go allocator: alloc, heap, GC (runtime.MemStats)
+show system memory              # OS process memory (VmRSS/VmSize) from /proc/self/status
 show tcp-check <ip> <port>      # TCP connectivity probe
 show traceroute <target>        # ICMP path trace
 show capture interface <iface>  # Live packet capture (replaces tcpdump)
@@ -11844,19 +12094,19 @@ show crashes                    # Panic crash reports
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
-show traffic-stat               # Aggregated traffic snapshot (top talkers, ports)
+show traffic stat               # Aggregated traffic snapshot (top talkers, ports)
 show traffic usage              # Per-interface eBPF byte accounting
-show traffic-feature            # Neutral per-source traffic signals (facts, not verdicts)
+show traffic feature            # Neutral per-source traffic signals (facts, not verdicts)
 show anomaly detect             # Behavioral anomaly incidents (report-only)
 show anomaly shape              # Anomaly responder mode and armed sources
 show ddos status                # DDoS observation status
 show ddos incidents             # Recent DDoS incident ring (newest first)
 show metrics pool               # Per-attribute-pool occupancy and dedup rates
-monitor ping <target>           # Continuous ping with live stats
+monitor ping <target>           # Continuous ping with live stats (count, size, interval)
 monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes
 monitor interface rate          # Live interface rate tracking
-monitor traffic-stat            # Full-screen live traffic monitor
+monitor traffic stat            # Full-screen live traffic monitor
 bgp monitor                     # Live event stream (see Monitoring)
 bgp monitor peer <addr> event update direction received
 daemon shutdown
@@ -11868,7 +12118,7 @@ command-list
 command-help <name>
 ```
 
-`show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic-stat`, `show traffic usage`, `show traffic-feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
+`show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic stat`, `show traffic usage`, `show traffic feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
 
 On-demand route origination uses its own verbs: `announce flowspec <match> (rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]` originates a tracked FlowSpec rule (with siblings `announce unicast` and `announce blackhole`), `withdraw` removes announcements by tag, id, or all, and `show announcements` lists the active set.
 
@@ -11913,7 +12163,7 @@ Some pipe segments are owned by the command rather than the shell. `show bgp rib
 
 ## Interactive features
 
-In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
+In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
 
 Operational command arguments are YANG-typed. The schema that drives completion also declares the type, range, and pattern of each argument, so the same validation that catches a bad value in the config editor catches a bad value typed at an operational command. A family argument that no peer has negotiated, or a port outside `1-65535`, is rejected against the schema before the command is dispatched.
 
@@ -12231,6 +12481,19 @@ The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-gla
 | `GET /api/looking-glass/routes/count/protocol/{name}` | Route count per protocol. |
 | `GET /api/looking-glass/routes/prefix` | Prefix lookup (via `?prefix=` query param). |
 | `GET /api/looking-glass/routes/search?prefix=X` | Prefix lookup across all peers. |
+
+### Per-peer fields
+
+`/protocols/bgp` reports each peer's `state_changed` (the time of the last FSM transition) and `last_error`, alongside the per-peer route counts. The counts come from the `bgp-rib` plugin's Adj-RIB-In and Adj-RIB-Out sizes, merged into `show bgp summary`:
+
+| Field | Meaning |
+|---|---|
+| `routes_received` | Adj-RIB-In size. Ze retains only accepted routes, so there is no distinct pre-policy received count. |
+| `routes_imported` | Same as `routes_received` (the Adj-RIB-In size). |
+| `routes_exported` | Adj-RIB-Out size (routes sent to the peer). |
+| `routes_filtered` | Always `0`: Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"), so `/routes/filtered/{name}` also returns an empty list. |
+
+Route counts are present only when the `bgp-rib` plugin is loaded.
 
 Point Alice-LG at this API and you have a turn-key looking glass with no extra software in the path.
 
@@ -13062,6 +13325,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
 | `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
 | `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
@@ -13239,10 +13503,10 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 The RIB supports Reverse Path Forwarding queries via longest-prefix-match on the sharded Loc-RIB. This is exposed as a CLI command for external multicast daemons (PIM-SM) to resolve upstream next-hops.
 
 ```
-ze> show rib rpf ipv4/unicast 10.0.1.5
+ze> show bgp rib rpf ipv4/multicast 10.0.1.5
 ```
 
-Returns the best-path entry for the longest matching prefix, including next-hop, AS path, and origin peer.
+The command is `show bgp rib rpf <family> <source-addr>`. It returns the best-path entry for the longest matching prefix, including next-hop, AS path, and origin peer.
 
 ## Interactions
 
@@ -14317,7 +14581,7 @@ plugin {
 bgp {
     rpki {
         cache-server 192.0.2.1 { port 323; }
-        policy { invalid-action reject; }
+        action { invalid reject; }
     }
 
     peer upstream {
@@ -14333,7 +14597,7 @@ Full reference on the [RPKI configuration page](rpki).
 
 For every received UPDATE, the plugin extracts the origin AS (the rightmost AS in the final AS_SEQUENCE segment), looks up covering VRPs for each NLRI prefix, and computes one of three states per RFC 6811: Valid, Invalid, or NotFound. Invalid routes are rejected by default. NotFound and Valid routes are accepted.
 
-When ASPA validation is enabled (`aspa-validation true`) and the RTR session negotiates v2, the plugin also verifies the AS_PATH against ASPA records. The path is normalized (consecutive duplicate removal, confederation stripping), and each adjacent hop pair is checked against the ASPA cache. The result (Valid, Invalid, or Unknown) is included as `"aspa-state"` in the RPKI event JSON. ASPA policy enforcement is configurable via `rpki/aspa-policy/invalid-action` (reject/log-only/accept).
+When ASPA validation is enabled (`aspa { validation true; }`) and the RTR session negotiates v2, the plugin also verifies the AS_PATH against ASPA records. The path is normalized (consecutive duplicate removal, confederation stripping), and each adjacent hop pair is checked against the ASPA cache. The result (Valid, Invalid, or Unknown) is included as `"aspa-state"` in the RPKI event JSON. ASPA policy enforcement is configurable via `rpki/aspa/action/invalid` (reject/log-only/accept). The origin and ASPA `action` blocks can also be set per peer or per group.
 
 The plugin holds routes in the `bgp-adj-rib-in` validation gate while it computes the state. If the plugin does not respond within `validation-timeout` seconds (default 30), pending routes are fail-open promoted to installed. When every RTR cache server disconnects, the existing VRP cache is retained until a connection comes back.
 
@@ -15349,6 +15613,7 @@ bgp {
                 port 11019;
             }
             route-monitoring-policy pre-policy;
+            loc-rib true;
             statistics-timeout 0;
         }
     }
@@ -15359,6 +15624,7 @@ bgp {
 |-------|---------|-------------|
 | `collector` | - | Named collector endpoints. |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all`. |
+| `loc-rib` | false | Stream local RIB best-path changes as Loc-RIB Route Monitoring (RFC 9069, Peer Type 3). |
 | `statistics-timeout` | 0 | Seconds between statistics reports (0 = disabled). |
 
 The sender reconnects automatically with exponential backoff (30s to 720s).
@@ -15390,6 +15656,17 @@ Ze handles all 7 BMP message types:
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
 
+### Loc-RIB monitoring (RFC 9069)
+
+Setting `loc-rib true` on the sender streams the router's own best paths (post best-path selection) to collectors, in addition to the Adj-RIB-In/Adj-RIB-Out feeds. Ze subscribes to the RIB's best-change events and reconstructs a Route Monitoring UPDATE for each change, carrying a Loc-RIB per-peer header (Peer Type 3):
+
+- The Peer Address and Peer AS are 0 (not applicable to a Loc-RIB), and the Peer BGP ID is the local router-id.
+- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring, with zero-length sent/received OPENs.
+- Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
+- A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
+
+Loc-RIB Route Monitoring carries ORIGIN, AS_PATH, and NEXT_HOP with the NLRI. The best-change feed does not carry communities or LOCAL_PREF, so those attributes are absent from the Loc-RIB stream (a documented fidelity limit: RFC 9069 forbids a RIB back-door for the full attribute set).
+
 ## Looking glass integration
 
 When the BMP receiver is enabled, monitored routes are stored in the RIB under a separate "bmp" protocol namespace. These routes are visible through dedicated looking glass endpoints and CLI commands but never enter best-path selection or the FIB.
@@ -15416,7 +15693,7 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 
 - Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
-- Loc-RIB monitoring (RFC 9069) is not yet wired.
+- Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
 
 ## See also
@@ -15535,7 +15812,7 @@ RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
-- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects.
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
 ```text
 l2tp {
@@ -15545,6 +15822,7 @@ l2tp {
             timeout 3;
             retries 3;
             acct-interval 300;
+            coa-port 3799;             // RFC 5176 CoA/Disconnect listener; unset = off (no default)
             server 10.0.0.10 {
                 port 1812;
                 shared-key radiussecret;
@@ -15655,10 +15933,16 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 
 | Command | Effect |
 |---------|--------|
-| `clear l2tp tunnel teardown <id>` | Sends StopCCN Result Code 6 (administrative). |
-| `clear l2tp tunnel teardown-all` | Same, for every live tunnel. |
-| `clear l2tp session teardown <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
-| `clear l2tp session teardown-all` | Same, for every live session. |
+| `clear l2tp tunnel id <id>` | Sends StopCCN Result Code 6 (administrative). |
+| `clear l2tp tunnel all` | Same, for every live tunnel. |
+| `clear l2tp session id <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session all` | Same, for every live session. |
+
+The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint16) alongside it.
+
+### Offline dispatcher
+
+`ze l2tp show`, `ze l2tp tunnel {id <id> | all}`, and `ze l2tp session {id <id> | all}` are client commands that forward to the running daemon over SSH and print the same JSON the daemon handler returns. Each accepts `--user <name>` (short alias `-u`) to name the SSH login user; without it the login resolves to the zefs super-admin. A flag left in the positional tail is rejected rather than forwarded, so a misplaced `--user` never silently answers for the default user.
 
 ## Route redistribution
 
@@ -16306,6 +16590,18 @@ TACACS+ servers send a numeric priv-lvl (0-15). Ze's internal authorization mode
 | 1 | Read-only / NOC | `profile [ read-only ]` |
 
 Unmapped levels reject the login. Check the daemon log for `TACACS+ unmapped privilege level`.
+
+## What the mapped profiles govern
+
+The mapped profiles decide every command the session may run, not just whether the login succeeds. Ze resolves them once at authentication and authorizes each command against them, so `tacacs-profile 1 { profile [ read-only ]; }` gives that session exactly what the local `read-only` profile allows and refuses the rest with `command restricted by access control`.
+
+Only the profile *names* are fixed at login. Each command is evaluated against the profile as it is defined at that moment, so editing `read-only` and committing applies to sessions already open, without a reconnect.
+
+Authorization is fail-closed. A login that resolves to no usable authorization profile is denied rather than admitted with no privileges, and a `tacacs-profile` naming a profile that is not defined under `system.authorization` is rejected. An authenticated session always carries at least one resolvable profile.
+
+A local `system.authentication.user` block with the same username takes precedence over the mapped profiles: an explicit local assignment is a stated intent for that name, so it is not widened or narrowed by how the user logged in.
+
+Setting `authorization true` moves the per-command decision to the TACACS+ server itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true` makes that case deny.
 
 ## Accounting
 
@@ -19483,7 +19779,7 @@ bgp {
 
     rpki {
         cache-server 192.0.2.100 { port 323; }
-        policy { invalid-action reject; }
+        action { invalid reject; }
     }
 
     group members {
@@ -19578,7 +19874,7 @@ This configuration does not show per-member filters. A real IX route server appl
 - **Prefix sanity.** Reject bogons, reject routes with `no-export`, reject routes longer than `/24` (v4) or `/48` (v6), reject routes with a default route.
 - **AS-path sanity.** Reject routes with known bad AS_PATH attributes.
 - **Community scrubbing.** Strip communities the IXP owns to prevent members from injecting control communities.
-- **RPKI Invalid dropping.** Already in this config via `invalid-action reject`.
+- **RPKI Invalid dropping.** Already in this config via `action { invalid reject; }`.
 
 Those filters are implemented as policy plugins. The [redistribution](redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
 
@@ -19662,7 +19958,7 @@ bgp {
 
     rpki {
         cache-server 10.0.0.50 { port 323; }
-        policy { invalid-action reject; }
+        action { invalid reject; }
     }
 
     group transit {
@@ -19773,7 +20069,7 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 ## What could go wrong
 
-**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/policy/not-found-action reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
+**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/action/not-found reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
 
 **Transit AS-path regex rejection.** If your policy is "reject routes whose path goes through AS X", use the `bgp-filter-aspath` plugin: a named AS-path regex filter with ordered entries (first match wins, accept/reject). Reference it in the peer's import `filter` chain.
 
@@ -21390,7 +21686,9 @@ If none of those fix it, ask the maintainer. It is often faster than debugging C
 
 Ze implements a lot of RFCs. Implementing an RFC in Ze is not a matter of "read the RFC and write the code". It is a matter of tracking which RFCs the project depends on, recording what has been implemented and what has not, and making sure the implementation stays aligned with the RFC text over time. This page covers how that process works.
 
-The canonical rule file is `.claude/rules/rfc-compliance.md` in the repo. This page summarises it.
+The heart of the process is a machine-enforced gate. Every RFC 2119 MUST-level requirement of an *enrolled* RFC must be either proven by tests or explicitly annotated with a reason; `make ze-rfc-check` fails the build otherwise. As of this writing 138 RFCs are enrolled, covering 1466 gated MUST-level requirements. The gate runs as part of `make ze-verify`, so an implementation cannot quietly drift away from the RFC text without a red build.
+
+The canonical rule file is `ai/rules/rfc-compliance.md` in the repo, and the enrolment/gate mechanics live in `ai/skills/ze-rfc.md`. This page summarises them.
 
 ## Where RFCs live
 
@@ -21398,14 +21696,20 @@ RFCs tracked by Ze live under `main/rfc/` in the repo.
 
 ```text
 main/rfc/
-├── README.md           # Master index of tracked RFCs with status
-├── short/              # Short extracts of load-bearing RFC sections
+├── README.md           # Human index of core BGP RFCs
+├── enrolled.txt        # The gate's scope: RFCs whose MUSTs are machine-enforced
+├── short/              # Per-RFC requirement summaries (each MUST has a stable id)
 ├── drafts/             # Draft RFC tracking
 ├── full/               # Full RFC text references
+├── audit/              # Letter-and-spirit audit verdicts per requirement
 └── ...
 ```
 
-The master index lists every RFC the project cares about, its current implementation status (complete, partial, not started), and the location of the relevant code. The short extracts are compressed versions of the RFC sections that the code actually depends on, so cross-checking a claim against the RFC does not require re-reading the full document.
+The short extracts are compressed versions of the RFC sections that the code actually depends on, so cross-checking a claim against the RFC does not require re-reading the full document. Each MUST-level line in `rfc/short/<rfc>.md` carries a permanent requirement id of the form `RFC<n>-<section>-<ordinal>` (for example `RFC7606-7.1-1`). That id is the contract a test binds to.
+
+`rfc/enrolled.txt` is the scope of the enforced gate: one row per RFC, and the file grows only. Un-enrolling an RFC fails the gate, so an obligation that was once proven cannot quietly stop being proven. As of this writing 138 RFCs (and two drafts) are enrolled.
+
+The public, plain-English status ledger is separate: [`docs/features/rfc-status.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/rfc-status.md) lists every RFC Ze implements, partially implements, or intentionally does not, with the source anchors and the named gaps.
 
 ## The implementation process
 
@@ -21415,23 +21719,33 @@ Every RFC implementation in Ze follows the same five steps.
 
 2. **Short extract.** If the RFC has load-bearing sections that the code will reference (wire formats, validation rules, state machine transitions), the sections are extracted into `rfc/short/<rfc>.md`. The extract is a compression, not a summary: it preserves the exact text of the parts that matter.
 
-3. **TDD implementation.** The tests come first. Every test is tied to a specific RFC section, either by name in the test function or in a comment. This is how RFC compliance stays visible in the test suite.
+3. **TDD implementation, with tagged tests.** The tests come first, and every test that proves a MUST-level obligation is *bound* to that obligation by a tag: `// RFC requirement: RFC7606-7.1-1 positive` (and a matching `negative`). Binding the test to the requirement id is what lets the gate prove the link exists and catch a later regression.
 
 4. **Code.** The implementation goes in the appropriate component. Every non-trivial decision cites the RFC section in the code comment: `// RFC 4271 §9.1.2.2: route selection` and so on. This is what lets reviewers verify the code against the RFC without reading both cover to cover.
 
-5. **Register in `rfc/README.md`.** Once the implementation lands, the master index is updated. The RFC moves from "not started" or "partial" to "complete", the location of the code is recorded, and any deviations from the RFC are documented explicitly.
+5. **Enrol in `rfc/enrolled.txt`.** Once the tests exist, the RFC is added to `rfc/enrolled.txt` so `make ze-rfc-check` starts enforcing it. Writing a summary does not enrol an RFC; enrolment is a deliberate, separate step taken only once every MUST is proven or annotated. The file grows only: an obligation that was once proven cannot quietly stop being proven.
+
+## The requirement gate
+
+The gate, `make ze-rfc-check`, is the mechanism that keeps an implementation honest over time. For every RFC listed in `rfc/enrolled.txt`, it requires that each MUST-level requirement in `rfc/short/<rfc>.md` is one of:
+
+- **Proven both ways.** A positive AND a negative test, each tagged with the requirement id. Both polarities are required because a one-sided test passes on a blanket accept or a blanket reject.
+- **Annotated with a reason.** `{gap: why; ref}` for a deliberate divergence, `{not-applicable: why}` for an obligation Ze cannot play (for example a role it never takes), or `{single-polarity: positive|negative; why}` when a requirement is genuinely testable only one way. A bare annotation is rejected; every one carries its reason.
+
+The gate runs inside `make ze-verify`, so a change that breaks a proven obligation, or an enrolled RFC that loses a required test, fails the build.
+
+Two companion tools sit alongside it:
+
+- **`ai/RFC-REQUIREMENTS.md`** is the generated ledger of requirement to enforcing test, and the tracked backlog: un-enrolled RFCs are listed there marked "not enrolled", so the remainder is visible, not hidden.
+- **`/ze-rfc-audit`** reads the RFC text and each tagged test and judges whether the test would actually fail if the code stopped complying. The gate proves a link exists; the audit judges whether the link is meaningful, and `make ze-rfc-check` re-stales a verdict when the requirement text or a tagged test changes.
+
+A tagged test is the requirement: once a test carries an `RFC requirement:` tag, you fix the code to pass, never the test. Changing a tagged test needs explicit recorded approval, and a hook blocks the edit otherwise.
 
 ## What "complete" means
 
-A Ze RFC implementation is complete when:
+Enrolment is the closest thing Ze has to a binary "complete": an enrolled RFC has every MUST-level obligation either proven or reasoned. That is a stronger and more honest bar than "we wrote the code", because the divergences are named in the summary and surfaced in the public ledger rather than left implicit.
 
-- Every mandatory section of the RFC is implemented.
-- Every mandatory section has at least one test.
-- Any deviations from the RFC (intentional or otherwise) are documented in the master index.
-- Interop tests against at least one other implementation pass.
-- The implementation is referenced from the in-tree docs.
-
-"Complete" is a status in the index, not an opinion. Partial implementations that cover only a subset of the RFC are explicitly recorded as "partial", with the covered subset listed.
+The plain-English status is a separate, coarser view. [`docs/features/rfc-status.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/rfc-status.md) records each RFC as `Supported`, `Experimental`, `Partial`, `Unsupported`, or `Future`, with the named gaps. A `Partial` there often means "enrolled, with the specific MUSTs it does not meet annotated as `{gap}`", not "untested".
 
 ## Deviations from RFCs
 
@@ -21456,20 +21770,18 @@ The short extract plus the code comments plus the tests should be enough for mos
 
 ## When a new RFC appears
 
-Step zero of implementing a new RFC in Ze is to add it to `rfc/README.md` as "not started", before any spec is written. This serves two purposes. It makes the RFC visible in the project inventory (`make ze-inventory` reads the index), and it forces the question "is this RFC actually worth implementing in Ze" to be answered explicitly.
+Step zero of implementing a new RFC in Ze is to write its requirement summary under `rfc/short/<rfc>.md`, giving every MUST-level line a permanent id, before any spec is written. This makes the RFC's obligations concrete and forces the question "is this RFC actually worth implementing in Ze" to be answered against a real list rather than a vibe. Until the tests exist the RFC stays un-enrolled, and appears in `ai/RFC-REQUIREMENTS.md` marked "not enrolled": tracked as backlog, not silently dropped.
 
-Not every RFC makes it past this step. If the answer is "no, not yet", the RFC stays in the index as "not started" with a rationale, and the project has a documented reason.
+## The `/ze-rfc` and `/ze-rfc-audit` commands
 
-## The `/ze-rfc` command
-
-Claude Code has a project-specific slash command, `/ze-rfc`, that generates an implementation summary from an RFC. It is not a code generator; it is a planning aid that turns an RFC into a list of spec items. The summary is a starting point for the human-written spec in step 1.
+Claude Code has two project-specific slash commands for this workflow. `/ze-rfc` generates a requirement summary from an RFC and allocates the permanent requirement ids; it is a planning aid, not a code generator. `/ze-rfc-audit` performs the letter-and-spirit audit described above, reading the RFC and the tagged tests to judge whether the tests really enforce the requirement.
 
 ## See also
 
 - [Contributing](contributing) for the spec-first contribution workflow.
 - [Coding standards](coding-standards) for the TDD rule.
 - [Claude Code](claude-code) for the slash commands.
-- `main/rfc/README.md` and `main/.claude/rules/rfc-compliance.md` for the canonical rules.
+- `main/rfc/enrolled.txt`, `main/ai/RFC-REQUIREMENTS.md`, and `main/ai/rules/rfc-compliance.md` for the canonical gate and ledger.
 
 # Contributing
 
@@ -21886,6 +22198,19 @@ Ze commands fall into two categories. **Shell commands** run locally from the te
 
 This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
+## Conventions
+
+Every command that takes a **filename argument** accepts `-` as an alias for **stdin** when reading and **stdout** when writing, so configs and data stream through pipes without temp files:
+
+```bash
+generate | ze config show -                 # read a config from stdin
+ssh host cat rib.mrt | ze analyze show -     # analyse an MRT streamed in
+ze config show - | ze config set - bgp session asn local 65001 | ze config validate -
+ze config migrate -o - old.conf              # write the migrated config to stdout
+```
+
+stdin can be consumed once: a second `-` in a single command fails with a clear error rather than reading empty. A file literally named `-` is addressed as `./-`. Interactive or history-dependent editor commands (`ze config edit`, `ze config rollback`, `ze config history`) reject `-`, because they need a TTY or on-disk revision history a pipe does not have.
+
 ## ze
 
 Start the daemon or dispatch to a subcommand.
@@ -21990,7 +22315,7 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Metrics | `bgp metrics values`, `bgp metrics list` |
 | Events | `subscribe <namespace> event <type> [direction received\|sent\|both]`, `unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `bgp monitor`, `bgp monitor peer <addr> event <type> direction <dir>` |
-| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show system memory-map`, `show health`, `show crashes`, `show debug` |
+| System | `show system conntrack`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug` |
 | Class of Service | `show class-of-service` |
 | IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
@@ -22002,14 +22327,14 @@ Inside `ze cli` or after `ze cli -c "..."`, the command grammar is the same. The
 | Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
 | Announcements | `announce flowspec <match> (rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]` (also `announce unicast`, `announce blackhole`), `withdraw tag <k> <v>`, `withdraw id <N>`, `withdraw all`, `show announcements` |
 | Static routes | `show static`, `show static summary` |
-| Policy routes | `show policy-routes` |
+| Policy routes | `show policy routes` |
 | OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process`, `clear ospf neighbor`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]`, `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
 | Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
-| RPF | `rib rpf <prefix>` (reverse-path forwarding LPM lookup on sharded Loc-RIB) |
+| RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
 | Daemon | `daemon shutdown`, `route-refresh <family>`, `show uptime`, `show version`, `who`, `help`, `command-list`, `command-help <name>` |
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!addr`), or a comma-separated list.
@@ -22201,21 +22526,21 @@ Hierarchical prefixes work: `ze set debug module bgp` covers all `bgp.*` subsyst
 
 `show debug profile name <name>` reads a stored profile (offline). To see the daemon's actual live state, use `show debug` inside the CLI (a YANG-dispatched RPC that needs a running daemon).
 
-## ze format
+## ze pipe
 
-Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon.
+Offline pipe formatting. Reads JSON from stdin and applies the same pipe operators available inside the CLI, without a running daemon. (Formerly `ze format`.)
 
 ```bash
-<command> | ze format json [compact]     # Format as JSON (pretty or compact)
-<command> | ze format yaml               # YAML output
-<command> | ze format table              # Box-drawing table
-<command> | ze format text               # Space-aligned columns
-<command> | ze format ndjson             # One compact JSON object per line
-<command> | ze format match <pattern>    # Grep lines (case-insensitive)
-<command> | ze format count              # Count items (JSON-aware)
-<command> | ze format first <n>          # Take first N items
-<command> | ze format last <n>           # Take last N items
-<command> | ze format resolve            # Add reverse DNS for IP values
+<command> | ze pipe json [compact]     # Format as JSON (pretty or compact)
+<command> | ze pipe yaml               # YAML output
+<command> | ze pipe table              # Box-drawing table
+<command> | ze pipe text               # Space-aligned columns
+<command> | ze pipe ndjson             # One compact JSON object per line
+<command> | ze pipe match <pattern>    # Grep lines (case-insensitive)
+<command> | ze pipe count              # Count items (JSON-aware)
+<command> | ze pipe first <n>          # Take first N items
+<command> | ze pipe last <n>           # Take last N items
+<command> | ze pipe resolve            # Add reverse DNS for IP values
 ```
 
 ## ze validate
@@ -22341,14 +22666,22 @@ show system goroutines summary   # Goroutine dump
 show system file-descriptors summary
 show system profile cpu duration 10s
 show system profile heap
-show system memory-map
+show runtime memory              # Go allocator: alloc, heap, GC (runtime.MemStats)
+show system memory               # OS process memory (VmRSS/VmSize) from /proc/self/status
 show crashes                     # Panic crash reports
 
-monitor ping <target>            # Continuous ICMP with live stats
+show ping <target>                       # Bounded batch (5 probes, 5s timeout), prints a summary
+show ping <target> count 10 timeout 3s   # count 1-100, timeout 1s-30s
+show ping <target> size 1400             # ICMP payload bytes (1-65507), not total packet
+monitor ping <target>                    # Continuous ICMP with live stats, until Ctrl-C
+monitor ping <target> interval 500ms     # send cadence 100ms-30s
+monitor ping <target> count 5 size 1400  # stop after 5 probes carrying a 1400-byte payload
 monitor traceroute <target>      # mtr-style continuous traceroute
 monitor system netlink all       # Kernel event stream (replaces ip monitor)
 monitor interface rate           # Live interface rate tracking
 ```
+
+`show ping` and `monitor ping` take the same `count` (1-100) and `size` (1-65507) keyword arguments; `monitor ping` additionally takes `interval`. `size` is the ICMP **payload** length (so `size 1400` is 1400 payload bytes plus the 8-byte ICMP and 20-byte IPv4 headers), which differs from `ping(8)` counting the whole ICMP message. `show ping` runs a bounded batch and prints a summary; `monitor ping` streams live statistics, and omitting `count` streams until Ctrl-C.
 
 ## DNS cache management (runtime)
 
@@ -22367,16 +22700,16 @@ Inspect and clear are split into separate per-action commands: `show dns cache s
 
 ## Traffic, anomaly, and DDoS visibility (runtime)
 
-All read-only, safe in scripts. The `show traffic-feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
+All read-only, safe in scripts. The `show traffic feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
 
 ```bash
-show traffic-stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
-show traffic-stat name <iface>   # One interface by name
-monitor traffic-stat             # Full-screen live traffic monitor (Esc/q to quit)
+show traffic stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
+show traffic stat name <iface>   # One interface by name
+monitor traffic stat             # Full-screen live traffic monitor (Esc/q to quit)
 show traffic usage               # Per-interface eBPF byte accounting (traffic-usage plugin)
 show traffic usage name <iface>  # One interface by name
-show traffic-feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
-show traffic-feature name <addr> # One source entity by address
+show traffic feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
+show traffic feature name <addr> # One source entity by address
 show anomaly detect              # Recent behavioral anomaly incidents (report-only)
 show anomaly shape               # Anomaly responder mode and armed sources
 show ddos status                 # DDoS observation status (running, active attacks, ring size)
@@ -22473,6 +22806,8 @@ Additional interface types:
 
 VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
 
+First-hop redundancy: VRRP (`vrrp` plugin, compile-out `ze_vrrp`) implements RFC 9568 (VRRPv3, IPv4 and IPv6) by default and RFC 3768 (VRRPv2, IPv4 only) as a per-group opt-in. Groups live under an interface unit's address family. Each group gets its own virtual-MAC macvlan (`00:00:5e:00:01:{vrid}` / `00:00:5e:00:02:{vrid}`) so failover is transparent at L2, with gratuitous ARP / unsolicited NA on promotion, address-owner priority 255, preempt-delay, and `show vrrp` / `clear vrrp statistics`. Netlink backend only; interoperates with keepalived under QEMU. Experimental. See [VRRP](vrrp).
+
 ## Operator surfaces
 
 | Surface | Transport | Auth |
@@ -22494,11 +22829,11 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
 | Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
-| Validation | `bgp-rpki` (ROA origin validation RFC 6811, ASPA path verification with policy enforcement reject/log-only/accept, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
+| Validation | `bgp-rpki` (RFC 6811 ROA origin validation with a configurable per-state action reject/log-only/accept plus per-peer/group override, automatic re-validation of installed routes on VRP change, ASPA path verification, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
-| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out, looking glass integration). |
+| Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`, `bgp-nlri-srpolicy`. |
-| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
+| Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `vrrp` (RFC 9568/3768, virtual-MAC macvlan, compile-out `ze_vrrp`), `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
 | Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
@@ -22557,6 +22892,7 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Receiver | Accepts BMP feeds from routers. Parses all 7 message types. Configurable listener endpoints. |
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
+| Loc-RIB (RFC 9069) | `loc-rib true` on the sender streams local RIB best-path changes as Route Monitoring with a Loc-RIB peer header (Peer Type 3): one Peer Up per RIB instance, a full-table replay on enable, Peer Down on shutdown. Communities and LOCAL_PREF are absent (best-change feed limit). |
 | Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
 | CLI | `ze show bmp sessions`, `ze show bmp peers`, `ze show bmp collectors`, `ze show bmp rib`. |
 
@@ -22789,6 +23125,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
 | Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Mutation testing | gomu integration for multi-package mutation testing. |
+| RFC requirement gate | `make ze-rfc-check` (part of `make ze-verify`). 138 RFCs enrolled; every MUST-level requirement of an enrolled RFC is bound to a positive and negative tagged test or a reasoned annotation. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
 | QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## DDoS mitigation
@@ -22894,7 +23231,7 @@ A short list, all from the in-tree comparison.
 - **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
 - **Update groups, automatic.** Cross-peer UPDATE building and deduplication without explicit peer-group assignment.
 - **BFD with authentication and echo mode (RFC 5880/5881/5882/5883).** Sub-second failure detection with BGP peer opt-in, keyed SHA1/MD5 auth, Prometheus metrics.
-- **BMP receiver and sender (RFC 7854, RFC 8671).** Accepts feeds from routers and streams to collectors. Adj-RIB-Out support.
+- **BMP receiver and sender (RFC 7854, RFC 8671, RFC 9069).** Accepts feeds from routers and streams to collectors, with Adj-RIB-Out and Loc-RIB (Peer Type 3) monitoring.
 - **Native IKEv2 in Go.** No external IKE daemon. Initiator and responder roles, full IKE_SA_INIT/AUTH/CREATE_CHILD_SA with real make-before-break rekeying, EAP-MSCHAPv2, EAP-TLS, NAT-T, DPD, MOBIKE, XFRM dataplane. strongSwan interop.
 - **Self-update with fleet rollout.** SHA-256 verified download, atomic binary replacement, spread scheduling, maintenance windows, server-side pause, rollback.
 - **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze explain` remediation. Runtime health registry.
@@ -22904,6 +23241,7 @@ A short list, all from the in-tree comparison.
 - **Flow export.** sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011) with tc/psample sampling, conntrack per-flow records, and BGP next-hop enrichment.
 - **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission, make-before-break, and RFC 4090 facility-backup fast reroute. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
 - **Native OSPFv2 / OSPFv3 and IS-IS IGPs.** One OSPF engine for IPv4 (RFC 2328) and IPv6 (RFC 5340) with areas, ABR, stub and NSSA (RFC 3101), bidirectional BGP redistribution, and a full extension family (Segment Routing, TE, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-AF, and OSPFv3 IPsec); native IS-IS (ISO/IEC 10589, RFC 1195) with L1/L2 levels, wide metrics, dual-stack IPv6 (RFC 5308), and HMAC-SHA authentication. No external IGP daemon.
+- **VRRP first-hop redundancy (RFC 9568 / 3768).** A shared gateway address that survives router loss, IPv4 and IPv6, with a per-group virtual-MAC macvlan so failover is transparent at L2. VRRPv2 opt-in for legacy peers. keepalived interop. No other daemon in the table ships a first-hop redundancy protocol.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) in both LNS (answering) and LAC (initiator) roles, with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, PPPoE-to-L2TP relay, and subscriber route redistribution. xl2tpd interop.
@@ -22924,7 +23262,7 @@ A short list, all from the in-tree comparison.
 - **AS112 anycast DNS and GeoDNS.** An RFC 7534/7535 reverse-DNS sink with watchdog-gated BGP origination, plus an authoritative per-source-IP GeoDNS server, both with optional DoT (RFC 7858) and DoH (RFC 8484). DNSSEC stub validation in the resolver.
 - **RADIUS operator authentication.** RFC 2865 PAP admin auth in the AAA chain (SSH, web, MCP), alongside TACACS+.
 - **Web RBAC.** Read-only operator sessions gated from config edits, with web login through the AAA chain.
-- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE) compile out via build tags for smaller images and less attack surface.
+- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE, VRRP) compile out via build tags for smaller images and less attack surface.
 
 ## What Ze does not have
 
