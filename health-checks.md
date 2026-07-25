@@ -137,4 +137,4 @@ show warnings source bgp
 - [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
 - [Command Reference](command-reference) for `ze doctor` flags.
 
-> Adapted from [main/docs/guide/health-checks.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/health-checks.md).
+> Adapted from [main/docs/guide/health-checks.md](https://github.com/ze-software/ze/blob/main/docs/guide/health-checks.md).

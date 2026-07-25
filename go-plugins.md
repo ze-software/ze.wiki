@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](yang-schema), [Handlers](handlers), [Commands](commands), and [Testing](plugin-testing) for the deeper material, or the [in-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the authoritative reference.
+This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](yang-schema), [Handlers](handlers), [Commands](commands), and [Testing](plugin-testing) for the deeper material, or the [in-tree plugin development guide](https://github.com/ze-software/ze/tree/main/docs/plugin-development) for the authoritative reference.
 
 Read the [plugin development index](plugin-development) first if you want the trade-off between the Go path and the external path. This page assumes you have already picked Go.
 
@@ -14,7 +14,7 @@ import (
     "fmt"
     "os"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func main() {
@@ -132,7 +132,7 @@ Plugins can contribute data to `show` commands through the show enricher registr
 A Go plugin that wants to expose Prometheus metrics declares a `ConfigureMetrics` callback in its `Registration`. The engine calls it with a `metrics.Registry` before `RunEngine`. The plugin uses the registry to register counters and gauges, then holds them in package-level state:
 
 ```go
-import "codeberg.org/thomas-mangin/ze/internal/core/metrics"
+import "github.com/ze-software/ze/internal/core/metrics"
 
 var metricsPtr atomic.Pointer[pluginMetrics]
 
@@ -207,6 +207,6 @@ The `receive` list is the set of base events the plugin wants. Plugins can also 
 
 - [Plugin development index](plugin-development) for the trade-off between Go and external plugins.
 - [Plugins](plugins) for the catalogue of plugins already shipped.
-- The [Go example plugin](https://codeberg.org/thomas-mangin/ze/src/branch/main/examples/plugin/go) for a complete worked example.
+- The [Go example plugin](https://github.com/ze-software/ze/tree/main/examples/plugin/go) for a complete worked example.
 
-> Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).
+> Adapted from [main/docs/plugin-development/README.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/README.md).

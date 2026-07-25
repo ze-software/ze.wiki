@@ -90,4 +90,4 @@ LDP and RSVP-TE are working in the control plane and emit to the `mpls-fib` bus,
 - [VPP Data Plane](vpp) for MPLS forwarding on the VPP dataplane.
 - [sysctl](sysctl) for tuning `net.mpls.*`.
 
-> Adapted from [main/docs/guide/mpls.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mpls.md).
+> Adapted from [main/docs/guide/mpls.md](https://github.com/ze-software/ze/blob/main/docs/guide/mpls.md).

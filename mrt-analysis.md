@@ -228,8 +228,8 @@ Both `.gz` and `.bz2` compressed files are supported.
 
 ## See also
 
-- [In-tree MRT analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md) for the full version.
-- [MRT Architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md) for daemon component design.
-- [Update Density Analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/update-density-analysis.md) for the empirical findings that inform forward pool channel sizing.
+- [In-tree MRT analysis](https://github.com/ze-software/ze/blob/main/docs/guide/mrt-analysis.md) for the full version.
+- [MRT Architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/mrt.md) for daemon component design.
+- [Update Density Analysis](https://github.com/ze-software/ze/blob/main/docs/architecture/update-density-analysis.md) for the empirical findings that inform forward pool channel sizing.
 
-> Adapted from [main/docs/guide/mrt-analysis.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md).
+> Adapted from [main/docs/guide/mrt-analysis.md](https://github.com/ze-software/ze/blob/main/docs/guide/mrt-analysis.md).

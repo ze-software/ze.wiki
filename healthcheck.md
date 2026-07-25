@@ -127,4 +127,4 @@ Ze's healthcheck replaces the ExaBGP `healthcheck.py` program. A few things chan
 - [Monitoring](monitoring) for the Prometheus endpoint that exposes probe state as a metric.
 - [BGP peers](peers) for the surrounding peer configuration.
 
-> Adapted from [main/docs/guide/healthcheck.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/healthcheck.md).
+> Adapted from [main/docs/guide/healthcheck.md](https://github.com/ze-software/ze/blob/main/docs/guide/healthcheck.md).

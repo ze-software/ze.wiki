@@ -72,4 +72,4 @@ No other open-source network daemon is built this way.
 - [REST API](rest-api) for the HTTP surface.
 - [Command reference](command-reference) for the long list.
 
-> Adapted from [main/docs/features/introspection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) and [main/docs/features/ai-first.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/ai-first.md).
+> Adapted from [main/docs/features/introspection.md](https://github.com/ze-software/ze/blob/main/docs/features/introspection.md) and [main/docs/features/ai-first.md](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md).

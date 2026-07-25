@@ -56,7 +56,7 @@ ze cli -c "peer upstream-flowspec update text \
     nlri ipv4/flow add <flowspec-nlri>"
 ```
 
-The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Ze does not provide a high-level helper for constructing it from a human description. See the [in-tree FlowSpec notes](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
+The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Ze does not provide a high-level helper for constructing it from a human description. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
 
 Use `ze bgp encode` or the in-tree test fixtures to build the hex once, and have your script reuse it with parameter substitution.
 
@@ -117,4 +117,4 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 - [Address families](address-families) for the FlowSpec capability.
 - [Route injection](route-injection) for the command syntax.
 - [Plugins: address families](plugins#address-families) for `bgp-nlri-flowspec`.
-- [In-tree FlowSpec family source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.
+- [In-tree FlowSpec family source](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.

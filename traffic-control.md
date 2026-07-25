@@ -50,6 +50,6 @@ All filter types are currently rejected under the VPP backend.
 
 - [Firewall](firewall) for stateful packet filtering.
 - [VPP](vpp) for the VPP data plane story.
-- [In-tree traffic control guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md) for the full reference.
+- [In-tree traffic control guide](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md) for the full reference.
 
-> Adapted from [main/docs/guide/traffic-control.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md).
+> Adapted from [main/docs/guide/traffic-control.md](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md).

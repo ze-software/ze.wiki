@@ -162,6 +162,6 @@ The full list of named transformations is visible with `ze config migrate --list
 
 - [ExaBGP migration](exabgp-migration) for the wider migration story, including the script bridge.
 - [Command reference](command-reference) for every `ze config migrate` flag.
-- [In-tree deprecated options](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md) for the authoritative version.
+- [In-tree deprecated options](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md) for the authoritative version.
 
-> Adapted from [main/docs/deprecated-options.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md).
+> Adapted from [main/docs/deprecated-options.md](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md).

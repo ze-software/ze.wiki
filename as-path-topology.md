@@ -98,4 +98,4 @@ If there is no route, there is no graph. Add the upstream that carries it, or lo
 
 - [Looking Glass](looking-glass) for the full interface reference.
 - [Public Looking Glass blueprint](public-looking-glass) for deployment.
-- [In-tree Looking Glass graph source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/lg) for the rendering code.
+- [In-tree Looking Glass graph source](https://github.com/ze-software/ze/tree/main/internal/component/lg) for the rendering code.

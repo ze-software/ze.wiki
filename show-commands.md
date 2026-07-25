@@ -230,4 +230,4 @@ The shell understands a small set of pipe operators borrowed from network OS she
 - [Command reference](command-reference) for every command and every flag.
 - [CLI reference](cli) for the interactive shell, history, and tab completion.
 
-> Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) and [main/docs/features/cli-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/cli-commands.md).
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md) and [main/docs/features/cli-commands.md](https://github.com/ze-software/ze/blob/main/docs/features/cli-commands.md).

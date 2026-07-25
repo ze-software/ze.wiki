@@ -104,4 +104,4 @@ For BGP peering without interface management (route server, looking glass, polic
 - [Appliance](appliance) for the gokrazy VM appliance.
 - [Quick Start](quick-start) for first-time setup.
 
-> Adapted from [main/docs/guide/docker.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/docker.md).
+> Adapted from [main/docs/guide/docker.md](https://github.com/ze-software/ze/blob/main/docs/guide/docker.md).

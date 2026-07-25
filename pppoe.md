@@ -93,4 +93,4 @@ The client dials an access concentrator over the named physical interface, negot
 - [Firewall](firewall) for subscriber traffic filtering.
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 
-> Adapted from [main/docs/guide/pppoe.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/pppoe.md).
+> Adapted from [main/docs/guide/pppoe.md](https://github.com/ze-software/ze/blob/main/docs/guide/pppoe.md).

@@ -118,4 +118,4 @@ This makes a competing DHCP server on the provisioning segment diagnosable from 
 
 `main/internal/plugins/dhcpserver/`
 
-> Adapted from [main/docs/plugin-overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.
+> Adapted from [main/docs/plugin-overview.md](https://github.com/ze-software/ze/blob/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.

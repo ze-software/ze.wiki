@@ -123,4 +123,4 @@ A few things are worth not publishing.
 
 - [Looking Glass reference](looking-glass) for the full interface reference.
 - [System configuration](system) for the `looking-glass` block.
-- [In-tree Looking Glass guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).
+- [In-tree Looking Glass guide](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).

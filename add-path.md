@@ -171,4 +171,4 @@ Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configure
 - [Address families](address-families) for the family list.
 - [Route reflection](route-reflection) for the route server model that pairs with ADD-PATH.
 
-> Adapted from [main/docs/guide/add-path.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/add-path.md).
+> Adapted from [main/docs/guide/add-path.md](https://github.com/ze-software/ze/blob/main/docs/guide/add-path.md).

@@ -144,4 +144,4 @@ Per-field length limits (source 64, code 64, subject 256, message 1024, detail 1
 - [Monitoring](monitoring) for the live event stream and the Prometheus endpoint.
 - [Logging](logging) for log levels, which are separate from the report bus.
 
-> Adapted from [main/docs/guide/operational-reports.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operational-reports.md).
+> Adapted from [main/docs/guide/operational-reports.md](https://github.com/ze-software/ze/blob/main/docs/guide/operational-reports.md).

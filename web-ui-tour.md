@@ -50,4 +50,4 @@ There is also a terminal mode for when you want a scrollback shell in the browse
 - [Configuration overview](overview) explains the model both surfaces share.
 - The [web UI reference](web-ui) is the long version of this page.
 
-> Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).
+> Adapted from [main/docs/features/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/guide/web-interface.md).

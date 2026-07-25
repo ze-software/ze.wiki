@@ -191,8 +191,8 @@ Everything described above is available in the web UI too. The Finder-style colu
 - [Archive and rollback](archive-and-rollback) for how revisions are stored and retrieved.
 - [YANG model](yang-model) for what drives the validators.
 - [CLI tour](cli-tour) for the five-minute introduction.
-- [In-tree deactivate guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-deactivate.md) for the full deactivate/activate reference (every YANG node type, edge cases).
-- [In-tree config reload guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-reload.md) for what changes take effect live vs. require a restart.
-- [In-tree environment variables](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/environment-variables.md) for the full `ze.` env var surface.
+- [In-tree deactivate guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-deactivate.md) for the full deactivate/activate reference (every YANG node type, edge cases).
+- [In-tree config reload guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-reload.md) for what changes take effect live vs. require a restart.
+- [In-tree environment variables](https://github.com/ze-software/ze/blob/main/docs/guide/environment-variables.md) for the full `ze.` env var surface.
 
-> Adapted from [main/docs/guide/config-editor.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-editor.md).
+> Adapted from [main/docs/guide/config-editor.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-editor.md).

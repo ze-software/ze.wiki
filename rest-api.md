@@ -217,4 +217,4 @@ Use REST when the client is a browser, a shell script, or anything that already 
 - [CLI](cli) for the SSH command shell.
 - [MCP](mcp) if you want a typed-tool surface for an AI assistant rather than raw HTTP.
 
-> Adapted from [main/docs/guide/api.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/api.md).
+> Adapted from [main/docs/guide/api.md](https://github.com/ze-software/ze/blob/main/docs/guide/api.md).

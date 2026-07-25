@@ -24,4 +24,4 @@ See [Introspection](introspection) for the full set of schema discovery commands
 - [YANG model](yang-model) for how the schemas drive every surface.
 - [BGP peers](peers) for the per-peer reference.
 - [Introspection](introspection) for the schema discovery commands.
-- [In-tree configuration guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) for the hand-written long form.
+- [In-tree configuration guide](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) for the hand-written long form.

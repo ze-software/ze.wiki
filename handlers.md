@@ -2,7 +2,7 @@
 
 Handlers are the callbacks a plugin registers with the SDK to react to engine-initiated events. They cover the whole plugin lifecycle: the stage-2 config delivery, the stage-4 registry share, runtime BGP events, command dispatch, NLRI codec requests, config reload, OPEN validation, and shutdown. Every handler is registered with an `On*` method on `*sdk.Plugin` before you call `Run()`.
 
-The full list is in [`pkg/plugin/sdk/sdk_callbacks.go`](https://codeberg.org/thomas-mangin/ze/src/branch/main/pkg/plugin/sdk/sdk_callbacks.go). This page covers the ones you will touch first.
+The full list is in [`pkg/plugin/sdk/sdk_callbacks.go`](https://github.com/ze-software/ze/blob/main/pkg/plugin/sdk/sdk_callbacks.go). This page covers the ones you will touch first.
 
 ## Registration
 
@@ -178,6 +178,6 @@ p.OnBye(func(reason string) {
 - [Go plugins](go-plugins) for the overall SDK surface.
 - [YANG schema](yang-schema) for the schema that defines `ConfigSection`.
 - [Commands](commands) for declaring commands that `OnExecuteCommand` handles.
-- [In-tree handlers reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md) for the long version.
+- [In-tree handlers reference](https://github.com/ze-software/ze/blob/main/docs/plugin-development/handlers.md) for the long version.
 
-> Adapted from [main/docs/plugin-development/handlers.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md).
+> Adapted from [main/docs/plugin-development/handlers.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/handlers.md).

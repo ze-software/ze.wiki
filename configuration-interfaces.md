@@ -4,7 +4,7 @@ Ze manages Linux network interfaces through the `iface` component, backed by pur
 
 The logical name is decoupled from the kernel device. Every subsystem that takes an interface (IS-IS, routing, DHCP, the `iface` CLI ops) refers to the logical name and goes through one central resolver in the `iface` component. Consumers never resolve a kernel device directly, so the binding selectors (`os-name`, `mac { match }`) are honored uniformly everywhere.
 
-This page covers the configuration surface. The in-tree [features list](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
+This page covers the configuration surface. The in-tree [features list](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
 
 ## The type list
 
@@ -483,13 +483,13 @@ Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI inc
 
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 
-- [In-tree interfaces feature page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) for the capability matrix.
+- [In-tree interfaces feature page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) for the capability matrix.
 - [Operation: command reference](command-reference) for `ze interface` and `ze show interface`.
 - [FIB](fib) for how routes reach the kernel forwarding table after interfaces are configured.
 - [VPP](vpp) for the VPP data plane integration.
 
-> Adapted from [main/docs/features/interfaces.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/interfaces.md](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

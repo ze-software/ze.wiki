@@ -177,4 +177,4 @@ The Looking Glass route-list API accepts `limit` and `offset` query parameters t
 - [CLI](cli) for the same operations through SSH.
 - [Configuration overview](overview) for the model both surfaces share.
 
-> Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).
+> Adapted from [main/docs/features/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/guide/web-interface.md).

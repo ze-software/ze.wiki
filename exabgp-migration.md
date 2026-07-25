@@ -64,4 +64,4 @@ Port plugins to native Ze when you actually need something the bridge does not g
 - [BGP peers](peers) for the configuration reference once you are off ExaBGP syntax.
 - [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) for a complete worked example.
 
-> Adapted from [main/docs/guide/exabgp-migration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/exabgp-migration.md), [main/docs/config-migration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/config-migration.md), and [main/docs/exabgp/exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+> Adapted from [main/docs/guide/exabgp-migration.md](https://github.com/ze-software/ze/blob/main/docs/guide/exabgp-migration.md), [main/docs/config-migration.md](https://github.com/ze-software/ze/blob/main/docs/config-migration.md), and [main/docs/exabgp/exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).

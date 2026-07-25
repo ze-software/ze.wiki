@@ -52,4 +52,4 @@ The BGP subtree uses three levels: `bgp { }` globals, `bgp { group { } }` defaul
 - [CLI tour](cli-tour) for the operator workflow in five minutes.
 - [Web UI tour](web-ui-tour) for the same operations through a browser.
 
-> Adapted from [main/docs/features/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/configuration.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/configuration.md](https://github.com/ze-software/ze/blob/main/docs/features/configuration.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

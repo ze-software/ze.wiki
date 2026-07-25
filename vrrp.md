@@ -164,4 +164,4 @@ Run `ze explain <code>` for the remediation.
 - [Status](status) for the honest ledger of what works.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/vrrp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vrrp.md).
+> Adapted from [main/docs/guide/vrrp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vrrp.md).

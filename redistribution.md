@@ -197,7 +197,7 @@ External plugin filter references (`<plugin>:<filter>` like `rpki:validate` or `
 
 ## Writing your own filter
 
-Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development) for the general plugin surface and the in-tree [architecture reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/api/process-protocol.md) for the wire protocol.
+Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development) for the general plugin surface and the in-tree [architecture reference](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md) for the wire protocol.
 
 ## See also
 
@@ -205,6 +205,6 @@ Writing a filter plugin is the same as writing any Ze plugin, except that the pl
 - [BGP Role](configuration-bgp-role) for RFC 9234 role enforcement.
 - [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.
 - [Plugin development](plugin-development) for writing your own filters.
-- [In-tree filter guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md) for the authoritative reference.
+- [In-tree filter guide](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md) for the authoritative reference.
 
-> Adapted from [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).
+> Adapted from [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).

@@ -124,4 +124,4 @@ gnmic -a 192.0.2.1:9339 --token your-secret-token subscribe --path / --mode stre
 - [YANG Model](yang-model)
 - [Configuration](configuration)
 
-> Adapted from [main/docs/guide/gnmi.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/gnmi.md).
+> Adapted from [main/docs/guide/gnmi.md](https://github.com/ze-software/ze/blob/main/docs/guide/gnmi.md).

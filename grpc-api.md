@@ -169,4 +169,4 @@ You need `protoc`, `protoc-gen-go`, and `protoc-gen-go-grpc` for the Go targets.
 - [MCP](mcp) for an AI-assistant typed-tool surface.
 - [Building](building) for protoc setup if you want to regenerate proto stubs.
 
-> Adapted from [main/docs/guide/api.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/api.md).
+> Adapted from [main/docs/guide/api.md](https://github.com/ze-software/ze/blob/main/docs/guide/api.md).

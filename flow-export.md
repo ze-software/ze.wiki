@@ -196,4 +196,4 @@ The component registers the following metrics.
 - [Firewall](firewall)
 - [Interface](interface)
 
-> Adapted from [main/docs/guide/flow-export.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/flow-export.md).
+> Adapted from [main/docs/guide/flow-export.md](https://github.com/ze-software/ze/blob/main/docs/guide/flow-export.md).

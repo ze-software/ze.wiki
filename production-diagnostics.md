@@ -166,4 +166,4 @@ Commands that read `/proc` (sockets, kernel-log, file-descriptors, memory-map) a
 - [Monitoring](monitoring) for live event streams and Prometheus.
 - [Command Reference](command-reference) for the full command list.
 
-> Adapted from [main/docs/guide/production-diagnostics.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/production-diagnostics.md).
+> Adapted from [main/docs/guide/production-diagnostics.md](https://github.com/ze-software/ze/blob/main/docs/guide/production-diagnostics.md).

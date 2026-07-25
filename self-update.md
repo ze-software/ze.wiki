@@ -165,4 +165,4 @@ If the server sets `minimum-version`, devices running an older version are block
 - [Upgrade and Restart](upgrade-and-restart) for the manual upgrade workflow.
 - [Health Checks](health-checks) for update-related warnings.
 
-> Adapted from [main/docs/guide/self-update.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/self-update.md).
+> Adapted from [main/docs/guide/self-update.md](https://github.com/ze-software/ze/blob/main/docs/guide/self-update.md).

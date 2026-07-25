@@ -18,7 +18,7 @@ This shows up in the project in three places. The test suite is larger than a so
 
 It also shows up in the decisions that were made. A ground-up rewrite lets you pick the architecture. Ze's architecture (a content-agnostic event bus, BGP as a subsystem of plugins on top, YANG-modeled config end to end, five operator surfaces over one tree) is what a decade of ExaBGP taught the author he would do differently if he could start over. That is what Ze is.
 
-Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) lists them all.
+Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists them all.
 
 ## What changed from ExaBGP
 
@@ -37,7 +37,7 @@ ExaBGP and Ze share a model (programmable BGP through events and commands) and a
 | Chaos testing | None | Built in, deterministic, with dashboard |
 | RPKI | None built in | `bgp-rpki` plugin with RTR client |
 
-Some of those differences are intentional divergences rather than fixes. ExaBGP's attribute ordering in UPDATE messages sorted by type code. Ze's ordering follows RFC 4271 Section 5 plus optional attributes, because a fixed order is simpler to implement and RFC-compliant. The neighbor-qualifier syntax ExaBGP uses to target one of several sessions to the same peer is not in Ze. Commands apply to all sessions matching the peer IP. The [in-tree exabgp-differences](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md) page has the full list.
+Some of those differences are intentional divergences rather than fixes. ExaBGP's attribute ordering in UPDATE messages sorted by type code. Ze's ordering follows RFC 4271 Section 5 plus optional attributes, because a fixed order is simpler to implement and RFC-compliant. The neighbor-qualifier syntax ExaBGP uses to target one of several sessions to the same peer is not in Ze. Commands apply to all sessions matching the peer IP. The [in-tree exabgp-differences](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md) page has the full list.
 
 ## Where Ze is now
 
@@ -50,7 +50,7 @@ The things that work today: BGP session establishment, capability negotiation, r
 - [What is Ze](what-is-ze) for the five-minute introduction.
 - [Why Ze](why-ze) for the long-form "when to use it, when not to".
 - [Status](status) for the honest current state.
-- [In-tree README](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) for the authoritative project statement.
+- [In-tree README](https://github.com/ze-software/ze/blob/main/README.md) for the authoritative project statement.
 - [ExaBGP](https://github.com/Exa-Networks/exabgp) if you want to see where Ze started.
 
-> Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/docs/exabgp/exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md) and [main/docs/exabgp/exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).

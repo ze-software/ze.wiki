@@ -19,5 +19,5 @@ This is the developer's section. The audience is people writing Go code in the Z
 ## See also
 
 - [Plugin development](plugin-development) if you are writing a plugin rather than touching the core.
-- [In-tree docs](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs) for reference material that is not in the wiki.
-- [`main/CONTRIBUTING.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical contribution rules.
+- [In-tree docs](https://github.com/ze-software/ze/tree/main/docs) for reference material that is not in the wiki.
+- [`main/CONTRIBUTING.md`](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical contribution rules.

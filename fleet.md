@@ -132,6 +132,6 @@ The hub is just Ze running in hub mode. There is no separate binary. `ze hub` st
 
 - [Starting and stopping](starting-and-stopping) for `ze init --managed`.
 - [Archive and rollback](archive-and-rollback) for the per-client archive story.
-- [In-tree fleet guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/fleet-config.md) for the full reference.
+- [In-tree fleet guide](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md) for the full reference.
 
-> Adapted from [main/docs/guide/fleet-config.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/fleet-config.md).
+> Adapted from [main/docs/guide/fleet-config.md](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md).

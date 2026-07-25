@@ -100,6 +100,6 @@ A Python implementation that mirrors the ExaBGP programmable model would read ev
 
 - [Plugin development index](plugin-development) for when to pick external over in-tree Go.
 - [Go plugins](go-plugins) for the SDK-driven path.
-- [In-tree plugin protocol reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) for the full wire protocol and every RPC.
+- [In-tree plugin protocol reference](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md) for the full wire protocol and every RPC.
 
-> Adapted from [main/docs/plugin-development/protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md).
+> Adapted from [main/docs/plugin-development/protocol.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md).

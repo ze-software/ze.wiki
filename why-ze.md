@@ -117,4 +117,4 @@ The cost is that every new RPC requires hand-writing a handler on both sides, an
 - [Status](status) for what actually works today.
 - [Comparison](comparison) for the line-by-line feature matrix.
 
-> Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md).
+> Adapted from [main/docs/why-ze.md](https://github.com/ze-software/ze/blob/main/docs/why-ze.md).

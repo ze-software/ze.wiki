@@ -14,4 +14,4 @@ The reference section is where you look when you need an exact answer. Not "how 
 ## See also
 
 - [Operation: show commands](show-commands) for the day-2 quick reference, not the full list.
-- [In-tree docs](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs) for material kept in the main repo.
+- [In-tree docs](https://github.com/ze-software/ze/tree/main/docs) for material kept in the main repo.

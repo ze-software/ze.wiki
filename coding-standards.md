@@ -106,6 +106,6 @@ The `.claude/patterns/` directory has the "how to add a thing" patterns: CLI com
 - [Contributing](contributing) for the contribution workflow.
 - [Building](building) for `make ze-verify` and the rest of the make targets.
 - [Claude Code](claude-code) for the project-specific slash commands.
-- [`main/CLAUDE.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) for the canonical rules pointer.
+- [`main/CLAUDE.md`](https://github.com/ze-software/ze/blob/main/CLAUDE.md) for the canonical rules pointer.
 
-> Adapted from [main/CLAUDE.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/CLAUDE.md](https://github.com/ze-software/ze/blob/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).

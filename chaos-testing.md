@@ -4,7 +4,7 @@ Chaos testing is built into Ze. It is not a side project or a separate repo. The
 
 The point is to find bugs that the unit tests cannot. Ze-chaos also includes an MCP server for AI-driven chaos testing and a Watchdog consumer for automated monitoring. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
 
-This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).
 
 ![Chaos dashboard overview](images/chaos-dashboard-overview.png)
 
@@ -52,7 +52,7 @@ ze-chaos --application frr  --seed 42 --peers 4 --duration 60s
 ze-chaos --application bird --binary /usr/sbin/bird --seed 42 --peers 4 --duration 60s
 ```
 
-FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`), unlike Ze's per-peer port model. On macOS, create loopback aliases (`sudo ifconfig lo0 alias 127.0.0.$i`) for each peer first; Linux routes `127.0.0.0/8` to loopback by default. The [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) covers running FRR or BIRD in Docker and validating generated configs without a live session.
+FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`), unlike Ze's per-peer port model. On macOS, create loopback aliases (`sudo ifconfig lo0 alias 127.0.0.$i`) for each peer first; Linux routes `127.0.0.0/8` to loopback by default. The [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) covers running FRR or BIRD in Docker and validating generated configs without a live session.
 
 ## Determinism is the point
 
@@ -121,8 +121,8 @@ make ze-chaos            # Build the orchestrator
 
 ## See also
 
-- [In-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) for the long version.
-- [Chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
+- [In-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) for the long version.
+- [Chaos web dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
 - [Development: building](building) for the make targets that wire chaos into the test suite.
 
-> Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).

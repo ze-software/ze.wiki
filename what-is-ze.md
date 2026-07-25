@@ -47,4 +47,4 @@ If you already run ExaBGP, `ze config migrate` converts most config files, and `
 - [Quick start](quick-start) to get a peer up in five minutes.
 - [Comparison](comparison) against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
 
-> Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).
+> Adapted from [main/docs/why-ze.md](https://github.com/ze-software/ze/blob/main/docs/why-ze.md) and [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).

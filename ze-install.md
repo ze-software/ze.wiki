@@ -159,4 +159,4 @@ ZE_INSTALL_KERNEL=$PWD/tools/installer-kernel/build/Image make ze-install-qemu-t
 - [Appliance](appliance) for building gokrazy images, the installer kernel, and ISO media.
 - [Install](install) for installing Ze on an existing Linux host (`ze install local`, `ze install systemd`).
 
-> Adapted from [main/docs/guide/ze-install.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/ze-install.md).
+> Adapted from [main/docs/guide/ze-install.md](https://github.com/ze-software/ze/blob/main/docs/guide/ze-install.md).

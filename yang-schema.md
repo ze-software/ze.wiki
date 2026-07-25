@@ -2,7 +2,7 @@
 
 Every plugin that has its own configuration ships a YANG schema. Ze parses the schema at plugin registration, uses it to drive the CLI prompts, the web UI forms, the REST API, and the MCP tools, and runs the validators on every commit. The plugin gets the parsed config delivered during stage 2 of startup, as a list of JSON-encoded sections.
 
-This page covers how to author a schema for a plugin. The deeper reference material lives in the [in-tree YANG schema guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md).
+This page covers how to author a schema for a plugin. The deeper reference material lives in the [in-tree YANG schema guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md).
 
 ## Registering a schema
 
@@ -235,7 +235,7 @@ import (
     "os"
     "os/signal"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 //go:embed acme-monitor.yang
@@ -276,6 +276,6 @@ func main() {
 
 - [Handlers](handlers) for how the parsed config reaches your plugin.
 - [Go plugins](go-plugins) for the SDK surface.
-- [In-tree YANG schema guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md) for the long version.
+- [In-tree YANG schema guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md) for the long version.
 
-> Adapted from [main/docs/plugin-development/schema.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md).
+> Adapted from [main/docs/plugin-development/schema.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md).

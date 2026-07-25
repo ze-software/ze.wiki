@@ -170,7 +170,7 @@ ddos {
 }
 ```
 
-The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/integrations/flowtriq-api.md) for the full field list.
+The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://github.com/ze-software/ze/blob/main/docs/integrations/flowtriq-api.md) for the full field list.
 
 ## Control-plane protection
 

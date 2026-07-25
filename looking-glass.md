@@ -131,4 +131,4 @@ When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastruc
 - [REST API](rest-api) for the programmatic access path.
 - [Public Looking Glass blueprint](public-looking-glass) for a complete deployment example.
 
-> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).
+> Adapted from [main/docs/guide/looking-glass.md](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).

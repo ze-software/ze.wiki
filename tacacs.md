@@ -86,7 +86,7 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 
 ## See also
 
-- [In-tree TACACS+ guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md) for the full reference.
+- [In-tree TACACS+ guide](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md) for the full reference.
 - [System](system) for user management and authorization profiles.
 
-> Adapted from [main/docs/guide/tacacs.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md).
+> Adapted from [main/docs/guide/tacacs.md](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md).

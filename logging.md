@@ -132,4 +132,4 @@ ze cli -c "log levels"              # runtime levels on the running daemon
 - [Operational reports](operational-reports) for `show warnings` and `show errors` (which are not log lines).
 - [Command reference](command-reference) for every `ze env` subcommand.
 
-> Adapted from [main/docs/guide/logging.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/logging.md).
+> Adapted from [main/docs/guide/logging.md](https://github.com/ze-software/ze/blob/main/docs/guide/logging.md).

@@ -27,7 +27,7 @@ You write an external plugin when:
 - You want to ship and version it independently of Ze.
 - You are migrating an ExaBGP process script through the bridge.
 
-The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) is the canonical reference.
+The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md) is the canonical reference.
 
 ## What both kinds can do
 
@@ -67,6 +67,6 @@ After ready, the engine can `deliver-batch` (BGP events) and `execute-command` t
 ## See also
 
 - [Plugins](plugins) for the catalogue of plugins shipped in-tree.
-- [In-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the deeper material.
+- [In-tree plugin development guide](https://github.com/ze-software/ze/tree/main/docs/plugin-development) for the deeper material.
 
-> Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).
+> Adapted from [main/docs/plugin-development/README.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/README.md).

@@ -82,4 +82,4 @@ For automation, the one-shot form is what you want. `ze cli -c` runs a single co
 - The [Configuration overview](overview) explains the YANG model that drives every prompt and form.
 - The [CLI reference](cli) is the long version of this page.
 
-> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md).
+> Adapted from [main/docs/guide/cli.md](https://github.com/ze-software/ze/blob/main/docs/guide/cli.md).

@@ -76,4 +76,4 @@ The MCP server exposes an Apps resources capability (Phase 5), providing structu
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.
 
-> Adapted from [main/docs/features/mcp-integration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/mcp-integration.md).
+> Adapted from [main/docs/features/mcp-integration.md](https://github.com/ze-software/ze/blob/main/docs/features/mcp-integration.md).

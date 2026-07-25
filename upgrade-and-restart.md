@@ -83,4 +83,4 @@ If you are doing a real upgrade in front of customers, the order is this.
 - [Plugins](plugins) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
 - [Monitoring](monitoring) to watch the restart in real time.
 
-> Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).
+> Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).

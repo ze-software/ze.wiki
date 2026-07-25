@@ -271,4 +271,4 @@ redistribute {
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
+> Adapted from [main/docs/guide/l2tp.md](https://github.com/ze-software/ze/blob/main/docs/guide/l2tp.md).

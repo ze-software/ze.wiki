@@ -182,8 +182,8 @@ The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: 
 
 ## See also
 
-- [In-tree VPP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md) for the full reference.
+- [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).

@@ -2,7 +2,7 @@
 
 Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
 
-The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).
+The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).
 
 ## Quick reference
 
@@ -104,6 +104,6 @@ The commands assume a working tree. They do not push to a remote, they do not fo
 
 - [Contributing](contributing) for the surrounding contribution workflow.
 - [Coding standards](coding-standards) for the rules the commands enforce.
-- [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) for the canonical version.
+- [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the canonical version.
 
-> Adapted from [main/docs/claude-code-cheatsheet.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).
+> Adapted from [main/docs/claude-code-cheatsheet.md](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).

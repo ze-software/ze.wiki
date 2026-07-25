@@ -2,7 +2,7 @@
 
 The Ze plugin SDK is designed to be testable. The `net.Pipe()` pair is the usual trick: one end becomes the plugin, the other end is the test driving the engine side. You simulate the five-stage startup, deliver events, execute commands, and assert against what the plugin did. No real daemon needed.
 
-This page covers the patterns that work. The full in-tree testing guide is at [`main/docs/plugin-development/testing.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md).
+This page covers the patterns that work. The full in-tree testing guide is at [`main/docs/plugin-development/testing.md`](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md).
 
 ## The test pair helper
 
@@ -13,8 +13,8 @@ import (
     "net"
     "testing"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/rpc"
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/rpc"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func newTestPair(t *testing.T) (*sdk.Plugin, *rpc.MuxConn) {
@@ -144,6 +144,6 @@ func FuzzDecodeNLRI(f *testing.F) {
 - [Handlers](handlers) for the `On*` callbacks you will test.
 - [Commands](commands) for the command surface.
 - [Go plugins](go-plugins) for the SDK reference.
-- [In-tree testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md) for the full version.
+- [In-tree testing guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md) for the full version.
 
-> Adapted from [main/docs/plugin-development/testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md).
+> Adapted from [main/docs/plugin-development/testing.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md).

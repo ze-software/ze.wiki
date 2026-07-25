@@ -131,4 +131,4 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 - [Looking Glass](looking-glass) for the web UI and API that displays BMP routes.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/bmp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md).
+> Adapted from [main/docs/guide/bmp.md](https://github.com/ze-software/ze/blob/main/docs/guide/bmp.md).

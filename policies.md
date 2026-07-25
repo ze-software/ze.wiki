@@ -160,4 +160,4 @@ The honest picture of what the shipping policy surface covers.
 - [RPKI](rpki) for origin validation.
 - [Architecture](architecture) for the egress copy-on-need story.
 
-> Adapted from [main/docs/guide/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).

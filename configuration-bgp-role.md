@@ -113,6 +113,6 @@ The operational report bus surfaces role-related NOTIFICATIONs through `ze show 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Policies](policies) for the filter chain context.
 - [Plugins: policy](plugins#policy) for the `bgp-role` plugin.
-- [In-tree BGP Role guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md) for the full reference.
+- [In-tree BGP Role guide](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-role.md) for the full reference.
 
-> Adapted from [main/docs/guide/bgp-role.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md).
+> Adapted from [main/docs/guide/bgp-role.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-role.md).

@@ -114,4 +114,4 @@ The RSVP-TE component exposes four introspection commands that report LSP, inter
 - [FIB](fib) for the route-installation pipeline.
 - [Kernel FIB](fib-kernel) for the netlink backend that owns the kernel FIB.
 
-> Adapted from [main/docs/guide/rsvp-te.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/rsvp-te.md).
+> Adapted from [main/docs/guide/rsvp-te.md](https://github.com/ze-software/ze/blob/main/docs/guide/rsvp-te.md).

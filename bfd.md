@@ -174,7 +174,7 @@ Single-hop BFD enforces GTSM (RFC 5082): packets are sent with TTL=255 and recei
 
 ## See also
 
-- [In-tree BFD guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md) for the full reference.
+- [In-tree BFD guide](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md) for the full reference.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/bfd.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md).
+> Adapted from [main/docs/guide/bfd.md](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md).

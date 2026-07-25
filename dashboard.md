@@ -79,6 +79,6 @@ The one constraint is that `ProcessEvent()` runs synchronously on the main event
 
 - [Scenarios](scenarios) for how to build and replay chaos runs.
 - [Property verification](property-verification) for what the badges actually check.
-- [In-tree dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md) for the full design.
+- [In-tree dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md) for the full design.
 
-> Adapted from [main/docs/architecture/chaos-web-dashboard.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+> Adapted from [main/docs/architecture/chaos-web-dashboard.md](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).

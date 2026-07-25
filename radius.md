@@ -100,4 +100,4 @@ ze explain doctor-radius-admin-unreachable
 - [Web UI](web-ui) and [System](system) for the login surfaces and authorization profiles this backend feeds.
 - RFC 2865: Remote Authentication Dial In User Service (RADIUS).
 
-> Adapted from [main/docs/guide/radius.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/radius.md).
+> Adapted from [main/docs/guide/radius.md](https://github.com/ze-software/ze/blob/main/docs/guide/radius.md).

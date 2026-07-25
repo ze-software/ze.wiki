@@ -159,6 +159,6 @@ The local backup fires on every commit, unconditionally. The central server rece
 
 - [Editor workflow](editor-workflow) for the `rollback` command and `commit confirmed`.
 - [Overview](overview) for the surrounding commit model.
-- [In-tree archive guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-archive.md) for the full reference.
+- [In-tree archive guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md) for the full reference.
 
-> Adapted from [main/docs/guide/config-archive.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-archive.md).
+> Adapted from [main/docs/guide/config-archive.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md).

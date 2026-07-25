@@ -50,4 +50,4 @@ Time filters use RFC 3339 timestamps.
 - [Health Checks](health-checks)
 - [Production Diagnostics](production-diagnostics)
 
-> Adapted from [main/docs/guide/audit.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/audit.md).
+> Adapted from [main/docs/guide/audit.md](https://github.com/ze-software/ze/blob/main/docs/guide/audit.md).

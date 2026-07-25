@@ -133,6 +133,6 @@ This is what you want when you need IPv4 forwarding over an IPv6-only peering se
 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Plugins: address families](plugins#address-families) for the per-plugin reference.
-- [In-tree BGP protocol features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) for the full authoritative table.
+- [In-tree BGP protocol features](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md) for the full authoritative table.
 
-> Adapted from [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/bgp-protocol.md](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

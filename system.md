@@ -556,4 +556,4 @@ When a config reload changes listener endpoints (web UI, Looking Glass, REST, gR
 - [Self-Update](self-update) for the full self-update guide.
 - [Production Diagnostics](production-diagnostics) for the diagnostic commands.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

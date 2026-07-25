@@ -11,7 +11,7 @@
 //
 // Usage: go run bin/gen-llms-txt.go [--base-url URL]
 //
-// Default base URL: https://codeberg.org/thomas-mangin/ze/wiki
+// Default base URL: https://github.com/ze-software/ze/wiki
 
 package main
 
@@ -24,7 +24,7 @@ import (
 	"strings"
 )
 
-const defaultBaseURL = "https://codeberg.org/thomas-mangin/ze/wiki"
+const defaultBaseURL = "https://github.com/ze-software/ze/wiki"
 
 var sidebarLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 

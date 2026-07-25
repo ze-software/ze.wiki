@@ -170,4 +170,4 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 - [Plugins](plugins) for the event-bus consumer model.
 - [Logging](logging) for log levels and backends.
 
-> Adapted from [main/docs/guide/monitoring.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/monitoring.md).
+> Adapted from [main/docs/guide/monitoring.md](https://github.com/ze-software/ze/blob/main/docs/guide/monitoring.md).

@@ -2,7 +2,7 @@
 
 The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Two FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, and `fib-vpp` programs VPP's FIB via the GoVPP binary API. Both can run side by side.
 
-This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) in the main repo.
+This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) in the main repo.
 
 ## The three plugins
 
@@ -195,6 +195,6 @@ fib {
 
 - [BGP peers](peers) for the peer-level configuration.
 - [Plugins](plugins) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-p4` reference.
-- [In-tree route selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) for the full best-path detail.
+- [In-tree route selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) for the full best-path detail.
 
-> Adapted from [main/docs/architecture/route-selection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md).
+> Adapted from [main/docs/architecture/route-selection.md](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md).

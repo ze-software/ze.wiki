@@ -175,4 +175,4 @@ Pick based on intent: if you want to distribute routes inside an AS without a fu
 - [Route server blueprint](route-server-at-an-ixp) for an end-to-end worked example.
 - [Route filters](redistribution) for the loop-detection filter that enforces RFC 4456 Section 8 checks.
 
-> Adapted from [main/docs/guide/route-reflection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-reflection.md).
+> Adapted from [main/docs/guide/route-reflection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md).

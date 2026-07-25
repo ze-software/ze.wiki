@@ -41,4 +41,4 @@ Read [What is Ze](what-is-ze) for the five-minute version. The [comparison page]
 
 ## Project
 
-[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4).
+[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source and development on [GitHub](https://github.com/ze-software/ze). Community on [Discord](https://discord.gg/ykJb8meS4).

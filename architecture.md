@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page is the mental model. It covers the four things that make up Ze, how a BGP UPDATE travels through the system, and where plugins get to intercept it. It is deliberately short. If you want the deep version, read [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md), [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md), and [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md) in the main repo. A rendered SVG of the full diagram lives at [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg).
+This page is the mental model. It covers the four things that make up Ze, how a BGP UPDATE travels through the system, and where plugins get to intercept it. It is deliberately short. If you want the deep version, read [core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md), [overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md), and [system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md) in the main repo. A rendered SVG of the full diagram lives at [ze-architecture.svg](https://github.com/ze-software/ze/blob/main/docs/ze-architecture.svg).
 
 ## The four things
 
@@ -71,18 +71,18 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show peer list`, `request peer teardown`, `clear dns cache`) is consistent across all 50+ command-owning plugins.
 
-For the architectural details, see [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md).
+For the architectural details, see [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md).
 
 ## Deep dive
 
-- [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md). The canonical architecture reference.
-- [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md). The guided tour.
-- [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
-- [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
-- [mrt.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md). MRT recording component design.
-- [pool-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
-- [runner-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
-- [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg). The full-resolution diagram.
+- [core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md). The canonical architecture reference.
+- [overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md). The guided tour.
+- [system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
+- [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
+- [mrt.md](https://github.com/ze-software/ze/blob/main/docs/architecture/mrt.md). MRT recording component design.
+- [pool-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
+- [runner-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
+- [ze-architecture.svg](https://github.com/ze-software/ze/blob/main/docs/ze-architecture.svg). The full-resolution diagram.
 
 ## See also
 
@@ -90,4 +90,4 @@ For the architectural details, see [command-ownership.md](https://codeberg.org/t
 - [Status](status) for what actually works.
 - [Plugin development](plugin-development) for writing your own.
 
-> Adapted from [main/docs/architecture/overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md), [main/docs/architecture/core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md), and [main/docs/architecture/system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md).
+> Adapted from [main/docs/architecture/overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md), [main/docs/architecture/core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md), and [main/docs/architecture/system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md).

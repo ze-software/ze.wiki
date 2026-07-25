@@ -172,4 +172,4 @@ The `LBL + LNL + FL + AL <= 128` check uses `> 128` per errata 7817.
 - [MPLS / LDP / RSVP-TE](mpls)
 - [RFC Implementation](rfc-implementation)
 
-> Adapted from [main/docs/features/srv6.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/srv6.md).
+> Adapted from [main/docs/features/srv6.md](https://github.com/ze-software/ze/blob/main/docs/features/srv6.md).

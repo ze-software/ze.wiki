@@ -18,7 +18,7 @@ macOS and Windows are not supported runtime targets. You can build on macOS for 
 Clone the repository and run the default build target:
 
 ```bash
-git clone https://codeberg.org/thomas-mangin/ze.git
+git clone https://github.com/ze-software/ze.git
 cd ze
 make build
 ```
@@ -98,4 +98,4 @@ Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/z
 - For bare-metal PXE provisioning of many machines, see [Zero-Touch Provisioning](ze-install).
 - For a locked-down single-purpose box, see [Appliance](appliance).
 
-> Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).

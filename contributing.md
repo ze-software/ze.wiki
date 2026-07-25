@@ -7,8 +7,8 @@ Contributions to Ze are welcome. The process is structured because the project i
 1. **Open an issue.** Describe what you want to work on. Explain the problem you are solving, not just the change you want to make.
 2. **Wait for a spec.** The maintainer creates a spec from `plan/TEMPLATE.md`. The spec is what defines the work. It is the source of truth for what "done" means and what the acceptance criteria are. Do not start coding before the spec exists.
 3. **Implement the spec.** Follow the rules in `.claude/rules/` in the repo. Those rules apply to every contribution, whether you write the code by hand or with AI assistance.
-4. **Run `/ze-review-deep` before submitting.** The maintainer reviews contributions with Claude Code. Submitting code that has already been through the deep review path makes that smooth. The [Claude Code cheat sheet](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) lists every project-specific command.
-5. **Sign your commits.** `git commit -s` certifies that you accept the terms of the [CLA](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLA.md).
+4. **Run `/ze-review-deep` before submitting.** The maintainer reviews contributions with Claude Code. Submitting code that has already been through the deep review path makes that smooth. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists every project-specific command.
+5. **Sign your commits.** `git commit -s` certifies that you accept the terms of the [CLA](https://github.com/ze-software/ze/blob/main/CLA.md).
 
 ## The ground rules
 
@@ -21,7 +21,7 @@ A few of the rules in `.claude/rules/` shape every contribution and are worth kn
 
 ## Licence and the CLA
 
-Ze is licensed under the [GNU Affero General Public License v3.0](https://codeberg.org/thomas-mangin/ze/src/branch/main/LICENSE). The CLA grants the maintainer the right to offer the project under additional terms (dual licensing). Your contributions remain available under AGPL-3.0 to the public at all times. The two are not in tension: the CLA exists so the project can offer commercial licensing later without orphaning the open-source release.
+Ze is licensed under the [GNU Affero General Public License v3.0](https://github.com/ze-software/ze/blob/main/LICENSE). The CLA grants the maintainer the right to offer the project under additional terms (dual licensing). Your contributions remain available under AGPL-3.0 to the public at all times. The two are not in tension: the CLA exists so the project can offer commercial licensing later without orphaning the open-source release.
 
 ## What "good" looks like
 
@@ -31,9 +31,9 @@ The other tool that pays for itself is `make ze-verify-changed`, which runs the 
 
 ## Where the rules live
 
-- [`.claude/rules/`](https://codeberg.org/thomas-mangin/ze/src/branch/main/.claude/rules) in the repo for the coding, testing, and workflow rules.
-- [`docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) for the project's slash commands.
-- [`CONTRIBUTING.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version of this page.
+- [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) in the repo for the coding, testing, and workflow rules.
+- [`docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the project's slash commands.
+- [`CONTRIBUTING.md`](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical version of this page.
 
 ## Where to start
 
@@ -43,6 +43,6 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 - [Building](building) for how to get a working binary first.
 - [Plugin development](plugin-development) if your contribution is a plugin rather than a core change.
-- [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) and [`.claude/rules/`](https://codeberg.org/thomas-mangin/ze/src/branch/main/.claude/rules) for the canonical rules.
+- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) and [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) for the canonical rules.
 
-> Adapted from [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).
