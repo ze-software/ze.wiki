@@ -242,7 +242,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Direction-aware mitigation.** DDoS mitigation that classifies a victim as box-local (dropped at INPUT) or transit (dropped at FORWARD, or blackholed upstream via FlowSpec).
 
-**Feature gate.** A build tag that compiles a subsystem out of the binary (for example gNMI, MCP, OSPF), producing smaller images with less attack surface.
+**Feature gate.** A `ze_<feature>` build tag that compiles a subsystem out of the binary. Thirty-six exist, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), and every management surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. Declared once in `feature-gates.txt`. See [Building](building#feature-gates).
 
 **Flowtriq.** A DDoS incident reporter integration that exports characterized incidents to a Flowtriq collector.
 

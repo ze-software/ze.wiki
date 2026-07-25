@@ -122,7 +122,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | Area | Status |
 |------|--------|
 | YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
-| Build-time feature gates | Working. Subsystems compile out via build tags (gNMI, MCP, REST/gRPC APIs, telemetry exporter, and ISIS/LDP/OSPF/RSVP-TE) for smaller images and less attack surface. |
+| Build-time feature gates | Working. Thirty-six subsystems compile out via `ze_<feature>` build tags, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), VPP (`ze_vpp`), every routing protocol, and every management and API surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
 | Web RBAC and operator auth | Working. Read-only web sessions are gated (403) from the admin console and config editor; web login runs through the AAA chain (RADIUS/TACACS admins, local fallback); config download and upload with commit-equivalent validation; French locale and a small-screen layout. |
 | Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. Deactivate/activate on containers and leaves. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
@@ -236,7 +236,7 @@ Nothing is stable. The configuration syntax, the JSON event format, the plugin I
 
 If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](why-ze) page has a fuller discussion of the trade-offs.
 
-If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://codeberg.org/thomas-mangin/ze/issues) for anything that bites you.
+If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
 
 ## See also
 
@@ -244,4 +244,4 @@ If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` 
 - [Architecture](architecture).
 - [Comparison](comparison) against other BGP daemons.
 
-> Adapted from [main/docs/guide/status.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/status.md) and [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).
+> Adapted from [main/docs/guide/status.md](https://github.com/ze-software/ze/blob/main/docs/guide/status.md) and [main/docs/features.md](https://github.com/ze-software/ze/blob/main/docs/features.md).

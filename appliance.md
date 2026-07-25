@@ -42,6 +42,12 @@ make ze-gokrazy-deps
 
 After this, subsequent builds work offline.
 
+### The pinned kernel does not carry every module
+
+The pinned `rtr7/kernel` package is a general-purpose kernel, and it ships without L2TP support. Ze's L2TP subsystem probes for `l2tp_ppp` and `pppol2tp` at startup and refuses to start when neither loads, which is the correct fail-closed behaviour for a BNG but reads badly on an appliance: the daemon exits at first boot and gokrazy restarts it in a loop, with nothing useful on the serial console to explain why.
+
+If you are building an L2TP appliance you need an L2TP-capable kernel, not the default pin. Build one with a kernel profile that includes L2TP, and check `ze doctor` on the target before assuming a module is present. The same caution applies to any feature with a fail-closed module probe.
+
 ## Build an image
 
 The first build creates SSH credentials and a TLS certificate for the web UI:
@@ -206,7 +212,7 @@ gokrazy/
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
     builddir/
-      codeberg.org/thomas-mangin/ze/
+      github.com/ze-software/ze/
         go.mod            # ze dependency pins + relative replace directive
         go.sum
       github.com/rtr7/kernel/
@@ -361,4 +367,4 @@ The `ze.wait` installer kernel parameter sets the maximum number of server probe
 - [CLI](cli) for editing the running config over SSH.
 - [Web UI](web-ui) for the browser interface reachable on port 8080 of the appliance.
 
-> Adapted from [main/docs/guide/appliance.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/appliance.md).
+> Adapted from [main/docs/guide/appliance.md](https://github.com/ze-software/ze/blob/main/docs/guide/appliance.md).

@@ -127,6 +127,18 @@ vpn {
 
 For a road-warrior EAP server, set `authentication { mode eap-mschapv2 }` (or `eap-tls`) and reference a device `certificate` and `ca-certificate` from the PKI store. The `remote-access` container assigns client addresses from a `pool` and holds per-user EAP credentials in an `eap-user` list.
 
+### EAP-TLS requires a trust anchor
+
+An EAP-TLS responder configured without a usable CA certificate is refused at config time rather than started. EAP-TLS authenticates the client by its certificate, so a responder with nothing to validate against would accept any certificate presented to it. That is a failure, not a lenient default, and the IPsec config validators now actually run to catch it.
+
+On the peer side, when a CA certificate is configured the EAP peer path-validates the authenticator's chain against that trust anchor, as RFC 5216 requires. EAP-TLS carries no server hostname, so the chain is validated without DNS-name matching. If no CA is configured, server-certificate validation is disabled explicitly rather than by omission.
+
+### Replacing a stale SA
+
+A new inbound `IKE_SA_INIT` is allowed to proceed while an older established SA for the same peer is still being maintained. Once the replacement authenticates, its `INITIAL_CONTACT` notification tells the remote endpoint to discard the stale SA. A responder therefore recovers straight after an operator clear or a peer restart instead of waiting out Dead Peer Detection.
+
+`clear vpn ipsec sa` sends a best-effort encrypted IKE Delete before dropping local state, so initiator peers re-establish immediately. If that UDP Delete is lost, the ordinary DPD path still removes the stale remote SA.
+
 ## Rekeying
 
 Both the Child SAs and the IKE SA are rekeyed with a real on-the-wire CREATE_CHILD_SA exchange (RFC 7296), replacing an earlier local-only key roll that could silently desync a live tunnel. A Child SA rekey carries `N(REKEY_SA)` with fresh nonces and traffic selectors; an IKE SA rekey performs a fresh Diffie-Hellman exchange (the peer supplies its key-exchange payload) and resets the message-ID counters.

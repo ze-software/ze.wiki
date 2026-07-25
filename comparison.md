@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page summarises how Ze lines up against the other open-source BGP daemons. The full feature matrix (over 100 rows across address families, protocol features, policy, security, monitoring, API, operations, and best-path selection) is in the in-tree [comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md). The maintainer keeps it up to date and the rendered HTML version is built from the same markdown source. What follows is the wiki view: short, opinionated, and pointed at the questions an operator asks before picking a daemon.
+This page summarises how Ze lines up against the other open-source BGP daemons. The full feature matrix (over 100 rows across address families, protocol features, policy, security, monitoring, API, operations, and best-path selection) is in the in-tree [comparison.md](https://github.com/ze-software/ze/blob/main/docs/comparison.md). The maintainer keeps it up to date and the rendered HTML version is built from the same markdown source. What follows is the wiki view: short, opinionated, and pointed at the questions an operator asks before picking a daemon.
 
 The in-tree page carries this disclaimer and so does this one: every project listed below is under active development. Verify against the project's own documentation before making decisions. The numbers and "Yes / No / Partial" cells are accurate as of the date the in-tree page was last updated, not as of the day you are reading this.
 
@@ -79,7 +79,7 @@ A short list, all from the in-tree comparison.
 - **AS112 anycast DNS and GeoDNS.** An RFC 7534/7535 reverse-DNS sink with watchdog-gated BGP origination, plus an authoritative per-source-IP GeoDNS server, both with optional DoT (RFC 7858) and DoH (RFC 8484). DNSSEC stub validation in the resolver.
 - **RADIUS operator authentication.** RFC 2865 PAP admin auth in the AAA chain (SSH, web, MCP), alongside TACACS+.
 - **Web RBAC.** Read-only operator sessions gated from config edits, with web login through the AAA chain.
-- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE, VRRP) compile out via build tags for smaller images and less attack surface.
+- **Build-time feature gates.** Thirty-six subsystems compile out via build tags, including the BGP engine itself, the BNG, IPsec, VPP, every other routing protocol, and every management and API surface. Smaller images and less attack surface, and a config that selects a compiled-out subsystem is rejected rather than silently ignored.
 
 ## What Ze does not have
 
@@ -102,8 +102,8 @@ A short list, equally honest.
 
 ## See also
 
-- [In-tree comparison](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md) for the full feature matrix.
+- [In-tree comparison](https://github.com/ze-software/ze/blob/main/docs/comparison.md) for the full feature matrix.
 - [What is Ze](what-is-ze) for the five-minute introduction.
 - [Why Ze](why-ze) for the long-form "when to use it, when not to".
 
-> Adapted from [main/docs/comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md).
+> Adapted from [main/docs/comparison.md](https://github.com/ze-software/ze/blob/main/docs/comparison.md).

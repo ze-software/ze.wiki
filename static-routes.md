@@ -202,6 +202,22 @@ Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifie
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
+### One bad route does not take down the section
+
+A route the backend cannot program, typically because its next-hop does not resolve, is isolated rather than fatal. Everything else in `static { }` is applied, the failed route is recorded and logged at WARN, and configuration proceeds. The skipped route stays out of the diff baseline, so it is retried on the next apply and picked up as soon as its next-hop appears.
+
+When the skipped route was replacing an existing one, the old route is withdrawn rather than left behind, both from the FIB and from redistribution. Leaving the stale entry programmed would blackhole traffic against a route the operator has already replaced.
+
+The isolation is visible, not silent. Skipped routes appear in `show static` marked `skipped` with a `skip-reason`, and `ze doctor` reports them under `doctor-static-route-skipped`.
+
+```bash
+ze cli -c "show static"        # skipped routes carry skipped + skip-reason
+ze doctor --json               # doctor-static-route-skipped when any are held back
+ze explain doctor-static-route-skipped
+```
+
+Running the static plugin as an external process is a related trap: interface next-hops cannot be resolved from outside the daemon process, and the plugin warns at startup when it detects that.
+
 ## Redistribute
 
 Static routes register as protocol "static" in the redistribute framework. BGP redistribute can import static routes:
@@ -220,4 +236,4 @@ redistribute {
 - [BFD](bfd) for the BFD profiles referenced in failover config.
 - [Policy Routing](policy-routing) for L3/L4-based traffic steering.
 
-> Adapted from [main/docs/guide/static-routes.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/static-routes.md).
+> Adapted from [main/docs/guide/static-routes.md](https://github.com/ze-software/ze/blob/main/docs/guide/static-routes.md).

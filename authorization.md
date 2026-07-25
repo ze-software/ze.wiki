@@ -87,6 +87,32 @@ container system {
 
 Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
 
+## Authorization fails closed
+
+Defining any `system { authorization { profile } }` turns authorization on, and from that point an unresolved profile is a denial, not a pass.
+
+- A user who authenticates but resolves **no applicable profile** is denied every command. There is no fallback to an implicit admin. Assign every account a profile, either through `system/authentication/user <name>/profile` for local users or through the TACACS+ or RADIUS priv-level mapping for remote ones.
+- A box that defines **no** profile at all stays permissive. With nothing configured there is nothing to enforce.
+
+The daemon log names the rule that decided, so a denial by profile reads differently from a denial because nothing applied:
+
+```bash
+journalctl -u ze.service -n 100 --no-pager | grep -i authorize
+```
+
+### Break-glass recovery
+
+A strict default must not be able to lock an operator out of a box whose authorization config is wrong or half-finished. The `ze init` bootstrap admin is therefore carried by a reserved recovery profile that the authorizer honours regardless of the profiles the config defines.
+
+That profile is delivered by login resolution only. It can never be named in configuration, so it cannot quietly flip an operator's RBAC posture. Reserved names live outside the config namespace entirely: they carry a prefix containing a NUL byte, and config lines are tokenized on whitespace, so an operator cannot type one and the validator rejects one defensively.
+
+The same namespace protects two other cases:
+
+- **Untrusted AAA backends cannot claim it.** Profile names arriving from RADIUS (a `Filter-Id`) or a TACACS+ priv-level mapping are filtered on ingress, so a compromised or hostile AAA server cannot name the recovery profile or any reserved identity. If filtering leaves nothing, the caller fails closed.
+- **Internal plugin RPC is separated from operator identity.** In-process plugin callers are injected under a reserved internal identity. The descriptor after the prefix is kept for audit and accounting and never affects the decision, and because the prefix is un-typeable no authenticated user can spoof a trusted internal caller.
+
+To take the bootstrap admin out of service entirely, disable it explicitly through `meta/instance/admin-disabled`, accepting that access then depends wholly on your configured accounts.
+
 ## The `run` and `edit` sections
 
 Each profile contains two independent sections:

@@ -2,7 +2,7 @@
 
 The full inventory of what Ze does. Not the narrative ("why this exists") or the comparison ("how it stacks up"), just the list. Use this page when you need to check whether a specific feature is present and whether it is built into the engine or provided by a plugin.
 
-The in-tree [`docs/features.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) is the canonical source. When this page and that one disagree, the in-tree page wins.
+The in-tree [`docs/features.md`](https://github.com/ze-software/ze/blob/main/docs/features.md) is the canonical source. When this page and that one disagree, the in-tree page wins.
 
 ## BGP protocol
 
@@ -309,7 +309,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Health registry | `show health` and `/health` HTTP endpoint. Per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). HTTP 503 when any component is down. |
 | Crash capture | Automatic stderr redirect captures panic stack traces. Forwarded to syslog and persisted to crash files with ring buffer context. CLI: `show crashes`, `show crashes latest`. |
 | Config schema stamp | Schema version stamp in config files with downgrade recovery. |
-| Build-time feature gates | Subsystems compile out via build tags (gNMI, MCP, REST/gRPC APIs, telemetry exporter, and ISIS/LDP/OSPF/RSVP-TE) for smaller images and less attack surface. |
+| Build-time feature gates | Thirty-six subsystems compile out via `ze_<feature>` build tags: the BGP engine (`ze_bgp`) and BMP/MRT, every routing protocol (OSPF, IS-IS, LDP, RSVP-TE, BFD, VRRP, MPLS), the BNG (`ze_l2tp`), IPsec (`ze_ike`), RADIUS, TACACS+, VPP, every management and API surface (SSH, web, looking glass, gNMI, MCP, REST, gRPC, telemetry), and the service plugins (DHCP, NTP, AS112, GeoDNS, PXE, flow export, traffic usage, anomaly, DDoS, CoS, CoPP, policy routing, ExaBGP bridge). Declared once in `feature-gates.txt`; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
 | Startup resilience | Unreachable external services (NTP, RADIUS CoA, managed hub) never block boot or a config commit; a missing physical interface is skipped, not fatal. |
 | Config graph | `ze config graph` for config dependency analysis. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
@@ -427,6 +427,6 @@ Authoritative DNS services and resolver validation. See [AS112 DNS](as112).
 - [Comparison](comparison) for how these features line up against other BGP daemons.
 - [What is Ze](what-is-ze) for the narrative view.
 - [Status](status) for what actually works today.
-- [In-tree features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) for the authoritative list.
+- [In-tree features](https://github.com/ze-software/ze/blob/main/docs/features.md) for the authoritative list.
 
-> Adapted from [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).
+> Adapted from [main/docs/features.md](https://github.com/ze-software/ze/blob/main/docs/features.md).

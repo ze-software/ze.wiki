@@ -2,7 +2,7 @@
 
 A chaos scenario in Ze is a configuration of `ze-chaos`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers. You build one by combining `ze-chaos` command-line flags, and you can save and replay the exact fault sequence through event logs.
 
-This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).
+This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).
 
 ## The two running modes
 
@@ -18,7 +18,7 @@ ze-chaos --ze ./bin/ze --seed 42 --peers 8 --duration 60s | ./bin/ze -
 
 ```bash
 ze-chaos --config-out chaos.conf --seed 42 --peers 8
-ze chaos.conf
+ze start chaos.conf
 ```
 
 **In-process mode.** Mock network, virtual clock, fully deterministic. This is the mode you want in CI: it is fast, it does not need root, and it produces the same fault sequence on every run.
@@ -167,4 +167,4 @@ ze-chaos --seed 42 --peers 8 --metrics :9090 --pprof :6060
 - [Dashboard](dashboard) for the live web UI that watches runs in real time.
 - [Property verification](property-verification) for what the invariants actually check.
 
-> Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).

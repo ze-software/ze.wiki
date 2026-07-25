@@ -88,6 +88,26 @@ The runner parses the file, executes the commands in order, and asserts the expe
 
 The existing `.ci` files under `test/` are the best reference for how to write a new one. Start with the closest existing test, copy it, and edit.
 
+### Exit code 0 is not an assertion
+
+A test whose only assertion is `expect=exit:code=0` proves a config was *accepted*, never that it parsed to the correct tree. A parser that accepts `interval 300` but stores `0`, or silently drops a block, passes such a test green. Add a readback: assert the value the config produced, not merely that nothing errored.
+
+A lint keeps this class from growing. `TestCIAcceptOnlyLint` walks every `test/**/*.ci` and fails on a new accept-only test that is neither strengthened nor annotated. Existing ones are grandfathered in `test/.accept-only-baseline`, a sorted allow-list that only ever shrinks: strengthening or annotating a test removes its line. A test whose real check lives in a `set -e` tmpfs script, and any `reject=` test, are correctly excluded.
+
+### Linux-only tests
+
+Two directives matter when a test touches the kernel:
+
+| Directive | Effect |
+|---|---|
+| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU Alpine VM under `make ze-qemu-all-test`. |
+| `option=needs-linux:caps=net-admin` | Also needs privileged network configuration (creating interfaces, bringing links up, netlink). Without the capability the test skips rather than hanging. |
+| `option=netns-link:name=<if>[:address=<cidr>]` | Provisions an interface inside the per-test network namespace before Ze launches: a dummy link, assigned the CIDR when given, then brought up. Only consumed under netns mode; inert and host-safe otherwise. |
+
+`netns-link` exists because the namespace setup brings up loopback and nothing else, so a test that routes through an interface the daemon never creates has nothing to resolve against. A policy-routing next-hop needs a connected route to resolve its gateway, for example.
+
+"This needs real hardware" is almost never true. A Linux-only test that *fails* rather than skips on macOS is missing its `needs-linux` marker, not blocked on the environment.
+
 ## Writing fuzz harnesses
 
 ```go
@@ -135,6 +155,27 @@ Tuning: `GOMU_WORKERS` (default: half the CPU cores), `GOMU_TIMEOUT` (default: 1
 
 `make ze-unit-test-cover` produces a coverage profile. Coverage is a sanity check, not a target: the goal is that every non-trivial code path has a test, not that a percentage number stays above a threshold. The maintainer cares about whether the test actually exercises the logic, not whether the line is counted.
 
+## Test health
+
+A suite can grow indefinitely while the share of behaviour it would actually catch a regression in falls, and no count of tests can show that. `make ze-test-health` regenerates [a dashboard](https://github.com/ze-software/ze/blob/main/docs/features/test-health.md) that asks whether the testing is *correct* rather than whether it is large. Every metric on it belongs to one of three questions: would something go red if the code were wrong, what is not covered at all, and what is knowingly broken. Anything that belongs to none of the three is volume and is deliberately left off.
+
+The structural facts on that page (which test files nothing runs, which RFCs have no test pair, every metric's status) are gated by `make ze-verify` and cannot lag the tree. The volume counters are not gated on purpose: a check that fired on the majority of commits that add a test would be routed around rather than read.
+
+Two ratchets enforce sensitivity from the tree itself:
+
+| Ratchet | Fires when | Fix |
+|---|---|---|
+| assert-nothing | A `Test*` function has no reachable failure call, no assertion-library call, no compile-time assertion, and no panic. It executes code and passes unconditionally. | Add a real assertion, or annotate `// test-asserts-nothing: <why>` when the oracle is genuinely implicit, such as a must-not-panic smoke test. |
+| tag-orphan | A `_test.go` build constraint needs a `ze_*` tag that no `go test` invocation in the Makefile supplies, so nothing ever builds it. | Add the tag to a `go test` invocation, or delete the file. |
+
+```bash
+make ze-test-sensitivity-check   # The two ratchets. A ze-verify stage in both modes.
+make ze-test-health              # Regenerate the dashboard
+make ze-test-health-record       # Append one KPI sample to the history
+```
+
+A test file nothing runs and a test that cannot fail both read as coverage while providing none. That is what these catch.
+
 ## Pre-submission checklist
 
 Before you submit a patch:
@@ -155,6 +196,6 @@ If all six are true, run `/ze-review-deep` in Claude Code and fix whatever it su
 - [CI](ci) for what runs automatically on every PR.
 - [Performance](performance) for the ze-perf BGP propagation benchmark tool.
 - [Mock Servers](mock-servers) for the ze-test built-in mock servers used in functional tests.
-- [In-tree functional tests](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) for the full `.ci` reference.
+- [In-tree functional tests](https://github.com/ze-software/ze/blob/main/docs/functional-tests.md) for the full `.ci` reference.
 
-> Adapted from [main/docs/functional-tests.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/docs/functional-tests.md](https://github.com/ze-software/ze/blob/main/docs/functional-tests.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).

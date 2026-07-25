@@ -104,6 +104,12 @@ Ze uses a graduated stale level system for route prioritisation.
 | 1 | GR-stale | Normal selection (not deprioritised). |
 | 2+ | LLGR-stale | Loses to any route with level less than 2. |
 
+### Readvertising a stale route to a peer that does not speak LLGR
+
+RFC 9494 section 4.6 governs what happens when an LLGR-stale route is advertised onward to a neighbour that did not negotiate LLGR. Toward an internal neighbour the route carries `NO_EXPORT` and `LOCAL_PREF` 0; toward an external neighbour it is withdrawn instead.
+
+The stale level, not the restart state, decides this. A route can become stale without any restart having happened: `request bgp rib mark-stale`, run by an operator or by the GR timer, marks routes stale on a session that never went down. Those routes take the same depreference on readvertisement as ones staled by a peer restart.
+
 ### Skipping GR, going straight to LLGR
 
 If you set `restart-time 0` and a non-zero `long-lived-stale-time`, the standard GR period is skipped entirely. On session drop, LLGR begins immediately.
@@ -152,6 +158,6 @@ When GR is not configured, or when the peer does not advertise the capability, r
 
 - [Upgrade and restart](upgrade-and-restart) for the operator workflow around GR and LLGR.
 - [Plugins: resilience](plugins#resilience) for `bgp-gr` and `bgp-route-refresh`.
-- [In-tree GR guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md) for the authoritative reference.
+- [In-tree GR guide](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md) for the authoritative reference.
 
-> Adapted from [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).
+> Adapted from [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).

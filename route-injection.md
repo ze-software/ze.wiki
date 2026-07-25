@@ -31,6 +31,12 @@ Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on
 | `large-community` | `large-community [ 65000:1:1 ]` |
 | `extended-community` | `extended-community [ rt:65000:100 ]` |
 
+### AS_PATH and the local AS
+
+An `as-path` you supply is not always what goes on the wire. For a plain eBGP peer, Ze prepends the local AS unless your path already leads with it, because RFC 4271 section 5.1.2 requires the announcing speaker's AS at the front. A path that omits it would be non-conformant and, worse, invisible to the receiver's own loop detection.
+
+Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and a peer marked as a route-server client, where RFC 7947 section 2.2.2.1 grants exactly this transparency. That transparency is scoped to RS clients and to nothing else. Because the two shapes differ, a route-server client and an ordinary eBGP peer never share a built UPDATE, even when they are announced in the same batch.
+
 ### Well-known communities
 
 `no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
@@ -158,6 +164,6 @@ See [MCP](mcp) for the full tool surface.
 - [BGP peers](peers) for the surrounding peer configuration.
 - [MCP](mcp) for the AI-facing tool surface.
 - [CLI](cli) for the pipe operators you can chain with these commands.
-- [In-tree route injection guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
+- [In-tree route injection guide](https://github.com/ze-software/ze/blob/main/docs/guide/route-injection.md).
 
-> Adapted from [main/docs/guide/route-injection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
+> Adapted from [main/docs/guide/route-injection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-injection.md).

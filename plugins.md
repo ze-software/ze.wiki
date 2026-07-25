@@ -99,7 +99,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
-| `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `static` | Static route management with ECMP, BFD failover, routing tables, per-route isolation for routes that cannot be programmed. See [Static Routes](static-routes). |
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
@@ -205,4 +205,4 @@ Beyond the standard health metrics, Go plugins can register their own Prometheus
 - [Configuration overview](overview) for how plugins bind to peers and receive events.
 - [Monitoring](monitoring) for the event-stream surface plugins consume.
 
-> Adapted from [main/docs/features/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/plugins.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).
+> Adapted from [main/docs/features/plugins.md](https://github.com/ze-software/ze/blob/main/docs/features/plugins.md) and [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).

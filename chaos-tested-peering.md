@@ -29,7 +29,7 @@ ze-chaos --in-process \
          --event-log run.ndjson \
          --config-out ze.conf
 
-ze ze.conf
+ze start ze.conf
 ```
 
 `--in-process` runs mock peers against a virtual clock, so the run is fully deterministic. For a real-network variant that exercises the OS network path, drop `--in-process` and pipe the config into a real Ze binary.

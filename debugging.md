@@ -25,9 +25,9 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 Most Ze debugging starts with more log output. The levels are hierarchical, so you can be specific.
 
 ```bash
-ze -d config.conf                             # Base level debug
-ZE_LOG_BGP_REACTOR=debug ze config.conf       # Just the reactor
-ZE_LOG_BGP_REACTOR_PEER=debug ze config.conf  # Just peer lifecycle
+ze -d start config.conf                             # Base level debug
+ZE_LOG_BGP_REACTOR=debug ze start config.conf       # Just the reactor
+ZE_LOG_BGP_REACTOR_PEER=debug ze start config.conf  # Just peer lifecycle
 ```
 
 At runtime, without a restart:
@@ -160,6 +160,6 @@ Commit the shrunk scenario as a test. The test stays in the suite even after you
 
 - [Testing](testing) for the test suites that run every time.
 - [Logging](logging) for the operator view of logging.
-- [In-tree debugging tools](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md) for the full reference.
+- [In-tree debugging tools](https://github.com/ze-software/ze/blob/main/docs/debugging-tools.md) for the full reference.
 
-> Adapted from [main/docs/debugging-tools.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md).
+> Adapted from [main/docs/debugging-tools.md](https://github.com/ze-software/ze/blob/main/docs/debugging-tools.md).

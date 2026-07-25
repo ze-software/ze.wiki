@@ -23,9 +23,12 @@ ze init --force
 
 ```bash
 ze start                          # Start from the database
-ze <config-file>                  # Start with an explicit config file
-ze -d <config-file>               # Start with debug logging
+ze start <config-file>            # Start with an explicit config file
+ze -d start <config-file>         # Start with debug logging
+ze -                              # Read the config from stdin
 ```
+
+A bare `ze <config-file>` used to work and no longer does. Position 1 of `ze` accepted a command name or a free-form config path, so a config file named like a command (`bgp`, `signal`) was dispatched as that command and never loaded. The path now follows the `start` keyword. The one free-form value left at position 1 is `-`, which cannot collide with a command name and reads the config from stdin.
 
 The useful flags are all listed in the [command reference](command-reference). The short version:
 
@@ -71,7 +74,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ze /etc/ze/config.conf
+ExecStart=/usr/local/bin/ze start /etc/ze/config.conf
 ExecReload=/usr/local/bin/ze signal reload
 ExecStop=/usr/local/bin/ze signal stop
 Restart=on-failure
@@ -114,4 +117,4 @@ If you want a dedicated service healthcheck that drives route announcement and w
 - [Command reference](command-reference) for every flag and every exit code.
 - [Logging](logging) for how to turn the noise up or down.
 
-> Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).
+> Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md).

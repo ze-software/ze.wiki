@@ -157,7 +157,7 @@ firewall {
 }
 ```
 
-Set elements support optional per-element timeouts for dynamic blocklists.
+Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
 
 ## Global options
 
@@ -293,4 +293,4 @@ bgp {
 - [VPP Data Plane](vpp) for the VPP integration.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/firewall.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/firewall.md).
+> Adapted from [main/docs/guide/firewall.md](https://github.com/ze-software/ze/blob/main/docs/guide/firewall.md).

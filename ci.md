@@ -1,28 +1,40 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze's CI runs the same Make targets that you run locally. `make ze-ci` is the CI check and it exists specifically so that "works locally" and "passes CI" are the same statement. The CI configuration is not currently stored in the repository (it is managed externally).
+Ze's CI runs the same Make targets that you run locally, so that "works locally" and "passes CI" are the same statement. CI runs on GitHub Actions, and the workflows live in the repository under `.github/workflows/`. Validation previously ran on Codeberg's shared Woodpecker runners; that pipeline is gone.
 
 This page covers what actually runs when you push a branch, what to expect, and what to do when it fails.
 
-## What runs
+## The workflows
 
-`make ze-ci` runs three things: lint, unit tests, and build.
+| Workflow | Trigger | What it runs |
+|---|---|---|
+| `verify.yml` | Every push and pull request | `make ze-verify`. The merge gate. |
+| `govulncheck.yml` | Nightly, plus manual | `make ze-vulncheck`. Dependency vulnerability scan. |
+| `evidence-nightly.yml` | Nightly, plus manual | Fuzz and kernel integration suites. Advisory. |
+| `perf-nightly.yml` | Nightly, plus manual | Performance benchmarks. |
+| `codeql.yml` | Scheduled and on push | CodeQL static analysis across the shipped build-tag combinations. |
+| `pages.yml` | On push | Documentation site build. |
 
-**Lint.** `make ze-lint`. If the lint fails, nothing else runs.
+## What gates a merge
 
-**Unit tests.** `make ze-unit-test`. Fast. If this fails, the rest of the pipeline still runs because unit test failures often point at orthogonal bugs.
+`verify.yml` runs `make ze-verify` and nothing else. The stage list is deliberately not duplicated in the workflow: it lives in `stagesForMode` (`scripts/status/verify_run.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `make ze-verify-list`.
 
-**Build.** `make build`. Verifies that the binaries compile cleanly.
+That single-source arrangement is the point. Adding a check to the Makefile is not enough; it has to be in the stage list to actually gate anything.
 
-## What does not run in CI automatically
+## What runs on a schedule instead
 
-A few suites are optional because they are slow or require external services.
+Three kinds of work are kept off the merge path.
 
-- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only, never gates CI. Run it to check whether surviving mutants reveal weak assertions. See [Testing](testing#mutation-testing) for details.
-- `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP. Runs on a nightly schedule, not on every PR.
-- `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses. Runs on demand.
-- `make ze-stress-test`. Long-duration stress runs. Runs on demand.
-- `make ze-perf`. Performance benchmarks. Runs on demand before releases.
+**Vulnerability scanning.** `make ze-vulncheck` runs govulncheck against the Go vulnerability database and reports issues reachable from Ze's own call graph. It is scheduled rather than blocking on purpose: the scan fetches the vulnerability database over the network, and neither a transient fetch failure nor a newly published advisory should wedge the merge gate. The always-on supply-chain guard that does gate merges is the vendored-updater fix-marker test in the unit suite.
+
+**Heavy evidence.** Fuzz targets and the kernel integration suites need root and `CAP_NET_ADMIN`, so they run nightly on a runner that has them, and each job is advisory. `ze-qemu-integration-test` stays out: it needs nested virtualisation that GitHub-hosted runners do not reliably provide, and a pipeline that cannot start catches nothing.
+
+**Everything else on demand.**
+
+- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only. See [Testing](testing#mutation-testing).
+- `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP.
+- `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses.
+- `make ze-stress-test`. Long-duration stress runs.
 
 Ask the maintainer to run these if your change touches the relevant area.
 
@@ -57,11 +69,12 @@ A test that passes nine out of ten times is a bug, not a flake. Find the race, f
 
 ## `make ze-verify` vs `make ze-ci`
 
-These are close but not identical. `ze-verify` is the more thorough pre-commit target you run on your development machine: it runs lint, unit tests, functional tests, and ExaBGP tests. `ze-ci` is lighter: it runs lint, unit tests, and build. Use `ze-verify` to catch more problems before submission; `ze-ci` is the quick sanity check that CI runs.
+These are close but not identical. `ze-verify` is the thorough target: lint, changed-file wiring and doc gates, unit tests, functional tests, and ExaBGP. It is what the merge gate runs and what you should run before submitting. `ze-ci` is lighter (lint, unit tests, build) and is useful as a quick local sanity check.
 
 ```bash
-make ze-verify        # Thorough pre-commit check: lint, unit, functional, ExaBGP
-make ze-ci            # CI check: lint, unit tests, build
+make ze-verify        # What CI runs: lint, static gates, unit, functional, ExaBGP
+make ze-verify-list   # The live stage list
+make ze-ci            # Quick local check: lint, unit tests, build
 ```
 
 `make ze-verify-changed` is the finest-grained iteration target: it only runs `ze-verify` on the packages your branch has touched. Use it on every save during development.
@@ -72,7 +85,7 @@ make ze-ci            # CI check: lint, unit tests, build
 make ze-doc-drift
 ```
 
-`ze-doc-drift` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. It runs in CI on schedule rather than on every PR, because some documentation updates land separately from the code. If your change renames a flag or moves a command, run this target locally and fix whatever it surfaces.
+`ze-doc-drift` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. If your change renames a flag or moves a command, run this target locally and fix whatever it surfaces.
 
 ## When the build fails for no obvious reason
 
@@ -91,4 +104,4 @@ If none of those fix it, ask the maintainer. It is often faster than debugging C
 - [Testing](testing) for what the test targets actually do.
 - [Contributing](contributing) for the pre-submission checklist.
 
-> Adapted from [main/docs/ci-test-coverage.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ci-test-coverage.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/docs/ci-test-coverage.md](https://github.com/ze-software/ze/blob/main/docs/ci-test-coverage.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).

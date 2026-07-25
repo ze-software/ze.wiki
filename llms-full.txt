@@ -48,7 +48,7 @@ Read [What is Ze](what-is-ze) for the five-minute version. The [comparison page]
 
 ## Project
 
-[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source on [GitHub](https://github.com/ze-software/ze) (development on [Codeberg](https://codeberg.org/thomas-mangin/ze)). Community on [Discord](https://discord.gg/ykJb8meS4).
+[AGPL-3.0](https://github.com/ze-software/ze/blob/main/LICENSE). Source and development on [GitHub](https://github.com/ze-software/ze). Community on [Discord](https://discord.gg/ykJb8meS4).
 
 
 ---
@@ -118,7 +118,7 @@ If you already run ExaBGP, `ze config migrate` converts most config files, and `
 - [Quick start](quick-start) to get a peer up in five minutes.
 - [Comparison](comparison) against FRR, BIRD, GoBGP, OpenBGPd, and ExaBGP.
 
-> Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).
+> Adapted from [main/docs/why-ze.md](https://github.com/ze-software/ze/blob/main/docs/why-ze.md) and [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).
 
 # Why Ze
 
@@ -241,13 +241,13 @@ The cost is that every new RPC requires hand-writing a handler on both sides, an
 - [Status](status) for what actually works today.
 - [Comparison](comparison) for the line-by-line feature matrix.
 
-> Adapted from [main/docs/why-ze.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/why-ze.md).
+> Adapted from [main/docs/why-ze.md](https://github.com/ze-software/ze/blob/main/docs/why-ze.md).
 
 # Architecture
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page is the mental model. It covers the four things that make up Ze, how a BGP UPDATE travels through the system, and where plugins get to intercept it. It is deliberately short. If you want the deep version, read [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md), [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md), and [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md) in the main repo. A rendered SVG of the full diagram lives at [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg).
+This page is the mental model. It covers the four things that make up Ze, how a BGP UPDATE travels through the system, and where plugins get to intercept it. It is deliberately short. If you want the deep version, read [core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md), [overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md), and [system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md) in the main repo. A rendered SVG of the full diagram lives at [ze-architecture.svg](https://github.com/ze-software/ze/blob/main/docs/ze-architecture.svg).
 
 ## The four things
 
@@ -318,18 +318,18 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show peer list`, `request peer teardown`, `clear dns cache`) is consistent across all 50+ command-owning plugins.
 
-For the architectural details, see [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md).
+For the architectural details, see [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md).
 
 ## Deep dive
 
-- [core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md). The canonical architecture reference.
-- [overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md). The guided tour.
-- [system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
-- [command-ownership.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
-- [mrt.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md). MRT recording component design.
-- [pool-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
-- [runner-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
-- [ze-architecture.svg](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ze-architecture.svg). The full-resolution diagram.
+- [core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md). The canonical architecture reference.
+- [overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md). The guided tour.
+- [system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md). Hub mode and external plugin orchestration.
+- [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md). Command surface ownership and the leaf registry.
+- [mrt.md](https://github.com/ze-software/ze/blob/main/docs/architecture/mrt.md). MRT recording component design.
+- [pool-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/pool-architecture.md). AttrPool sharding and deduplication.
+- [runner-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/testing/runner-architecture.md). Functional test runner design.
+- [ze-architecture.svg](https://github.com/ze-software/ze/blob/main/docs/ze-architecture.svg). The full-resolution diagram.
 
 ## See also
 
@@ -337,7 +337,7 @@ For the architectural details, see [command-ownership.md](https://codeberg.org/t
 - [Status](status) for what actually works.
 - [Plugin development](plugin-development) for writing your own.
 
-> Adapted from [main/docs/architecture/overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/overview.md), [main/docs/architecture/core-design.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/core-design.md), and [main/docs/architecture/system-architecture.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/system-architecture.md).
+> Adapted from [main/docs/architecture/overview.md](https://github.com/ze-software/ze/blob/main/docs/architecture/overview.md), [main/docs/architecture/core-design.md](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md), and [main/docs/architecture/system-architecture.md](https://github.com/ze-software/ze/blob/main/docs/architecture/system-architecture.md).
 
 # History
 
@@ -361,7 +361,7 @@ This shows up in the project in three places. The test suite is larger than a so
 
 It also shows up in the decisions that were made. A ground-up rewrite lets you pick the architecture. Ze's architecture (a content-agnostic event bus, BGP as a subsystem of plugins on top, YANG-modeled config end to end, five operator surfaces over one tree) is what a decade of ExaBGP taught the author he would do differently if he could start over. That is what Ze is.
 
-Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) lists them all.
+Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists them all.
 
 ## What changed from ExaBGP
 
@@ -380,7 +380,7 @@ ExaBGP and Ze share a model (programmable BGP through events and commands) and a
 | Chaos testing | None | Built in, deterministic, with dashboard |
 | RPKI | None built in | `bgp-rpki` plugin with RTR client |
 
-Some of those differences are intentional divergences rather than fixes. ExaBGP's attribute ordering in UPDATE messages sorted by type code. Ze's ordering follows RFC 4271 Section 5 plus optional attributes, because a fixed order is simpler to implement and RFC-compliant. The neighbor-qualifier syntax ExaBGP uses to target one of several sessions to the same peer is not in Ze. Commands apply to all sessions matching the peer IP. The [in-tree exabgp-differences](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md) page has the full list.
+Some of those differences are intentional divergences rather than fixes. ExaBGP's attribute ordering in UPDATE messages sorted by type code. Ze's ordering follows RFC 4271 Section 5 plus optional attributes, because a fixed order is simpler to implement and RFC-compliant. The neighbor-qualifier syntax ExaBGP uses to target one of several sessions to the same peer is not in Ze. Commands apply to all sessions matching the peer IP. The [in-tree exabgp-differences](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md) page has the full list.
 
 ## Where Ze is now
 
@@ -393,10 +393,10 @@ The things that work today: BGP session establishment, capability negotiation, r
 - [What is Ze](what-is-ze) for the five-minute introduction.
 - [Why Ze](why-ze) for the long-form "when to use it, when not to".
 - [Status](status) for the honest current state.
-- [In-tree README](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) for the authoritative project statement.
+- [In-tree README](https://github.com/ze-software/ze/blob/main/README.md) for the authoritative project statement.
 - [ExaBGP](https://github.com/Exa-Networks/exabgp) if you want to see where Ze started.
 
-> Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/docs/exabgp/exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md) and [main/docs/exabgp/exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).
 
 # Status
 
@@ -524,7 +524,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | Area | Status |
 |------|--------|
 | YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
-| Build-time feature gates | Working. Subsystems compile out via build tags (gNMI, MCP, REST/gRPC APIs, telemetry exporter, and ISIS/LDP/OSPF/RSVP-TE) for smaller images and less attack surface. |
+| Build-time feature gates | Working. Thirty-six subsystems compile out via `ze_<feature>` build tags, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), VPP (`ze_vpp`), every routing protocol, and every management and API surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
 | Web RBAC and operator auth | Working. Read-only web sessions are gated (403) from the admin console and config editor; web login runs through the AAA chain (RADIUS/TACACS admins, local fallback); config download and upload with commit-equivalent validation; French locale and a small-screen layout. |
 | Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. Deactivate/activate on containers and leaves. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
@@ -638,7 +638,7 @@ Nothing is stable. The configuration syntax, the JSON event format, the plugin I
 
 If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](why-ze) page has a fuller discussion of the trade-offs.
 
-If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://codeberg.org/thomas-mangin/ze/issues) for anything that bites you.
+If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
 
 ## See also
 
@@ -646,7 +646,7 @@ If you do use Ze, pin to a commit (there are no releases), run `make ze-verify` 
 - [Architecture](architecture).
 - [Comparison](comparison) against other BGP daemons.
 
-> Adapted from [main/docs/guide/status.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/status.md) and [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).
+> Adapted from [main/docs/guide/status.md](https://github.com/ze-software/ze/blob/main/docs/guide/status.md) and [main/docs/features.md](https://github.com/ze-software/ze/blob/main/docs/features.md).
 
 
 ---
@@ -701,7 +701,7 @@ macOS and Windows are not supported runtime targets. You can build on macOS for 
 Clone the repository and run the default build target:
 
 ```bash
-git clone https://codeberg.org/thomas-mangin/ze.git
+git clone https://github.com/ze-software/ze.git
 cd ze
 make build
 ```
@@ -781,7 +781,7 @@ Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/z
 - For bare-metal PXE provisioning of many machines, see [Zero-Touch Provisioning](ze-install).
 - For a locked-down single-purpose box, see [Appliance](appliance).
 
-> Adapted from [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).
 
 # Docker
 
@@ -891,7 +891,7 @@ For BGP peering without interface management (route server, looking glass, polic
 - [Appliance](appliance) for the gokrazy VM appliance.
 - [Quick Start](quick-start) for first-time setup.
 
-> Adapted from [main/docs/guide/docker.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/docker.md).
+> Adapted from [main/docs/guide/docker.md](https://github.com/ze-software/ze/blob/main/docs/guide/docker.md).
 
 # Appliance
 
@@ -938,6 +938,12 @@ make ze-gokrazy-deps
 ```
 
 After this, subsequent builds work offline.
+
+### The pinned kernel does not carry every module
+
+The pinned `rtr7/kernel` package is a general-purpose kernel, and it ships without L2TP support. Ze's L2TP subsystem probes for `l2tp_ppp` and `pppol2tp` at startup and refuses to start when neither loads, which is the correct fail-closed behaviour for a BNG but reads badly on an appliance: the daemon exits at first boot and gokrazy restarts it in a loop, with nothing useful on the serial console to explain why.
+
+If you are building an L2TP appliance you need an L2TP-capable kernel, not the default pin. Build one with a kernel profile that includes L2TP, and check `ze doctor` on the target before assuming a module is present. The same caution applies to any feature with a fail-closed module probe.
 
 ## Build an image
 
@@ -1103,7 +1109,7 @@ gokrazy/
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
     builddir/
-      codeberg.org/thomas-mangin/ze/
+      github.com/ze-software/ze/
         go.mod            # ze dependency pins + relative replace directive
         go.sum
       github.com/rtr7/kernel/
@@ -1258,7 +1264,7 @@ The `ze.wait` installer kernel parameter sets the maximum number of server probe
 - [CLI](cli) for editing the running config over SSH.
 - [Web UI](web-ui) for the browser interface reachable on port 8080 of the appliance.
 
-> Adapted from [main/docs/guide/appliance.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/appliance.md).
+> Adapted from [main/docs/guide/appliance.md](https://github.com/ze-software/ze/blob/main/docs/guide/appliance.md).
 
 # Quick Start
 
@@ -1347,13 +1353,15 @@ bin/ze config validate example.conf
 You should see `configuration valid: example.conf` (add `-v` to see peer and plugin counts). Then start the daemon:
 
 ```bash
-bin/ze example.conf
+bin/ze start example.conf
 ```
+
+The config path is a value, so it follows the `start` keyword. A bare `ze example.conf` is no longer accepted: position 1 is reserved for commands, and the only free-form value there is `-`, which reads the config from stdin.
 
 Ze logs to stderr. The default level is `warn`, so silence is a good sign. Add `-d` for debug logging while you are getting a feel for what is happening:
 
 ```bash
-bin/ze -d example.conf
+bin/ze -d start example.conf
 ```
 
 ## Verify
@@ -1392,7 +1400,7 @@ bin/ze signal restart    # graceful restart with GR marker, preserves routes
 - [Web UI Tour](web-ui-tour) for the browser.
 - [Configuration](configuration) when you want more than one peer.
 
-> Adapted from [main/docs/guide/quickstart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/quickstart.md).
+> Adapted from [main/docs/guide/quickstart.md](https://github.com/ze-software/ze/blob/main/docs/guide/quickstart.md).
 
 # ExaBGP Migration
 
@@ -1462,7 +1470,7 @@ Port plugins to native Ze when you actually need something the bridge does not g
 - [BGP peers](peers) for the configuration reference once you are off ExaBGP syntax.
 - [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) for a complete worked example.
 
-> Adapted from [main/docs/guide/exabgp-migration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/exabgp-migration.md), [main/docs/config-migration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/config-migration.md), and [main/docs/exabgp/exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+> Adapted from [main/docs/guide/exabgp-migration.md](https://github.com/ze-software/ze/blob/main/docs/guide/exabgp-migration.md), [main/docs/config-migration.md](https://github.com/ze-software/ze/blob/main/docs/config-migration.md), and [main/docs/exabgp/exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).
 
 # CLI Tour
 
@@ -1550,7 +1558,7 @@ For automation, the one-shot form is what you want. `ze cli -c` runs a single co
 - The [Configuration overview](overview) explains the YANG model that drives every prompt and form.
 - The [CLI reference](cli) is the long version of this page.
 
-> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md).
+> Adapted from [main/docs/guide/cli.md](https://github.com/ze-software/ze/blob/main/docs/guide/cli.md).
 
 # Web UI Tour
 
@@ -1606,7 +1614,7 @@ There is also a terminal mode for when you want a scrollback shell in the browse
 - [Configuration overview](overview) explains the model both surfaces share.
 - The [web UI reference](web-ui) is the long version of this page.
 
-> Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).
+> Adapted from [main/docs/features/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/guide/web-interface.md).
 
 
 ---
@@ -1688,7 +1696,7 @@ The BGP subtree uses three levels: `bgp { }` globals, `bgp { group { } }` defaul
 - [CLI tour](cli-tour) for the operator workflow in five minutes.
 - [Web UI tour](web-ui-tour) for the same operations through a browser.
 
-> Adapted from [main/docs/features/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/configuration.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/configuration.md](https://github.com/ze-software/ze/blob/main/docs/features/configuration.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).
 
 # YANG Model
 
@@ -1751,6 +1759,8 @@ Ze adds a small set of YANG extensions on top of the standard types. The ones yo
 Every place that touches the config tree runs the same validators. That includes commit on the SSH CLI, save in the web UI, a commit from the REST API, a commit from an MCP tool, and `ze config validate` on a file. There is one set of rules, and it is enforced in one place: the YANG parser and the validators that sit behind it.
 
 Validation covers the obvious things (type checks, ranges, regex patterns, enum values, length limits) and a few of the less obvious ones. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
+
+Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
 
 ## A minimal schema example
 
@@ -1829,7 +1839,7 @@ Every validation error names the path and the specific rule that was violated. T
 - [Plugin development: YANG schema](yang-schema) for authoring a schema.
 - [Configuration reference](configuration-reference) for the per-field reference pointers.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) and [main/docs/architecture/config/](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/config).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) and [main/docs/architecture/config/](https://github.com/ze-software/ze/tree/main/docs/architecture/config).
 
 # Editor Workflow
 
@@ -2026,11 +2036,11 @@ Everything described above is available in the web UI too. The Finder-style colu
 - [Archive and rollback](archive-and-rollback) for how revisions are stored and retrieved.
 - [YANG model](yang-model) for what drives the validators.
 - [CLI tour](cli-tour) for the five-minute introduction.
-- [In-tree deactivate guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-deactivate.md) for the full deactivate/activate reference (every YANG node type, edge cases).
-- [In-tree config reload guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-reload.md) for what changes take effect live vs. require a restart.
-- [In-tree environment variables](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/environment-variables.md) for the full `ze.` env var surface.
+- [In-tree deactivate guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-deactivate.md) for the full deactivate/activate reference (every YANG node type, edge cases).
+- [In-tree config reload guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-reload.md) for what changes take effect live vs. require a restart.
+- [In-tree environment variables](https://github.com/ze-software/ze/blob/main/docs/guide/environment-variables.md) for the full `ze.` env var surface.
 
-> Adapted from [main/docs/guide/config-editor.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-editor.md).
+> Adapted from [main/docs/guide/config-editor.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-editor.md).
 
 # Archive and Rollback
 
@@ -2195,9 +2205,9 @@ The local backup fires on every commit, unconditionally. The central server rece
 
 - [Editor workflow](editor-workflow) for the `rollback` command and `commit confirmed`.
 - [Overview](overview) for the surrounding commit model.
-- [In-tree archive guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-archive.md) for the full reference.
+- [In-tree archive guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md) for the full reference.
 
-> Adapted from [main/docs/guide/config-archive.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/config-archive.md).
+> Adapted from [main/docs/guide/config-archive.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md).
 
 # System
 
@@ -2759,7 +2769,7 @@ When a config reload changes listener endpoints (web UI, Looking Glass, REST, gR
 - [Self-Update](self-update) for the full self-update guide.
 - [Production Diagnostics](production-diagnostics) for the diagnostic commands.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).
 
 # Interfaces
 
@@ -2769,7 +2779,7 @@ Ze manages Linux network interfaces through the `iface` component, backed by pur
 
 The logical name is decoupled from the kernel device. Every subsystem that takes an interface (IS-IS, routing, DHCP, the `iface` CLI ops) refers to the logical name and goes through one central resolver in the `iface` component. Consumers never resolve a kernel device directly, so the binding selectors (`os-name`, `mac { match }`) are honored uniformly everywhere.
 
-This page covers the configuration surface. The in-tree [features list](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
+This page covers the configuration surface. The in-tree [features list](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) is the authoritative capability map and the ground truth for which features exist today.
 
 ## The type list
 
@@ -3248,16 +3258,16 @@ Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI inc
 
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 
-- [In-tree interfaces feature page](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) for the capability matrix.
+- [In-tree interfaces feature page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) for the capability matrix.
 - [Operation: command reference](command-reference) for `ze interface` and `ze show interface`.
 - [FIB](fib) for how routes reach the kernel forwarding table after interfaces are configured.
 - [VPP](vpp) for the VPP data plane integration.
 
-> Adapted from [main/docs/features/interfaces.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/interfaces.md](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).
 
 # VRRP
 
@@ -3427,7 +3437,7 @@ Run `ze explain <code>` for the remediation.
 - [Status](status) for the honest ledger of what works.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/vrrp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vrrp.md).
+> Adapted from [main/docs/guide/vrrp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vrrp.md).
 
 # BFD
 
@@ -3607,10 +3617,10 @@ Single-hop BFD enforces GTSM (RFC 5082): packets are sent with TTL=255 and recei
 
 ## See also
 
-- [In-tree BFD guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md) for the full reference.
+- [In-tree BFD guide](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md) for the full reference.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/bfd.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md).
+> Adapted from [main/docs/guide/bfd.md](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md).
 
 # FIB
 
@@ -3618,7 +3628,7 @@ Single-hop BFD enforces GTSM (RFC 5082): packets are sent with TTL=255 and recei
 
 The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Two FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, and `fib-vpp` programs VPP's FIB via the GoVPP binary API. Both can run side by side.
 
-This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) in the main repo.
+This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) in the main repo.
 
 ## The three plugins
 
@@ -3811,9 +3821,9 @@ fib {
 
 - [BGP peers](peers) for the peer-level configuration.
 - [Plugins](plugins) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-p4` reference.
-- [In-tree route selection](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md) for the full best-path detail.
+- [In-tree route selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) for the full best-path detail.
 
-> Adapted from [main/docs/architecture/route-selection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/route-selection.md).
+> Adapted from [main/docs/architecture/route-selection.md](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md).
 
 # OSPF
 
@@ -4607,7 +4617,7 @@ LDP and RSVP-TE are working in the control plane and emit to the `mpls-fib` bus,
 - [VPP Data Plane](vpp) for MPLS forwarding on the VPP dataplane.
 - [sysctl](sysctl) for tuning `net.mpls.*`.
 
-> Adapted from [main/docs/guide/mpls.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mpls.md).
+> Adapted from [main/docs/guide/mpls.md](https://github.com/ze-software/ze/blob/main/docs/guide/mpls.md).
 
 # RSVP-TE
 
@@ -4727,7 +4737,7 @@ The RSVP-TE component exposes four introspection commands that report LSP, inter
 - [FIB](fib) for the route-installation pipeline.
 - [Kernel FIB](fib-kernel) for the netlink backend that owns the kernel FIB.
 
-> Adapted from [main/docs/guide/rsvp-te.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/rsvp-te.md).
+> Adapted from [main/docs/guide/rsvp-te.md](https://github.com/ze-software/ze/blob/main/docs/guide/rsvp-te.md).
 
 # SRv6
 
@@ -4905,7 +4915,7 @@ The `LBL + LNL + FL + AL <= 128` check uses `> 128` per errata 7817.
 - [MPLS / LDP / RSVP-TE](mpls)
 - [RFC Implementation](rfc-implementation)
 
-> Adapted from [main/docs/features/srv6.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/srv6.md).
+> Adapted from [main/docs/features/srv6.md](https://github.com/ze-software/ze/blob/main/docs/features/srv6.md).
 
 # Static Routes
 
@@ -5113,6 +5123,22 @@ Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifie
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
+### One bad route does not take down the section
+
+A route the backend cannot program, typically because its next-hop does not resolve, is isolated rather than fatal. Everything else in `static { }` is applied, the failed route is recorded and logged at WARN, and configuration proceeds. The skipped route stays out of the diff baseline, so it is retried on the next apply and picked up as soon as its next-hop appears.
+
+When the skipped route was replacing an existing one, the old route is withdrawn rather than left behind, both from the FIB and from redistribution. Leaving the stale entry programmed would blackhole traffic against a route the operator has already replaced.
+
+The isolation is visible, not silent. Skipped routes appear in `show static` marked `skipped` with a `skip-reason`, and `ze doctor` reports them under `doctor-static-route-skipped`.
+
+```bash
+ze cli -c "show static"        # skipped routes carry skipped + skip-reason
+ze doctor --json               # doctor-static-route-skipped when any are held back
+ze explain doctor-static-route-skipped
+```
+
+Running the static plugin as an external process is a related trap: interface next-hops cannot be resolved from outside the daemon process, and the plugin warns at startup when it detects that.
+
 ## Redistribute
 
 Static routes register as protocol "static" in the redistribute framework. BGP redistribute can import static routes:
@@ -5131,7 +5157,7 @@ redistribute {
 - [BFD](bfd) for the BFD profiles referenced in failover config.
 - [Policy Routing](policy-routing) for L3/L4-based traffic steering.
 
-> Adapted from [main/docs/guide/static-routes.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/static-routes.md).
+> Adapted from [main/docs/guide/static-routes.md](https://github.com/ze-software/ze/blob/main/docs/guide/static-routes.md).
 
 # Policy Routing
 
@@ -5254,6 +5280,12 @@ The `table` action internally allocates an fwmark from the reserved range 0x5000
 
 The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
 
+### The base chain
+
+The marking rules go in a `filter` chain, not an nftables `route` chain. nftables only accepts a `route` chain on `output`, where its job is re-routing locally generated packets after a mark change. Forwarded traffic is routed after prerouting, so a filter chain is the standard way to drive `ip rule fwmark`.
+
+This is worth knowing because earlier builds asked the kernel for a `route` chain on `prerouting`, which the kernel rejects with `EOPNOTSUPP`, and that took the policy-routes plugin down at startup. Policy routing did not work at all on those builds.
+
 ## Rule ordering
 
 Rules are evaluated in `order` value order (lower first). Rules with equal order are sorted alphabetically by name. If `order` is omitted, it defaults to 0.
@@ -5288,7 +5320,7 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 - [Static Routes](static-routes) for populating target routing tables.
 - [Traffic Control](traffic-control) for QoS on the same interfaces.
 
-> Adapted from [main/docs/guide/policy-routing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/policy-routing.md).
+> Adapted from [main/docs/guide/policy-routing.md](https://github.com/ze-software/ze/blob/main/docs/guide/policy-routing.md).
 
 # Firewall
 
@@ -5451,7 +5483,7 @@ firewall {
 }
 ```
 
-Set elements support optional per-element timeouts for dynamic blocklists.
+Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
 
 ## Global options
 
@@ -5587,7 +5619,7 @@ bgp {
 - [VPP Data Plane](vpp) for the VPP integration.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/firewall.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/firewall.md).
+> Adapted from [main/docs/guide/firewall.md](https://github.com/ze-software/ze/blob/main/docs/guide/firewall.md).
 
 # Traffic Control
 
@@ -5643,9 +5675,9 @@ All filter types are currently rejected under the VPP backend.
 
 - [Firewall](firewall) for stateful packet filtering.
 - [VPP](vpp) for the VPP data plane story.
-- [In-tree traffic control guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md) for the full reference.
+- [In-tree traffic control guide](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md) for the full reference.
 
-> Adapted from [main/docs/guide/traffic-control.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md).
+> Adapted from [main/docs/guide/traffic-control.md](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md).
 
 # Class of Service
 
@@ -6025,7 +6057,7 @@ redistribute {
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
+> Adapted from [main/docs/guide/l2tp.md](https://github.com/ze-software/ze/blob/main/docs/guide/l2tp.md).
 
 # PPPoE
 
@@ -6124,7 +6156,7 @@ The client dials an access concentrator over the named physical interface, negot
 - [Firewall](firewall) for subscriber traffic filtering.
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 
-> Adapted from [main/docs/guide/pppoe.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/pppoe.md).
+> Adapted from [main/docs/guide/pppoe.md](https://github.com/ze-software/ze/blob/main/docs/guide/pppoe.md).
 
 # VPP Data Plane
 
@@ -6312,11 +6344,11 @@ The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: 
 
 ## See also
 
-- [In-tree VPP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md) for the full reference.
+- [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).
 
 # RPKI
 
@@ -6632,7 +6664,7 @@ When the `bgp-rpki` plugin is not loaded, routes flow directly into `bgp-adj-rib
 - [BGP peers](peers) for the peer-level settings.
 - [Plugins](plugins) for `bgp-rpki` and `bgp-rpki-decorator`.
 
-> Adapted from [main/docs/guide/rpki.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/rpki.md).
+> Adapted from [main/docs/guide/rpki.md](https://github.com/ze-software/ze/blob/main/docs/guide/rpki.md).
 
 # IPsec VPN
 
@@ -6764,6 +6796,18 @@ vpn {
 ```
 
 For a road-warrior EAP server, set `authentication { mode eap-mschapv2 }` (or `eap-tls`) and reference a device `certificate` and `ca-certificate` from the PKI store. The `remote-access` container assigns client addresses from a `pool` and holds per-user EAP credentials in an `eap-user` list.
+
+### EAP-TLS requires a trust anchor
+
+An EAP-TLS responder configured without a usable CA certificate is refused at config time rather than started. EAP-TLS authenticates the client by its certificate, so a responder with nothing to validate against would accept any certificate presented to it. That is a failure, not a lenient default, and the IPsec config validators now actually run to catch it.
+
+On the peer side, when a CA certificate is configured the EAP peer path-validates the authenticator's chain against that trust anchor, as RFC 5216 requires. EAP-TLS carries no server hostname, so the chain is validated without DNS-name matching. If no CA is configured, server-certificate validation is disabled explicitly rather than by omission.
+
+### Replacing a stale SA
+
+A new inbound `IKE_SA_INIT` is allowed to proceed while an older established SA for the same peer is still being maintained. Once the replacement authenticates, its `INITIAL_CONTACT` notification tells the remote endpoint to discard the stale SA. A responder therefore recovers straight after an operator clear or a peer restart instead of waiting out Dead Peer Detection.
+
+`clear vpn ipsec sa` sends a best-effort encrypted IKE Delete before dropping local state, so initiator peers re-establish immediately. If that UDP Delete is lost, the ordinary DPD path still removes the stale remote SA.
 
 ## Rekeying
 
@@ -6911,10 +6955,10 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 
 ## See also
 
-- [In-tree TACACS+ guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md) for the full reference.
+- [In-tree TACACS+ guide](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md) for the full reference.
 - [System](system) for user management and authorization profiles.
 
-> Adapted from [main/docs/guide/tacacs.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md).
+> Adapted from [main/docs/guide/tacacs.md](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md).
 
 # RADIUS AAA
 
@@ -7020,7 +7064,7 @@ ze explain doctor-radius-admin-unreachable
 - [Web UI](web-ui) and [System](system) for the login surfaces and authorization profiles this backend feeds.
 - RFC 2865: Remote Authentication Dial In User Service (RADIUS).
 
-> Adapted from [main/docs/guide/radius.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/radius.md).
+> Adapted from [main/docs/guide/radius.md](https://github.com/ze-software/ze/blob/main/docs/guide/radius.md).
 
 # AS112 DNS
 
@@ -7144,7 +7188,7 @@ The BGP origination is verified against live FRR and BIRD peers under QEMU. The 
 - [BGP watchdog](bgp-watchdog) and [BGP healthcheck](bgp-healthcheck) for the hand-authored origination composition.
 - GeoDNS / DNS: the shared authoritative DNS harness (`internal/core/dnsserver`) that AS112 and GeoDNS both build on.
 
-> Adapted from [main/docs/guide/as112.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/as112.md).
+> Adapted from [main/docs/guide/as112.md](https://github.com/ze-software/ze/blob/main/docs/guide/as112.md).
 
 # Authorization
 
@@ -7236,6 +7280,32 @@ container system {
 ## How profiles are assigned to users
 
 Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
+
+## Authorization fails closed
+
+Defining any `system { authorization { profile } }` turns authorization on, and from that point an unresolved profile is a denial, not a pass.
+
+- A user who authenticates but resolves **no applicable profile** is denied every command. There is no fallback to an implicit admin. Assign every account a profile, either through `system/authentication/user <name>/profile` for local users or through the TACACS+ or RADIUS priv-level mapping for remote ones.
+- A box that defines **no** profile at all stays permissive. With nothing configured there is nothing to enforce.
+
+The daemon log names the rule that decided, so a denial by profile reads differently from a denial because nothing applied:
+
+```bash
+journalctl -u ze.service -n 100 --no-pager | grep -i authorize
+```
+
+### Break-glass recovery
+
+A strict default must not be able to lock an operator out of a box whose authorization config is wrong or half-finished. The `ze init` bootstrap admin is therefore carried by a reserved recovery profile that the authorizer honours regardless of the profiles the config defines.
+
+That profile is delivered by login resolution only. It can never be named in configuration, so it cannot quietly flip an operator's RBAC posture. Reserved names live outside the config namespace entirely: they carry a prefix containing a NUL byte, and config lines are tokenized on whitespace, so an operator cannot type one and the validator rejects one defensively.
+
+The same namespace protects two other cases:
+
+- **Untrusted AAA backends cannot claim it.** Profile names arriving from RADIUS (a `Filter-Id`) or a TACACS+ priv-level mapping are filtered on ingress, so a compromised or hostile AAA server cannot name the recovery profile or any reserved identity. If filtering leaves nothing, the caller fails closed.
+- **Internal plugin RPC is separated from operator identity.** In-process plugin callers are injected under a reserved internal identity. The descriptor after the prefix is kept for audit and accounting and never affects the decision, and because the prefix is un-typeable no authenticated user can spoof a trusted internal caller.
+
+To take the bootstrap admin out of service entirely, disable it explicitly through `meta/instance/admin-disabled`, accepting that access then depends wholly on your configured accounts.
 
 ## The `run` and `edit` sections
 
@@ -7498,9 +7568,9 @@ The hub is just Ze running in hub mode. There is no separate binary. `ze hub` st
 
 - [Starting and stopping](starting-and-stopping) for `ze init --managed`.
 - [Archive and rollback](archive-and-rollback) for the per-client archive story.
-- [In-tree fleet guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/fleet-config.md) for the full reference.
+- [In-tree fleet guide](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md) for the full reference.
 
-> Adapted from [main/docs/guide/fleet-config.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/fleet-config.md).
+> Adapted from [main/docs/guide/fleet-config.md](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md).
 
 # BGP
 
@@ -7752,6 +7822,26 @@ peer upstream {
 
 `connection/md5/password` enables TCP MD5 (RFC 2385). `connection/ttl/set` and `connection/ttl/max` together implement RFC 5082 GTSM. TCP-AO is not implemented.
 
+## BGP Identifier uniqueness (RFC 6286)
+
+Ze validates the BGP Identifier on both sides of the OPEN exchange.
+
+Locally, a router-id of zero is rejected, both on the global leaf and on a per-peer override. On receive, an OPEN is answered with OPEN Message Error / Bad BGP Identifier when its identifier is zero, or when it equals Ze's own identifier and the peer is internal. The same identifier from an external peer is accepted, which is what section 2.2 requires. Both receive paths validate: the ordinary one and the connection that won collision resolution.
+
+AS-wide uniqueness is enforced by default. A second peer in the same AS claiming an identifier already held by an established session is rejected. The claim is taken during OPEN validation and released on teardown.
+
+```text
+bgp {
+    session {
+        allow-shared-router-id true;
+    }
+}
+```
+
+RFC 6286 section 2.1 makes AS-wide uniqueness a SHOULD, not a MUST, so accepting a shared identifier is conformant. Set this when the duplication is deliberate, such as one anycast speaker peering over both IPv4 and IPv6.
+
+When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives.
+
 ## Filter chain
 
 Import and export filter chains live under `peer/filter/` and reference filter instances by name. See [Route filters](redistribution) for the filter framework.
@@ -7902,7 +7992,7 @@ See [bgp-rs](bgp-rs) for the route server plugin configuration.
 - [Quick start](quick-start) for the shortest path to a session.
 - [ExaBGP migration](exabgp-migration) if you are converting an existing config.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md), the `ze-bgp-conf.yang` schema, and [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md), the `ze-bgp-conf.yang` schema, and [main/docs/features/bgp-protocol.md](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md).
 
 # Policies
 
@@ -8068,7 +8158,7 @@ The honest picture of what the shipping policy surface covers.
 - [RPKI](rpki) for origin validation.
 - [Architecture](architecture) for the egress copy-on-need story.
 
-> Adapted from [main/docs/guide/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).
 
 # Address Families
 
@@ -8207,9 +8297,9 @@ This is what you want when you need IPv4 forwarding over an IPv6-only peering se
 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Plugins: address families](plugins#address-families) for the per-plugin reference.
-- [In-tree BGP protocol features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) for the full authoritative table.
+- [In-tree BGP protocol features](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md) for the full authoritative table.
 
-> Adapted from [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md) and [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md).
+> Adapted from [main/docs/features/bgp-protocol.md](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).
 
 # ADD-PATH
 
@@ -8386,7 +8476,7 @@ Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configure
 - [Address families](address-families) for the family list.
 - [Route reflection](route-reflection) for the route server model that pairs with ADD-PATH.
 
-> Adapted from [main/docs/guide/add-path.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/add-path.md).
+> Adapted from [main/docs/guide/add-path.md](https://github.com/ze-software/ze/blob/main/docs/guide/add-path.md).
 
 # Graceful Restart
 
@@ -8496,6 +8586,12 @@ Ze uses a graduated stale level system for route prioritisation.
 | 1 | GR-stale | Normal selection (not deprioritised). |
 | 2+ | LLGR-stale | Loses to any route with level less than 2. |
 
+### Readvertising a stale route to a peer that does not speak LLGR
+
+RFC 9494 section 4.6 governs what happens when an LLGR-stale route is advertised onward to a neighbour that did not negotiate LLGR. Toward an internal neighbour the route carries `NO_EXPORT` and `LOCAL_PREF` 0; toward an external neighbour it is withdrawn instead.
+
+The stale level, not the restart state, decides this. A route can become stale without any restart having happened: `request bgp rib mark-stale`, run by an operator or by the GR timer, marks routes stale on a session that never went down. Those routes take the same depreference on readvertisement as ones staled by a peer restart.
+
 ### Skipping GR, going straight to LLGR
 
 If you set `restart-time 0` and a non-zero `long-lived-stale-time`, the standard GR period is skipped entirely. On session drop, LLGR begins immediately.
@@ -8544,9 +8640,9 @@ When GR is not configured, or when the peer does not advertise the capability, r
 
 - [Upgrade and restart](upgrade-and-restart) for the operator workflow around GR and LLGR.
 - [Plugins: resilience](plugins#resilience) for `bgp-gr` and `bgp-route-refresh`.
-- [In-tree GR guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md) for the authoritative reference.
+- [In-tree GR guide](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md) for the authoritative reference.
 
-> Adapted from [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).
+> Adapted from [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).
 
 # BGP Role
 
@@ -8665,9 +8761,9 @@ The operational report bus surfaces role-related NOTIFICATIONs through `ze show 
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Policies](policies) for the filter chain context.
 - [Plugins: policy](plugins#policy) for the `bgp-role` plugin.
-- [In-tree BGP Role guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md) for the full reference.
+- [In-tree BGP Role guide](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-role.md) for the full reference.
 
-> Adapted from [main/docs/guide/bgp-role.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bgp-role.md).
+> Adapted from [main/docs/guide/bgp-role.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-role.md).
 
 # Route Reflection
 
@@ -8848,7 +8944,7 @@ Pick based on intent: if you want to distribute routes inside an AS without a fu
 - [Route server blueprint](route-server-at-an-ixp) for an end-to-end worked example.
 - [Route filters](redistribution) for the loop-detection filter that enforces RFC 4456 Section 8 checks.
 
-> Adapted from [main/docs/guide/route-reflection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-reflection.md).
+> Adapted from [main/docs/guide/route-reflection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md).
 
 # Route Injection
 
@@ -8884,6 +8980,12 @@ Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on
 | `community` | `community [ 65000:100 no-export ]` |
 | `large-community` | `large-community [ 65000:1:1 ]` |
 | `extended-community` | `extended-community [ rt:65000:100 ]` |
+
+### AS_PATH and the local AS
+
+An `as-path` you supply is not always what goes on the wire. For a plain eBGP peer, Ze prepends the local AS unless your path already leads with it, because RFC 4271 section 5.1.2 requires the announcing speaker's AS at the front. A path that omits it would be non-conformant and, worse, invisible to the receiver's own loop detection.
+
+Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and a peer marked as a route-server client, where RFC 7947 section 2.2.2.1 grants exactly this transparency. That transparency is scoped to RS clients and to nothing else. Because the two shapes differ, a route-server client and an ordinary eBGP peer never share a built UPDATE, even when they are announced in the same batch.
 
 ### Well-known communities
 
@@ -9012,9 +9114,9 @@ See [MCP](mcp) for the full tool surface.
 - [BGP peers](peers) for the surrounding peer configuration.
 - [MCP](mcp) for the AI-facing tool surface.
 - [CLI](cli) for the pipe operators you can chain with these commands.
-- [In-tree route injection guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
+- [In-tree route injection guide](https://github.com/ze-software/ze/blob/main/docs/guide/route-injection.md).
 
-> Adapted from [main/docs/guide/route-injection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/route-injection.md).
+> Adapted from [main/docs/guide/route-injection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-injection.md).
 
 # Route Filters
 
@@ -9217,7 +9319,7 @@ External plugin filter references (`<plugin>:<filter>` like `rpki:validate` or `
 
 ## Writing your own filter
 
-Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development) for the general plugin surface and the in-tree [architecture reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/api/process-protocol.md) for the wire protocol.
+Writing a filter plugin is the same as writing any Ze plugin, except that the plugin's stage-1 `declare-registration` includes a `filters` field listing the filters it provides. See [plugin development](plugin-development) for the general plugin surface and the in-tree [architecture reference](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md) for the wire protocol.
 
 ## See also
 
@@ -9225,9 +9327,9 @@ Writing a filter plugin is the same as writing any Ze plugin, except that the pl
 - [BGP Role](configuration-bgp-role) for RFC 9234 role enforcement.
 - [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.
 - [Plugin development](plugin-development) for writing your own filters.
-- [In-tree filter guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md) for the authoritative reference.
+- [In-tree filter guide](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md) for the authoritative reference.
 
-> Adapted from [main/docs/guide/redistribution.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/redistribution.md).
+> Adapted from [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).
 
 
 ---
@@ -9282,9 +9384,12 @@ ze init --force
 
 ```bash
 ze start                          # Start from the database
-ze <config-file>                  # Start with an explicit config file
-ze -d <config-file>               # Start with debug logging
+ze start <config-file>            # Start with an explicit config file
+ze -d start <config-file>         # Start with debug logging
+ze -                              # Read the config from stdin
 ```
+
+A bare `ze <config-file>` used to work and no longer does. Position 1 of `ze` accepted a command name or a free-form config path, so a config file named like a command (`bgp`, `signal`) was dispatched as that command and never loaded. The path now follows the `start` keyword. The one free-form value left at position 1 is `-`, which cannot collide with a command name and reads the config from stdin.
 
 The useful flags are all listed in the [command reference](command-reference). The short version:
 
@@ -9330,7 +9435,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ze /etc/ze/config.conf
+ExecStart=/usr/local/bin/ze start /etc/ze/config.conf
 ExecReload=/usr/local/bin/ze signal reload
 ExecStop=/usr/local/bin/ze signal stop
 Restart=on-failure
@@ -9373,7 +9478,7 @@ If you want a dedicated service healthcheck that drives route announcement and w
 - [Command reference](command-reference) for every flag and every exit code.
 - [Logging](logging) for how to turn the noise up or down.
 
-> Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md).
+> Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md).
 
 # Show Commands
 
@@ -9609,7 +9714,7 @@ The shell understands a small set of pipe operators borrowed from network OS she
 - [Command reference](command-reference) for every command and every flag.
 - [CLI reference](cli) for the interactive shell, history, and tab completion.
 
-> Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) and [main/docs/features/cli-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/cli-commands.md).
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md) and [main/docs/features/cli-commands.md](https://github.com/ze-software/ze/blob/main/docs/features/cli-commands.md).
 
 # Monitoring
 
@@ -9785,7 +9890,7 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 - [Plugins](plugins) for the event-bus consumer model.
 - [Logging](logging) for log levels and backends.
 
-> Adapted from [main/docs/guide/monitoring.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/monitoring.md).
+> Adapted from [main/docs/guide/monitoring.md](https://github.com/ze-software/ze/blob/main/docs/guide/monitoring.md).
 
 # Flow Export
 
@@ -9987,7 +10092,7 @@ The component registers the following metrics.
 - [Firewall](firewall)
 - [Interface](interface)
 
-> Adapted from [main/docs/guide/flow-export.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/flow-export.md).
+> Adapted from [main/docs/guide/flow-export.md](https://github.com/ze-software/ze/blob/main/docs/guide/flow-export.md).
 
 # DDoS Mitigation
 
@@ -10163,7 +10268,7 @@ ddos {
 }
 ```
 
-The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/integrations/flowtriq-api.md) for the full field list.
+The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://github.com/ze-software/ze/blob/main/docs/integrations/flowtriq-api.md) for the full field list.
 
 ## Control-plane protection
 
@@ -10555,7 +10660,7 @@ show warnings source bgp
 - [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
 - [Command Reference](command-reference) for `ze doctor` flags.
 
-> Adapted from [main/docs/guide/health-checks.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/health-checks.md).
+> Adapted from [main/docs/guide/health-checks.md](https://github.com/ze-software/ze/blob/main/docs/guide/health-checks.md).
 
 # Audit Trail
 
@@ -10611,7 +10716,7 @@ Time filters use RFC 3339 timestamps.
 - [Health Checks](health-checks)
 - [Production Diagnostics](production-diagnostics)
 
-> Adapted from [main/docs/guide/audit.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/audit.md).
+> Adapted from [main/docs/guide/audit.md](https://github.com/ze-software/ze/blob/main/docs/guide/audit.md).
 
 # Production Diagnostics
 
@@ -10783,7 +10888,7 @@ Commands that read `/proc` (sockets, kernel-log, file-descriptors, memory-map) a
 - [Monitoring](monitoring) for live event streams and Prometheus.
 - [Command Reference](command-reference) for the full command list.
 
-> Adapted from [main/docs/guide/production-diagnostics.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/production-diagnostics.md).
+> Adapted from [main/docs/guide/production-diagnostics.md](https://github.com/ze-software/ze/blob/main/docs/guide/production-diagnostics.md).
 
 # Logging
 
@@ -10921,7 +11026,7 @@ ze cli -c "log levels"              # runtime levels on the running daemon
 - [Operational reports](operational-reports) for `show warnings` and `show errors` (which are not log lines).
 - [Command reference](command-reference) for every `ze env` subcommand.
 
-> Adapted from [main/docs/guide/logging.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/logging.md).
+> Adapted from [main/docs/guide/logging.md](https://github.com/ze-software/ze/blob/main/docs/guide/logging.md).
 
 # Operational Reports
 
@@ -11071,7 +11176,7 @@ Per-field length limits (source 64, code 64, subject 256, message 1024, detail 1
 - [Monitoring](monitoring) for the live event stream and the Prometheus endpoint.
 - [Logging](logging) for log levels, which are separate from the report bus.
 
-> Adapted from [main/docs/guide/operational-reports.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operational-reports.md).
+> Adapted from [main/docs/guide/operational-reports.md](https://github.com/ze-software/ze/blob/main/docs/guide/operational-reports.md).
 
 # Healthcheck
 
@@ -11204,7 +11309,7 @@ Ze's healthcheck replaces the ExaBGP `healthcheck.py` program. A few things chan
 - [Monitoring](monitoring) for the Prometheus endpoint that exposes probe state as a metric.
 - [BGP peers](peers) for the surrounding peer configuration.
 
-> Adapted from [main/docs/guide/healthcheck.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/healthcheck.md).
+> Adapted from [main/docs/guide/healthcheck.md](https://github.com/ze-software/ze/blob/main/docs/guide/healthcheck.md).
 
 # Self-Update
 
@@ -11375,7 +11480,7 @@ If the server sets `minimum-version`, devices running an older version are block
 - [Upgrade and Restart](upgrade-and-restart) for the manual upgrade workflow.
 - [Health Checks](health-checks) for update-related warnings.
 
-> Adapted from [main/docs/guide/self-update.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/self-update.md).
+> Adapted from [main/docs/guide/self-update.md](https://github.com/ze-software/ze/blob/main/docs/guide/self-update.md).
 
 # Zero-Touch Provisioning
 
@@ -11540,7 +11645,7 @@ ZE_INSTALL_KERNEL=$PWD/tools/installer-kernel/build/Image make ze-install-qemu-t
 - [Appliance](appliance) for building gokrazy images, the installer kernel, and ISO media.
 - [Install](install) for installing Ze on an existing Linux host (`ze install local`, `ze install systemd`).
 
-> Adapted from [main/docs/guide/ze-install.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/ze-install.md).
+> Adapted from [main/docs/guide/ze-install.md](https://github.com/ze-software/ze/blob/main/docs/guide/ze-install.md).
 
 # MRT Analysis
 
@@ -11774,11 +11879,11 @@ Both `.gz` and `.bz2` compressed files are supported.
 
 ## See also
 
-- [In-tree MRT analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md) for the full version.
-- [MRT Architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/mrt.md) for daemon component design.
-- [Update Density Analysis](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/update-density-analysis.md) for the empirical findings that inform forward pool channel sizing.
+- [In-tree MRT analysis](https://github.com/ze-software/ze/blob/main/docs/guide/mrt-analysis.md) for the full version.
+- [MRT Architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/mrt.md) for daemon component design.
+- [Update Density Analysis](https://github.com/ze-software/ze/blob/main/docs/architecture/update-density-analysis.md) for the empirical findings that inform forward pool channel sizing.
 
-> Adapted from [main/docs/guide/mrt-analysis.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/mrt-analysis.md).
+> Adapted from [main/docs/guide/mrt-analysis.md](https://github.com/ze-software/ze/blob/main/docs/guide/mrt-analysis.md).
 
 # Upgrade and Restart
 
@@ -11867,7 +11972,7 @@ If you are doing a real upgrade in front of customers, the order is this.
 - [Plugins](plugins) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
 - [Monitoring](monitoring) to watch the restart in real time.
 
-> Adapted from [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/graceful-restart.md).
+> Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).
 
 
 ---
@@ -12208,7 +12313,7 @@ The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and 
 - [Command reference](command-reference) for the long list.
 - [Web UI](web-ui) for the same operations through a browser.
 
-> Adapted from [main/docs/guide/cli.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/api-commands.md), [main/docs/guide/operations.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/operations.md), [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md), and [main/docs/architecture/cli/color-system.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/cli/color-system.md).
+> Adapted from [main/docs/guide/cli.md](https://github.com/ze-software/ze/blob/main/docs/guide/cli.md), [main/docs/features/api-commands.md](https://github.com/ze-software/ze/blob/main/docs/features/api-commands.md), [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md), [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md), and [main/docs/architecture/cli/color-system.md](https://github.com/ze-software/ze/blob/main/docs/architecture/cli/color-system.md).
 
 # Web UI
 
@@ -12391,7 +12496,7 @@ The Looking Glass route-list API accepts `limit` and `offset` query parameters t
 - [CLI](cli) for the same operations through SSH.
 - [Configuration overview](overview) for the model both surfaces share.
 
-> Adapted from [main/docs/features/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/web-interface.md).
+> Adapted from [main/docs/features/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/features/web-interface.md) and [main/docs/guide/web-interface.md](https://github.com/ze-software/ze/blob/main/docs/guide/web-interface.md).
 
 # Looking Glass
 
@@ -12528,7 +12633,7 @@ When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastruc
 - [REST API](rest-api) for the programmatic access path.
 - [Public Looking Glass blueprint](public-looking-glass) for a complete deployment example.
 
-> Adapted from [main/docs/guide/looking-glass.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).
+> Adapted from [main/docs/guide/looking-glass.md](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).
 
 # MCP
 
@@ -12610,7 +12715,7 @@ The MCP server exposes an Apps resources capability (Phase 5), providing structu
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.
 
-> Adapted from [main/docs/features/mcp-integration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/mcp-integration.md).
+> Adapted from [main/docs/features/mcp-integration.md](https://github.com/ze-software/ze/blob/main/docs/features/mcp-integration.md).
 
 # REST API
 
@@ -12833,7 +12938,7 @@ Use REST when the client is a browser, a shell script, or anything that already 
 - [CLI](cli) for the SSH command shell.
 - [MCP](mcp) if you want a typed-tool surface for an AI assistant rather than raw HTTP.
 
-> Adapted from [main/docs/guide/api.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/api.md).
+> Adapted from [main/docs/guide/api.md](https://github.com/ze-software/ze/blob/main/docs/guide/api.md).
 
 # gRPC API
 
@@ -13008,7 +13113,7 @@ You need `protoc`, `protoc-gen-go`, and `protoc-gen-go-grpc` for the Go targets.
 - [MCP](mcp) for an AI-assistant typed-tool surface.
 - [Building](building) for protoc setup if you want to regenerate proto stubs.
 
-> Adapted from [main/docs/guide/api.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/api.md).
+> Adapted from [main/docs/guide/api.md](https://github.com/ze-software/ze/blob/main/docs/guide/api.md).
 
 # gNMI
 
@@ -13138,7 +13243,7 @@ gnmic -a 192.0.2.1:9339 --token your-secret-token subscribe --path / --mode stre
 - [YANG Model](yang-model)
 - [Configuration](configuration)
 
-> Adapted from [main/docs/guide/gnmi.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/gnmi.md).
+> Adapted from [main/docs/guide/gnmi.md](https://github.com/ze-software/ze/blob/main/docs/guide/gnmi.md).
 
 # Introspection
 
@@ -13216,7 +13321,7 @@ No other open-source network daemon is built this way.
 - [REST API](rest-api) for the HTTP surface.
 - [Command reference](command-reference) for the long list.
 
-> Adapted from [main/docs/features/introspection.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/introspection.md) and [main/docs/features/ai-first.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/ai-first.md).
+> Adapted from [main/docs/features/introspection.md](https://github.com/ze-software/ze/blob/main/docs/features/introspection.md) and [main/docs/features/ai-first.md](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md).
 
 
 ---
@@ -13324,7 +13429,7 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
-| `static` | Static route management with ECMP, BFD failover, routing tables. See [Static Routes](static-routes). |
+| `static` | Static route management with ECMP, BFD failover, routing tables, per-route isolation for routes that cannot be programmed. See [Static Routes](static-routes). |
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
@@ -13430,7 +13535,7 @@ Beyond the standard health metrics, Go plugins can register their own Prometheus
 - [Configuration overview](overview) for how plugins bind to peers and receive events.
 - [Monitoring](monitoring) for the event-stream surface plugins consume.
 
-> Adapted from [main/docs/features/plugins.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/plugins.md) and [main/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/README.md).
+> Adapted from [main/docs/features/plugins.md](https://github.com/ze-software/ze/blob/main/docs/features/plugins.md) and [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).
 
 # bgp-rib
 
@@ -13465,6 +13570,8 @@ bgp {
 ## Behaviour
 
 `bgp-rib` stores routes per prefix per family and runs RFC 4271 section 9.1.2 best-path selection when multiple paths exist for a prefix. N-way multipath is supported: when `bgp/multipath` is configured with `maximum-paths` and `relax-as-path`, multiple equal-cost paths are selected and installed. The output is fed to `sysrib` (unified Loc-RIB) for cross-protocol admin-distance selection and then to `fib-kernel` and/or `fib-vpp` for forwarding table installation. The best-path order is LOCAL_PREF, AS_PATH length, ORIGIN, MED (same neighbour AS only), eBGP over iBGP, IGP cost (not implemented), lowest router-id, lowest peer address.
+
+When candidates tie under multipath selection, the winner and its equal-cost sibling next hops both go into the shared Loc-RIB, and the system RIB emits one ECMP group to the active FIB backend. A membership-only change, such as one equal-cost peer going away, updates the installed group without the winning peer having to change. `show rib` reports the primary `next-hop` plus an `ecmp-paths` array; the two together are the complete installed next-hop set.
 
 The RIB uses a two-level `ribInPool` keyed by ProtocolID, enabling multi-source support. BGP peers and BMP-monitored peers store routes under separate ProtocolIDs, so best-path selection only iterates real BGP routes while BMP routes are visible through the looking glass without additional filtering.
 
@@ -14926,6 +15033,12 @@ The plugin handles all five EVPN route types: Ethernet Auto-Discovery, MAC/IP Ad
 
 EVPN is what you use for L2VPN services over a BGP control plane. Pair with the VXLAN or MPLS-based dataplane of your choice.
 
+**Ze is a control-plane relay, not a PE.** There is no MAC-VRF or EVI, no bridge or MAC learning, no ARP/ND cache, and no EVPN forwarding plane. Ze parses, stores, and re-advertises EVPN routes; it does not terminate the service.
+
+RFC 7432 is enrolled in the requirement gate with 82 gated MUST-level obligations: 3 proven by tagged tests, 13 recorded as gaps, and 66 not applicable because they bind PE roles Ze does not play. The [RFC status ledger](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) names each one.
+
+On decode, the MAC/IP Advertisement and Ethernet Segment route types reject a malformed IP Address Length rather than accepting it. Only 0, 32, and 128 are valid; anything else is an error, not a value to work around.
+
 ## Interactions
 
 - Works alongside `bgp-nlri-vpn` when you mix L2 and L3 VPN services.
@@ -15021,6 +15134,8 @@ bgp {
 ## Behaviour
 
 The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link, and prefix types with 40 TLV decoders. Received BGP-LS routes are surfaced through the event stream as structured JSON, which is useful for building topology visualisers, traffic-engineering controllers, and route analytics.
+
+**Unknown NLRI types are skipped, not fatal.** An unrecognized type is preserved and propagated, and the decoder moves on to the next NLRI in the same UPDATE. The 4-octet header carries a Total NLRI Length, so the next NLRI can be located without understanding the type. This matters for densely packed UPDATEs: previously one unknown type early in the message erased the structured view of every NLRI after it, across the looking glass, the API, and the CLI. RFC 9552 section 5.1 requires preserve-and-propagate here, using RFC 7606 section 5.4's own "unless the relevant specification specifies otherwise" clause. For this family, meeting an unrecognized type is the expected case rather than an exceptional one.
 
 **Encoding is not implemented.** Ze cannot send BGP-LS routes. If you need to originate BGP-LS updates, Ze is not the answer.
 
@@ -15561,10 +15676,10 @@ Single-hop BFD enforces GTSM (RFC 5082): packets are sent with TTL=255 and recei
 
 ## See also
 
-- [In-tree BFD guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md) for the full reference.
+- [In-tree BFD guide](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md) for the full reference.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/bfd.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bfd.md).
+> Adapted from [main/docs/guide/bfd.md](https://github.com/ze-software/ze/blob/main/docs/guide/bfd.md).
 
 # bgp-bmp
 
@@ -15701,7 +15816,7 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 - [Looking Glass](looking-glass) for the web UI and API that displays BMP routes.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/bmp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/bmp.md).
+> Adapted from [main/docs/guide/bmp.md](https://github.com/ze-software/ze/blob/main/docs/guide/bmp.md).
 
 # l2tp
 
@@ -15978,7 +16093,7 @@ redistribute {
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/l2tp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/l2tp.md).
+> Adapted from [main/docs/guide/l2tp.md](https://github.com/ze-software/ze/blob/main/docs/guide/l2tp.md).
 
 # pppoe
 
@@ -16077,7 +16192,7 @@ The client dials an access concentrator over the named physical interface, negot
 - [Firewall](firewall) for subscriber traffic filtering.
 - [Policy Routing](policy-routing) for per-subscriber traffic steering.
 
-> Adapted from [main/docs/guide/pppoe.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/pppoe.md).
+> Adapted from [main/docs/guide/pppoe.md](https://github.com/ze-software/ze/blob/main/docs/guide/pppoe.md).
 
 # firewall
 
@@ -16240,7 +16355,7 @@ firewall {
 }
 ```
 
-Set elements support optional per-element timeouts for dynamic blocklists.
+Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
 
 ## Global options
 
@@ -16376,7 +16491,7 @@ bgp {
 - [VPP Data Plane](vpp) for the VPP integration.
 - [Plugins](plugins) for the plugin list.
 
-> Adapted from [main/docs/guide/firewall.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/firewall.md).
+> Adapted from [main/docs/guide/firewall.md](https://github.com/ze-software/ze/blob/main/docs/guide/firewall.md).
 
 # traffic-control
 
@@ -16432,9 +16547,9 @@ All filter types are currently rejected under the VPP backend.
 
 - [Firewall](firewall) for stateful packet filtering.
 - [VPP](vpp) for the VPP data plane story.
-- [In-tree traffic control guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md) for the full reference.
+- [In-tree traffic control guide](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md) for the full reference.
 
-> Adapted from [main/docs/guide/traffic-control.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/traffic-control.md).
+> Adapted from [main/docs/guide/traffic-control.md](https://github.com/ze-software/ze/blob/main/docs/guide/traffic-control.md).
 
 # ntp
 
@@ -16615,10 +16730,10 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 
 ## See also
 
-- [In-tree TACACS+ guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md) for the full reference.
+- [In-tree TACACS+ guide](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md) for the full reference.
 - [System](system) for user management and authorization profiles.
 
-> Adapted from [main/docs/guide/tacacs.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/tacacs.md).
+> Adapted from [main/docs/guide/tacacs.md](https://github.com/ze-software/ze/blob/main/docs/guide/tacacs.md).
 
 # static-routes
 
@@ -16826,6 +16941,22 @@ Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifie
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
+### One bad route does not take down the section
+
+A route the backend cannot program, typically because its next-hop does not resolve, is isolated rather than fatal. Everything else in `static { }` is applied, the failed route is recorded and logged at WARN, and configuration proceeds. The skipped route stays out of the diff baseline, so it is retried on the next apply and picked up as soon as its next-hop appears.
+
+When the skipped route was replacing an existing one, the old route is withdrawn rather than left behind, both from the FIB and from redistribution. Leaving the stale entry programmed would blackhole traffic against a route the operator has already replaced.
+
+The isolation is visible, not silent. Skipped routes appear in `show static` marked `skipped` with a `skip-reason`, and `ze doctor` reports them under `doctor-static-route-skipped`.
+
+```bash
+ze cli -c "show static"        # skipped routes carry skipped + skip-reason
+ze doctor --json               # doctor-static-route-skipped when any are held back
+ze explain doctor-static-route-skipped
+```
+
+Running the static plugin as an external process is a related trap: interface next-hops cannot be resolved from outside the daemon process, and the plugin warns at startup when it detects that.
+
 ## Redistribute
 
 Static routes register as protocol "static" in the redistribute framework. BGP redistribute can import static routes:
@@ -16844,7 +16975,7 @@ redistribute {
 - [BFD](bfd) for the BFD profiles referenced in failover config.
 - [Policy Routing](policy-routing) for L3/L4-based traffic steering.
 
-> Adapted from [main/docs/guide/static-routes.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/static-routes.md).
+> Adapted from [main/docs/guide/static-routes.md](https://github.com/ze-software/ze/blob/main/docs/guide/static-routes.md).
 
 # policy-routes
 
@@ -16967,6 +17098,12 @@ The `table` action internally allocates an fwmark from the reserved range 0x5000
 
 The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
 
+### The base chain
+
+The marking rules go in a `filter` chain, not an nftables `route` chain. nftables only accepts a `route` chain on `output`, where its job is re-routing locally generated packets after a mark change. Forwarded traffic is routed after prerouting, so a filter chain is the standard way to drive `ip rule fwmark`.
+
+This is worth knowing because earlier builds asked the kernel for a `route` chain on `prerouting`, which the kernel rejects with `EOPNOTSUPP`, and that took the policy-routes plugin down at startup. Policy routing did not work at all on those builds.
+
 ## Rule ordering
 
 Rules are evaluated in `order` value order (lower first). Rules with equal order are sorted alphabetically by name. If `order` is omitted, it defaults to 0.
@@ -17001,7 +17138,7 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 - [Static Routes](static-routes) for populating target routing tables.
 - [Traffic Control](traffic-control) for QoS on the same interfaces.
 
-> Adapted from [main/docs/guide/policy-routing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/policy-routing.md).
+> Adapted from [main/docs/guide/policy-routing.md](https://github.com/ze-software/ze/blob/main/docs/guide/policy-routing.md).
 
 # dhcp-server
 
@@ -17125,7 +17262,7 @@ This makes a competing DHCP server on the provisioning segment diagnosable from 
 
 `main/internal/plugins/dhcpserver/`
 
-> Adapted from [main/docs/plugin-overview.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.
+> Adapted from [main/docs/plugin-overview.md](https://github.com/ze-software/ze/blob/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.
 
 # cos
 
@@ -17474,11 +17611,11 @@ The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: 
 
 ## See also
 
-- [In-tree VPP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md) for the full reference.
+- [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).
 
 # fib-p4
 
@@ -17791,11 +17928,11 @@ The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: 
 
 ## See also
 
-- [In-tree VPP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md) for the full reference.
+- [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).
 
 # sysrib
 
@@ -18095,11 +18232,11 @@ The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: 
 
 ## See also
 
-- [In-tree VPP guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md) for the full reference.
+- [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).
 
 
 ---
@@ -18135,7 +18272,7 @@ You write an external plugin when:
 - You want to ship and version it independently of Ze.
 - You are migrating an ExaBGP process script through the bridge.
 
-The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) is the canonical reference.
+The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md) is the canonical reference.
 
 ## What both kinds can do
 
@@ -18175,15 +18312,15 @@ After ready, the engine can `deliver-batch` (BGP events) and `execute-command` t
 ## See also
 
 - [Plugins](plugins) for the catalogue of plugins shipped in-tree.
-- [In-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the deeper material.
+- [In-tree plugin development guide](https://github.com/ze-software/ze/tree/main/docs/plugin-development) for the deeper material.
 
-> Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).
+> Adapted from [main/docs/plugin-development/README.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/README.md).
 
 # Go Plugins
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](yang-schema), [Handlers](handlers), [Commands](commands), and [Testing](plugin-testing) for the deeper material, or the [in-tree plugin development guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development) for the authoritative reference.
+This page is the five-minute version of writing a Go plugin against the Ze SDK. It covers the skeleton, the lifecycle, registration, the callback model, and how to make engine calls. See [YANG schema](yang-schema), [Handlers](handlers), [Commands](commands), and [Testing](plugin-testing) for the deeper material, or the [in-tree plugin development guide](https://github.com/ze-software/ze/tree/main/docs/plugin-development) for the authoritative reference.
 
 Read the [plugin development index](plugin-development) first if you want the trade-off between the Go path and the external path. This page assumes you have already picked Go.
 
@@ -18197,7 +18334,7 @@ import (
     "fmt"
     "os"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func main() {
@@ -18315,7 +18452,7 @@ Plugins can contribute data to `show` commands through the show enricher registr
 A Go plugin that wants to expose Prometheus metrics declares a `ConfigureMetrics` callback in its `Registration`. The engine calls it with a `metrics.Registry` before `RunEngine`. The plugin uses the registry to register counters and gauges, then holds them in package-level state:
 
 ```go
-import "codeberg.org/thomas-mangin/ze/internal/core/metrics"
+import "github.com/ze-software/ze/internal/core/metrics"
 
 var metricsPtr atomic.Pointer[pluginMetrics]
 
@@ -18390,9 +18527,9 @@ The `receive` list is the set of base events the plugin wants. Plugins can also 
 
 - [Plugin development index](plugin-development) for the trade-off between Go and external plugins.
 - [Plugins](plugins) for the catalogue of plugins already shipped.
-- The [Go example plugin](https://codeberg.org/thomas-mangin/ze/src/branch/main/examples/plugin/go) for a complete worked example.
+- The [Go example plugin](https://github.com/ze-software/ze/tree/main/examples/plugin/go) for a complete worked example.
 
-> Adapted from [main/docs/plugin-development/README.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/README.md).
+> Adapted from [main/docs/plugin-development/README.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/README.md).
 
 # External Plugins
 
@@ -18498,9 +18635,9 @@ A Python implementation that mirrors the ExaBGP programmable model would read ev
 
 - [Plugin development index](plugin-development) for when to pick external over in-tree Go.
 - [Go plugins](go-plugins) for the SDK-driven path.
-- [In-tree plugin protocol reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md) for the full wire protocol and every RPC.
+- [In-tree plugin protocol reference](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md) for the full wire protocol and every RPC.
 
-> Adapted from [main/docs/plugin-development/protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/protocol.md).
+> Adapted from [main/docs/plugin-development/protocol.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md).
 
 # YANG Schema
 
@@ -18508,7 +18645,7 @@ A Python implementation that mirrors the ExaBGP programmable model would read ev
 
 Every plugin that has its own configuration ships a YANG schema. Ze parses the schema at plugin registration, uses it to drive the CLI prompts, the web UI forms, the REST API, and the MCP tools, and runs the validators on every commit. The plugin gets the parsed config delivered during stage 2 of startup, as a list of JSON-encoded sections.
 
-This page covers how to author a schema for a plugin. The deeper reference material lives in the [in-tree YANG schema guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md).
+This page covers how to author a schema for a plugin. The deeper reference material lives in the [in-tree YANG schema guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md).
 
 ## Registering a schema
 
@@ -18741,7 +18878,7 @@ import (
     "os"
     "os/signal"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 //go:embed acme-monitor.yang
@@ -18782,9 +18919,9 @@ func main() {
 
 - [Handlers](handlers) for how the parsed config reaches your plugin.
 - [Go plugins](go-plugins) for the SDK surface.
-- [In-tree YANG schema guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md) for the long version.
+- [In-tree YANG schema guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md) for the long version.
 
-> Adapted from [main/docs/plugin-development/schema.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/schema.md).
+> Adapted from [main/docs/plugin-development/schema.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md).
 
 # Handlers
 
@@ -18792,7 +18929,7 @@ func main() {
 
 Handlers are the callbacks a plugin registers with the SDK to react to engine-initiated events. They cover the whole plugin lifecycle: the stage-2 config delivery, the stage-4 registry share, runtime BGP events, command dispatch, NLRI codec requests, config reload, OPEN validation, and shutdown. Every handler is registered with an `On*` method on `*sdk.Plugin` before you call `Run()`.
 
-The full list is in [`pkg/plugin/sdk/sdk_callbacks.go`](https://codeberg.org/thomas-mangin/ze/src/branch/main/pkg/plugin/sdk/sdk_callbacks.go). This page covers the ones you will touch first.
+The full list is in [`pkg/plugin/sdk/sdk_callbacks.go`](https://github.com/ze-software/ze/blob/main/pkg/plugin/sdk/sdk_callbacks.go). This page covers the ones you will touch first.
 
 ## Registration
 
@@ -18968,9 +19105,9 @@ p.OnBye(func(reason string) {
 - [Go plugins](go-plugins) for the overall SDK surface.
 - [YANG schema](yang-schema) for the schema that defines `ConfigSection`.
 - [Commands](commands) for declaring commands that `OnExecuteCommand` handles.
-- [In-tree handlers reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md) for the long version.
+- [In-tree handlers reference](https://github.com/ze-software/ze/blob/main/docs/plugin-development/handlers.md) for the long version.
 
-> Adapted from [main/docs/plugin-development/handlers.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/handlers.md).
+> Adapted from [main/docs/plugin-development/handlers.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/handlers.md).
 
 # Commands
 
@@ -19091,9 +19228,9 @@ The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP).
 - [Handlers](handlers) for the full `OnExecuteCommand` signature.
 - [Go plugins](go-plugins) for the surrounding SDK.
 - [Interfaces: CLI](cli) for the operator side of the pipe.
-- [In-tree commands reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/commands.md) for the full version.
+- [In-tree commands reference](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md) for the full version.
 
-> Adapted from [main/docs/plugin-development/commands.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/commands.md).
+> Adapted from [main/docs/plugin-development/commands.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md).
 
 # Testing
 
@@ -19101,7 +19238,7 @@ The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP).
 
 The Ze plugin SDK is designed to be testable. The `net.Pipe()` pair is the usual trick: one end becomes the plugin, the other end is the test driving the engine side. You simulate the five-stage startup, deliver events, execute commands, and assert against what the plugin did. No real daemon needed.
 
-This page covers the patterns that work. The full in-tree testing guide is at [`main/docs/plugin-development/testing.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md).
+This page covers the patterns that work. The full in-tree testing guide is at [`main/docs/plugin-development/testing.md`](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md).
 
 ## The test pair helper
 
@@ -19112,8 +19249,8 @@ import (
     "net"
     "testing"
 
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/rpc"
-    "codeberg.org/thomas-mangin/ze/pkg/plugin/sdk"
+    "github.com/ze-software/ze/pkg/plugin/rpc"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func newTestPair(t *testing.T) (*sdk.Plugin, *rpc.MuxConn) {
@@ -19243,9 +19380,9 @@ func FuzzDecodeNLRI(f *testing.F) {
 - [Handlers](handlers) for the `On*` callbacks you will test.
 - [Commands](commands) for the command surface.
 - [Go plugins](go-plugins) for the SDK reference.
-- [In-tree testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md) for the full version.
+- [In-tree testing guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md) for the full version.
 
-> Adapted from [main/docs/plugin-development/testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/plugin-development/testing.md).
+> Adapted from [main/docs/plugin-development/testing.md](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md).
 
 
 ---
@@ -19258,7 +19395,7 @@ Chaos testing is built into Ze. It is not a side project or a separate repo. The
 
 The point is to find bugs that the unit tests cannot. Ze-chaos also includes an MCP server for AI-driven chaos testing and a Watchdog consumer for automated monitoring. Race conditions between the FSM and the RIB. Convergence regressions. Half-open sockets that the parser handles wrong. Plugins that crash when an event arrives in an order they did not expect. The kind of thing you only find in production unless something pushes the system into that state on purpose.
 
-This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+This section is the operator's view of chaos testing. The deeper architecture reference lives in the [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) and the [chaos web dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).
 
 ![Chaos dashboard overview](images/chaos-dashboard-overview.png)
 
@@ -19306,7 +19443,7 @@ ze-chaos --application frr  --seed 42 --peers 4 --duration 60s
 ze-chaos --application bird --binary /usr/sbin/bird --seed 42 --peers 4 --duration 60s
 ```
 
-FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`), unlike Ze's per-peer port model. On macOS, create loopback aliases (`sudo ifconfig lo0 alias 127.0.0.$i`) for each peer first; Linux routes `127.0.0.0/8` to loopback by default. The [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) covers running FRR or BIRD in Docker and validating generated configs without a live session.
+FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`), unlike Ze's per-peer port model. On macOS, create loopback aliases (`sudo ifconfig lo0 alias 127.0.0.$i`) for each peer first; Linux routes `127.0.0.0/8` to loopback by default. The [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) covers running FRR or BIRD in Docker and validating generated configs without a live session.
 
 ## Determinism is the point
 
@@ -19375,11 +19512,11 @@ make ze-chaos            # Build the orchestrator
 
 ## See also
 
-- [In-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) for the long version.
-- [Chaos web dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
+- [In-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) for the long version.
+- [Chaos web dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
 - [Development: building](building) for the make targets that wire chaos into the test suite.
 
-> Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).
 
 # Scenarios
 
@@ -19387,7 +19524,7 @@ make ze-chaos            # Build the orchestrator
 
 A chaos scenario in Ze is a configuration of `ze-chaos`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers. You build one by combining `ze-chaos` command-line flags, and you can save and replay the exact fault sequence through event logs.
 
-This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).
+This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).
 
 ## The two running modes
 
@@ -19403,7 +19540,7 @@ ze-chaos --ze ./bin/ze --seed 42 --peers 8 --duration 60s | ./bin/ze -
 
 ```bash
 ze-chaos --config-out chaos.conf --seed 42 --peers 8
-ze chaos.conf
+ze start chaos.conf
 ```
 
 **In-process mode.** Mock network, virtual clock, fully deterministic. This is the mode you want in CI: it is fast, it does not need root, and it produces the same fault sequence on every run.
@@ -19552,7 +19689,7 @@ ze-chaos --seed 42 --peers 8 --metrics :9090 --pprof :6060
 - [Dashboard](dashboard) for the live web UI that watches runs in real time.
 - [Property verification](property-verification) for what the invariants actually check.
 
-> Adapted from [main/docs/guide/chaos-testing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md).
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).
 
 # Dashboard
 
@@ -19637,9 +19774,9 @@ The one constraint is that `ProcessEvent()` runs synchronously on the main event
 
 - [Scenarios](scenarios) for how to build and replay chaos runs.
 - [Property verification](property-verification) for what the badges actually check.
-- [In-tree dashboard architecture](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md) for the full design.
+- [In-tree dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md) for the full design.
 
-> Adapted from [main/docs/architecture/chaos-web-dashboard.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/chaos-web-dashboard.md).
+> Adapted from [main/docs/architecture/chaos-web-dashboard.md](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).
 
 # Property Verification
 
@@ -19705,7 +19842,7 @@ The rules of thumb, from the existing code:
 
 - [Scenarios](scenarios) for how to configure and run property-validated scenarios.
 - [Dashboard](dashboard) for the live view of property state during a run.
-- [In-tree chaos testing guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/chaos-testing.md) for the current authoritative reference.
+- [In-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) for the current authoritative reference.
 - `main/internal/chaos/validation/property.go` in the repo for the `Property` interface.
 
 
@@ -20212,7 +20349,7 @@ A few things are worth not publishing.
 
 - [Looking Glass reference](looking-glass) for the full interface reference.
 - [System configuration](system) for the `looking-glass` block.
-- [In-tree Looking Glass guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/looking-glass.md).
+- [In-tree Looking Glass guide](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).
 
 # ExaBGP Migration Walkthrough
 
@@ -20363,7 +20500,7 @@ Start the daemon:
 
 ```bash
 ze init
-ze ze.conf
+ze start ze.conf
 ```
 
 Watch the peers come up:
@@ -20390,7 +20527,7 @@ ze cli -c "rib routes sent upstream1 ipv4/unicast"
 
 ## Known divergences
 
-A few things you will hit on the way. Most are documented on the [ExaBGP migration](exabgp-migration) page and in the in-tree [exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+A few things you will hit on the way. Most are documented on the [ExaBGP migration](exabgp-migration) page and in the in-tree [exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).
 
 - **Neighbor qualifier syntax.** ExaBGP supports `neighbor <ip> local-as <asn> announce route ...` for targeting specific sessions when multiple sessions to the same peer exist. Ze does not. Commands apply to every session matching the peer IP.
 - **Attribute ordering in UPDATE messages.** ExaBGP sorts attributes by type code. Ze uses RFC 4271 section 5 order. Both are RFC-compliant; wire captures will differ but semantics do not.
@@ -20437,7 +20574,7 @@ If all six are true, you are running on Ze.
 ## See also
 
 - [ExaBGP migration](exabgp-migration) for the quick version.
-- [In-tree exabgp-differences](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
+- [In-tree exabgp-differences](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
 - [Plugin development](plugin-development) for porting the script.
 
 # FlowSpec Injection
@@ -20500,7 +20637,7 @@ ze cli -c "peer upstream-flowspec update text \
     nlri ipv4/flow add <flowspec-nlri>"
 ```
 
-The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Ze does not provide a high-level helper for constructing it from a human description. See the [in-tree FlowSpec notes](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
+The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Ze does not provide a high-level helper for constructing it from a human description. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
 
 Use `ze bgp encode` or the in-tree test fixtures to build the hex once, and have your script reuse it with parameter substitution.
 
@@ -20561,7 +20698,7 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 - [Address families](address-families) for the FlowSpec capability.
 - [Route injection](route-injection) for the command syntax.
 - [Plugins: address families](plugins#address-families) for `bgp-nlri-flowspec`.
-- [In-tree FlowSpec family source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.
+- [In-tree FlowSpec family source](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.
 
 # Chaos-Tested Peering
 
@@ -20596,7 +20733,7 @@ ze-chaos --in-process \
          --event-log run.ndjson \
          --config-out ze.conf
 
-ze ze.conf
+ze start ze.conf
 ```
 
 `--in-process` runs mock peers against a virtual clock, so the run is fully deterministic. For a real-network variant that exercises the OS network path, drop `--in-process` and pipe the config into a real Ze binary.
@@ -20780,7 +20917,7 @@ If there is no route, there is no graph. Add the upstream that carries it, or lo
 
 - [Looking Glass](looking-glass) for the full interface reference.
 - [Public Looking Glass blueprint](public-looking-glass) for deployment.
-- [In-tree Looking Glass graph source](https://codeberg.org/thomas-mangin/ze/src/branch/main/internal/component/lg) for the rendering code.
+- [In-tree Looking Glass graph source](https://github.com/ze-software/ze/tree/main/internal/component/lg) for the rendering code.
 
 
 ---
@@ -20808,8 +20945,8 @@ This is the developer's section. The audience is people writing Go code in the Z
 ## See also
 
 - [Plugin development](plugin-development) if you are writing a plugin rather than touching the core.
-- [In-tree docs](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs) for reference material that is not in the wiki.
-- [`main/CONTRIBUTING.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical contribution rules.
+- [In-tree docs](https://github.com/ze-software/ze/tree/main/docs) for reference material that is not in the wiki.
+- [`main/CONTRIBUTING.md`](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical contribution rules.
 
 # Building
 
@@ -20819,12 +20956,18 @@ Building Ze from source is a single command if you have Go 1.26 and a working to
 
 ## Prerequisites
 
-You need Go 1.26 or newer. The repo lives at `codeberg.org/thomas-mangin/ze` (the canonical development host) and mirrors to GitHub.
+You need Go 1.26 or newer. The repo and the module path are both `github.com/ze-software/ze`.
 
 ```bash
 go version    # 1.26 or newer
-git clone https://codeberg.org/thomas-mangin/ze.git
+git clone https://github.com/ze-software/ze.git
 cd ze
+```
+
+If you only want a `ze` binary and no checkout, `go install` works, but it needs the feature tags spelled out because they are off by default:
+
+```bash
+go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_mrt ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' github.com/ze-software/ze/cmd/ze@latest
 ```
 
 ## The shortest path
@@ -20888,7 +21031,11 @@ ZE_TAGS=maprib make ze
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and the Makefile derives the `ZE_FEATURES` variable from it. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+
+Thirty-six subsystems gate today.
+
+**Management and API surfaces**
 
 | Tag | Subsystem |
 |---|---|
@@ -20900,19 +21047,63 @@ The default-on set lives in one place, `feature-gates.txt`, and the Makefile der
 | `ze_rest` | REST API transport. |
 | `ze_grpc` | gRPC API transport. |
 | `ze_telemetry` | Prometheus / telemetry exporter. |
+
+**Routing protocols**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_bgp` | The BGP engine, codec, and every BGP plugin. The largest gate. |
+| `ze_bmp` | BMP receiver and sender. Requires `ze_bgp`. |
+| `ze_mrt` | MRT routing-information export. Independent of `ze_bgp`. |
+| `ze_ospf` | OSPF (v2 and v3). |
 | `ze_isis` | IS-IS. |
 | `ze_ldp` | LDP. |
-| `ze_ospf` | OSPF. |
 | `ze_rsvpte` | RSVP-TE. |
+| `ze_bfd` | BFD engine. The `bfd/api` client seam stays always-on. |
+| `ze_vrrp` | VRRP. |
+| `ze_mpls` | MPLS show-forwarding surface. Kernel MPLS forwarding stays on. |
+| `ze_exabgp` | ExaBGP compatibility bridge and the `ze exabgp` root command. |
+
+**Subscriber, VPN, and dataplane**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_l2tp` | The BNG: L2TP LNS, PPPoE server and client, subscriber management. |
+| `ze_ike` | IKEv2 / IPsec control plane. |
+| `ze_radius` | RADIUS client and AAA backend. |
+| `ze_tacacs` | TACACS+ AAA backend. |
+| `ze_vpp` | VPP dataplane and every per-plugin VPP backend. |
+| `ze_cos` | Class-of-service profiles. |
+| `ze_copp` | Control-plane policing. |
+| `ze_policyroute` | Policy-routing engine. |
+
+**Services and telemetry plugins**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_dhcpserver` | DHCP server. |
+| `ze_ntp` | NTP client. |
+| `ze_as112` | AS112 reverse-DNS sink. |
+| `ze_geodns` | Geo-aware authoritative DNS. |
+| `ze_pxe` | Netboot pair: TFTP server plus HTTP image server. |
+| `ze_flowexport` | NetFlow v9, IPFIX, and sFlow export. |
+| `ze_trafficusage` | Per-host traffic accounting. |
+| `ze_anomaly` | Traffic anomaly detection and shaping response. |
+| `ze_ddos` | DDoS detection and mitigation responders. |
 
 Build a hardened, minimal daemon or add specific features on top:
 
 ```bash
 make ze-stripped                                 # SSH only, all optional features dropped
 go build -tags 'ze_core ze_ssh ze_web' ./cmd/ze  # SSH plus web only
+go build -tags 'ze_core ze_ssh ze_ospf' ./cmd/ze # An OSPF-only router, no BGP
 ```
 
-REST and gRPC gate independently, so a build can ship one transport without the other. Metric collection stays linked in every build; only the HTTP exporter is behind `ze_telemetry`, so a no-telemetry binary still records counters but cannot expose them over HTTP.
+Gates compose independently where the code allows it. REST and gRPC gate separately, so a build can ship one transport without the other. Metric collection stays linked in every build; only the HTTP exporter is behind `ze_telemetry`, so a no-telemetry binary still records counters but cannot expose them over HTTP.
+
+Two gates depend on another: `ze_bmp` needs `ze_bgp` because BMP monitors the BGP RIB, and the l2tp RADIUS auth plugin needs both `ze_l2tp` and `ze_radius`. `ze_mrt` is deliberately independent, and loads inert without a BGP source.
+
+Some contracts stay always-on so a dropped feature degrades rather than breaks. `bfd/api` is a nil-able seam that BGP, OSPF, and static consume, and every consumer nil-checks it, so a BFD-less build runs those protocols unchanged. Kernel XFRM programming stays on for OSPF RFC 4552 authentication even without `ze_ike`. A config that selects a compiled-out subsystem is rejected as unknown rather than silently ignored, so `ze_tacacs` off means `system { authentication { tacacs {} } }` fails to load instead of falling through to another method.
 
 ## Tests
 
@@ -20971,10 +21162,10 @@ make ze-doc-drift         # Detect docs that have drifted from the code
 ## See also
 
 - [Contributing](contributing) for what to do once you have a working build.
-- [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version.
+- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical version.
 - [Plugin development](plugin-development) if you are extending Ze rather than modifying the core.
 
-> Adapted from [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).
 
 # Repo Layout
 
@@ -21136,7 +21327,7 @@ The project-specific Claude Code rules, patterns, and slash commands. `.claude/r
 - [Coding standards](coding-standards) for the rules that land inside files.
 - `main/CLAUDE.md` for the canonical repo map.
 
-> Adapted from [main/CLAUDE.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md).
+> Adapted from [main/CLAUDE.md](https://github.com/ze-software/ze/blob/main/CLAUDE.md).
 
 # Coding Standards
 
@@ -21248,9 +21439,9 @@ The `.claude/patterns/` directory has the "how to add a thing" patterns: CLI com
 - [Contributing](contributing) for the contribution workflow.
 - [Building](building) for `make ze-verify` and the rest of the make targets.
 - [Claude Code](claude-code) for the project-specific slash commands.
-- [`main/CLAUDE.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) for the canonical rules pointer.
+- [`main/CLAUDE.md`](https://github.com/ze-software/ze/blob/main/CLAUDE.md) for the canonical rules pointer.
 
-> Adapted from [main/CLAUDE.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/CLAUDE.md](https://github.com/ze-software/ze/blob/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).
 
 # Testing
 
@@ -21344,6 +21535,26 @@ The runner parses the file, executes the commands in order, and asserts the expe
 
 The existing `.ci` files under `test/` are the best reference for how to write a new one. Start with the closest existing test, copy it, and edit.
 
+### Exit code 0 is not an assertion
+
+A test whose only assertion is `expect=exit:code=0` proves a config was *accepted*, never that it parsed to the correct tree. A parser that accepts `interval 300` but stores `0`, or silently drops a block, passes such a test green. Add a readback: assert the value the config produced, not merely that nothing errored.
+
+A lint keeps this class from growing. `TestCIAcceptOnlyLint` walks every `test/**/*.ci` and fails on a new accept-only test that is neither strengthened nor annotated. Existing ones are grandfathered in `test/.accept-only-baseline`, a sorted allow-list that only ever shrinks: strengthening or annotating a test removes its line. A test whose real check lives in a `set -e` tmpfs script, and any `reject=` test, are correctly excluded.
+
+### Linux-only tests
+
+Two directives matter when a test touches the kernel:
+
+| Directive | Effect |
+|---|---|
+| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU Alpine VM under `make ze-qemu-all-test`. |
+| `option=needs-linux:caps=net-admin` | Also needs privileged network configuration (creating interfaces, bringing links up, netlink). Without the capability the test skips rather than hanging. |
+| `option=netns-link:name=<if>[:address=<cidr>]` | Provisions an interface inside the per-test network namespace before Ze launches: a dummy link, assigned the CIDR when given, then brought up. Only consumed under netns mode; inert and host-safe otherwise. |
+
+`netns-link` exists because the namespace setup brings up loopback and nothing else, so a test that routes through an interface the daemon never creates has nothing to resolve against. A policy-routing next-hop needs a connected route to resolve its gateway, for example.
+
+"This needs real hardware" is almost never true. A Linux-only test that *fails* rather than skips on macOS is missing its `needs-linux` marker, not blocked on the environment.
+
 ## Writing fuzz harnesses
 
 ```go
@@ -21391,6 +21602,27 @@ Tuning: `GOMU_WORKERS` (default: half the CPU cores), `GOMU_TIMEOUT` (default: 1
 
 `make ze-unit-test-cover` produces a coverage profile. Coverage is a sanity check, not a target: the goal is that every non-trivial code path has a test, not that a percentage number stays above a threshold. The maintainer cares about whether the test actually exercises the logic, not whether the line is counted.
 
+## Test health
+
+A suite can grow indefinitely while the share of behaviour it would actually catch a regression in falls, and no count of tests can show that. `make ze-test-health` regenerates [a dashboard](https://github.com/ze-software/ze/blob/main/docs/features/test-health.md) that asks whether the testing is *correct* rather than whether it is large. Every metric on it belongs to one of three questions: would something go red if the code were wrong, what is not covered at all, and what is knowingly broken. Anything that belongs to none of the three is volume and is deliberately left off.
+
+The structural facts on that page (which test files nothing runs, which RFCs have no test pair, every metric's status) are gated by `make ze-verify` and cannot lag the tree. The volume counters are not gated on purpose: a check that fired on the majority of commits that add a test would be routed around rather than read.
+
+Two ratchets enforce sensitivity from the tree itself:
+
+| Ratchet | Fires when | Fix |
+|---|---|---|
+| assert-nothing | A `Test*` function has no reachable failure call, no assertion-library call, no compile-time assertion, and no panic. It executes code and passes unconditionally. | Add a real assertion, or annotate `// test-asserts-nothing: <why>` when the oracle is genuinely implicit, such as a must-not-panic smoke test. |
+| tag-orphan | A `_test.go` build constraint needs a `ze_*` tag that no `go test` invocation in the Makefile supplies, so nothing ever builds it. | Add the tag to a `go test` invocation, or delete the file. |
+
+```bash
+make ze-test-sensitivity-check   # The two ratchets. A ze-verify stage in both modes.
+make ze-test-health              # Regenerate the dashboard
+make ze-test-health-record       # Append one KPI sample to the history
+```
+
+A test file nothing runs and a test that cannot fail both read as coverage while providing none. That is what these catch.
+
 ## Pre-submission checklist
 
 Before you submit a patch:
@@ -21411,9 +21643,9 @@ If all six are true, run `/ze-review-deep` in Claude Code and fix whatever it su
 - [CI](ci) for what runs automatically on every PR.
 - [Performance](performance) for the ze-perf BGP propagation benchmark tool.
 - [Mock Servers](mock-servers) for the ze-test built-in mock servers used in functional tests.
-- [In-tree functional tests](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) for the full `.ci` reference.
+- [In-tree functional tests](https://github.com/ze-software/ze/blob/main/docs/functional-tests.md) for the full `.ci` reference.
 
-> Adapted from [main/docs/functional-tests.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/functional-tests.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/docs/functional-tests.md](https://github.com/ze-software/ze/blob/main/docs/functional-tests.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).
 
 # Debugging
 
@@ -21444,9 +21676,9 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 Most Ze debugging starts with more log output. The levels are hierarchical, so you can be specific.
 
 ```bash
-ze -d config.conf                             # Base level debug
-ZE_LOG_BGP_REACTOR=debug ze config.conf       # Just the reactor
-ZE_LOG_BGP_REACTOR_PEER=debug ze config.conf  # Just peer lifecycle
+ze -d start config.conf                             # Base level debug
+ZE_LOG_BGP_REACTOR=debug ze start config.conf       # Just the reactor
+ZE_LOG_BGP_REACTOR_PEER=debug ze start config.conf  # Just peer lifecycle
 ```
 
 At runtime, without a restart:
@@ -21579,37 +21811,49 @@ Commit the shrunk scenario as a test. The test stays in the suite even after you
 
 - [Testing](testing) for the test suites that run every time.
 - [Logging](logging) for the operator view of logging.
-- [In-tree debugging tools](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md) for the full reference.
+- [In-tree debugging tools](https://github.com/ze-software/ze/blob/main/docs/debugging-tools.md) for the full reference.
 
-> Adapted from [main/docs/debugging-tools.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/debugging-tools.md).
+> Adapted from [main/docs/debugging-tools.md](https://github.com/ze-software/ze/blob/main/docs/debugging-tools.md).
 
 # CI
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze's CI runs the same Make targets that you run locally. `make ze-ci` is the CI check and it exists specifically so that "works locally" and "passes CI" are the same statement. The CI configuration is not currently stored in the repository (it is managed externally).
+Ze's CI runs the same Make targets that you run locally, so that "works locally" and "passes CI" are the same statement. CI runs on GitHub Actions, and the workflows live in the repository under `.github/workflows/`. Validation previously ran on Codeberg's shared Woodpecker runners; that pipeline is gone.
 
 This page covers what actually runs when you push a branch, what to expect, and what to do when it fails.
 
-## What runs
+## The workflows
 
-`make ze-ci` runs three things: lint, unit tests, and build.
+| Workflow | Trigger | What it runs |
+|---|---|---|
+| `verify.yml` | Every push and pull request | `make ze-verify`. The merge gate. |
+| `govulncheck.yml` | Nightly, plus manual | `make ze-vulncheck`. Dependency vulnerability scan. |
+| `evidence-nightly.yml` | Nightly, plus manual | Fuzz and kernel integration suites. Advisory. |
+| `perf-nightly.yml` | Nightly, plus manual | Performance benchmarks. |
+| `codeql.yml` | Scheduled and on push | CodeQL static analysis across the shipped build-tag combinations. |
+| `pages.yml` | On push | Documentation site build. |
 
-**Lint.** `make ze-lint`. If the lint fails, nothing else runs.
+## What gates a merge
 
-**Unit tests.** `make ze-unit-test`. Fast. If this fails, the rest of the pipeline still runs because unit test failures often point at orthogonal bugs.
+`verify.yml` runs `make ze-verify` and nothing else. The stage list is deliberately not duplicated in the workflow: it lives in `stagesForMode` (`scripts/status/verify_run.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `make ze-verify-list`.
 
-**Build.** `make build`. Verifies that the binaries compile cleanly.
+That single-source arrangement is the point. Adding a check to the Makefile is not enough; it has to be in the stage list to actually gate anything.
 
-## What does not run in CI automatically
+## What runs on a schedule instead
 
-A few suites are optional because they are slow or require external services.
+Three kinds of work are kept off the merge path.
 
-- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only, never gates CI. Run it to check whether surviving mutants reveal weak assertions. See [Testing](testing#mutation-testing) for details.
-- `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP. Runs on a nightly schedule, not on every PR.
-- `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses. Runs on demand.
-- `make ze-stress-test`. Long-duration stress runs. Runs on demand.
-- `make ze-perf`. Performance benchmarks. Runs on demand before releases.
+**Vulnerability scanning.** `make ze-vulncheck` runs govulncheck against the Go vulnerability database and reports issues reachable from Ze's own call graph. It is scheduled rather than blocking on purpose: the scan fetches the vulnerability database over the network, and neither a transient fetch failure nor a newly published advisory should wedge the merge gate. The always-on supply-chain guard that does gate merges is the vendored-updater fix-marker test in the unit suite.
+
+**Heavy evidence.** Fuzz targets and the kernel integration suites need root and `CAP_NET_ADMIN`, so they run nightly on a runner that has them, and each job is advisory. `ze-qemu-integration-test` stays out: it needs nested virtualisation that GitHub-hosted runners do not reliably provide, and a pipeline that cannot start catches nothing.
+
+**Everything else on demand.**
+
+- `make ze-mutation-test` / `make ze-mutation-changed`. Mutation testing via [gomu](https://github.com/sivchari/gomu). Advisory only. See [Testing](testing#mutation-testing).
+- `make ze-interop-test`. Docker-based interop against FRR, BIRD, GoBGP.
+- `make ze-live-test`. Live BGP tests against real RPKI caches and looking glasses.
+- `make ze-stress-test`. Long-duration stress runs.
 
 Ask the maintainer to run these if your change touches the relevant area.
 
@@ -21644,11 +21888,12 @@ A test that passes nine out of ten times is a bug, not a flake. Find the race, f
 
 ## `make ze-verify` vs `make ze-ci`
 
-These are close but not identical. `ze-verify` is the more thorough pre-commit target you run on your development machine: it runs lint, unit tests, functional tests, and ExaBGP tests. `ze-ci` is lighter: it runs lint, unit tests, and build. Use `ze-verify` to catch more problems before submission; `ze-ci` is the quick sanity check that CI runs.
+These are close but not identical. `ze-verify` is the thorough target: lint, changed-file wiring and doc gates, unit tests, functional tests, and ExaBGP. It is what the merge gate runs and what you should run before submitting. `ze-ci` is lighter (lint, unit tests, build) and is useful as a quick local sanity check.
 
 ```bash
-make ze-verify        # Thorough pre-commit check: lint, unit, functional, ExaBGP
-make ze-ci            # CI check: lint, unit tests, build
+make ze-verify        # What CI runs: lint, static gates, unit, functional, ExaBGP
+make ze-verify-list   # The live stage list
+make ze-ci            # Quick local check: lint, unit tests, build
 ```
 
 `make ze-verify-changed` is the finest-grained iteration target: it only runs `ze-verify` on the packages your branch has touched. Use it on every save during development.
@@ -21659,7 +21904,7 @@ make ze-ci            # CI check: lint, unit tests, build
 make ze-doc-drift
 ```
 
-`ze-doc-drift` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. It runs in CI on schedule rather than on every PR, because some documentation updates land separately from the code. If your change renames a flag or moves a command, run this target locally and fix whatever it surfaces.
+`ze-doc-drift` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. If your change renames a flag or moves a command, run this target locally and fix whatever it surfaces.
 
 ## When the build fails for no obvious reason
 
@@ -21678,7 +21923,7 @@ If none of those fix it, ask the maintainer. It is often faster than debugging C
 - [Testing](testing) for what the test targets actually do.
 - [Contributing](contributing) for the pre-submission checklist.
 
-> Adapted from [main/docs/ci-test-coverage.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/ci-test-coverage.md) and [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile).
+> Adapted from [main/docs/ci-test-coverage.md](https://github.com/ze-software/ze/blob/main/docs/ci-test-coverage.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).
 
 # RFC Implementation
 
@@ -21686,7 +21931,7 @@ If none of those fix it, ask the maintainer. It is often faster than debugging C
 
 Ze implements a lot of RFCs. Implementing an RFC in Ze is not a matter of "read the RFC and write the code". It is a matter of tracking which RFCs the project depends on, recording what has been implemented and what has not, and making sure the implementation stays aligned with the RFC text over time. This page covers how that process works.
 
-The heart of the process is a machine-enforced gate. Every RFC 2119 MUST-level requirement of an *enrolled* RFC must be either proven by tests or explicitly annotated with a reason; `make ze-rfc-check` fails the build otherwise. As of this writing 138 RFCs are enrolled, covering 1466 gated MUST-level requirements. The gate runs as part of `make ze-verify`, so an implementation cannot quietly drift away from the RFC text without a red build.
+The heart of the process is a machine-enforced gate. Every RFC 2119 MUST-level requirement of an *enrolled* RFC must be either proven by tests or explicitly annotated with a reason; `make ze-rfc-check` fails the build otherwise. As of this writing 166 documents are enrolled (163 RFCs and 3 drafts), covering 2720 gated MUST-level requirements across 173 summaries, with none outstanding. The gate runs as part of `make ze-verify`, so an implementation cannot quietly drift away from the RFC text without a red build.
 
 The canonical rule file is `ai/rules/rfc-compliance.md` in the repo, and the enrolment/gate mechanics live in `ai/skills/ze-rfc.md`. This page summarises them.
 
@@ -21707,9 +21952,9 @@ main/rfc/
 
 The short extracts are compressed versions of the RFC sections that the code actually depends on, so cross-checking a claim against the RFC does not require re-reading the full document. Each MUST-level line in `rfc/short/<rfc>.md` carries a permanent requirement id of the form `RFC<n>-<section>-<ordinal>` (for example `RFC7606-7.1-1`). That id is the contract a test binds to.
 
-`rfc/enrolled.txt` is the scope of the enforced gate: one row per RFC, and the file grows only. Un-enrolling an RFC fails the gate, so an obligation that was once proven cannot quietly stop being proven. As of this writing 138 RFCs (and two drafts) are enrolled.
+`rfc/enrolled.txt` is the scope of the enforced gate: one row per document, and the file grows only. Un-enrolling an RFC fails the gate, so an obligation that was once proven cannot quietly stop being proven. As of this writing 163 RFCs and 3 drafts are enrolled.
 
-The public, plain-English status ledger is separate: [`docs/features/rfc-status.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/rfc-status.md) lists every RFC Ze implements, partially implements, or intentionally does not, with the source anchors and the named gaps.
+The public, plain-English status ledger is separate: [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) lists every RFC Ze implements, partially implements, or intentionally does not, with the source anchors and the named gaps.
 
 ## The implementation process
 
@@ -21734,6 +21979,21 @@ The gate, `make ze-rfc-check`, is the mechanism that keeps an implementation hon
 
 The gate runs inside `make ze-verify`, so a change that breaks a proven obligation, or an enrolled RFC that loses a required test, fails the build.
 
+### The four ratchets
+
+The gate reads the working tree to judge coverage, and a tree cannot tell "never proven" from "stopped being proven". Four ratchets compare against `HEAD` so coverage can only go up:
+
+| Ratchet | Fires when |
+|---|---|
+| Enrolment is monotonic | An RFC whose MUSTs were gated stops being gated. |
+| Proof is monotonic | A requirement loses a polarity it had at `HEAD`. Annotating it `{gap}` is not an escape: that is the move being blocked. |
+| Requirements do not vanish | A requirement id of an enrolled RFC disappears from its summary. |
+| Adding an RFC adds checking | A summary that is new since `HEAD` declares gated MUSTs but is not enrolled, fails to parse, or captures nothing while the full text has MUST-level keywords. |
+
+The third exists because deleting a checklist line would otherwise be the cheapest route from red to green, cheaper than `{gap}`, which costs a public disclosure row. That would pressure contributors to hide obligations rather than declare them. Correcting a misquote is still allowed: edit the text under the same id.
+
+What none of this catches is a tagged test whose assertions are weakened in place while it keeps its tag. That is what the audit below is for.
+
 Two companion tools sit alongside it:
 
 - **`ai/RFC-REQUIREMENTS.md`** is the generated ledger of requirement to enforcing test, and the tracked backlog: un-enrolled RFCs are listed there marked "not enrolled", so the remainder is visible, not hidden.
@@ -21745,7 +22005,7 @@ A tagged test is the requirement: once a test carries an `RFC requirement:` tag,
 
 Enrolment is the closest thing Ze has to a binary "complete": an enrolled RFC has every MUST-level obligation either proven or reasoned. That is a stronger and more honest bar than "we wrote the code", because the divergences are named in the summary and surfaced in the public ledger rather than left implicit.
 
-The plain-English status is a separate, coarser view. [`docs/features/rfc-status.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/rfc-status.md) records each RFC as `Supported`, `Experimental`, `Partial`, `Unsupported`, or `Future`, with the named gaps. A `Partial` there often means "enrolled, with the specific MUSTs it does not meet annotated as `{gap}`", not "untested".
+The plain-English status is a separate, coarser view. [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) records each RFC as `Supported`, `Experimental`, `Partial`, `Unsupported`, or `Future`, with the named gaps. A `Partial` there often means "enrolled, with the specific MUSTs it does not meet annotated as `{gap}`", not "untested".
 
 ## Deviations from RFCs
 
@@ -21772,6 +22032,15 @@ The short extract plus the code comments plus the tests should be enough for mos
 
 Step zero of implementing a new RFC in Ze is to write its requirement summary under `rfc/short/<rfc>.md`, giving every MUST-level line a permanent id, before any spec is written. This makes the RFC's obligations concrete and forces the question "is this RFC actually worth implementing in Ze" to be answered against a real list rather than a vibe. Until the tests exist the RFC stays un-enrolled, and appears in `ai/RFC-REQUIREMENTS.md` marked "not enrolled": tracked as backlog, not silently dropped.
 
+### Extraction completeness
+
+The gate can only check requirements a summary actually lists, so an obligation that was never extracted is invisible to it. Enrolling a summary therefore requires a completeness pass first, and two signals matter most:
+
+- **A `{not-applicable}` whose reason is "Ze has no X at all."** That admission is often itself the violation of a separate MUST requiring X to exist. RFC 4271 section 5.1.4 requires a mechanism that allows MULTI_EXIT_DISC to be removed; that MUST was unextracted, and two other requirements cited its absence as their own exemption.
+- **A section whose siblings are enumerated but one clause is not.** RFC 8666 section 5's "MUST be ignored on reception" was omitted while sections 6, 7.1 and 7.2 each carried it. That is an enumeration hole, not a style choice.
+
+The gate's silence is not conformance. An unextracted obligation is still an obligation.
+
 ## The `/ze-rfc` and `/ze-rfc-audit` commands
 
 Claude Code has two project-specific slash commands for this workflow. `/ze-rfc` generates a requirement summary from an RFC and allocates the permanent requirement ids; it is a planning aid, not a code generator. `/ze-rfc-audit` performs the letter-and-spirit audit described above, reading the RFC and the tagged tests to judge whether the tests really enforce the requirement.
@@ -21794,8 +22063,8 @@ Contributions to Ze are welcome. The process is structured because the project i
 1. **Open an issue.** Describe what you want to work on. Explain the problem you are solving, not just the change you want to make.
 2. **Wait for a spec.** The maintainer creates a spec from `plan/TEMPLATE.md`. The spec is what defines the work. It is the source of truth for what "done" means and what the acceptance criteria are. Do not start coding before the spec exists.
 3. **Implement the spec.** Follow the rules in `.claude/rules/` in the repo. Those rules apply to every contribution, whether you write the code by hand or with AI assistance.
-4. **Run `/ze-review-deep` before submitting.** The maintainer reviews contributions with Claude Code. Submitting code that has already been through the deep review path makes that smooth. The [Claude Code cheat sheet](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) lists every project-specific command.
-5. **Sign your commits.** `git commit -s` certifies that you accept the terms of the [CLA](https://codeberg.org/thomas-mangin/ze/src/branch/main/CLA.md).
+4. **Run `/ze-review-deep` before submitting.** The maintainer reviews contributions with Claude Code. Submitting code that has already been through the deep review path makes that smooth. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists every project-specific command.
+5. **Sign your commits.** `git commit -s` certifies that you accept the terms of the [CLA](https://github.com/ze-software/ze/blob/main/CLA.md).
 
 ## The ground rules
 
@@ -21808,7 +22077,7 @@ A few of the rules in `.claude/rules/` shape every contribution and are worth kn
 
 ## Licence and the CLA
 
-Ze is licensed under the [GNU Affero General Public License v3.0](https://codeberg.org/thomas-mangin/ze/src/branch/main/LICENSE). The CLA grants the maintainer the right to offer the project under additional terms (dual licensing). Your contributions remain available under AGPL-3.0 to the public at all times. The two are not in tension: the CLA exists so the project can offer commercial licensing later without orphaning the open-source release.
+Ze is licensed under the [GNU Affero General Public License v3.0](https://github.com/ze-software/ze/blob/main/LICENSE). The CLA grants the maintainer the right to offer the project under additional terms (dual licensing). Your contributions remain available under AGPL-3.0 to the public at all times. The two are not in tension: the CLA exists so the project can offer commercial licensing later without orphaning the open-source release.
 
 ## What "good" looks like
 
@@ -21818,9 +22087,9 @@ The other tool that pays for itself is `make ze-verify-changed`, which runs the 
 
 ## Where the rules live
 
-- [`.claude/rules/`](https://codeberg.org/thomas-mangin/ze/src/branch/main/.claude/rules) in the repo for the coding, testing, and workflow rules.
-- [`docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) for the project's slash commands.
-- [`CONTRIBUTING.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version of this page.
+- [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) in the repo for the coding, testing, and workflow rules.
+- [`docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the project's slash commands.
+- [`CONTRIBUTING.md`](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical version of this page.
 
 ## Where to start
 
@@ -21830,9 +22099,9 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 - [Building](building) for how to get a working binary first.
 - [Plugin development](plugin-development) if your contribution is a plugin rather than a core change.
-- [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) and [`.claude/rules/`](https://codeberg.org/thomas-mangin/ze/src/branch/main/.claude/rules) for the canonical rules.
+- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) and [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) for the canonical rules.
 
-> Adapted from [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).
 
 # Claude Code
 
@@ -21840,7 +22109,7 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
 
-The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).
+The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).
 
 ## Quick reference
 
@@ -21942,9 +22211,9 @@ The commands assume a working tree. They do not push to a remote, they do not fo
 
 - [Contributing](contributing) for the surrounding contribution workflow.
 - [Coding standards](coding-standards) for the rules the commands enforce.
-- [`main/docs/claude-code-cheatsheet.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md) for the canonical version.
+- [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the canonical version.
 
-> Adapted from [main/docs/claude-code-cheatsheet.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/claude-code-cheatsheet.md).
+> Adapted from [main/docs/claude-code-cheatsheet.md](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).
 
 # Performance
 
@@ -22188,7 +22457,7 @@ The reference section is where you look when you need an exact answer. Not "how 
 ## See also
 
 - [Operation: show commands](show-commands) for the day-2 quick reference, not the full list.
-- [In-tree docs](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs) for material kept in the main repo.
+- [In-tree docs](https://github.com/ze-software/ze/tree/main/docs) for material kept in the main repo.
 
 # Command Reference
 
@@ -22196,7 +22465,7 @@ The reference section is where you look when you need an exact answer. Not "how 
 
 Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `completion`); the rest go through the SSH server built into the daemon.
 
-This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
+This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
 ## Conventions
 
@@ -22217,11 +22486,14 @@ Start the daemon or dispatch to a subcommand.
 
 ```bash
 ze                         # No args in a terminal: interactive hierarchical TUI command launcher
-ze <config-file>           # Start the daemon with a config file
 ze start                   # Start from the database
+ze start <config-file>     # Start the daemon with a config file
+ze -                       # Start the daemon with a config read from stdin
 ```
 
 With no arguments in an interactive terminal, `ze` opens a filterable command menu grouped by section (Up/Down navigate, Enter select or descend, Left/Backspace go back, Esc clears the filter then quits). Piped or non-interactive invocation prints static help and exits non-zero.
+
+Position 1 takes a command, not a path. A bare `ze <config-file>` is rejected: a config file named after a command (`bgp`, `signal`) would have been dispatched as that command and never loaded, so the free-form path moved behind the `start` keyword. `-` stays as a position-1 sentinel because it cannot collide with a command name.
 
 | Flag | Purpose |
 |---|---|
@@ -22237,6 +22509,30 @@ With no arguments in an interactive terminal, `ze` opens a filterable command me
 | `--name <name>` | Override the client name for managed mode. |
 | `--token <token>` | Override the auth token for managed mode. |
 | `--no-color` / `--color` | Disable or force coloured output. |
+
+## ze start
+
+Start the daemon. With no path it starts from the blob database, which requires `ze init` to have run. With a path it starts from that config file, falling back to filesystem storage when the path is not a blob key.
+
+```bash
+ze start                            # From the database
+ze start /etc/ze/router.conf        # From a config file
+ze start --cli                      # Start and attach an interactive CLI
+ze start --web 3443                 # Start with the web UI on port 3443
+ze start --web 3443 --insecure-web  # Web UI without auth, bound to localhost
+ze start --web-only --web 3443      # Web UI only, no daemon (config editing)
+```
+
+| Flag | Purpose |
+|---|---|
+| `--cli` | Attach an interactive CLI after startup. |
+| `--web <port>` | Enable the web UI on the given port. |
+| `--web-only` | Web UI only, no daemon. Cannot be combined with a config path. |
+| `--insecure-web` | Disable web auth. Binds to localhost only. |
+| `--mcp <port>` | Enable the MCP server on the given port. |
+| `--mcp-token <token>` | Bearer token for MCP authentication. |
+
+Global flags such as `-d` go before the keyword: `ze -d start router.conf`.
 
 ## ze config
 
@@ -22258,12 +22554,27 @@ ze config history <file>
 ze config rollback <N> <file>
 ze config graph <file>             # Config dependency analysis
 
+ze config set [options] <file> <path...> <value>
+ze config activate [options] <file> <path...>
+ze config deactivate [options] <file> <path...>
+
 ze config migrate <file>
 ze config migrate --dry-run <file>
 ze config migrate --list
 ```
 
 `ze config validate` exits 0 for valid, 1 for invalid, 2 for file not found. The `-q` flag prints nothing (exit code only). The `--json` flag returns structured output. `ze config fmt --check` exits 1 if reformatting is needed and is the right thing for CI.
+
+`ze config set`, `ze config activate`, and `ze config deactivate` edit a stored config without contacting the daemon. Pass `--reload` when you also want a running daemon told to re-read it:
+
+```bash
+ze config set router.conf bgp session asn local 65001            # Edit only
+ze config set --reload router.conf bgp session asn local 65001   # Edit and reload
+```
+
+Options go before the positional arguments, so `--reload` follows the verb, not the value.
+
+This is the opposite of the older behaviour, where these three notified by default and `--no-reload` opted out. `--no-reload` no longer exists and is rejected as an unknown flag (exit 2). `ze config edit` is unchanged: it still reloads when a daemon is reachable.
 
 ## ze signal
 
@@ -22740,9 +23051,9 @@ update system firmware rollback  # Restore previous version
 - [Interfaces: CLI](cli) for the long version of the interactive shell.
 - [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
 - [Health Checks](health-checks) for the health registry and `ze doctor`.
-- [In-tree command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) for the canonical, full version.
+- [In-tree command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md) for the canonical, full version.
 
-> Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md).
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md).
 
 # Feature Inventory
 
@@ -22750,7 +23061,7 @@ update system firmware rollback  # Restore previous version
 
 The full inventory of what Ze does. Not the narrative ("why this exists") or the comparison ("how it stacks up"), just the list. Use this page when you need to check whether a specific feature is present and whether it is built into the engine or provided by a plugin.
 
-The in-tree [`docs/features.md`](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) is the canonical source. When this page and that one disagree, the in-tree page wins.
+The in-tree [`docs/features.md`](https://github.com/ze-software/ze/blob/main/docs/features.md) is the canonical source. When this page and that one disagree, the in-tree page wins.
 
 ## BGP protocol
 
@@ -23057,7 +23368,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Health registry | `show health` and `/health` HTTP endpoint. Per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). HTTP 503 when any component is down. |
 | Crash capture | Automatic stderr redirect captures panic stack traces. Forwarded to syslog and persisted to crash files with ring buffer context. CLI: `show crashes`, `show crashes latest`. |
 | Config schema stamp | Schema version stamp in config files with downgrade recovery. |
-| Build-time feature gates | Subsystems compile out via build tags (gNMI, MCP, REST/gRPC APIs, telemetry exporter, and ISIS/LDP/OSPF/RSVP-TE) for smaller images and less attack surface. |
+| Build-time feature gates | Thirty-six subsystems compile out via `ze_<feature>` build tags: the BGP engine (`ze_bgp`) and BMP/MRT, every routing protocol (OSPF, IS-IS, LDP, RSVP-TE, BFD, VRRP, MPLS), the BNG (`ze_l2tp`), IPsec (`ze_ike`), RADIUS, TACACS+, VPP, every management and API surface (SSH, web, looking glass, gNMI, MCP, REST, gRPC, telemetry), and the service plugins (DHCP, NTP, AS112, GeoDNS, PXE, flow export, traffic usage, anomaly, DDoS, CoS, CoPP, policy routing, ExaBGP bridge). Declared once in `feature-gates.txt`; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
 | Startup resilience | Unreachable external services (NTP, RADIUS CoA, managed hub) never block boot or a config commit; a missing physical interface is skipped, not fatal. |
 | Config graph | `ze config graph` for config dependency analysis. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
@@ -23175,15 +23486,15 @@ Authoritative DNS services and resolver validation. See [AS112 DNS](as112).
 - [Comparison](comparison) for how these features line up against other BGP daemons.
 - [What is Ze](what-is-ze) for the narrative view.
 - [Status](status) for what actually works today.
-- [In-tree features](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md) for the authoritative list.
+- [In-tree features](https://github.com/ze-software/ze/blob/main/docs/features.md) for the authoritative list.
 
-> Adapted from [main/docs/features.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features.md).
+> Adapted from [main/docs/features.md](https://github.com/ze-software/ze/blob/main/docs/features.md).
 
 # Comparison
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This page summarises how Ze lines up against the other open-source BGP daemons. The full feature matrix (over 100 rows across address families, protocol features, policy, security, monitoring, API, operations, and best-path selection) is in the in-tree [comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md). The maintainer keeps it up to date and the rendered HTML version is built from the same markdown source. What follows is the wiki view: short, opinionated, and pointed at the questions an operator asks before picking a daemon.
+This page summarises how Ze lines up against the other open-source BGP daemons. The full feature matrix (over 100 rows across address families, protocol features, policy, security, monitoring, API, operations, and best-path selection) is in the in-tree [comparison.md](https://github.com/ze-software/ze/blob/main/docs/comparison.md). The maintainer keeps it up to date and the rendered HTML version is built from the same markdown source. What follows is the wiki view: short, opinionated, and pointed at the questions an operator asks before picking a daemon.
 
 The in-tree page carries this disclaimer and so does this one: every project listed below is under active development. Verify against the project's own documentation before making decisions. The numbers and "Yes / No / Partial" cells are accurate as of the date the in-tree page was last updated, not as of the day you are reading this.
 
@@ -23262,7 +23573,7 @@ A short list, all from the in-tree comparison.
 - **AS112 anycast DNS and GeoDNS.** An RFC 7534/7535 reverse-DNS sink with watchdog-gated BGP origination, plus an authoritative per-source-IP GeoDNS server, both with optional DoT (RFC 7858) and DoH (RFC 8484). DNSSEC stub validation in the resolver.
 - **RADIUS operator authentication.** RFC 2865 PAP admin auth in the AAA chain (SSH, web, MCP), alongside TACACS+.
 - **Web RBAC.** Read-only operator sessions gated from config edits, with web login through the AAA chain.
-- **Build-time feature gates.** Subsystems (gNMI, MCP, REST/gRPC, telemetry, ISIS/LDP/OSPF/RSVP-TE, VRRP) compile out via build tags for smaller images and less attack surface.
+- **Build-time feature gates.** Thirty-six subsystems compile out via build tags, including the BGP engine itself, the BNG, IPsec, VPP, every other routing protocol, and every management and API surface. Smaller images and less attack surface, and a config that selects a compiled-out subsystem is rejected rather than silently ignored.
 
 ## What Ze does not have
 
@@ -23285,11 +23596,11 @@ A short list, equally honest.
 
 ## See also
 
-- [In-tree comparison](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md) for the full feature matrix.
+- [In-tree comparison](https://github.com/ze-software/ze/blob/main/docs/comparison.md) for the full feature matrix.
 - [What is Ze](what-is-ze) for the five-minute introduction.
 - [Why Ze](why-ze) for the long-form "when to use it, when not to".
 
-> Adapted from [main/docs/comparison.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/comparison.md).
+> Adapted from [main/docs/comparison.md](https://github.com/ze-software/ze/blob/main/docs/comparison.md).
 
 # Configuration Reference
 
@@ -23319,7 +23630,7 @@ See [Introspection](introspection) for the full set of schema discovery commands
 - [YANG model](yang-model) for how the schemas drive every surface.
 - [BGP peers](peers) for the per-peer reference.
 - [Introspection](introspection) for the schema discovery commands.
-- [In-tree configuration guide](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) for the hand-written long form.
+- [In-tree configuration guide](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) for the hand-written long form.
 
 # Deprecated Options
 
@@ -23487,9 +23798,9 @@ The full list of named transformations is visible with `ze config migrate --list
 
 - [ExaBGP migration](exabgp-migration) for the wider migration story, including the script bridge.
 - [Command reference](command-reference) for every `ze config migrate` flag.
-- [In-tree deprecated options](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md) for the authoritative version.
+- [In-tree deprecated options](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md) for the authoritative version.
 
-> Adapted from [main/docs/deprecated-options.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/deprecated-options.md).
+> Adapted from [main/docs/deprecated-options.md](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md).
 
 # Glossary
 
@@ -23737,7 +24048,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Direction-aware mitigation.** DDoS mitigation that classifies a victim as box-local (dropped at INPUT) or transit (dropped at FORWARD, or blackholed upstream via FlowSpec).
 
-**Feature gate.** A build tag that compiles a subsystem out of the binary (for example gNMI, MCP, OSPF), producing smaller images with less attack surface.
+**Feature gate.** A `ze_<feature>` build tag that compiles a subsystem out of the binary. Thirty-six exist, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), and every management surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. Declared once in `feature-gates.txt`. See [Building](building#feature-gates).
 
 **Flowtriq.** A DDoS incident reporter integration that exports characterized incidents to a Flowtriq collector.
 

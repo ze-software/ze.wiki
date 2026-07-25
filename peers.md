@@ -222,6 +222,26 @@ peer upstream {
 
 `connection/md5/password` enables TCP MD5 (RFC 2385). `connection/ttl/set` and `connection/ttl/max` together implement RFC 5082 GTSM. TCP-AO is not implemented.
 
+## BGP Identifier uniqueness (RFC 6286)
+
+Ze validates the BGP Identifier on both sides of the OPEN exchange.
+
+Locally, a router-id of zero is rejected, both on the global leaf and on a per-peer override. On receive, an OPEN is answered with OPEN Message Error / Bad BGP Identifier when its identifier is zero, or when it equals Ze's own identifier and the peer is internal. The same identifier from an external peer is accepted, which is what section 2.2 requires. Both receive paths validate: the ordinary one and the connection that won collision resolution.
+
+AS-wide uniqueness is enforced by default. A second peer in the same AS claiming an identifier already held by an established session is rejected. The claim is taken during OPEN validation and released on teardown.
+
+```text
+bgp {
+    session {
+        allow-shared-router-id true;
+    }
+}
+```
+
+RFC 6286 section 2.1 makes AS-wide uniqueness a SHOULD, not a MUST, so accepting a shared identifier is conformant. Set this when the duplication is deliberate, such as one anycast speaker peering over both IPv4 and IPv6.
+
+When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives.
+
 ## Filter chain
 
 Import and export filter chains live under `peer/filter/` and reference filter instances by name. See [Route filters](redistribution) for the filter framework.
@@ -372,4 +392,4 @@ See [bgp-rs](bgp-rs) for the route server plugin configuration.
 - [Quick start](quick-start) for the shortest path to a session.
 - [ExaBGP migration](exabgp-migration) if you are converting an existing config.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md), the `ze-bgp-conf.yang` schema, and [main/docs/features/bgp-protocol.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/features/bgp-protocol.md).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md), the `ze-bgp-conf.yang` schema, and [main/docs/features/bgp-protocol.md](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md).

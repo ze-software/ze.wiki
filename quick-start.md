@@ -83,13 +83,15 @@ bin/ze config validate example.conf
 You should see `configuration valid: example.conf` (add `-v` to see peer and plugin counts). Then start the daemon:
 
 ```bash
-bin/ze example.conf
+bin/ze start example.conf
 ```
+
+The config path is a value, so it follows the `start` keyword. A bare `ze example.conf` is no longer accepted: position 1 is reserved for commands, and the only free-form value there is `-`, which reads the config from stdin.
 
 Ze logs to stderr. The default level is `warn`, so silence is a good sign. Add `-d` for debug logging while you are getting a feel for what is happening:
 
 ```bash
-bin/ze -d example.conf
+bin/ze -d start example.conf
 ```
 
 ## Verify
@@ -128,4 +130,4 @@ bin/ze signal restart    # graceful restart with GR marker, preserves routes
 - [Web UI Tour](web-ui-tour) for the browser.
 - [Configuration](configuration) when you want more than one peer.
 
-> Adapted from [main/docs/guide/quickstart.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/quickstart.md).
+> Adapted from [main/docs/guide/quickstart.md](https://github.com/ze-software/ze/blob/main/docs/guide/quickstart.md).

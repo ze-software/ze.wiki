@@ -28,6 +28,12 @@ The plugin handles all five EVPN route types: Ethernet Auto-Discovery, MAC/IP Ad
 
 EVPN is what you use for L2VPN services over a BGP control plane. Pair with the VXLAN or MPLS-based dataplane of your choice.
 
+**Ze is a control-plane relay, not a PE.** There is no MAC-VRF or EVI, no bridge or MAC learning, no ARP/ND cache, and no EVPN forwarding plane. Ze parses, stores, and re-advertises EVPN routes; it does not terminate the service.
+
+RFC 7432 is enrolled in the requirement gate with 82 gated MUST-level obligations: 3 proven by tagged tests, 13 recorded as gaps, and 66 not applicable because they bind PE roles Ze does not play. The [RFC status ledger](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) names each one.
+
+On decode, the MAC/IP Advertisement and Ethernet Segment route types reject a malformed IP Address Length rather than accepting it. Only 0, 32, and 128 are valid; anything else is an error, not a value to work around.
+
 ## Interactions
 
 - Works alongside `bgp-nlri-vpn` when you mix L2 and L3 VPN services.

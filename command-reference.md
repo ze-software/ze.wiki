@@ -2,7 +2,7 @@
 
 Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `completion`); the rest go through the SSH server built into the daemon.
 
-This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
+This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
 ## Conventions
 
@@ -23,11 +23,14 @@ Start the daemon or dispatch to a subcommand.
 
 ```bash
 ze                         # No args in a terminal: interactive hierarchical TUI command launcher
-ze <config-file>           # Start the daemon with a config file
 ze start                   # Start from the database
+ze start <config-file>     # Start the daemon with a config file
+ze -                       # Start the daemon with a config read from stdin
 ```
 
 With no arguments in an interactive terminal, `ze` opens a filterable command menu grouped by section (Up/Down navigate, Enter select or descend, Left/Backspace go back, Esc clears the filter then quits). Piped or non-interactive invocation prints static help and exits non-zero.
+
+Position 1 takes a command, not a path. A bare `ze <config-file>` is rejected: a config file named after a command (`bgp`, `signal`) would have been dispatched as that command and never loaded, so the free-form path moved behind the `start` keyword. `-` stays as a position-1 sentinel because it cannot collide with a command name.
 
 | Flag | Purpose |
 |---|---|
@@ -43,6 +46,30 @@ With no arguments in an interactive terminal, `ze` opens a filterable command me
 | `--name <name>` | Override the client name for managed mode. |
 | `--token <token>` | Override the auth token for managed mode. |
 | `--no-color` / `--color` | Disable or force coloured output. |
+
+## ze start
+
+Start the daemon. With no path it starts from the blob database, which requires `ze init` to have run. With a path it starts from that config file, falling back to filesystem storage when the path is not a blob key.
+
+```bash
+ze start                            # From the database
+ze start /etc/ze/router.conf        # From a config file
+ze start --cli                      # Start and attach an interactive CLI
+ze start --web 3443                 # Start with the web UI on port 3443
+ze start --web 3443 --insecure-web  # Web UI without auth, bound to localhost
+ze start --web-only --web 3443      # Web UI only, no daemon (config editing)
+```
+
+| Flag | Purpose |
+|---|---|
+| `--cli` | Attach an interactive CLI after startup. |
+| `--web <port>` | Enable the web UI on the given port. |
+| `--web-only` | Web UI only, no daemon. Cannot be combined with a config path. |
+| `--insecure-web` | Disable web auth. Binds to localhost only. |
+| `--mcp <port>` | Enable the MCP server on the given port. |
+| `--mcp-token <token>` | Bearer token for MCP authentication. |
+
+Global flags such as `-d` go before the keyword: `ze -d start router.conf`.
 
 ## ze config
 
@@ -64,12 +91,27 @@ ze config history <file>
 ze config rollback <N> <file>
 ze config graph <file>             # Config dependency analysis
 
+ze config set [options] <file> <path...> <value>
+ze config activate [options] <file> <path...>
+ze config deactivate [options] <file> <path...>
+
 ze config migrate <file>
 ze config migrate --dry-run <file>
 ze config migrate --list
 ```
 
 `ze config validate` exits 0 for valid, 1 for invalid, 2 for file not found. The `-q` flag prints nothing (exit code only). The `--json` flag returns structured output. `ze config fmt --check` exits 1 if reformatting is needed and is the right thing for CI.
+
+`ze config set`, `ze config activate`, and `ze config deactivate` edit a stored config without contacting the daemon. Pass `--reload` when you also want a running daemon told to re-read it:
+
+```bash
+ze config set router.conf bgp session asn local 65001            # Edit only
+ze config set --reload router.conf bgp session asn local 65001   # Edit and reload
+```
+
+Options go before the positional arguments, so `--reload` follows the verb, not the value.
+
+This is the opposite of the older behaviour, where these three notified by default and `--no-reload` opted out. `--no-reload` no longer exists and is rejected as an unknown flag (exit 2). `ze config edit` is unchanged: it still reloads when a daemon is reachable.
 
 ## ze signal
 
@@ -546,6 +588,6 @@ update system firmware rollback  # Restore previous version
 - [Interfaces: CLI](cli) for the long version of the interactive shell.
 - [Production Diagnostics](production-diagnostics) for symptom-based troubleshooting.
 - [Health Checks](health-checks) for the health registry and `ze doctor`.
-- [In-tree command reference](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md) for the canonical, full version.
+- [In-tree command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md) for the canonical, full version.
 
-> Adapted from [main/docs/guide/command-reference.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/command-reference.md).
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md).

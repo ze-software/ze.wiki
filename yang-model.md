@@ -58,6 +58,8 @@ Every place that touches the config tree runs the same validators. That includes
 
 Validation covers the obvious things (type checks, ranges, regex patterns, enum values, length limits) and a few of the less obvious ones. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
 
+Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
+
 ## A minimal schema example
 
 ```yang
@@ -135,4 +137,4 @@ Every validation error names the path and the specific rule that was violated. T
 - [Plugin development: YANG schema](yang-schema) for authoring a schema.
 - [Configuration reference](configuration-reference) for the per-field reference pointers.
 
-> Adapted from [main/docs/guide/configuration.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/configuration.md) and [main/docs/architecture/config/](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/architecture/config).
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) and [main/docs/architecture/config/](https://github.com/ze-software/ze/tree/main/docs/architecture/config).

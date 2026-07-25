@@ -4,12 +4,18 @@ Building Ze from source is a single command if you have Go 1.26 and a working to
 
 ## Prerequisites
 
-You need Go 1.26 or newer. The repo lives at `codeberg.org/thomas-mangin/ze` (the canonical development host) and mirrors to GitHub.
+You need Go 1.26 or newer. The repo and the module path are both `github.com/ze-software/ze`.
 
 ```bash
 go version    # 1.26 or newer
-git clone https://codeberg.org/thomas-mangin/ze.git
+git clone https://github.com/ze-software/ze.git
 cd ze
+```
+
+If you only want a `ze` binary and no checkout, `go install` works, but it needs the feature tags spelled out because they are off by default:
+
+```bash
+go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_mrt ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' github.com/ze-software/ze/cmd/ze@latest
 ```
 
 ## The shortest path
@@ -73,7 +79,11 @@ ZE_TAGS=maprib make ze
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and the Makefile derives the `ZE_FEATURES` variable from it. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+
+Thirty-six subsystems gate today.
+
+**Management and API surfaces**
 
 | Tag | Subsystem |
 |---|---|
@@ -85,19 +95,63 @@ The default-on set lives in one place, `feature-gates.txt`, and the Makefile der
 | `ze_rest` | REST API transport. |
 | `ze_grpc` | gRPC API transport. |
 | `ze_telemetry` | Prometheus / telemetry exporter. |
+
+**Routing protocols**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_bgp` | The BGP engine, codec, and every BGP plugin. The largest gate. |
+| `ze_bmp` | BMP receiver and sender. Requires `ze_bgp`. |
+| `ze_mrt` | MRT routing-information export. Independent of `ze_bgp`. |
+| `ze_ospf` | OSPF (v2 and v3). |
 | `ze_isis` | IS-IS. |
 | `ze_ldp` | LDP. |
-| `ze_ospf` | OSPF. |
 | `ze_rsvpte` | RSVP-TE. |
+| `ze_bfd` | BFD engine. The `bfd/api` client seam stays always-on. |
+| `ze_vrrp` | VRRP. |
+| `ze_mpls` | MPLS show-forwarding surface. Kernel MPLS forwarding stays on. |
+| `ze_exabgp` | ExaBGP compatibility bridge and the `ze exabgp` root command. |
+
+**Subscriber, VPN, and dataplane**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_l2tp` | The BNG: L2TP LNS, PPPoE server and client, subscriber management. |
+| `ze_ike` | IKEv2 / IPsec control plane. |
+| `ze_radius` | RADIUS client and AAA backend. |
+| `ze_tacacs` | TACACS+ AAA backend. |
+| `ze_vpp` | VPP dataplane and every per-plugin VPP backend. |
+| `ze_cos` | Class-of-service profiles. |
+| `ze_copp` | Control-plane policing. |
+| `ze_policyroute` | Policy-routing engine. |
+
+**Services and telemetry plugins**
+
+| Tag | Subsystem |
+|---|---|
+| `ze_dhcpserver` | DHCP server. |
+| `ze_ntp` | NTP client. |
+| `ze_as112` | AS112 reverse-DNS sink. |
+| `ze_geodns` | Geo-aware authoritative DNS. |
+| `ze_pxe` | Netboot pair: TFTP server plus HTTP image server. |
+| `ze_flowexport` | NetFlow v9, IPFIX, and sFlow export. |
+| `ze_trafficusage` | Per-host traffic accounting. |
+| `ze_anomaly` | Traffic anomaly detection and shaping response. |
+| `ze_ddos` | DDoS detection and mitigation responders. |
 
 Build a hardened, minimal daemon or add specific features on top:
 
 ```bash
 make ze-stripped                                 # SSH only, all optional features dropped
 go build -tags 'ze_core ze_ssh ze_web' ./cmd/ze  # SSH plus web only
+go build -tags 'ze_core ze_ssh ze_ospf' ./cmd/ze # An OSPF-only router, no BGP
 ```
 
-REST and gRPC gate independently, so a build can ship one transport without the other. Metric collection stays linked in every build; only the HTTP exporter is behind `ze_telemetry`, so a no-telemetry binary still records counters but cannot expose them over HTTP.
+Gates compose independently where the code allows it. REST and gRPC gate separately, so a build can ship one transport without the other. Metric collection stays linked in every build; only the HTTP exporter is behind `ze_telemetry`, so a no-telemetry binary still records counters but cannot expose them over HTTP.
+
+Two gates depend on another: `ze_bmp` needs `ze_bgp` because BMP monitors the BGP RIB, and the l2tp RADIUS auth plugin needs both `ze_l2tp` and `ze_radius`. `ze_mrt` is deliberately independent, and loads inert without a BGP source.
+
+Some contracts stay always-on so a dropped feature degrades rather than breaks. `bfd/api` is a nil-able seam that BGP, OSPF, and static consume, and every consumer nil-checks it, so a BFD-less build runs those protocols unchanged. Kernel XFRM programming stays on for OSPF RFC 4552 authentication even without `ze_ike`. A config that selects a compiled-out subsystem is rejected as unknown rather than silently ignored, so `ze_tacacs` off means `system { authentication { tacacs {} } }` fails to load instead of falling through to another method.
 
 ## Tests
 
@@ -156,7 +210,7 @@ make ze-doc-drift         # Detect docs that have drifted from the code
 ## See also
 
 - [Contributing](contributing) for what to do once you have a working build.
-- [In-tree CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md) for the canonical version.
+- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical version.
 - [Plugin development](plugin-development) if you are extending Ze rather than modifying the core.
 
-> Adapted from [main/Makefile](https://codeberg.org/thomas-mangin/ze/src/branch/main/Makefile) and [main/CONTRIBUTING.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/CONTRIBUTING.md).
+> Adapted from [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).

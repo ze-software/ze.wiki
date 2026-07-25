@@ -145,7 +145,7 @@ Start the daemon:
 
 ```bash
 ze init
-ze ze.conf
+ze start ze.conf
 ```
 
 Watch the peers come up:
@@ -172,7 +172,7 @@ ze cli -c "rib routes sent upstream1 ipv4/unicast"
 
 ## Known divergences
 
-A few things you will hit on the way. Most are documented on the [ExaBGP migration](exabgp-migration) page and in the in-tree [exabgp-differences.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md).
+A few things you will hit on the way. Most are documented on the [ExaBGP migration](exabgp-migration) page and in the in-tree [exabgp-differences.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md).
 
 - **Neighbor qualifier syntax.** ExaBGP supports `neighbor <ip> local-as <asn> announce route ...` for targeting specific sessions when multiple sessions to the same peer exist. Ze does not. Commands apply to every session matching the peer IP.
 - **Attribute ordering in UPDATE messages.** ExaBGP sorts attributes by type code. Ze uses RFC 4271 section 5 order. Both are RFC-compliant; wire captures will differ but semantics do not.
@@ -219,5 +219,5 @@ If all six are true, you are running on Ze.
 ## See also
 
 - [ExaBGP migration](exabgp-migration) for the quick version.
-- [In-tree exabgp-differences](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
+- [In-tree exabgp-differences](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
 - [Plugin development](plugin-development) for porting the script.

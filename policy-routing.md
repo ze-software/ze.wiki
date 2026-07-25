@@ -117,6 +117,12 @@ The `table` action internally allocates an fwmark from the reserved range 0x5000
 
 The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
 
+### The base chain
+
+The marking rules go in a `filter` chain, not an nftables `route` chain. nftables only accepts a `route` chain on `output`, where its job is re-routing locally generated packets after a mark change. Forwarded traffic is routed after prerouting, so a filter chain is the standard way to drive `ip rule fwmark`.
+
+This is worth knowing because earlier builds asked the kernel for a `route` chain on `prerouting`, which the kernel rejects with `EOPNOTSUPP`, and that took the policy-routes plugin down at startup. Policy routing did not work at all on those builds.
+
 ## Rule ordering
 
 Rules are evaluated in `order` value order (lower first). Rules with equal order are sorted alphabetically by name. If `order` is omitted, it defaults to 0.
@@ -151,4 +157,4 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 - [Static Routes](static-routes) for populating target routing tables.
 - [Traffic Control](traffic-control) for QoS on the same interfaces.
 
-> Adapted from [main/docs/guide/policy-routing.md](https://codeberg.org/thomas-mangin/ze/src/branch/main/docs/guide/policy-routing.md).
+> Adapted from [main/docs/guide/policy-routing.md](https://github.com/ze-software/ze/blob/main/docs/guide/policy-routing.md).
