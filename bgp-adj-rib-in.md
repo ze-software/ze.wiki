@@ -33,6 +33,16 @@ Two use cases:
 
 The plugin also provides the validation gate for RPKI: when `bgp-rpki` is loaded, the adj-rib-in holds pending routes until validation returns.
 
+## Replay cursors
+
+The replay is driven by a resume cursor, not a bookmark. The caller passes the first sequence it still wants, and the plugin returns the last sequence it delivered, so the caller must resume from one past that. A delta replay whose cursor is fed straight back re-relays its boundary route on every iteration, which is what happened until the parameter and the return value were given distinct meanings.
+
+Replay is bounded by the route server's [peer-up cut](bgp-rs#the-peer-up-cut), carried as presence plus value: supplying a maximum message id of zero bounds the replay at zero, and omitting it means unbounded. Zero is the ordinary value of that cut (the route server has seen no UPDATE yet), so treating it as "no cut" made the bound fail open and delivered every UPDATE on both rails.
+
+When the route server claims the `bgp-peer-up-replay` role, `bgp-adj-rib-in` stands its own peer-up replay down. It learns that from the Stage-2 configure callback, which completes before any peer starts. Deriving it later raced session establishment, and both plugins replaying produced byte-identical duplicate UPDATEs.
+
+Replay carries announcements only: a withdrawal deletes the entry, so nothing is left to replay. That is why a replayed announce arriving after a live withdrawal, before the cut existed, could resurrect a withdrawn route.
+
 ## Interactions
 
 - `bgp-rpki` uses the plugin's validation gate to hold pending routes.

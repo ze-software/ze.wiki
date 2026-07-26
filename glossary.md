@@ -192,9 +192,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **nop.** A keyword in Ze's set config format that replaces the previous `set` + `inactive:` combination. `nop system ntp` marks the ntp container inactive in a single line.
 
+**Peer-up barrier.** A plugin declaration (`PeerUpBarrier`) saying the plugin does work on the peer-up event that a peer's initial-sync End-of-RIB must not overtake, such as registering the peer as a forward target. The engine holds the End-of-RIB until every barrier plugin has taken delivery of the event, so "End-of-RIB sent" means "every barrier plugin has registered this peer". Bounded; a plugin that never acknowledges only delays the marker to the timeout. See [Go plugins](go-plugins#peer-up-barrier).
+
+**Peer-up cut.** The reactor MessageID captured when a peer becomes a live forward target, used to partition the route server's peer-up replay from its live forwarding. At or below the cut belongs to the replay, above it to the live rail. Carried as presence plus value, because zero is an ordinary cut value rather than a sentinel. See [bgp-rs](bgp-rs#the-peer-up-cut).
+
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
 **Process.** In Ze config, a `process` block under a peer binds a plugin to receive events from that peer.
+
+**Role claim.** A `Claims` entry in a plugin's static registration naming an exclusive runtime role it takes over from another plugin's default behaviour (for example `bgp-peer-up-replay`). The engine unions the claims of the startup set and delivers them on the Stage-2 configure callback, so the standing-down plugin knows before any peer starts. Unclaimed reads false, which is the fail-closed direction. See [Go plugins](go-plugins#exclusive-roles).
 
 **Reactor.** The BGP event loop and message cache. Holds the per-peer FSMs and the cached WireUpdates.
 

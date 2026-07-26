@@ -240,7 +240,17 @@ bgp {
 
 RFC 6286 section 2.1 makes AS-wide uniqueness a SHOULD, not a MUST, so accepting a shared identifier is conformant. Set this when the duplication is deliberate, such as one anycast speaker peering over both IPv4 and IPv6.
 
-When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives.
+When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives. The collision path validates the OPEN's declared length against the read buffer before reading the body, as both other receive paths already did. Without it, any host able to open a colliding TCP connection to a configured peer address could crash the reactor before capability negotiation.
+
+A reload that moves an identifier between peers, which covers any router-id rotation or swap and any re-address pointing a new peer at the router an outgoing one served, releases the outgoing peer's claim synchronously in the removal pass. Before that, the claim was given up later on the departing peer's own goroutine, so the add pass could dial while the outgoing generation still held the identifier and Ze answered its own legitimate reloaded peer with OPEN Message Error / Bad BGP Identifier.
+
+## Initial convergence and End-of-RIB
+
+A peer receives exactly one End-of-RIB per address family per session. Two producers can emit it, the initial-sync loop and the route server's own post-replay marker, and the marker is now claimed before it is sent rather than gated on a time window, so a replay finishing after initial sync cleared cannot put a second identical marker on the wire. The claim is released if the send fails, so the other producer can still deliver, and the counter only advances when the send succeeded.
+
+The End-of-RIB also waits for every plugin that declares a [peer-up barrier](go-plugins#peer-up-barrier) to have taken delivery of the peer-up event. That makes "End-of-RIB sent" mean "every barrier plugin has registered this peer", which is what a peer needs before treating the marker as a go-ahead to send. The wait is bounded and never blocks establishment.
+
+Attributes are written in type-code order (RFC 4271 Section 5.1, Appendix F.3) whatever builder emits them. `MP_REACH_NLRI` sits between the lower-coded optional attributes (ATOMIC_AGGREGATE, AGGREGATOR, COMMUNITIES, ORIGINATOR_ID, CLUSTER_LIST) and the higher-coded ones (EXT_COMMUNITIES, IPV6_EXT_COMMUNITIES, LARGE_COMMUNITIES). One route previously encoded to two different byte strings depending on whether it drained through the initial-sync queue or the post-establishment batch builder.
 
 ## Filter chain
 

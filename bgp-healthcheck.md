@@ -32,6 +32,8 @@ See the [Healthcheck operator guide](healthcheck) for the full configuration ref
 
 Each configured probe runs a shell command at a fixed interval. After a configurable number of consecutive successes (rise), the probe transitions to UP. After consecutive failures (fall), it transitions to DOWN. The probe state drives the named watchdog group: UP announces the attached routes, DOWN withdraws them (or adjusts their MED when `withdraw` is false).
 
+Probes start once startup is complete, not when the plugin is configured. A probe dispatches watchdog commands at the engine, and a dispatch frame written during the configure stage lands in the stream where the engine expects the stage-5 ready message, which kills the plugin for the rest of the process lifetime. This is the general rule for any plugin that dispatches at startup: do it from the all-plugins-ready callback, once the registries are frozen. See [Go plugins](go-plugins#the-lifecycle).
+
 ## Interactions
 
 - Depends on `bgp` and `bgp-watchdog`. The engine starts both before this plugin.

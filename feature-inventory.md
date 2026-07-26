@@ -58,6 +58,8 @@ Additional interface types:
 
 VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
 
+Address changes are make-before-break: the new address is added before the old one is removed. A renumber *inside one subnet* therefore briefly makes the new address a Linux IPv4 secondary of the old, and Linux flushes every secondary of a subnet along with its primary, so the netlink backend enables `net.ipv4.conf.<device>.promote_secondaries` before such a removal. If the knob cannot be set, the removal fails naming the addresses that would have been destroyed rather than silently emptying the interface. IPv6 has no primary/secondary distinction and is untouched, as is the VPP backend. See [Configuring interfaces](configuration-interfaces).
+
 First-hop redundancy: VRRP (`vrrp` plugin, compile-out `ze_vrrp`) implements RFC 9568 (VRRPv3, IPv4 and IPv6) by default and RFC 3768 (VRRPv2, IPv4 only) as a per-group opt-in. Groups live under an interface unit's address family. Each group gets its own virtual-MAC macvlan (`00:00:5e:00:01:{vrid}` / `00:00:5e:00:02:{vrid}`) so failover is transparent at L2, with gratuitous ARP / unsolicited NA on promotion, address-owner priority 255, preempt-delay, and `show vrrp` / `clear vrrp statistics`. Netlink backend only; interoperates with keepalived under QEMU. Experimental. See [VRRP](vrrp).
 
 ## Operator surfaces

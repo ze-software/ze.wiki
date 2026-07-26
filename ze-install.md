@@ -132,7 +132,7 @@ Bootstrap mode is intended only for trusted provisioning networks (SSH is enable
 
 ## Generated config
 
-`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze <config-file>`.
+`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze start <config-file>`.
 
 SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which shuts down cleanly. Closing the parent sends EOF on the stdin pipe, which Ze treats as a shutdown signal.
 

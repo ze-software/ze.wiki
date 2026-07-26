@@ -26,6 +26,8 @@ Each commit is transactional. Ze stores every committed config as an immutable, 
 
 A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the blob store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
 
+A version's timestamp is its storage key, and that key has millisecond resolution, so two backups taken inside the same millisecond used to be two writes to one key: the second silently replaced the first and the operator lost a rollback point with nothing logged. The editor now tracks the last stamp it issued and forces the next one strictly later. The uniquing is done by the caller rather than by the storage layer on purpose, because pointers are written naming an exact stamp, and a storage layer that silently moved a stamp would leave those pointers dangling.
+
 ## Schema evolution
 
 Committed config blobs carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.

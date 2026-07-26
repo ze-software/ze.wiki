@@ -66,6 +66,14 @@ The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name match
 
 Initiator tunnel interop is verified against xl2tpd.
 
+## Control plane after the first session
+
+When a tunnel's first session reaches the kernel data plane, Ze hands the kernel a second UDP socket, bound to the listener's own address and port with `SO_REUSEPORT` and connected to the peer. Linux ranks a connected socket above an unconnected one when demultiplexing, so from that moment every datagram from that peer arrives on the adopted socket. The kernel consumes only data frames; control frames fall through to that socket's receive queue, and Ze reads them there.
+
+Without that read, Ze went deaf to the peer's control plane once the first session came up: no second ICRQ, no CDN, no HELLO, no StopCCN.
+
+The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up.
+
 ## PPP negotiation
 
 When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.

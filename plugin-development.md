@@ -55,6 +55,10 @@ Whichever surface a plugin uses, the startup is the same five-stage handshake.
 
 After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. Shutdown is `bye`.
 
+Stage 2 carries more than config. It is the last point in the sequential handshake at which the engine can tell a plugin something that must be settled before peers start, so it also delivers the union of the [exclusive role claims](go-plugins#exclusive-roles) declared by the startup set. A decision that must not race session establishment belongs there and not in a post-startup callback.
+
+Each stage is bounded by progress rather than by a flat per-tier budget: the engine fails a stage only when the whole tier goes `ze.plugin.stage.timeout` (default 5s) with no plugin completing one. See [Go plugins](go-plugins#startup-timing).
+
 ## Pages
 
 - [Go plugins](go-plugins). Skeleton, registration, lifecycle, schema, handlers, tests.

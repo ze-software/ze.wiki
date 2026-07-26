@@ -157,6 +157,16 @@ unit main {
 
 Multiple addresses per family per unit are supported. The monitor subscribes to netlink multicast and emits bus events on address added, address removed, and DAD completion. IPv6 addresses with `IFA_F_TENTATIVE` are held until DAD completes.
 
+The monitor seeds its link index-to-name cache when it starts. Netlink link subscription delivers only *changes*, so without seeding every interface that predated the monitor was unknown and its address events were dropped. Since the monitor starts after boot-time config has created the configured interfaces, the dropped set was exactly the operator's own, and because a config transaction waits on the address-added event to settle, every reload that changed an address timed out and rolled back.
+
+### Renumbering inside one subnet
+
+Address changes are make-before-break: the new address is added, then the old one removed. Inside a single subnet (`10.0.0.1/24` to `10.0.0.2/24`) that briefly makes the newcomer a Linux IPv4 **secondary** of the old address, and Linux deletes every secondary of a subnet along with its primary.
+
+Before such a removal the netlink backend enables `net.ipv4.conf.<device>.promote_secondaries`, so the kernel promotes a secondary instead of flushing the subnet, logging `enabled promote_secondaries` when it changes the knob. If the knob cannot be set, the removal fails and names the addresses that would have been destroyed rather than silently emptying the interface.
+
+The knob is left enabled afterwards: restoring it would re-arm the same hazard on the next removal. IPv6 has no primary/secondary distinction and is untouched, as is the VPP backend, which deletes exactly the requested address.
+
 ## DHCP
 
 DHCPv4 and DHCPv6 are handled by the `iface-dhcp` plugin. Enable per-unit inside the per-family containers.

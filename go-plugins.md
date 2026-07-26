@@ -91,7 +91,90 @@ After ready, the runtime callbacks are the ones that matter.
 | `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. |
 | `OnValidateOpen` | `func(*ValidateOpenInput) *ValidateOpenOutput` | Plugin can accept or reject a peer's OPEN. |
 | `OnBye` | `func(string)` | Shutdown reason. |
-| `OnStarted` | `func(ctx) error` | Post-startup hook. Safe place to make engine calls. |
+| `OnStarted` | `func(ctx) error` | Local setup: start goroutines, register subscriptions, initialise per-plugin state. |
+| `OnAllPluginsReady` | `func(ctx) error` | Fires once every plugin registry is frozen. The only safe place to dispatch a command at another plugin. |
+
+**Pick the right one of the last two.** `OnStarted` runs during the handshake,
+so a command dispatched from it can be written into the stage-5 stream and
+leave the engine reading a dispatch frame where it expected `ready`. That kills
+the plugin for the rest of the process lifetime. Anything that calls
+`DispatchCommand`, or that starts a goroutine which will, belongs in
+`OnAllPluginsReady`. The shipped `bgp-healthcheck` plugin starts its probe
+goroutines there for exactly this reason.
+
+## Startup timing
+
+Each handshake stage is bounded by *progress*, not by wall clock. The engine
+fails a startup tier only when the whole tier goes `ze.plugin.stage.timeout`
+(default 5s) with no plugin completing a stage; every completion re-arms the
+window. A BGP config loads twenty-plus plugins in one tier, so a flat
+per-tier budget meant a CPU-starved or slow-disk box could lose all of them at
+once and come up with its BGP plugins missing. Uniform slowdown no longer
+reaches the barrier. A genuinely wedged tier still trips within one timeout of
+the last progress, and a plugin that loops without advancing cannot hold the
+window open, because a repeated stage completion is ignored.
+
+## Exclusive roles
+
+Two plugins can both implement a behavior where only one should run it. The
+plugin that takes over declares the role in its static registration; the other
+stands down.
+
+```go
+reg := registry.Registration{
+    Name:   "bgp-rs",
+    Claims: []string{"bgp-peer-up-replay"},
+}
+```
+
+The engine unions the claims of every plugin in the startup set and delivers
+the union on each plugin's Stage-2 configure callback. The standing-down
+plugin reads it from its `OnConfigure` handler:
+
+```go
+if p.ClaimActive("bgp-peer-up-replay") {
+    // another plugin owns this; do not also do it
+}
+```
+
+Stage 2 is part of the sequential handshake, so the answer is recorded before
+this plugin sends stage-5 ready, and therefore before the engine starts peers.
+A handler reading it during a runtime event always sees the final answer.
+
+Do not re-derive a role decision from `OnAllPluginsReady`: that callback is
+fanned out on detached goroutines and races session establishment. An
+unclaimed or unresolvable role reads `false`, which must be the fail-closed
+direction for the caller ("nobody promised to do this, keep doing it
+yourself").
+
+`bgp-rs` and `bgp-adj-rib-in` use this for peer-up replay ownership. Without
+it both replayed, and a peer received a byte-identical duplicate UPDATE.
+
+## Peer-up barrier
+
+A plugin that decides, *on the peer-up event*, whether a peer is eligible to
+receive traffic sets `PeerUpBarrier: true`:
+
+```go
+reg := registry.Registration{
+    Name:          "bgp-rs",
+    PeerUpBarrier: true,
+}
+```
+
+The engine then holds that peer's initial-sync End-of-RIB until every
+barrier-declaring plugin subscribed to state events has taken delivery of the
+peer-up event. This makes "End-of-RIB sent" mean "every barrier plugin has
+registered this peer", which is the property a peer, or a test, needs before
+treating the End-of-RIB as a go-ahead to send.
+
+Without it, an UPDATE arriving between the peer coming up and the plugin
+registering it as a forward target is forwarded nowhere. The wait is bounded
+and never blocks establishment: a plugin that does not acknowledge only delays
+the End-of-RIB to the timeout, which logs a WARN naming the peer and the
+shortfall. The count is taken over the plugins the peer-up event is actually
+delivered to, so declaring the field without subscribing to state events does
+not stall anything.
 
 ## Calling the engine
 

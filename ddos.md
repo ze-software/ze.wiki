@@ -76,7 +76,11 @@ The detector classifies each attack victim as **local** (an address the box term
 
 - Local victim: `ddos-local` installs an INPUT-hook drop.
 - Remote victim: `ddos-flowspec` announces upstream. `ddos-local` additionally installs a FORWARD-hook drop only when `ddos local forward-mitigation` is enabled.
-- Unresolved victim: treated as remote, since a local INPUT drop cannot protect an address the box does not own.
+- Unresolved victim: treated as remote, since a local INPUT drop cannot protect an address the box does not own. No drop rule is installed for it.
+
+That last case fails closed by refusing to act. An unresolved victim carries an invalid destination prefix, and building a drop term from it produced a rule with *no match criteria at all* on the FORWARD hook: an unconditional blackhole of every forwarded packet, logged as `drop rule installed`. The responder now refuses the install and logs at ERROR when the destination prefix is invalid, leaving any narrower rule already in place untouched.
+
+The victim was also unresolvable more often than it should have been on a forwarding topology, and the lookup now widens instead. The detector attributes an attack to the interface with the highest *received* traffic, but `traffic usage` records destination addresses for packets *leaving* an interface. On a transit path where the attack arrives on A and is forwarded out B, the victim is a destination that A never egresses, so it is B's data that holds it. When the attacked interface reports no destination, the victim pick is re-run across every monitored interface. This is strictly additive: a topology whose attacked interface does report a destination never reaches the wider pass, so its result is unchanged.
 
 ## Traffic policy
 

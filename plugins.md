@@ -34,7 +34,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
-| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. See [bgp-filter-irr](bgp-filter-irr). |
+| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 

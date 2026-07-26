@@ -84,6 +84,14 @@ ospf {
 
 The OSPFv3 transport uses the interface IPv6 link-local (`fe80::/10`) address as the source. If that address is not ready yet (IPv6 Duplicate Address Detection), the interface open is marked pending and retried by the periodic rescan and on `interface/addr-added`. The OSPFv3 packet checksum is the IPv6 upper-layer checksum over a pseudo-header that includes the IPv6 source and destination (RFC 5340), so the transport finalizes it from the egress link-local source on transmit. OSPFv3 sends with IPv6 Hop Limit 1, matching FRR `ospf6d`.
 
+When an interface has *only* a tentative link-local, the open falls back to it so an adjacency can still form in an environment where DAD never completes. The kernel refuses a tentative address as a packet source, so every send fails with `sendmsg: invalid argument` until DAD finishes. The source is therefore re-resolved while it is still tentative and latched as soon as a DAD-complete address appears, so an interface opened mid-DAD self-heals within the second instead of holding an unusable source for the life of the handle. An interface whose DAD never completes behaves as before. Once latched, the steady state is a field read.
+
+### One interface failing to open does not stop the engine
+
+An interface that cannot be opened is logged and skipped, leaving it enabled but not open for the periodic rescan to retry. It no longer propagates a startup failure. Previously the first per-interface error took down every OSPF instance and address family, the plugin exited, and every `show ospf ...` answered `plugin process not running`.
+
+Ordinary operator config triggers this. A virtual link is only accepted on an ABR, so declaring `lo` in a second area is the usual way to make a router one, and `lo` carries `::1` and never an `fe80::/10` address, so it can never satisfy the OSPFv3 link-local requirement.
+
 ## Stub and NSSA areas
 
 `area-type` selects `normal`, `stub`, or `nssa`. A stub or NSSA area can set `default-cost` (the injected default metric) and `no-summary true` for a totally-stubby or totally-NSSA area.

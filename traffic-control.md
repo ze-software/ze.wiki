@@ -26,6 +26,18 @@ traffic-control {
 }
 ```
 
+## The tc backend and the existing root qdisc
+
+Ze snapshots the interface's original root qdisc before installing its own, so the interface can be restored exactly. A qdisc the backend cannot reproduce is refused rather than approximated, and the commit fails naming it.
+
+`noqueue` is accepted, and matters: it is the default root on every virtual interface (veth, dummy, bridge, anything the kernel gives no real queue), so it is the state a QoS config is most often applied *from*, not a corner case. It is exactly restorable despite carrying no reconstructable parameters, because it is the absence of a discipline: restore deletes whatever root Ze installed rather than replacing it, which returns the interface to `noqueue`. Container and VM deployments previously failed the apply with `qdisc "noqueue" cannot be snapshotted exactly by backend tc`.
+
+Other generic qdiscs (`mq`, `clsact`, and so on) stay rejected, because those do carry state this backend cannot reproduce.
+
+## Filter priorities
+
+The kernel keeps exactly one filter instance per (parent, priority) pair, and that instance carries a single link-layer protocol. Ze therefore allocates a distinct priority per protocol: the IPv4 (`ETH_P_IP`) and IPv6 (`ETH_P_IPV6`) halves of a DSCP or protocol match no longer share one priority, and neither does a mark filter (`ETH_P_ALL`). With a shared priority the kernel accepted the first filter and refused the second outright.
+
 ## VPP backend compatibility
 
 The VPP backend rejects qdisc and filter types that cannot be represented faithfully in VPP. Rejection fires at `ze config commit` with a descriptive error.

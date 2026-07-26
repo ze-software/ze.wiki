@@ -75,7 +75,7 @@ ze uninstall local --dry-run    # preview only
 
 ## Running as a service
 
-You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
+You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze start <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
 
 To let Ze own the service unit, install the binary, initialise the database, then run `ze install systemd`:
 

@@ -11,9 +11,18 @@ The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists der
 
 When a peer's ASN has no registered AS-SET, the plugin falls back to looking up prefixes directly under the peer's ASN. PeeringDB is queried to discover the AS-SET name when it is not configured explicitly.
 
+## Which peers are resolved
+
+A peer is enrolled for IRR resolution only when it has asked for it, in one of two ways:
+
+- a `bgp-filter-irr:<asn>` reference in a filter chain that applies to it, at the global, group, or peer level, or
+- an explicit `session { irr { as-set ...; } }`.
+
+Having a remote ASN is not enough. The plugin's config root is `bgp`, so it auto-loads for any config with a `bgp {}` block, and it used to enroll every peer carrying a remote ASN and resolve it at once. That meant a PeeringDB request over HTTPS plus a whois to `whois.radb.net` for every peer in any BGP config, whether or not the operator had asked for IRR filtering at all.
+
 ## Configuration
 
-Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`.
+Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
 
 ```text
 bgp {

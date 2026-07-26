@@ -30,6 +30,8 @@ brew install qemu         # VM runtime (testing only)
 
 For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `ze appliance iso` checks for them before staging.
 
+The three e2fsprogs tools the build needs (`mkfs.ext4`, `debugfs`, `e2fsck`) are resolved independently, each in its own right, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so with both packages installed no single directory held all three, and the build refused with `e2fsprogs not found` while pointing at a package that was already installed. A missing tool is now named individually rather than blamed on the package.
+
 The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
 ## First-time setup

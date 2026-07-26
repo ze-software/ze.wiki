@@ -42,6 +42,7 @@ bgp {
 - **CLUSTER_LIST.** Prepended with the local cluster ID (from `session/cluster-id`, falling back to `bgp/router-id`). If CLUSTER_LIST is absent on ingress it is created. Existing values are preserved.
 - **Loop detection.** On ingress, if ORIGINATOR_ID matches the local Router ID, or the local cluster ID is in CLUSTER_LIST, the route is treated as a loop and dropped. This is the RFC 4456 Section 8 check and runs as part of the built-in loop-detection filter (see [route filters](redistribution#loop-detection)).
 - **CLUSTER_LIST cluster-id.** If you set `session/cluster-id` on the peer, the same value is used for egress prepending AND ingress loop detection. Ze keeps the two in sync automatically, so you only need to configure it once.
+- **Unresolvable source refused.** A forward whose source peer cannot be resolved is refused rather than sent. Every reflection rule above is derived from the source: with a zero-valued source, reflection suppression never fires, ORIGINATOR_ID and CLUSTER_LIST are never injected, and the identifier would be `0.0.0.0`, which is never a valid BGP Identifier. Presence in the peer table is not sufficient, because a torn-down-but-present peer has had its router ID cleared. Both forward producers gate on this, including the cached fast path the route server uses.
 
 ### Client vs non-client
 

@@ -80,13 +80,21 @@ The plain-English status is a separate, coarser view. [`docs/features/rfc-status
 
 ## Deviations from RFCs
 
-Ze deviates from RFCs in a small number of cases, and every deviation is documented in `docs/exabgp/exabgp-differences.md` or in the relevant in-tree architecture doc. Two examples.
+Deviations are not a small number of cases, and they are not kept in a hand-written list. They live where the requirement lives: as a `{gap: ...}` annotation on the specific checklist line in `rfc/short/rfcNNNN.md`, naming the producing function and `file:line` that fails to meet it. There are **539 such annotations across 84 of the 166 enrolled RFCs**.
 
-**Attribute ordering in UPDATE messages.** The RFC does not mandate an ordering; Ze adds attributes in RFC 4271 section 5 description order, then optional attributes. The resulting wire bytes differ from ExaBGP (which sorts by type code) but both are compliant.
+That is the honest shape of it. An enrolled RFC is one where every MUST-level obligation has been *accounted for*, not one where every obligation is met. A `Partial` in [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) usually means "enrolled, with the specific MUSTs it does not meet annotated as gaps".
 
-**Neighbor qualifier syntax for multi-session targeting.** ExaBGP supports per-session targeting through qualifiers on the `neighbor` keyword. Ze does not: commands apply to every session matching the peer IP. This is an API deviation, not a protocol deviation, but it is documented for the same reason.
+Three real examples from `rfc/short/rfc4271.md`:
 
-Deviations that are not documented are bugs.
+| Requirement | Gap |
+|---|---|
+| `RFC4271-5-3` | An unrecognized transitive optional attribute is not re-advertised with the Partial bit set. The stored flags octet is replayed verbatim, so one received with Partial=0 goes back out with Partial=0. |
+| `RFC4271-4.3-5` | A prefix appearing in both WITHDRAWN and NLRI of one UPDATE ends up removed rather than installed: the announce is applied first and the withdrawal second. |
+| `RFC4271-5.1.3-2` | No self-next-hop check on the BGP install path, so a route whose NEXT_HOP is the local speaker's own address reaches the Loc-RIB. The FIB resolver rejects it downstream, which does not remove it from the Loc-RIB. |
+
+A gap annotation is a commitment to a `file:line`, so it rots loudly rather than quietly: the ratchets described above refuse to let a requirement lose a polarity it once had, and refuse to let a requirement line be deleted rather than fixed.
+
+Separately, `docs/exabgp/exabgp-differences.md` records deliberate **ExaBGP-vs-Ze** differences, which are mostly API surface rather than protocol. It currently holds one live entry (neighbor qualifier syntax for multi-session targeting: ExaBGP supports per-session qualifiers on the `neighbor` keyword, Ze applies commands to every session matching the peer IP). Its attribute-ordering entry is resolved: Ze now emits attributes in ascending type-code order in all three builders, the same as ExaBGP.
 
 ## Cross-checking an implementation against an RFC
 

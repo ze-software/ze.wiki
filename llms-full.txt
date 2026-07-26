@@ -445,12 +445,12 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-The binary reports 86 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze --plugins` for the current list.
+The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze --plugins` for the current list.
 
 | Plugin | Status |
 |--------|--------|
 | bgp-rib (route storage, best-path, N-way multipath, multi-source protocol IDs) | Working |
-| bgp-rs (route server, reactor-native forwarding with direct TCP write) | Working |
+| bgp-rs (route server, reactor-native forwarding with direct TCP write, replay/live partition at a peer-up cut) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
 | bgp-rpki (RTR v2 client, origin validation RFC 6811, ASPA path verification with reject/log-only/accept) | Working |
@@ -482,7 +482,7 @@ The binary reports 86 registered plugins. The plugin lifecycle (five-stage hands
 | L2TP/PPP (RFC 2661, BNG) | Working. Both LNS (answering) and LAC (initiator) roles: originates tunnels and calls with the SCCRQ/SCCRP handshake and mutual CHAP-MD5, plus PPPoE-to-L2TP relay via a kernel channel bridge. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. xl2tpd interop tested. |
 | PPPoE (RFC 2516) | Working. Access concentrator, AC-Cookie, PADI rate limiting, shared PPP driver with L2TP. |
 | Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
-| Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. |
+| Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. The tc backend snapshots and restores the original root qdisc, including `noqueue`, the default on virtual interfaces. |
 | VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry, reload on crash or reconnect. MPLS label programming from labeled unicast. GRE/GRETAP/IPIP/VXLAN tunnels, SPAN port mirroring, WireGuard, Linux Control Plane pairs (shadow a VPP NIC into a Linux TAP), traffic policing by DSCP and multi-class classification steering, static-route programming, and host tuning (poll-sleep, appliance hugepage reservation). |
 | Kernel MPLS FIB | Working. BGP labeled-unicast pushed into the Linux MPLS FIB via netlink lwtunnel, label/stack validation, `show mpls forwarding`. End-to-end and FRR interop on a live kernel still pending. |
 | LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
@@ -758,7 +758,7 @@ ze uninstall local --dry-run    # preview only
 
 ## Running as a service
 
-You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
+You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze start <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
 
 To let Ze own the service unit, install the binary, initialise the database, then run `ze install systemd`:
 
@@ -926,6 +926,8 @@ brew install qemu         # VM runtime (testing only)
 ```
 
 For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `ze appliance iso` checks for them before staging.
+
+The three e2fsprogs tools the build needs (`mkfs.ext4`, `debugfs`, `e2fsck`) are resolved independently, each in its own right, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so with both packages installed no single directory held all three, and the build refused with `e2fsprogs not found` while pointing at a package that was already installed. A missing tool is now named individually rather than blamed on the package.
 
 The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
@@ -2072,6 +2074,8 @@ Each commit is transactional. Ze stores every committed config as an immutable, 
 
 A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the blob store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
 
+A version's timestamp is its storage key, and that key has millisecond resolution, so two backups taken inside the same millisecond used to be two writes to one key: the second silently replaced the first and the operator lost a rollback point with nothing logged. The editor now tracks the last stamp it issued and forces the next one strictly later. The uniquing is done by the caller rather than by the storage layer on purpose, because pointers are written naming an exact stamp, and a storage layer that silently moved a stamp would leave those pointers dangling.
+
 ## Schema evolution
 
 Committed config blobs carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.
@@ -2240,6 +2244,10 @@ If the environment variable is empty or unset, the literal string is kept. When 
 ## Users and SSH
 
 The user database and the SSH host key live in the Ze blob storage (`database.zefs`) and are created by `ze init`. `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ED25519 host key.
+
+The same `database.zefs` also holds **runtime state** that must survive a restart: BFD authentication sequence numbers, DDoS baselines, the NTP last-sync time, traffic-control qdisc snapshots. That store is now opened whenever a config directory is pinned, including when the config itself is read from a file rather than from blob storage. It previously was not, so starting the daemon on a plain config file, or with `ZE_STORAGE_BLOB=false`, silently lost all of it across restarts. Traffic control does not degrade quietly there: the tc backend refuses to program a qdisc it cannot snapshot, so that path failed startup outright. Which backend holds the *config* must not decide whether runtime state survives a restart.
+
+When no config directory is pinned, runtime-state persistence stays a best-effort no-op, so a read-only or ephemeral deployment still starts.
 
 Re-initialisation is blocked unless you pass `--force`. Force moves the old database to `database.zefs.replaced-<date>` as a backup and creates a new one, and it only works interactively so a piped stdin cannot accidentally wipe your credentials.
 
@@ -2931,6 +2939,16 @@ unit main {
 ```
 
 Multiple addresses per family per unit are supported. The monitor subscribes to netlink multicast and emits bus events on address added, address removed, and DAD completion. IPv6 addresses with `IFA_F_TENTATIVE` are held until DAD completes.
+
+The monitor seeds its link index-to-name cache when it starts. Netlink link subscription delivers only *changes*, so without seeding every interface that predated the monitor was unknown and its address events were dropped. Since the monitor starts after boot-time config has created the configured interfaces, the dropped set was exactly the operator's own, and because a config transaction waits on the address-added event to settle, every reload that changed an address timed out and rolled back.
+
+### Renumbering inside one subnet
+
+Address changes are make-before-break: the new address is added, then the old one removed. Inside a single subnet (`10.0.0.1/24` to `10.0.0.2/24`) that briefly makes the newcomer a Linux IPv4 **secondary** of the old address, and Linux deletes every secondary of a subnet along with its primary.
+
+Before such a removal the netlink backend enables `net.ipv4.conf.<device>.promote_secondaries`, so the kernel promotes a secondary instead of flushing the subnet, logging `enabled promote_secondaries` when it changes the knob. If the knob cannot be set, the removal fails and names the addresses that would have been destroyed rather than silently emptying the interface.
+
+The knob is left enabled afterwards: restoring it would re-arm the same hazard on the next removal. IPv6 has no primary/secondary distinction and is untouched, as is the VPP backend, which deletes exactly the requested address.
 
 ## DHCP
 
@@ -3912,6 +3930,14 @@ ospf {
 ```
 
 The OSPFv3 transport uses the interface IPv6 link-local (`fe80::/10`) address as the source. If that address is not ready yet (IPv6 Duplicate Address Detection), the interface open is marked pending and retried by the periodic rescan and on `interface/addr-added`. The OSPFv3 packet checksum is the IPv6 upper-layer checksum over a pseudo-header that includes the IPv6 source and destination (RFC 5340), so the transport finalizes it from the egress link-local source on transmit. OSPFv3 sends with IPv6 Hop Limit 1, matching FRR `ospf6d`.
+
+When an interface has *only* a tentative link-local, the open falls back to it so an adjacency can still form in an environment where DAD never completes. The kernel refuses a tentative address as a packet source, so every send fails with `sendmsg: invalid argument` until DAD finishes. The source is therefore re-resolved while it is still tentative and latched as soon as a DAD-complete address appears, so an interface opened mid-DAD self-heals within the second instead of holding an unusable source for the life of the handle. An interface whose DAD never completes behaves as before. Once latched, the steady state is a field read.
+
+### One interface failing to open does not stop the engine
+
+An interface that cannot be opened is logged and skipped, leaving it enabled but not open for the periodic rescan to retry. It no longer propagates a startup failure. Previously the first per-interface error took down every OSPF instance and address family, the plugin exited, and every `show ospf ...` answered `plugin process not running`.
+
+Ordinary operator config triggers this. A virtual link is only accepted on an ABR, so declaring `lo` in a second area is the usual way to make a router one, and `lo` carries `::1` and never an `fe80::/10` address, so it can never satisfy the OSPFv3 link-local requirement.
 
 ## Stub and NSSA areas
 
@@ -5651,6 +5677,18 @@ traffic-control {
 }
 ```
 
+## The tc backend and the existing root qdisc
+
+Ze snapshots the interface's original root qdisc before installing its own, so the interface can be restored exactly. A qdisc the backend cannot reproduce is refused rather than approximated, and the commit fails naming it.
+
+`noqueue` is accepted, and matters: it is the default root on every virtual interface (veth, dummy, bridge, anything the kernel gives no real queue), so it is the state a QoS config is most often applied *from*, not a corner case. It is exactly restorable despite carrying no reconstructable parameters, because it is the absence of a discipline: restore deletes whatever root Ze installed rather than replacing it, which returns the interface to `noqueue`. Container and VM deployments previously failed the apply with `qdisc "noqueue" cannot be snapshotted exactly by backend tc`.
+
+Other generic qdiscs (`mq`, `clsact`, and so on) stay rejected, because those do carry state this backend cannot reproduce.
+
+## Filter priorities
+
+The kernel keeps exactly one filter instance per (parent, priority) pair, and that instance carries a single link-layer protocol. Ze therefore allocates a distinct priority per protocol: the IPv4 (`ETH_P_IP`) and IPv6 (`ETH_P_IPV6`) halves of a DSCP or protocol match no longer share one priority, and neither does a mark filter (`ETH_P_ALL`). With a shared priority the kernel accepted the first filter and refused the second outright.
+
 ## VPP backend compatibility
 
 The VPP backend rejects qdisc and filter types that cannot be represented faithfully in VPP. Rejection fires at `ze config commit` with a descriptive error.
@@ -5851,6 +5889,14 @@ The command dials the remote if no tunnel is up, sends an OCRQ, and blocks until
 The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name matches is relayed into an L2TP incoming call (ICRQ) toward the bound remote instead of terminating PPP locally. The binding key is the PPPoE Service-Name (empty string matches a subscriber that requests no specific service), and `remote` must name a declared `l2tp/remote`. See [PPPoE](pppoe) for the subscriber-side view.
 
 Initiator tunnel interop is verified against xl2tpd.
+
+## Control plane after the first session
+
+When a tunnel's first session reaches the kernel data plane, Ze hands the kernel a second UDP socket, bound to the listener's own address and port with `SO_REUSEPORT` and connected to the peer. Linux ranks a connected socket above an unconnected one when demultiplexing, so from that moment every datagram from that peer arrives on the adopted socket. The kernel consumes only data frames; control frames fall through to that socket's receive queue, and Ze reads them there.
+
+Without that read, Ze went deaf to the peer's control plane once the first session came up: no second ICRQ, no CDN, no HELLO, no StopCCN.
+
+The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up.
 
 ## PPP negotiation
 
@@ -7840,7 +7886,17 @@ bgp {
 
 RFC 6286 section 2.1 makes AS-wide uniqueness a SHOULD, not a MUST, so accepting a shared identifier is conformant. Set this when the duplication is deliberate, such as one anycast speaker peering over both IPv4 and IPv6.
 
-When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives.
+When two peers present identical identifiers in a connection collision, the connection initiated by the larger AS number survives. The collision path validates the OPEN's declared length against the read buffer before reading the body, as both other receive paths already did. Without it, any host able to open a colliding TCP connection to a configured peer address could crash the reactor before capability negotiation.
+
+A reload that moves an identifier between peers, which covers any router-id rotation or swap and any re-address pointing a new peer at the router an outgoing one served, releases the outgoing peer's claim synchronously in the removal pass. Before that, the claim was given up later on the departing peer's own goroutine, so the add pass could dial while the outgoing generation still held the identifier and Ze answered its own legitimate reloaded peer with OPEN Message Error / Bad BGP Identifier.
+
+## Initial convergence and End-of-RIB
+
+A peer receives exactly one End-of-RIB per address family per session. Two producers can emit it, the initial-sync loop and the route server's own post-replay marker, and the marker is now claimed before it is sent rather than gated on a time window, so a replay finishing after initial sync cleared cannot put a second identical marker on the wire. The claim is released if the send fails, so the other producer can still deliver, and the counter only advances when the send succeeded.
+
+The End-of-RIB also waits for every plugin that declares a [peer-up barrier](go-plugins#peer-up-barrier) to have taken delivery of the peer-up event. That makes "End-of-RIB sent" mean "every barrier plugin has registered this peer", which is what a peer needs before treating the marker as a go-ahead to send. The wait is bounded and never blocks establishment.
+
+Attributes are written in type-code order (RFC 4271 Section 5.1, Appendix F.3) whatever builder emits them. `MP_REACH_NLRI` sits between the lower-coded optional attributes (ATOMIC_AGGREGATE, AGGREGATOR, COMMUNITIES, ORIGINATOR_ID, CLUSTER_LIST) and the higher-coded ones (EXT_COMMUNITIES, IPV6_EXT_COMMUNITIES, LARGE_COMMUNITIES). One route previously encoded to two different byte strings depending on whether it drained through the initial-sync queue or the post-establishment batch builder.
 
 ## Filter chain
 
@@ -8811,6 +8867,7 @@ bgp {
 - **CLUSTER_LIST.** Prepended with the local cluster ID (from `session/cluster-id`, falling back to `bgp/router-id`). If CLUSTER_LIST is absent on ingress it is created. Existing values are preserved.
 - **Loop detection.** On ingress, if ORIGINATOR_ID matches the local Router ID, or the local cluster ID is in CLUSTER_LIST, the route is treated as a loop and dropped. This is the RFC 4456 Section 8 check and runs as part of the built-in loop-detection filter (see [route filters](redistribution#loop-detection)).
 - **CLUSTER_LIST cluster-id.** If you set `session/cluster-id` on the peer, the same value is used for egress prepending AND ingress loop detection. Ze keeps the two in sync automatically, so you only need to configure it once.
+- **Unresolvable source refused.** A forward whose source peer cannot be resolved is refused rather than sent. Every reflection rule above is derived from the source: with a zero-valued source, reflection suppression never fires, ORIGINATOR_ID and CLUSTER_LIST are never injected, and the identifier would be `0.0.0.0`, which is never a valid BGP Identifier. Presence in the peer table is not sufficient, because a torn-down-but-present peer has had its router ID cleared. Both forward producers gate on this, including the cached fast path the route server uses.
 
 ### Client vs non-client
 
@@ -9424,6 +9481,16 @@ ze signal reload                  # Re-parse the on-disk config and apply
 This is the hot-reload path. It re-parses the config, hands the new tree to the config provider, and every subsystem reconfigures in place. Peers get added, removed, or updated without restarting the daemon. If a change forces a session reset (you changed a capability the peer cannot renegotiate, you moved the local IP, you changed authentication), Ze tells you which sessions will bounce before it bounces them.
 
 The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged via the structured logger at Warn level. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
+
+### Every participant is applied
+
+A reload can be carried out two ways: as a set of decomposed operations (add this peer, remove that one), or as a plain apply of each participant's config diff. The operation path is now taken only when it covers *every* participant that would otherwise be applied, using the same predicate that selects participants for verification, so a participant cannot be verified by one path and skipped by the other.
+
+Before that, one participant yielding operations put the whole transaction on the operation path, and a participant with real diffs but no decomposer was verified and then never applied. Its change was dropped while the reload reported success. A reload that both added a BGP peer and changed a WireGuard interface did exactly this: the interface participant logged nothing at all between `received SIGHUP` and `sighup reload complete`.
+
+The trade-off is deliberate. Falling back all-or-nothing costs that transaction's cross-participant operation ordering, which is what reloads had before the operation path existed. Losing ordering is recoverable; losing the change is not.
+
+A plugin whose config root is a *nested* path (`ddos/local`, `anomaly/detect`, `traffic/usage`) is now driven by reload too. Changed keys were previously grouped under their top-level root only, so a lookup for the plugin's declared nested root found nothing and the plugin was skipped for both verify and apply while the daemon reported the reload complete. Startup was unaffected, because it reads the declared roots directly, which is why only reload was dead. Eight plugins were affected.
 
 ## Under systemd
 
@@ -10174,7 +10241,11 @@ The detector classifies each attack victim as **local** (an address the box term
 
 - Local victim: `ddos-local` installs an INPUT-hook drop.
 - Remote victim: `ddos-flowspec` announces upstream. `ddos-local` additionally installs a FORWARD-hook drop only when `ddos local forward-mitigation` is enabled.
-- Unresolved victim: treated as remote, since a local INPUT drop cannot protect an address the box does not own.
+- Unresolved victim: treated as remote, since a local INPUT drop cannot protect an address the box does not own. No drop rule is installed for it.
+
+That last case fails closed by refusing to act. An unresolved victim carries an invalid destination prefix, and building a drop term from it produced a rule with *no match criteria at all* on the FORWARD hook: an unconditional blackhole of every forwarded packet, logged as `drop rule installed`. The responder now refuses the install and logs at ERROR when the destination prefix is invalid, leaving any narrower rule already in place untouched.
+
+The victim was also unresolvable more often than it should have been on a forwarding topology, and the lookup now widens instead. The detector attributes an attack to the interface with the highest *received* traffic, but `traffic usage` records destination addresses for packets *leaving* an interface. On a transit path where the attack arrives on A and is forwarded out B, the victim is a destination that A never egresses, so it is B's data that holds it. When the attacked interface reports no destination, the victim pick is re-run across every monitored interface. This is strictly additive: a topology whose attacked interface does report a destination never reaches the wider pass, so its result is unchanged.
 
 ## Traffic policy
 
@@ -11618,7 +11689,7 @@ Bootstrap mode is intended only for trusted provisioning networks (SSH is enable
 
 ## Generated config
 
-`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze <config-file>`.
+`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze start <config-file>`.
 
 SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which shuts down cleanly. Closing the parent sends EOF on the stdin pipe, which Ze treats as a shutdown signal.
 
@@ -13364,7 +13435,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
-| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. See [bgp-filter-irr](bgp-filter-irr). |
+| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
 
@@ -13587,6 +13658,10 @@ The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `
 
 The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
 
+A peer's **first** session is not replayed. Its Adj-RIB-Out is empty by definition (RFC 4271 Section 3.2), so anything recorded there when the peer-up event is processed is this session's own send, arriving early because the forward's sent event is processed before the state event. Replaying it produced a duplicate that also lacked `ORIGINATOR_ID`, `CLUSTER_LIST`, and the LLGR depreference. Re-established sessions, the case the replay exists to serve, are unaffected.
+
+Known residual: a re-established session cannot yet make that distinction. Neither the state event nor the sent event carries session identity, and a message id does not discriminate, because an old UPDATE may legitimately be forwarded on the new session.
+
 ## Metrics
 
 Registered via `ConfigureMetrics`. Includes both route counts and attribute-pool statistics.
@@ -13662,6 +13737,16 @@ Two use cases:
 - **Route server convergence.** When a peer reconnects to a route server, the server replays the stored updates from every other peer. `bgp-adj-rib-in` is what makes that replay possible.
 
 The plugin also provides the validation gate for RPKI: when `bgp-rpki` is loaded, the adj-rib-in holds pending routes until validation returns.
+
+## Replay cursors
+
+The replay is driven by a resume cursor, not a bookmark. The caller passes the first sequence it still wants, and the plugin returns the last sequence it delivered, so the caller must resume from one past that. A delta replay whose cursor is fed straight back re-relays its boundary route on every iteration, which is what happened until the parameter and the return value were given distinct meanings.
+
+Replay is bounded by the route server's [peer-up cut](bgp-rs#the-peer-up-cut), carried as presence plus value: supplying a maximum message id of zero bounds the replay at zero, and omitting it means unbounded. Zero is the ordinary value of that cut (the route server has seen no UPDATE yet), so treating it as "no cut" made the bound fail open and delivered every UPDATE on both rails.
+
+When the route server claims the `bgp-peer-up-replay` role, `bgp-adj-rib-in` stands its own peer-up replay down. It learns that from the Stage-2 configure callback, which completes before any peer starts. Deriving it later raced session establishment, and both plugins replaying produced byte-identical duplicate UPDATEs.
+
+Replay carries announcements only: a withdrawal deletes the entry, so nothing is left to replay. That is why a replayed announce arriving after a live withdrawal, before the cut existed, could resurrect a withdrawn route.
 
 ## Interactions
 
@@ -13781,6 +13866,24 @@ The plugin receives every UPDATE from every peer and forwards it to every other 
 A peer that reconnects triggers a three-phase replay from `bgp-adj-rib-in`: snapshot, delta, End-of-RIB.
 
 Community filtering is applied per peer when configured, allowing selective route filtering based on standard, large, or extended communities.
+
+## The peer-up cut
+
+Replay and live forwarding are two writers to one session, so a route arriving in the establishment window could go out twice, in scheduling order. Because replay carries announcements only, a replayed announce landing after a live withdrawal resurrected a withdrawn route permanently.
+
+The two rails are partitioned at a cut expressed in the reactor's MessageID, which is the only quantity both plugins observe per route. When a peer comes up, the route server records that peer as a live forward target and captures the current MessageID as its cut, in one critical section, so no forward-target selection can see a peer that is a target without its matching cut. A message at or below the cut belongs to the replay; above it, to the live rail. A session bounce recaptures the cut.
+
+The cut is carried as presence plus value, not as a bare number: zero is the ordinary value, not a sentinel (the route server's counter is zero until it takes delivery of its first UPDATE), so "bounded at zero" and "unbounded" must not share a bit pattern.
+
+Forwarding to a peer that is Established but whose peer-up event has not yet arrived is deliberately not added: under the cut such an UPDATE is by definition at or below that peer's cut, so the replay owns it.
+
+When a forward matches no target, the discard log names each peer and its reason (`not-up`, `below-cut`, `source`) rather than reporting a bare count, because the two causes need opposite fixes.
+
+Two duplicate sources were closed alongside this. The route server claims the `bgp-peer-up-replay` role in its registration so `bgp-adj-rib-in` does not also self-replay, and `bgp-rib` no longer replays a peer's Adj-RIB-Out on a *first* session: a first session has an empty Adj-RIB-Out by definition (RFC 4271 Section 3.2), so anything recorded there is this session's own send. A re-established session cannot yet make that distinction, because neither the state nor the sent event carries session identity.
+
+## Forward source resolution
+
+A forward whose source peer cannot be resolved is refused rather than sent with a zero-valued source. The zero suppressed reflection suppression and ORIGINATOR_ID / CLUSTER_LIST injection, both RFC 4456 Section 8 obligations, so a route reflector was forwarding without the loop prevention that RFC exists to provide. It also yielded `ORIGINATOR_ID 0.0.0.0`, never a valid BGP Identifier, and skipped RFC 7947 policy. Presence in the peer table is not sufficient: a torn-down-but-present peer has had its router ID cleared.
 
 ## Interactions
 
@@ -14088,9 +14191,18 @@ The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists der
 
 When a peer's ASN has no registered AS-SET, the plugin falls back to looking up prefixes directly under the peer's ASN. PeeringDB is queried to discover the AS-SET name when it is not configured explicitly.
 
+## Which peers are resolved
+
+A peer is enrolled for IRR resolution only when it has asked for it, in one of two ways:
+
+- a `bgp-filter-irr:<asn>` reference in a filter chain that applies to it, at the global, group, or peer level, or
+- an explicit `session { irr { as-set ...; } }`.
+
+Having a remote ASN is not enough. The plugin's config root is `bgp`, so it auto-loads for any config with a `bgp {}` block, and it used to enroll every peer carrying a remote ASN and resolve it at once. That meant a PeeringDB request over HTTPS plus a whois to `whois.radb.net` for every peer in any BGP config, whether or not the operator had asked for IRR filtering at all.
+
 ## Configuration
 
-Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`.
+Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
 
 ```text
 bgp {
@@ -14377,6 +14489,8 @@ See the [Healthcheck operator guide](healthcheck) for the full configuration ref
 ## Behaviour
 
 Each configured probe runs a shell command at a fixed interval. After a configurable number of consecutive successes (rise), the probe transitions to UP. After consecutive failures (fall), it transitions to DOWN. The probe state drives the named watchdog group: UP announces the attached routes, DOWN withdraws them (or adjusts their MED when `withdraw` is false).
+
+Probes start once startup is complete, not when the plugin is configured. A probe dispatches watchdog commands at the engine, and a dispatch frame written during the configure stage lands in the stream where the engine expects the stage-5 ready message, which kills the plugin for the rest of the process lifetime. This is the general rule for any plugin that dispatches at startup: do it from the all-plugins-ready callback, once the registries are frozen. See [Go plugins](go-plugins#the-lifecycle).
 
 ## Interactions
 
@@ -15888,6 +16002,14 @@ The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name match
 
 Initiator tunnel interop is verified against xl2tpd.
 
+## Control plane after the first session
+
+When a tunnel's first session reaches the kernel data plane, Ze hands the kernel a second UDP socket, bound to the listener's own address and port with `SO_REUSEPORT` and connected to the peer. Linux ranks a connected socket above an unconnected one when demultiplexing, so from that moment every datagram from that peer arrives on the adopted socket. The kernel consumes only data frames; control frames fall through to that socket's receive queue, and Ze reads them there.
+
+Without that read, Ze went deaf to the peer's control plane once the first session came up: no second ICRQ, no CDN, no HELLO, no StopCCN.
+
+The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up.
+
 ## PPP negotiation
 
 When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.
@@ -16522,6 +16644,18 @@ traffic-control {
     }
 }
 ```
+
+## The tc backend and the existing root qdisc
+
+Ze snapshots the interface's original root qdisc before installing its own, so the interface can be restored exactly. A qdisc the backend cannot reproduce is refused rather than approximated, and the commit fails naming it.
+
+`noqueue` is accepted, and matters: it is the default root on every virtual interface (veth, dummy, bridge, anything the kernel gives no real queue), so it is the state a QoS config is most often applied *from*, not a corner case. It is exactly restorable despite carrying no reconstructable parameters, because it is the absence of a discipline: restore deletes whatever root Ze installed rather than replacing it, which returns the interface to `noqueue`. Container and VM deployments previously failed the apply with `qdisc "noqueue" cannot be snapshotted exactly by backend tc`.
+
+Other generic qdiscs (`mq`, `clsact`, and so on) stay rejected, because those do carry state this backend cannot reproduce.
+
+## Filter priorities
+
+The kernel keeps exactly one filter instance per (parent, priority) pair, and that instance carries a single link-layer protocol. Ze therefore allocates a distinct priority per protocol: the IPv4 (`ETH_P_IP`) and IPv6 (`ETH_P_IPV6`) halves of a DSCP or protocol match no longer share one priority, and neither does a mark filter (`ETH_P_ALL`). With a shared priority the kernel accepted the first filter and refused the second outright.
 
 ## VPP backend compatibility
 
@@ -18300,6 +18434,10 @@ Whichever surface a plugin uses, the startup is the same five-stage handshake.
 
 After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. Shutdown is `bye`.
 
+Stage 2 carries more than config. It is the last point in the sequential handshake at which the engine can tell a plugin something that must be settled before peers start, so it also delivers the union of the [exclusive role claims](go-plugins#exclusive-roles) declared by the startup set. A decision that must not race session establishment belongs there and not in a post-startup callback.
+
+Each stage is bounded by progress rather than by a flat per-tier budget: the engine fails a stage only when the whole tier goes `ze.plugin.stage.timeout` (default 5s) with no plugin completing one. See [Go plugins](go-plugins#startup-timing).
+
 ## Pages
 
 - [Go plugins](go-plugins). Skeleton, registration, lifecycle, schema, handlers, tests.
@@ -18411,7 +18549,90 @@ After ready, the runtime callbacks are the ones that matter.
 | `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. |
 | `OnValidateOpen` | `func(*ValidateOpenInput) *ValidateOpenOutput` | Plugin can accept or reject a peer's OPEN. |
 | `OnBye` | `func(string)` | Shutdown reason. |
-| `OnStarted` | `func(ctx) error` | Post-startup hook. Safe place to make engine calls. |
+| `OnStarted` | `func(ctx) error` | Local setup: start goroutines, register subscriptions, initialise per-plugin state. |
+| `OnAllPluginsReady` | `func(ctx) error` | Fires once every plugin registry is frozen. The only safe place to dispatch a command at another plugin. |
+
+**Pick the right one of the last two.** `OnStarted` runs during the handshake,
+so a command dispatched from it can be written into the stage-5 stream and
+leave the engine reading a dispatch frame where it expected `ready`. That kills
+the plugin for the rest of the process lifetime. Anything that calls
+`DispatchCommand`, or that starts a goroutine which will, belongs in
+`OnAllPluginsReady`. The shipped `bgp-healthcheck` plugin starts its probe
+goroutines there for exactly this reason.
+
+## Startup timing
+
+Each handshake stage is bounded by *progress*, not by wall clock. The engine
+fails a startup tier only when the whole tier goes `ze.plugin.stage.timeout`
+(default 5s) with no plugin completing a stage; every completion re-arms the
+window. A BGP config loads twenty-plus plugins in one tier, so a flat
+per-tier budget meant a CPU-starved or slow-disk box could lose all of them at
+once and come up with its BGP plugins missing. Uniform slowdown no longer
+reaches the barrier. A genuinely wedged tier still trips within one timeout of
+the last progress, and a plugin that loops without advancing cannot hold the
+window open, because a repeated stage completion is ignored.
+
+## Exclusive roles
+
+Two plugins can both implement a behavior where only one should run it. The
+plugin that takes over declares the role in its static registration; the other
+stands down.
+
+```go
+reg := registry.Registration{
+    Name:   "bgp-rs",
+    Claims: []string{"bgp-peer-up-replay"},
+}
+```
+
+The engine unions the claims of every plugin in the startup set and delivers
+the union on each plugin's Stage-2 configure callback. The standing-down
+plugin reads it from its `OnConfigure` handler:
+
+```go
+if p.ClaimActive("bgp-peer-up-replay") {
+    // another plugin owns this; do not also do it
+}
+```
+
+Stage 2 is part of the sequential handshake, so the answer is recorded before
+this plugin sends stage-5 ready, and therefore before the engine starts peers.
+A handler reading it during a runtime event always sees the final answer.
+
+Do not re-derive a role decision from `OnAllPluginsReady`: that callback is
+fanned out on detached goroutines and races session establishment. An
+unclaimed or unresolvable role reads `false`, which must be the fail-closed
+direction for the caller ("nobody promised to do this, keep doing it
+yourself").
+
+`bgp-rs` and `bgp-adj-rib-in` use this for peer-up replay ownership. Without
+it both replayed, and a peer received a byte-identical duplicate UPDATE.
+
+## Peer-up barrier
+
+A plugin that decides, *on the peer-up event*, whether a peer is eligible to
+receive traffic sets `PeerUpBarrier: true`:
+
+```go
+reg := registry.Registration{
+    Name:          "bgp-rs",
+    PeerUpBarrier: true,
+}
+```
+
+The engine then holds that peer's initial-sync End-of-RIB until every
+barrier-declaring plugin subscribed to state events has taken delivery of the
+peer-up event. This makes "End-of-RIB sent" mean "every barrier plugin has
+registered this peer", which is the property a peer, or a test, needs before
+treating the End-of-RIB as a go-ahead to send.
+
+Without it, an UPDATE arriving between the peer coming up and the plugin
+registering it as a forward target is forwarded nowhere. The wait is bounded
+and never blocks establishment: a plugin that does not acknowledge only delays
+the End-of-RIB to the timeout, which logs a WARN naming the peer and the
+shortfall. The count is taken over the plugins the peer-up event is actually
+delivered to, so declaring the field without subscribing to state events does
+not stall anything.
 
 ## Calling the engine
 
@@ -21555,6 +21776,8 @@ Two directives matter when a test touches the kernel:
 
 "This needs real hardware" is almost never true. A Linux-only test that *fails* rather than skips on macOS is missing its `needs-linux` marker, not blocked on the environment.
 
+The same applies to Go unit tests for Linux-only packages. The installer suite is cross-compiled for Linux, so it cannot exec on a macOS host. `make ze-unit-test` runs it for real only when the host is Linux, and elsewhere type-checks the tag-guarded files with `go vet`, which compiles the `_test.go` files without running them. The real execution happens in the Alpine VM under `make ze-qemu-integration-test`, so the rescue, console, and bootstrap logic is genuinely exercised on every platform's evidence path rather than skipped off Linux. Before that, `make ze-unit-test` was red on every macOS machine, and with it `make all`, `make ze-test`, and `make ze-smoke`.
+
 ## Writing fuzz harnesses
 
 ```go
@@ -22009,13 +22232,21 @@ The plain-English status is a separate, coarser view. [`docs/features/rfc-status
 
 ## Deviations from RFCs
 
-Ze deviates from RFCs in a small number of cases, and every deviation is documented in `docs/exabgp/exabgp-differences.md` or in the relevant in-tree architecture doc. Two examples.
+Deviations are not a small number of cases, and they are not kept in a hand-written list. They live where the requirement lives: as a `{gap: ...}` annotation on the specific checklist line in `rfc/short/rfcNNNN.md`, naming the producing function and `file:line` that fails to meet it. There are **539 such annotations across 84 of the 166 enrolled RFCs**.
 
-**Attribute ordering in UPDATE messages.** The RFC does not mandate an ordering; Ze adds attributes in RFC 4271 section 5 description order, then optional attributes. The resulting wire bytes differ from ExaBGP (which sorts by type code) but both are compliant.
+That is the honest shape of it. An enrolled RFC is one where every MUST-level obligation has been *accounted for*, not one where every obligation is met. A `Partial` in [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) usually means "enrolled, with the specific MUSTs it does not meet annotated as gaps".
 
-**Neighbor qualifier syntax for multi-session targeting.** ExaBGP supports per-session targeting through qualifiers on the `neighbor` keyword. Ze does not: commands apply to every session matching the peer IP. This is an API deviation, not a protocol deviation, but it is documented for the same reason.
+Three real examples from `rfc/short/rfc4271.md`:
 
-Deviations that are not documented are bugs.
+| Requirement | Gap |
+|---|---|
+| `RFC4271-5-3` | An unrecognized transitive optional attribute is not re-advertised with the Partial bit set. The stored flags octet is replayed verbatim, so one received with Partial=0 goes back out with Partial=0. |
+| `RFC4271-4.3-5` | A prefix appearing in both WITHDRAWN and NLRI of one UPDATE ends up removed rather than installed: the announce is applied first and the withdrawal second. |
+| `RFC4271-5.1.3-2` | No self-next-hop check on the BGP install path, so a route whose NEXT_HOP is the local speaker's own address reaches the Loc-RIB. The FIB resolver rejects it downstream, which does not remove it from the Loc-RIB. |
+
+A gap annotation is a commitment to a `file:line`, so it rots loudly rather than quietly: the ratchets described above refuse to let a requirement lose a polarity it once had, and refuse to let a requirement line be deleted rather than fixed.
+
+Separately, `docs/exabgp/exabgp-differences.md` records deliberate **ExaBGP-vs-Ze** differences, which are mostly API surface rather than protocol. It currently holds one live entry (neighbor qualifier syntax for multi-session targeting: ExaBGP supports per-session qualifiers on the `neighbor` keyword, Ze applies commands to every session matching the peer IP). Its attribute-ordering entry is resolved: Ze now emits attributes in ascending type-code order in all three builders, the same as ExaBGP.
 
 ## Cross-checking an implementation against an RFC
 
@@ -23117,6 +23348,8 @@ Additional interface types:
 
 VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
 
+Address changes are make-before-break: the new address is added before the old one is removed. A renumber *inside one subnet* therefore briefly makes the new address a Linux IPv4 secondary of the old, and Linux flushes every secondary of a subnet along with its primary, so the netlink backend enables `net.ipv4.conf.<device>.promote_secondaries` before such a removal. If the knob cannot be set, the removal fails naming the addresses that would have been destroyed rather than silently emptying the interface. IPv6 has no primary/secondary distinction and is untouched, as is the VPP backend. See [Configuring interfaces](configuration-interfaces).
+
 First-hop redundancy: VRRP (`vrrp` plugin, compile-out `ze_vrrp`) implements RFC 9568 (VRRPv3, IPv4 and IPv6) by default and RFC 3768 (VRRPv2, IPv4 only) as a per-group opt-in. Groups live under an interface unit's address family. Each group gets its own virtual-MAC macvlan (`00:00:5e:00:01:{vrid}` / `00:00:5e:00:02:{vrid}`) so failover is transparent at L2, with gratuitous ARP / unsolicited NA on promotion, address-owner priority 255, preempt-delay, and `show vrrp` / `clear vrrp statistics`. Netlink backend only; interoperates with keepalived under QEMU. Experimental. See [VRRP](vrrp).
 
 ## Operator surfaces
@@ -23998,9 +24231,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **nop.** A keyword in Ze's set config format that replaces the previous `set` + `inactive:` combination. `nop system ntp` marks the ntp container inactive in a single line.
 
+**Peer-up barrier.** A plugin declaration (`PeerUpBarrier`) saying the plugin does work on the peer-up event that a peer's initial-sync End-of-RIB must not overtake, such as registering the peer as a forward target. The engine holds the End-of-RIB until every barrier plugin has taken delivery of the event, so "End-of-RIB sent" means "every barrier plugin has registered this peer". Bounded; a plugin that never acknowledges only delays the marker to the timeout. See [Go plugins](go-plugins#peer-up-barrier).
+
+**Peer-up cut.** The reactor MessageID captured when a peer becomes a live forward target, used to partition the route server's peer-up replay from its live forwarding. At or below the cut belongs to the replay, above it to the live rail. Carried as presence plus value, because zero is an ordinary cut value rather than a sentinel. See [bgp-rs](bgp-rs#the-peer-up-cut).
+
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
 **Process.** In Ze config, a `process` block under a peer binds a plugin to receive events from that peer.
+
+**Role claim.** A `Claims` entry in a plugin's static registration naming an exclusive runtime role it takes over from another plugin's default behaviour (for example `bgp-peer-up-replay`). The engine unions the claims of the startup set and delivers them on the Stage-2 configure callback, so the standing-down plugin knows before any peer starts. Unclaimed reads false, which is the fail-closed direction. See [Go plugins](go-plugins#exclusive-roles).
 
 **Reactor.** The BGP event loop and message cache. Holds the per-peer FSMs and the cached WireUpdates.
 

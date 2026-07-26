@@ -108,6 +108,8 @@ Two directives matter when a test touches the kernel:
 
 "This needs real hardware" is almost never true. A Linux-only test that *fails* rather than skips on macOS is missing its `needs-linux` marker, not blocked on the environment.
 
+The same applies to Go unit tests for Linux-only packages. The installer suite is cross-compiled for Linux, so it cannot exec on a macOS host. `make ze-unit-test` runs it for real only when the host is Linux, and elsewhere type-checks the tag-guarded files with `go vet`, which compiles the `_test.go` files without running them. The real execution happens in the Alpine VM under `make ze-qemu-integration-test`, so the rescue, console, and bootstrap logic is genuinely exercised on every platform's evidence path rather than skipped off Linux. Before that, `make ze-unit-test` was red on every macOS machine, and with it `make all`, `make ze-test`, and `make ze-smoke`.
+
 ## Writing fuzz harnesses
 
 ```go
