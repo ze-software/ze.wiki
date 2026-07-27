@@ -2,9 +2,6 @@
 set -e
 
 echo "Pushing to GitHub (github branch → master)..."
-git push github github:master
-
-echo "Pushing to Codeberg (codeberg branch → main)..."
-git push origin codeberg:main
+git push origin github:master
 
 echo "Done."
