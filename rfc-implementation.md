@@ -13,7 +13,7 @@ Figures below are from 2026-08-01. Each one names the file or command that produ
 | Which documents are held to this? | 168 enrolled: 164 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
 | Held to what? | 2,909 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
-| How many are proven that way? | 1,164. The other 1,745 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the ledger |
+| How many are proven that way? | 1,164. The other 1,745 each carry a written reason, and 371 of those are proven in the one direction that exists | `Both` column of the ledger |
 | What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
 | What enforces it? | 23 checks in `make ze-rfc-check`, a stage of `make ze-verify` in both modes | `grep -c '^def check_' scripts/dev/rfc_requirements.py` |
 | Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
@@ -43,14 +43,14 @@ A tag is worth exactly what runs it. Ze records two things about every piece of 
 
 | Evidence | Test file | Run by | On every push? | Tags today |
 |---|---|---|---|---|
-| `unit/verify` | `*_test.go` | `make ze-unit-test` | yes | 3,060 |
+| `unit/verify` | `*_test.go` | `make ze-unit-test` | yes | 3,062 |
 | `functional/verify` | `*.ci` | `make ze-functional-test`, `make ze-exabgp-test` | yes, for the suites those targets name | 19 |
 | `editor/verify` | `*.et` | `make ze-editor-test` | yes | 0 |
 | `interop/nightly` | `test/interop/scenarios/*/check.py` | `make ze-interop-test` | no, scheduled and advisory | 2 |
 
 A unit test proves the algorithm. A `.ci` test proves the daemon exposes the behavior to a user. An interop scenario proves a foreign implementation accepts it. These are not interchangeable, so the ledger prints the distinction on every row.
 
-**Read that last column honestly: 3,060 of the 3,081 tags are unit tests.** RFC evidence in Ze is overwhelmingly algorithm-level. The daemon-level and peer-level suites are large and run constantly, but they are mostly not bound to requirement identifiers yet, so they do not appear here. That is the biggest single weakness in this system today.
+**Read that last column honestly: 3,062 of the 3,083 tags are unit tests.** RFC evidence in Ze is overwhelmingly algorithm-level. The daemon-level and peer-level suites are large and run constantly, but they are mostly not bound to requirement identifiers yet, so they do not appear here. That is the biggest single weakness in this system today.
 
 Three rules follow, and each exists because the alternative was tried:
 
@@ -84,9 +84,9 @@ An enrolled RFC is one where every MUST-level obligation has been **accounted fo
 
 | Annotation | Count | Meaning |
 |---|---|---|
-| `{gap: why; ref}` | 534, across 84 of the 168 enrolled documents | Ze does not meet this. 525 of them name the source file that fails it |
+| `{gap: why; ref}` | 533, across 84 of the 168 enrolled documents | Ze does not meet this. Most name the source file that fails it |
 | `{not-applicable: why}` | 841 | an obligation for a role Ze never plays, with the reason stated |
-| `{single-polarity: dir; why}` | 370 | genuinely testable one way only, with the reason stated |
+| `{single-polarity: dir; why}` | 371 | genuinely testable one way only, with the reason stated |
 
 Those three plus the 1,164 proven in both directions account for all 2,909 enforced requirements exactly. Nothing in the enrolled set is silently untested.
 
@@ -97,10 +97,10 @@ Three real gaps from `rfc/short/rfc4271.md`, chosen because the base BGP specifi
 | Requirement | What Ze does instead |
 |---|---|
 | `RFC4271-5-3` | an unrecognized transitive optional attribute is re-advertised without setting the Partial bit. The stored flags octet is replayed verbatim |
-| `RFC4271-4.3-5` | a prefix appearing in both the withdrawn and the announced field of one UPDATE is removed rather than installed, because the announce is applied first and the withdrawal second |
+| `RFC4271-5.1.4-1` | a MULTI_EXIT_DISC received from one neighbouring AS is propagated to another, which the RFC forbids. Both re-advertisement encoders write a stored MED with no check on where it is going |
 | `RFC4271-9.2.1.1-2` | there is no MinRouteAdvertisementIntervalTimer |
 
-RFC 4271 carries 21 such annotations today, and all 21 are named in prose on the public status page, most with the source location. Somebody deciding whether Ze suits their network can find out what it does not do without reading the code.
+RFC 4271 carries 20 such annotations today, and all 20 are named in prose on the public status page, most with the source location. Somebody deciding whether Ze suits their network can find out what it does not do without reading the code.
 
 ## What the checks cannot see
 
@@ -127,7 +127,7 @@ The escape is an approval recorded in the source, `rfc-test-change-approved: <da
 
 The checks prove a link exists. They cannot judge whether the link is meaningful, because a test can keep its tag while its assertions are weakened into vacuity. That is what `/ze-rfc-audit` is for: it reads the RFC text and each tagged test and asks whether the test would actually fail if the code stopped complying. A verdict is fingerprinted against both the requirement text and the tested code, so it goes stale on its own when either moves, and a stale assurance becomes a request to re-read instead of sitting there looking green. A verdict may never be deleted, and upgrading one without the tested code changing requires a written reason.
 
-The audit is **sampled, not total**, and its coverage today is small: of 1,534 requirements it could judge, 49 have been judged, all in RFC 7606. The mechanical checks cover the rest.
+The audit is **sampled, not total**, and its coverage today is small: of 1,535 requirements it could judge, 49 have been judged, all in RFC 7606. The mechanical checks cover the rest.
 
 ## Adding a document
 
