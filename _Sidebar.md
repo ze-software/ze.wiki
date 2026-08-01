@@ -183,7 +183,7 @@
 - [Testing](testing)
 - [Debugging](debugging)
 - [CI](ci)
-- [RFC Implementation](rfc-implementation)
+- [RFC Compliance](rfc-implementation)
 - [Contributing](contributing)
 - [Claude Code](claude-code)
 - [Performance](performance)

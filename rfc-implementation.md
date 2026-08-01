@@ -1,132 +1,171 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze implements a lot of RFCs. Implementing an RFC in Ze is not a matter of "read the RFC and write the code". It is a matter of tracking which RFCs the project depends on, recording what has been implemented and what has not, and making sure the implementation stays aligned with the RFC text over time. This page covers how that process works.
+Ze implements a lot of standards documents. This page describes what stands behind that claim, including the parts that do not flatter it.
 
-The heart of the process is a machine-enforced gate. Every RFC 2119 MUST-level requirement of an *enrolled* RFC must be either proven by tests or explicitly annotated with a reason; `make ze-rfc-check` fails the build otherwise. As of this writing 166 documents are enrolled (163 RFCs and 3 drafts), covering 2720 gated MUST-level requirements across 173 summaries, with none outstanding. The gate runs as part of `make ze-verify`, so an implementation cannot quietly drift away from the RFC text without a red build.
+The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `make ze-rfc-check` refuses the build the moment that stops being true, and it runs inside `make ze-verify` on every push.
 
-The canonical rule file is `ai/rules/rfc-compliance.md` in the repo, and the enrolment/gate mechanics live in `ai/skills/ze-rfc.md`. This page summarises them.
+Figures below are from 2026-08-01. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
 
-## Where RFCs live
+## The shape of it
 
-RFCs tracked by Ze live under `main/rfc/` in the repo.
+| Question | Answer | Where to check |
+|---|---|---|
+| Which documents are held to this? | 168 enrolled: 164 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
+| Held to what? | 2,909 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
+| What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
+| How many are proven that way? | 1,164. The other 1,745 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the ledger |
+| What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
+| What enforces it? | 23 checks in `make ze-rfc-check`, a stage of `make ze-verify` in both modes | `grep -c '^def check_' scripts/dev/rfc_requirements.py` |
+| Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
 
-```text
-main/rfc/
-├── README.md           # Human index of core BGP RFCs
-├── enrolled.txt        # The gate's scope: RFCs whose MUSTs are machine-enforced
-├── short/              # Per-RFC requirement summaries (each MUST has a stable id)
-├── drafts/             # Draft RFC tracking
-├── full/               # Full RFC text references
-├── audit/              # Letter-and-spirit audit verdicts per requirement
-└── ...
+Two files are worth opening before the rest of this page makes sense. [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) is the generated ledger: one row per requirement, with the tests that prove it and the pipeline that runs them. [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) is the plain-English view: one row per RFC, with the named gaps written out in prose.
+
+## Requirements have identifiers, and tests bind to them
+
+A tracked document gets a summary under `rfc/short/<stem>.md`. The summary is a compression of the normative text, not a paraphrase of it: each MUST-level line quotes the obligation and carries a permanent identifier of the form `RFC7606-7.1-1`, meaning RFC 7606, section 7.1, first obligation.
+
+That identifier is the contract. A test claims a requirement by naming it in a comment:
+
+```go
+// RFC requirement: RFC9234-4.1-1 positive -- a peer with a configured role advertises
+// exactly one Role capability (code 9) in its OPEN.
+// RFC requirement: RFC9234-4.1-1 negative -- a peer with no role, or an invalid or empty
+// role, advertises no Role capability.
 ```
 
-The short extracts are compressed versions of the RFC sections that the code actually depends on, so cross-checking a claim against the RFC does not require re-reading the full document. Each MUST-level line in `rfc/short/<rfc>.md` carries a permanent requirement id of the form `RFC<n>-<section>-<ordinal>` (for example `RFC7606-7.1-1`). That id is the contract a test binds to.
+Both directions are required. A test that only proves the accept case still passes when the code accepts everything, and a test that only proves the reject case still passes when the code rejects everything. Demanding both means the pair fails on a blanket answer in either direction.
 
-`rfc/enrolled.txt` is the scope of the enforced gate: one row per document, and the file grows only. Un-enrolling an RFC fails the gate, so an obligation that was once proven cannot quietly stop being proven. As of this writing 163 RFCs and 3 drafts are enrolled.
+The links in the ledger are derived from those tags, never written by hand. Nobody maintains a table of which test covers which requirement, so nobody can quietly fix the table instead of the code. Identifiers are also allocated on a ratchet, which here means a check that only lets a number move one way: a new identifier cannot reuse one a section has already issued.
 
-The public, plain-English status ledger is separate: [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) lists every RFC Ze implements, partially implements, or intentionally does not, with the source anchors and the named gaps.
+## What a green build actually proves
 
-## The implementation process
+A tag is worth exactly what runs it. Ze records two things about every piece of evidence: which layer the test exercises, and whether any pipeline executes it.
 
-Every RFC implementation in Ze follows the same five steps.
+| Evidence | Test file | Run by | On every push? | Tags today |
+|---|---|---|---|---|
+| `unit/verify` | `*_test.go` | `make ze-unit-test` | yes | 3,060 |
+| `functional/verify` | `*.ci` | `make ze-functional-test`, `make ze-exabgp-test` | yes, for the suites those targets name | 19 |
+| `editor/verify` | `*.et` | `make ze-editor-test` | yes | 0 |
+| `interop/nightly` | `test/interop/scenarios/*/check.py` | `make ze-interop-test` | no, scheduled and advisory | 2 |
 
-1. **Spec.** Before any code is written, the maintainer drafts a spec under `plan/` that names the RFC, lists the sections being implemented, and defines the acceptance criteria. The spec explicitly calls out what is out of scope. Specs are written from `plan/TEMPLATE.md`.
+A unit test proves the algorithm. A `.ci` test proves the daemon exposes the behavior to a user. An interop scenario proves a foreign implementation accepts it. These are not interchangeable, so the ledger prints the distinction on every row.
 
-2. **Short extract.** If the RFC has load-bearing sections that the code will reference (wire formats, validation rules, state machine transitions), the sections are extracted into `rfc/short/<rfc>.md`. The extract is a compression, not a summary: it preserves the exact text of the parts that matter.
+**Read that last column honestly: 3,060 of the 3,081 tags are unit tests.** RFC evidence in Ze is overwhelmingly algorithm-level. The daemon-level and peer-level suites are large and run constantly, but they are mostly not bound to requirement identifiers yet, so they do not appear here. That is the biggest single weakness in this system today.
 
-3. **TDD implementation, with tagged tests.** The tests come first, and every test that proves a MUST-level obligation is *bound* to that obligation by a tag: `// RFC requirement: RFC7606-7.1-1 positive` (and a matching `negative`). Binding the test to the requirement id is what lets the gate prove the link exists and catch a later regression.
+Three rules follow, and each exists because the alternative was tried:
 
-4. **Code.** The implementation goes in the appropriate component. Every non-trivial decision cites the RFC section in the code comment: `// RFC 4271 §9.1.2.2: route selection` and so on. This is what lets reviewers verify the code against the RFC without reading both cover to cover.
+- **A tag in a suite no pipeline runs is refused outright.** Not accepted with a caveat: refused, with an error naming the file. Moving a tagged test into an unrun suite is a build failure, not a quiet downgrade.
+- **A tag in a package that does not compile is refused too.** The scanner reads text, so it once credited six requirements to a package holding an undefined symbol, where not a single test could run. Every package carrying a tag is now type-checked.
+- **Evidence cannot be silently downgraded.** Swapping a functional test for a unit test on the same requirement fails the check even though the tag count is unchanged. The same applies to trading a proof that runs on every push for one that runs only nightly.
 
-5. **Enrol in `rfc/enrolled.txt`.** Once the tests exist, the RFC is added to `rfc/enrolled.txt` so `make ze-rfc-check` starts enforcing it. Writing a summary does not enrol an RFC; enrolment is a deliberate, separate step taken only once every MUST is proven or annotated. The file grows only: an obligation that was once proven cannot quietly stop being proven.
+## What cannot silently get worse
 
-## The requirement gate
-
-The gate, `make ze-rfc-check`, is the mechanism that keeps an implementation honest over time. For every RFC listed in `rfc/enrolled.txt`, it requires that each MUST-level requirement in `rfc/short/<rfc>.md` is one of:
-
-- **Proven both ways.** A positive AND a negative test, each tagged with the requirement id. Both polarities are required because a one-sided test passes on a blanket accept or a blanket reject.
-- **Annotated with a reason.** `{gap: why; ref}` for a deliberate divergence, `{not-applicable: why}` for an obligation Ze cannot play (for example a role it never takes), or `{single-polarity: positive|negative; why}` when a requirement is genuinely testable only one way. A bare annotation is rejected; every one carries its reason.
-
-The gate runs inside `make ze-verify`, so a change that breaks a proven obligation, or an enrolled RFC that loses a required test, fails the build.
-
-### The four ratchets
-
-The gate reads the working tree to judge coverage, and a tree cannot tell "never proven" from "stopped being proven". Four ratchets compare against `HEAD` so coverage can only go up:
+The checker reads the working tree, and a tree cannot tell "never proven" from "stopped being proven". About half the checks therefore compare against the previous commit rather than judging the tree alone. Seven are the named ratchets:
 
 | Ratchet | Fires when |
 |---|---|
-| Enrolment is monotonic | An RFC whose MUSTs were gated stops being gated. |
-| Proof is monotonic | A requirement loses a polarity it had at `HEAD`. Annotating it `{gap}` is not an escape: that is the move being blocked. |
-| Requirements do not vanish | A requirement id of an enrolled RFC disappears from its summary. |
-| Adding an RFC adds checking | A summary that is new since `HEAD` declares gated MUSTs but is not enrolled, fails to parse, or captures nothing while the full text has MUST-level keywords. |
+| Enrolment only moves forward | a document whose requirements were enforced stops being enforced |
+| Proof only moves forward | a requirement loses a direction it had at `HEAD`. Annotating it `{gap}` is not the escape, it is the move being blocked |
+| Requirements do not vanish | a requirement identifier disappears from its summary |
+| Adding a document adds checking | a summary new since `HEAD` declares MUST-level requirements and is not enrolled |
+| Evidence only moves forward | a requirement loses an evidence layer or pipeline it had at `HEAD` |
+| Extraction sign-off only moves forward | a signed document loses its sign-off, or its excluded-site count rises with no fresh reason and date |
+| Public disclosure only moves forward | a newly enrolled RFC arrives with no row on the public status page, or an existing row is deleted while its RFC stays enrolled |
 
-The third exists because deleting a checklist line would otherwise be the cheapest route from red to green, cheaper than `{gap}`, which costs a public disclosure row. That would pressure contributors to hide obligations rather than declare them. Correcting a misquote is still allowed: edit the text under the same id.
+Further one-way checks cover the audit verdicts described below and the identifier allocation above.
 
-What none of this catches is a tagged test whose assertions are weakened in place while it keeps its tag. That is what the audit below is for.
+The third one exists for an unglamorous reason. Without it, deleting a checklist line would be the cheapest route from red to green, cheaper than declaring a gap, because a gap costs a public disclosure row. The check would then be pressuring contributors to hide obligations rather than declare them. Correcting a misquote is still allowed: you edit the text under the same identifier.
 
-Two companion tools sit alongside it:
+The last one closes the matching hole on the public side. A gap admitted privately in a summary must be disclosed publicly. When a status row spells out how many requirements are missing, that number must equal the real count of gap annotations. And every summary in the tree is either enrolled or carries a recorded reason in `rfc/not-enrolled.txt`. Four properties of the public page are machine-checked. The rest of it, including the `Status` word itself, is a human judgement, and the page says so at the top.
 
-- **`ai/RFC-REQUIREMENTS.md`** is the generated ledger of requirement to enforcing test, and the tracked backlog: un-enrolled RFCs are listed there marked "not enrolled", so the remainder is visible, not hidden.
-- **`/ze-rfc-audit`** reads the RFC text and each tagged test and judges whether the test would actually fail if the code stopped complying. The gate proves a link exists; the audit judges whether the link is meaningful, and `make ze-rfc-check` re-stales a verdict when the requirement text or a tagged test changes.
+## The honest part
 
-A tagged test is the requirement: once a test carries an `RFC requirement:` tag, you fix the code to pass, never the test. Changing a tagged test needs explicit recorded approval, and a hook blocks the edit otherwise.
+An enrolled RFC is one where every MUST-level obligation has been **accounted for**. That is not the same as one where every obligation is **met**, and the difference is neither small nor hidden.
 
-## What "complete" means
+| Annotation | Count | Meaning |
+|---|---|---|
+| `{gap: why; ref}` | 534, across 84 of the 168 enrolled documents | Ze does not meet this. 525 of them name the source file that fails it |
+| `{not-applicable: why}` | 841 | an obligation for a role Ze never plays, with the reason stated |
+| `{single-polarity: dir; why}` | 370 | genuinely testable one way only, with the reason stated |
 
-Enrolment is the closest thing Ze has to a binary "complete": an enrolled RFC has every MUST-level obligation either proven or reasoned. That is a stronger and more honest bar than "we wrote the code", because the divergences are named in the summary and surfaced in the public ledger rather than left implicit.
+Those three plus the 1,164 proven in both directions account for all 2,909 enforced requirements exactly. Nothing in the enrolled set is silently untested.
 
-The plain-English status is a separate, coarser view. [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) records each RFC as `Supported`, `Experimental`, `Partial`, `Unsupported`, or `Future`, with the named gaps. A `Partial` there often means "enrolled, with the specific MUSTs it does not meet annotated as `{gap}`", not "untested".
+A bare annotation is rejected: the checker requires a reason on every one. The convention is to name the function and file that fail the obligation, which most do, though the checker cannot enforce that the anchor stays current.
 
-## Deviations from RFCs
+Three real gaps from `rfc/short/rfc4271.md`, chosen because the base BGP specification is the least comfortable place to have any:
 
-Deviations are not a small number of cases, and they are not kept in a hand-written list. They live where the requirement lives: as a `{gap: ...}` annotation on the specific checklist line in `rfc/short/rfcNNNN.md`, naming the producing function and `file:line` that fails to meet it. There are **539 such annotations across 84 of the 166 enrolled RFCs**.
-
-That is the honest shape of it. An enrolled RFC is one where every MUST-level obligation has been *accounted for*, not one where every obligation is met. A `Partial` in [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) usually means "enrolled, with the specific MUSTs it does not meet annotated as gaps".
-
-Three real examples from `rfc/short/rfc4271.md`:
-
-| Requirement | Gap |
+| Requirement | What Ze does instead |
 |---|---|
-| `RFC4271-5-3` | An unrecognized transitive optional attribute is not re-advertised with the Partial bit set. The stored flags octet is replayed verbatim, so one received with Partial=0 goes back out with Partial=0. |
-| `RFC4271-4.3-5` | A prefix appearing in both WITHDRAWN and NLRI of one UPDATE ends up removed rather than installed: the announce is applied first and the withdrawal second. |
-| `RFC4271-5.1.3-2` | No self-next-hop check on the BGP install path, so a route whose NEXT_HOP is the local speaker's own address reaches the Loc-RIB. The FIB resolver rejects it downstream, which does not remove it from the Loc-RIB. |
+| `RFC4271-5-3` | an unrecognized transitive optional attribute is re-advertised without setting the Partial bit. The stored flags octet is replayed verbatim |
+| `RFC4271-4.3-5` | a prefix appearing in both the withdrawn and the announced field of one UPDATE is removed rather than installed, because the announce is applied first and the withdrawal second |
+| `RFC4271-9.2.1.1-2` | there is no MinRouteAdvertisementIntervalTimer |
 
-A gap annotation is a commitment to a `file:line`, so it rots loudly rather than quietly: the ratchets described above refuse to let a requirement lose a polarity it once had, and refuse to let a requirement line be deleted rather than fixed.
+RFC 4271 carries 21 such annotations today, and all 21 are named in prose on the public status page, most with the source location. Somebody deciding whether Ze suits their network can find out what it does not do without reading the code.
 
-Separately, `docs/exabgp/exabgp-differences.md` records deliberate **ExaBGP-vs-Ze** differences, which are mostly API surface rather than protocol. It currently holds one live entry (neighbor qualifier syntax for multi-session targeting: ExaBGP supports per-session qualifiers on the `neighbor` keyword, Ze applies commands to every session matching the peer IP). Its attribute-ordering entry is resolved: Ze now emits attributes in ascending type-code order in all three builders, the same as ExaBGP.
+## What the checks cannot see
 
-## Cross-checking an implementation against an RFC
+The checker can only judge requirements somebody wrote down. An obligation never extracted from the RFC is invisible to it, and silence is not conformance.
 
-When you need to verify that a piece of Ze code matches what the RFC says, the process is:
+That hole has its own artifact. Enrolling a document now requires an extraction sign-off under `rfc/extraction/<stem>.json`, in which a reviewer classifies every normative site and every section of the full text. Only the classifications are written by hand: the sites, the sections, the quotes and every published count are derived from the source text when the check runs, and an artifact that edits a derived field is refused. A generated skeleton can never pass, because every site starts unclassified and an unclassified site fails. Mass-producing sign-offs makes the tree redder, not greener.
 
-1. Find the short extract under `rfc/short/<rfc>.md`.
-2. Cross-reference with the code comments that cite the section.
-3. Read the tests that target the section.
-4. If anything is missing or unclear, read the full RFC section.
+Two patterns are worth naming, because both were caught this way:
 
-The short extract plus the code comments plus the tests should be enough for most reviews. The full RFC is a fallback.
+- **A `{not-applicable}` reading "Ze has no X at all."** That admission is often itself the violation of a separate MUST requiring X to exist. RFC 4271 section 5.1.4 requires a mechanism to remove MULTI_EXIT_DISC. That obligation was unextracted, and two other requirements were citing its absence as their own exemption.
+- **A section whose siblings are enumerated but one clause is not.** RFC 8666 section 5's "MUST be ignored on reception" was missing while sections 6, 7.1 and 7.2 each carried it. An enumeration hole, not a style choice.
 
-## When a new RFC appears
+The backlog here is real and stated plainly. **Two documents of the 168 carry a sign-off.** The other 166 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `make ze-rfc-extraction-status` prints the count. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
 
-Step zero of implementing a new RFC in Ze is to write its requirement summary under `rfc/short/<rfc>.md`, giving every MUST-level line a permanent id, before any spec is written. This makes the RFC's obligations concrete and forces the question "is this RFC actually worth implementing in Ze" to be answered against a real list rather than a vibe. Until the tests exist the RFC stays un-enrolled, and appears in `ai/RFC-REQUIREMENTS.md` marked "not enrolled": tracked as backlog, not silently dropped.
+There is a second exempt set on the public side: **32 enrolled RFCs have no row on the status page at all.** Their requirements are enforced, so the obligation holds while the public page says nothing about the RFC. New enrolments are refused without a row, so that number can only shrink. It is derived and published in the ledger rather than kept in a list somebody could forget.
 
-### Extraction completeness
+## A tagged test is the requirement
 
-The gate can only check requirements a summary actually lists, so an obligation that was never extracted is invisible to it. Enrolling a summary therefore requires a completeness pass first, and two signals matter most:
+Once a test carries an `RFC requirement:` tag it stops being a test and becomes a requirement's proof, so the usual rule reverses: when it goes red, you fix the code, never the test.
 
-- **A `{not-applicable}` whose reason is "Ze has no X at all."** That admission is often itself the violation of a separate MUST requiring X to exist. RFC 4271 section 5.1.4 requires a mechanism that allows MULTI_EXIT_DISC to be removed; that MUST was unextracted, and two other requirements cited its absence as their own exemption.
-- **A section whose siblings are enumerated but one clause is not.** RFC 8666 section 5's "MUST be ignored on reception" was omitted while sections 6, 7.1 and 7.2 each carried it. That is an enumeration hole, not a style choice.
+An edit that changes the behavior of a tagged test is blocked at write time, in all four test file types. In Go the protected scope is the whole enclosing test function rather than the lines you touched, so moving an assertion out of reach does not help. For `.ci`, `.et` and `check.py` files it widens to the whole file. Removing the tag is checked first, since a tag is only a comment. Reformatting and comment edits pass. Renaming or re-asserting does not.
 
-The gate's silence is not conformance. An unextracted obligation is still an obligation.
+The escape is an approval recorded in the source, `rfc-test-change-approved: <date> <what was approved>`. Being a comment, it is a convention and an auditable trail rather than a mechanical permission check: the project rule is that only the owner authorizes one, and `grep -rn 'rfc-test-change-approved:'` lists every time it has been used.
 
-## The `/ze-rfc` and `/ze-rfc-audit` commands
+The checks prove a link exists. They cannot judge whether the link is meaningful, because a test can keep its tag while its assertions are weakened into vacuity. That is what `/ze-rfc-audit` is for: it reads the RFC text and each tagged test and asks whether the test would actually fail if the code stopped complying. A verdict is fingerprinted against both the requirement text and the tested code, so it goes stale on its own when either moves, and a stale assurance becomes a request to re-read instead of sitting there looking green. A verdict may never be deleted, and upgrading one without the tested code changing requires a written reason.
 
-Claude Code has two project-specific slash commands for this workflow. `/ze-rfc` generates a requirement summary from an RFC and allocates the permanent requirement ids; it is a planning aid, not a code generator. `/ze-rfc-audit` performs the letter-and-spirit audit described above, reading the RFC and the tagged tests to judge whether the tests really enforce the requirement.
+The audit is **sampled, not total**, and its coverage today is small: of 1,534 requirements it could judge, 49 have been judged, all in RFC 7606. The mechanical checks cover the rest.
+
+## Adding a document
+
+The workflow, in order:
+
+1. **Summarise first.** Write `rfc/short/<stem>.md` before any spec, giving every MUST-level line a permanent identifier. This forces "is this document worth implementing here" to be answered against a real list rather than an impression.
+2. **Spec it.** A spec under `plan/` names the sections in scope, the acceptance criteria, and what is out of scope.
+3. **Write the tests first,** tagged with the requirement identifiers, in both directions.
+4. **Write the code,** citing the section in a comment at each non-trivial decision.
+5. **Enrol it** in `rfc/enrolled.txt` once every requirement is proven or reasoned. Writing a summary does not enrol anything: enrolment is a separate, deliberate act, and it is the moment the checks start holding you to the document permanently. It also needs the source text under `rfc/full/` or `rfc/drafts/`, and, for a new enrolment, a public status row and an extraction sign-off.
+
+A new summary cannot sit there unenrolled: once written, it must be enrolled in the same change. An older summary can sit in the declared remainder instead, recorded in `rfc/not-enrolled.txt` with a reason, and those two files between them account for every summary in the tree. Seven sit in that remainder today, four marked `backlog` and three `blocked`, and the ledger labels both kinds **DEBT** rather than letting them read as neutral. Between them they hold the 34 requirements that still owe work, 27 of which are in RFC 1035.
+
+## What none of this proves
+
+Worth stating plainly, since the rest of the page is a list of things that are checked:
+
+- **It does not prove interoperability.** These tests prove Ze behaves as the document says. Whether Ze and a given vendor agree is what the [interop suites](testing) are for, against FRR, BIRD, GoBGP, strongSwan and others.
+- **It is mostly unit-level evidence.** See the tag split above. A requirement can be proven at the algorithm and still be unreachable through the daemon.
+- **It does not cover SHOULD-level text.** Only MUST-level obligations are enforced. Weaker statements are recorded in the summaries and read during review.
+- **It does not make the `Status` column true.** `Supported`, `Partial` and the rest are a product-support judgement made by a human.
+- **It says nothing about documents nobody summarised.** An RFC with no summary is on no list here.
+- **It does not check this page.** The wiki lives outside the repository, so the figures above are a snapshot somebody typed. The commands below are what to trust.
+
+## Reproduce the numbers
+
+```bash
+make ze-rfc-check              # the checks themselves, and a stage of make ze-verify
+make ze-rfc-index              # regenerate ai/RFC-REQUIREMENTS.md
+make ze-rfc-extraction-status  # extraction sign-off counts, as JSON
+```
+
+Run them on a clean checkout. The check self-tests against its own fixtures before it judges the tree, and it refuses to run against a stale ledger, so a dirty working tree reports a failure that is about the tree rather than about compliance.
 
 ## See also
 
-- [Contributing](contributing) for the spec-first contribution workflow.
-- [Coding standards](coding-standards) for the TDD rule.
-- [Claude Code](claude-code) for the slash commands.
-- `main/rfc/enrolled.txt`, `main/ai/RFC-REQUIREMENTS.md`, and `main/ai/rules/rfc-compliance.md` for the canonical gate and ledger.
+- [Testing](testing) for the suites the evidence layers refer to.
+- [Coding standards](coding-standards) for the test-first rule this depends on.
+- [Contributing](contributing) for the spec-first workflow.
+- [Claude Code](claude-code) for `/ze-rfc` and `/ze-rfc-audit`.
+- `ai/rules/rfc-compliance.md`, `scripts/dev/rfc_requirements.py` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.
