@@ -4,7 +4,18 @@ Run Ze in a Docker container for evaluation, lab testing, or lightweight deploym
 
 For production on bare metal or a dedicated VM, see [Appliance](appliance).
 
-## Build the image
+## Two images
+
+Ze builds two container images. They carry the same binary and differ in the base.
+
+| Image | Recipe | Target | Base | Size |
+|-------|--------|--------|------|------|
+| `ze:latest` | `docker/Dockerfile` | Deployment | `scratch`: no shell, no libc, no package manager | 119 MB |
+| `netlab/ze:latest` | `docker/Dockerfile.lab` | Labs under netlab and containerlab | `alpine:3.21` with `tini` and `iproute2` | 137 MB |
+
+The sizes are `docker image ls` values measured on 2026-08-14. Use the deployment image everywhere except a lab. The lab image carries a shell and `ip` because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares, and a scratch base has neither. See [netlab](netlab).
+
+## Build the deployment image
 
 ```bash
 make ze-docker
@@ -16,21 +27,31 @@ This produces `ze:<YY.MM.DD>` and `ze:latest`. Override the image name or tag:
 make ze-docker ZE_DOCKER_IMAGE=myregistry/ze ZE_DOCKER_TAG=v1
 ```
 
-To include optional build tags (e.g. `maprib`):
+Both recipes derive their build tags from `feature-gates.txt`, the same list `make ze` uses, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
 
 ```bash
 make ze-docker ZE_TAGS=maprib
 ```
 
-The image is ~89 MB: a static binary on a scratch base with no shell, no libc, no package manager.
+That command builds the default feature set plus `maprib`.
+
+## Build the lab image
+
+```bash
+make ze-docker-lab
+```
+
+This produces `netlab/ze:latest`. `ZE_LAB_IMAGE` and `ZE_LAB_TAG` override the name and the tag. The image runs `ze` under `tini`, which forwards SIGHUP and SIGTERM to the daemon. SIGHUP is the config-push contract a lab tool uses. See [netlab](netlab).
 
 ## Run
 
 Ze needs a config file. Mount one from the host:
 
 ```bash
-docker run --rm -v ./example.conf:/etc/ze/ze.conf ze:latest /etc/ze/ze.conf
+docker run --rm -v ./example.conf:/etc/ze/ze.conf ze:latest start /etc/ze/ze.conf
 ```
+
+The deployment image `ENTRYPOINT` is `/ze`, so everything after the image name is passed to `ze`. The config path goes behind the `start` keyword: a bare `ze /etc/ze/ze.conf` is rejected with `unknown command`. The lab image keeps the same grammar behind `tini`.
 
 Expose the ports you need:
 
@@ -48,7 +69,7 @@ docker run -d \
   -p 8080:8080 \
   -v ./myconfig.conf:/etc/ze/ze.conf \
   -v ./ze-data:/etc/ze \
-  ze:latest /etc/ze/ze.conf
+  ze:latest start /etc/ze/ze.conf
 ```
 
 ## Initialize credentials
@@ -78,7 +99,7 @@ The compose file builds the image from source using `docker/Dockerfile`.
 
 ## Limitations
 
-The container runs on a scratch base. Features that require kernel access need extra privileges:
+The deployment container runs on a scratch base. Features that require kernel access need extra privileges. The same table applies to the lab image:
 
 | Feature | Requirement |
 |---------|-------------|
@@ -92,7 +113,7 @@ For BGP peering without interface management (route server, looking glass, polic
 
 ## Troubleshooting
 
-**Container exits immediately:** Ze needs a config file argument. Check `docker logs ze`.
+**Container exits immediately:** Ze needs `start` plus a config path. A bare path (`ze:latest /etc/ze/ze.conf`) exits 1 with `unknown command: /etc/ze/ze.conf`. Check `docker logs ze`.
 
 **Cannot connect to CLI:** Make sure you ran `ze init` first and that port 1790 is published.
 
@@ -101,6 +122,7 @@ For BGP peering without interface management (route server, looking glass, polic
 ## See also
 
 - [Install](install) for native installation.
+- [netlab](netlab) for labs built on the lab image.
 - [Appliance](appliance) for the gokrazy VM appliance.
 - [Quick Start](quick-start) for first-time setup.
 

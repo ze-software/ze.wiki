@@ -10,6 +10,7 @@
 **[First Steps](first-steps)**
 - [Install](install)
 - [Docker](docker)
+- [netlab](netlab)
 - [Appliance](appliance)
 - [Quick Start](quick-start)
 - [ExaBGP Migration](exabgp-migration)

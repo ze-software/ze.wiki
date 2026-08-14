@@ -190,10 +190,11 @@ bin/ze-analyse    # MRT and RIB analysis tool
 ```bash
 make ze-docker                                        # Build ze:latest
 make ze-docker ZE_DOCKER_IMAGE=myregistry/ze          # Custom image name
-make ze-docker ZE_TAGS=maprib                          # With build tags
+make ze-docker ZE_TAGS=maprib                          # With extra build tags
+make ze-docker-lab                                    # Build netlab/ze:latest
 ```
 
-The image is ~89 MB: a static binary on a scratch base. See [Docker](docker) for the full guide.
+There are two images. `ze:latest` is a static binary on a scratch base (119 MB) for deployments. `netlab/ze:latest` is an Alpine base with `tini` and `iproute2` (137 MB) for labs under netlab and containerlab. Both derive their feature tags from `feature-gates.txt`, and `ZE_TAGS` adds to that set rather than replacing it. See [Docker](docker) for the full guide and [netlab](netlab) for the lab image.
 
 ## Other useful targets
 

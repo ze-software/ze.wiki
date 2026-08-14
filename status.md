@@ -155,7 +155,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Crash capture | Working. Automatic panic capture to syslog and crash files with build/runtime metadata and ring buffer context. |
 | Config schema stamp | Working. Schema version stamp with downgrade recovery. |
 | Graceful listener migration | Working. Hot reload of web, LG, REST, gRPC, MCP listeners. |
-| Docker | Working. Static binary on scratch base (~89 MB), Compose support. |
+| Docker | Working. Two images: `ze:latest`, a static binary on a scratch base (119 MB), and `netlab/ze:latest`, an Alpine lab image (137 MB). Compose support. |
 | Zero-touch provisioning | Working. `ze install remote` with PXE/DHCP/TFTP/HTTP, installer initrd, and first-boot bootstrap mode. |
 | ZeFS integrity | Working. Per-record CRC32c, check/repair CLI. |
 | Remote credentials | Working. Per-service SSH credential storage in ZeFS. |
