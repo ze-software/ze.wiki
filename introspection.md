@@ -51,10 +51,10 @@ The same registration machinery powers a set of Make targets that keep the docum
 | `make ze-inventory` | Full project inventory: plugins, YANG modules, RPCs, families, tests, packages. |
 | `make ze-inventory-json` | The same, in machine-readable JSON. |
 | `make ze-command-list` | Every CLI command with its wire method, help text, read-only flag, and source location. |
-| `make ze-validate-commands` | Cross-check the YANG command tree against the registered handlers. |
-| `make ze-doc-drift` | Detect documentation that has drifted from the code. |
+| `make ze-command-contract-check` | Cross-check the YANG command tree against the registered handlers. |
+| `make ze-doc-drift-check` | Detect documentation that has drifted from the code. |
 
-`make ze-doc-drift` is the one that pays for itself. It catches every case where the in-tree documentation says a flag exists that no longer exists, a command takes a parameter it no longer takes, or a plugin has a family that has moved.
+`make ze-doc-drift-check` is the one that pays for itself. It catches every case where the in-tree documentation says a flag exists that no longer exists, a command takes a parameter it no longer takes, or a plugin has a family that has moved.
 
 ## How the registration works
 

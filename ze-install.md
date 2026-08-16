@@ -148,13 +148,13 @@ SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which s
 
 ## End-to-end QEMU verification
 
-`make ze-install-qemu-test` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
+`make ze-qemu-install-test` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
 
 ```bash
-ZE_INSTALL_KERNEL=$PWD/build/kernel/Image make ze-install-qemu-test
+ZE_INSTALL_KERNEL=$PWD/build/kernel/Image make ze-qemu-install-test
 ```
 
-`make ze-install-iso-qemu-test` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.
+`make ze-qemu-install-iso-test` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.
 
 ## See also
 

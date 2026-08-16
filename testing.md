@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has five test suites: unit, functional, fuzz, chaos, and mutation. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit. Mutation testing is advisory and runs separately.
+Ze has five test suites: unit, functional, fuzz, chaos, and mutation. You run them through the Makefile. Each suite covers a different layer, and they are independent enough that you can run one without the others while you are iterating, and combined enough that `make ze-precommit-verify` runs lint, unit, functional, and ExaBGP tests when you are ready to submit. Mutation testing is advisory and runs separately.
 
 ## The suites, in order
 
@@ -16,34 +16,34 @@ Ze has five test suites: unit, functional, fuzz, chaos, and mutation. You run th
 
 ```bash
 make ze-unit-test               # Unit tests
-make ze-unit-test-cover         # Unit tests with coverage
+make ze-unit-test-coverage         # Unit tests with coverage
 make ze-functional-test         # Full functional suite
-make ze-encode-test             # Encoding-only functional tests
-make ze-plugin-test             # Plugin behavior functional tests
-make ze-reload-test             # Reload-path functional tests
-make ze-parse-test              # Config parsing tests
+make ze-functional-encode-test             # Encoding-only functional tests
+make ze-functional-plugin-test             # Plugin behavior functional tests
+make ze-functional-reload-test             # Reload-path functional tests
+make ze-functional-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
-make ze-fuzz-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
+make ze-fuzz-one-test FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
 make ze-chaos-test              # Unit + functional chaos, and chaos web tests
 make ze-mutation-test            # Mutation testing, all non-excluded packages (advisory)
-make ze-mutation-changed        # Mutation testing, changed files only (advisory)
+make ze-mutation-test-changed        # Mutation testing, changed files only (advisory)
 make ze-mutation-report         # Mutation testing with HTML report
-make ze-mutation-pkg PKG=<path> # Mutation testing, specific package(s)
-make ze-test                    # Lint, unit, functional, ExaBGP, and fuzz combined
-make ze-verify                  # Lint, unit, functional, and ExaBGP, pre-submission
-make ze-verify-changed          # Same as ze-verify, only on packages your branch touched
+make ze-mutation-pkg-test PKG=<path> # Mutation testing, specific package(s)
+make ze-standard-test                    # Lint, unit, functional, ExaBGP, and fuzz combined
+make ze-precommit-verify                  # Lint, unit, functional, and ExaBGP, pre-submission
+make ze-precommit-verify-changed          # Same as ze-precommit-verify, only on packages your branch touched
 make ze-interop-test            # Docker interop against FRR, BIRD, GoBGP
 make ze-live-test               # Live BGP tests
 make ze-stress-test             # Stress suite
 make ze-tracked-build-check     # Compile what git holds, not the working tree
-make ze-daily                   # The unrun checks worth a daily look
-make ze-weekly                  # The unrun checks worth a weekly look
-make ze-monthly                 # The unrun checks that need Docker, QEMU, or root
+make ze-cadence-daily-run                   # The unrun checks worth a daily look
+make ze-cadence-weekly-run                  # The unrun checks worth a weekly look
+make ze-cadence-monthly-run                 # The unrun checks that need Docker, QEMU, or root
 ```
 
 The last four are described on the [building](building) page. `ze-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
 
-`make ze-verify-changed` is the one you want to run on every save. It is fast enough that it does not break flow, and it catches most problems before you push.
+`make ze-precommit-verify-changed` is the one you want to run on every save. It is fast enough that it does not break flow, and it catches most problems before you push.
 
 ## Running specific tests
 
@@ -119,7 +119,7 @@ Two directives matter when a test touches the kernel:
 Every QEMU target boots the runtime kernel this tree builds, never the stock Alpine one. Stage it first:
 
 ```bash
-make ze-kernel-vmlinuz KERNEL_ARCH=amd64   # or arm64
+make ze-kernel-vmlinuz-stage KERNEL_ARCH=amd64   # or arm64
 make ze-qemu-needs-linux-test
 ```
 
@@ -129,7 +129,7 @@ The switch is why the firewall suite runs at all. Its 23 tests were skipped by d
 
 Each QEMU target cross-compiles all three device-under-test binaries (`ze`, `ze-stripped`, `ze-test`) from one shared definition, so `make ze-qemu-debug` and `make ze-qemu-shell` reproduce what the suite ran rather than a subset of it. Those two accept `NOBUILD=1` to skip the cross-build and reuse the binaries already staged.
 
-The same applies to Go unit tests for Linux-only packages. The installer suite is cross-compiled for Linux, so it cannot exec on a macOS host. `make ze-unit-test` runs it for real only when the host is Linux, and elsewhere type-checks the tag-guarded files with `go vet`, which compiles the `_test.go` files without running them. The real execution happens in the Alpine VM under `make ze-qemu-integration-test`, so the rescue, console, and bootstrap logic is genuinely exercised on every platform's evidence path rather than skipped off Linux. Before that, `make ze-unit-test` was red on every macOS machine, and with it `make all`, `make ze-test`, and `make ze-smoke`.
+The same applies to Go unit tests for Linux-only packages. The installer suite is cross-compiled for Linux, so it cannot exec on a macOS host. `make ze-unit-test` runs it for real only when the host is Linux, and elsewhere type-checks the tag-guarded files with `go vet`, which compiles the `_test.go` files without running them. The real execution happens in the Alpine VM under `make ze-qemu-integration-test`, so the rescue, console, and bootstrap logic is genuinely exercised on every platform's evidence path rather than skipped off Linux. Before that, `make ze-unit-test` was red on every macOS machine, and with it `make all`, `make ze-standard-test`, and `make ze-smoke-verify`.
 
 ## Writing fuzz harnesses
 
@@ -163,12 +163,12 @@ gomu uses overlay-based execution, so it never modifies source files on disk. It
 
 ```bash
 make ze-mutation-test           # All non-excluded packages (slow on full repo)
-make ze-mutation-changed        # Changed files only, incremental (fast)
-make ze-mutation-pkg PKG=./internal/core/textbuf/   # One package
+make ze-mutation-test-changed        # Changed files only, incremental (fast)
+make ze-mutation-pkg-test PKG=./internal/core/textbuf/   # One package
 make ze-mutation-report         # Full run with HTML report
 ```
 
-Mutation testing is advisory. It never gates `ze-verify` or CI. A surviving mutant is a signal that a test could be stronger, not a blocking failure. The tool is young (single maintainer, no build tag support), and treating it as a gate would erode trust before a baseline is established.
+Mutation testing is advisory. It never gates `ze-precommit-verify` or CI. A surviving mutant is a signal that a test could be stronger, not a blocking failure. The tool is young (single maintainer, no build tag support), and treating it as a gate would erode trust before a baseline is established.
 
 gomu is vendored in `tools.go` and runs via `go run`, so no separate install is needed. Files with custom build tags and `cmd/ze/` are excluded via `.gomuignore` because gomu cannot handle them. Reports land in `tmp/` (gitignored). Mutation score history is tracked in `test/mutation/history.ndjson`, committed alongside the run that produced it.
 
@@ -176,13 +176,13 @@ Tuning: `GOMU_WORKERS` (default: half the CPU cores), `GOMU_TIMEOUT` (default: 1
 
 ## Coverage
 
-`make ze-unit-test-cover` produces a coverage profile. Coverage is a sanity check, not a target: the goal is that every non-trivial code path has a test, not that a percentage number stays above a threshold. The maintainer cares about whether the test actually exercises the logic, not whether the line is counted.
+`make ze-unit-test-coverage` produces a coverage profile. Coverage is a sanity check, not a target: the goal is that every non-trivial code path has a test, not that a percentage number stays above a threshold. The maintainer cares about whether the test actually exercises the logic, not whether the line is counted.
 
 ## Test health
 
-A suite can grow indefinitely while the share of behaviour it would actually catch a regression in falls, and no count of tests can show that. `make ze-test-health` regenerates [a dashboard](https://github.com/ze-software/ze/blob/main/docs/features/test-health.md) that asks whether the testing is *correct* rather than whether it is large. Every metric on it belongs to one of three questions: would something go red if the code were wrong, what is not covered at all, and what is knowingly broken. Anything that belongs to none of the three is volume and is deliberately left off.
+A suite can grow indefinitely while the share of behaviour it would actually catch a regression in falls, and no count of tests can show that. `make ze-test-health-update` regenerates [a dashboard](https://github.com/ze-software/ze/blob/main/docs/features/test-health.md) that asks whether the testing is *correct* rather than whether it is large. Every metric on it belongs to one of three questions: would something go red if the code were wrong, what is not covered at all, and what is knowingly broken. Anything that belongs to none of the three is volume and is deliberately left off.
 
-The structural facts on that page (which test files nothing runs, which RFCs have no test pair, every metric's status) are gated by `make ze-verify` and cannot lag the tree. The volume counters are not gated on purpose: a check that fired on the majority of commits that add a test would be routed around rather than read.
+The structural facts on that page (which test files nothing runs, which RFCs have no test pair, every metric's status) are gated by `make ze-precommit-verify` and cannot lag the tree. The volume counters are not gated on purpose: a check that fired on the majority of commits that add a test would be routed around rather than read.
 
 Two ratchets enforce sensitivity from the tree itself:
 
@@ -192,8 +192,8 @@ Two ratchets enforce sensitivity from the tree itself:
 | tag-orphan | A `_test.go` build constraint needs a `ze_*` tag that no `go test` invocation in the Makefile supplies, so nothing ever builds it. | Add the tag to a `go test` invocation, or delete the file. |
 
 ```bash
-make ze-test-sensitivity-check   # The two ratchets. A ze-verify stage in both modes.
-make ze-test-health              # Regenerate the dashboard
+make ze-test-sensitivity-check   # The two ratchets. A ze-precommit-verify stage in both modes.
+make ze-test-health-update              # Regenerate the dashboard
 make ze-test-health-record       # Append one KPI sample to the history
 ```
 
@@ -203,8 +203,8 @@ A test file nothing runs and a test that cannot fail both read as coverage while
 
 Before you submit a patch:
 
-1. `make ze-verify-changed` is green.
-2. `make ze-verify` on the full tree is green.
+1. `make ze-precommit-verify-changed` is green.
+2. `make ze-precommit-verify` on the full tree is green.
 3. Any new code has unit tests.
 4. Any new user-facing behaviour has a functional test.
 5. Any new external-input parser has a fuzz harness.

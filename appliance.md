@@ -41,7 +41,7 @@ For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and
 
 The two build paths resolve the tools differently, and both fail closed rather than get part-way and stop.
 
-`make ze-gokrazy` needs `mkfs.ext4` and `debugfs` in one directory: it formats `/perm` with the first and injects the seed database with the second. It searches `/usr/sbin`, `/sbin`, `/usr/local/sbin`, then the Homebrew Cellar, and takes the first directory that holds BOTH. A one-tool probe would accept a half-installed package and die later. Name the directory instead with `make ze-gokrazy E2FS=/path/to/sbin`. An empty `E2FS=` is not an override and does not resume the search: it leaves the variable empty and the guard refuses, naming the missing tools and the package to install.
+`make ze-gokrazy-build` needs `mkfs.ext4` and `debugfs` in one directory: it formats `/perm` with the first and injects the seed database with the second. It searches `/usr/sbin`, `/sbin`, `/usr/local/sbin`, then the Homebrew Cellar, and takes the first directory that holds BOTH. A one-tool probe would accept a half-installed package and die later. Name the directory instead with `make ze-gokrazy-build E2FS=/path/to/sbin`. An empty `E2FS=` is not an override and does not resume the search: it leaves the variable empty and the guard refuses, naming the missing tools and the package to install.
 
 `ze appliance build` resolves each tool on its own, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so no single directory holds all three. `e2fsck` is optional on this path and the structural check is skipped when it is absent.
 
@@ -52,7 +52,7 @@ The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gok
 After cloning the repo, download gokrazy system packages (Linux kernel, init, serial console) into the Go module cache. This is a one-time ~42 MB download. The exact versions are pinned in `gokrazy/ze/builddir/*/go.mod` (tracked in git, verified by `go.sum`):
 
 ```bash
-make ze-gokrazy-deps
+make ze-gokrazy-deps-download
 ```
 
 After this, subsequent builds work offline.
@@ -68,19 +68,19 @@ If you are building an L2TP appliance you need an L2TP-capable kernel, not the d
 The first build creates SSH credentials and a TLS certificate for the web UI:
 
 ```bash
-make ze-gokrazy USER=admin PASS=secret
+make ze-gokrazy-build USER=admin PASS=secret
 ```
 
 Subsequent rebuilds reuse the existing database (same credentials, same TLS cert):
 
 ```bash
-make ze-gokrazy
+make ze-gokrazy-build
 ```
 
 To use a database from a running instance or from another machine:
 
 ```bash
-make ze-gokrazy ZEFS=/path/to/database.zefs
+make ze-gokrazy-build ZEFS=/path/to/database.zefs
 ```
 
 The first build does these things:
@@ -242,14 +242,14 @@ cmd/ze-serial-shell/      # serial console login gate (replaces serial-busybox)
 cmd/ze-gok/               # gok wrapper (built by make bin/gok)
 ```
 
-The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps`.
+The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps-download`.
 
 ## ze-setup binary
 
 Appliance build commands (`ze appliance`) and PXE provisioning (`ze install remote`) live in the build-host `ze-setup` binary, which keeps build-host tooling out of the on-device `ze` binary. Build it from the repo root:
 
 ```bash
-make ze-setup              # produces bin/ze-setup
+make ze-dev-setup              # produces bin/ze-setup
 ```
 
 ## Appliance management CLI
@@ -310,7 +310,7 @@ bin/ze-setup appliance initrd                           # installer initrd
 bin/ze-setup appliance iso prod
 ```
 
-Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-full-build CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
 
 The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 
@@ -373,13 +373,13 @@ The on-device runtime kernel is built separately from the installer kernel. Ze's
 Build the runtime kernel before building an appliance that terminates L2TP subscribers:
 
 ```bash
-make ze-kernel                                   # default: docker, amd64
-make ze-kernel KERNEL_BUILDER=qemu               # force the shared QEMU backend
-make ze-kernel KERNEL_ARCH=arm64                 # runtime arm64 kernel
-make ze-gokrazy USER=admin PASS=secret
+make ze-kernel-build                                   # default: docker, amd64
+make ze-kernel-build KERNEL_BUILDER=qemu               # force the shared QEMU backend
+make ze-kernel-build KERNEL_ARCH=arm64                 # runtime arm64 kernel
+make ze-gokrazy-build USER=admin PASS=secret
 ```
 
-`make ze-kernel` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. `make ze-kernel-vmlinuz` is the shorter half: it stages `tmp/kernel/vmlinuz` and stops, which is what the QEMU test targets need and what the nightly workflow runs.
+`make ze-kernel-build` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy-build`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. `make ze-kernel-vmlinuz-stage` is the shorter half: it stages `tmp/kernel/vmlinuz` and stops, which is what the QEMU test targets need and what the nightly workflow runs.
 
 ### What the runtime kernel is required to carry
 

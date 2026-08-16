@@ -354,7 +354,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Startup resilience | Unreachable external services (NTP, RADIUS CoA, managed hub) never block boot or a config commit; a missing physical interface is skipped, not fatal. |
 | Config graph | `ze config graph` for config dependency analysis. |
 | Gokrazy appliance | TLS cert caching, management proxy, zefs bootstrap, kmsg logging, DHCP-auto discovery. Appliance builder with init, build, push, config-push, export/import. |
-| Docker | Two images: `ze:latest`, a static binary on a scratch base (119 MB), built by `make ze-docker`, and `netlab/ze:latest`, an Alpine image with `tini` and `iproute2` (137 MB) for netlab and containerlab, built by `make ze-docker-lab`. Compose support. See [netlab](netlab). |
+| Docker | Two images: `ze:latest`, a static binary on a scratch base (119 MB), built by `make ze-docker-build`, and `netlab/ze:latest`, an Alpine image with `tini` and `iproute2` (137 MB) for netlab and containerlab, built by `make ze-docker-lab-build`. Compose support. See [netlab](netlab). |
 | Local install | `ze install local`: copies the binary to an FHS prefix, sets up a systemd unit (auto-detected), scaffolds the config directory. `ze service install/uninstall` manages the unit separately. `ze uninstall` reverses it (`--purge` removes config). |
 | Zero-touch provisioning | `ze install remote`: PXE-based bare-metal provisioning. Forks `ze -` to run DHCP+PXE (options 43/60/66/67/93, BIOS/UEFI bootfile), TFTP (RFC 1350), and HTTP image server (Range). A pure-Go PID-1 installer initrd (a single static binary, no busybox shell) PXE-boots, downloads the gokrazy image over HTTP, writes the first non-removable disk, injects zefs onto partition 4, reboots. Boot-NIC pinning, DHCP recovery, MAC-pinned recovery, and an admin-password-gated rescue shell. Bootstrap mode: zefs-but-no-config boots DHCP client on every ethernet NIC plus SSH. |
 | Config management interfaces | gNMI server (`environment { gnmi {} }`, default port 9339, env-gated) for YANG-modeled config via Capabilities/Get/Set/Subscribe. See [gNMI](gnmi). |
@@ -407,7 +407,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |
 | Fuzz testing | Every external-input parser has a fuzz harness. |
 | Interop testing | 30+ Docker-based scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
-| Cadence targets | `make ze-daily`, `ze-weekly`, `ze-monthly` run the checks that are in neither `ze-verify` nor a nightly workflow. Each member is a gate (fails the run) or a note (reports only). |
+| Cadence targets | `make ze-cadence-daily-run`, `ze-cadence-weekly-run`, `ze-cadence-monthly-run` run the checks that are in neither `ze-precommit-verify` nor a nightly workflow. Each member is a gate (fails the run) or a note (reports only). |
 | Tracked-build gate | `make ze-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
 
 ## Testing surface
@@ -420,7 +420,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
 | Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Mutation testing | gomu integration for multi-package mutation testing. |
-| RFC requirement gate | `make ze-rfc-check` (part of `make ze-verify`). 171 documents enrolled (167 RFCs, 3 IETF drafts, sFlow v5), 2,965 MUST-level requirements gated. Each is proven by a positive and a negative tagged test, or carries a written reason. Seven ratchets stop coverage, evidence, extraction sign-off, or public disclosure moving backwards. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
+| RFC requirement gate | `make ze-rfc-check` (part of `make ze-precommit-verify`). 171 documents enrolled (167 RFCs, 3 IETF drafts, sFlow v5), 2,965 MUST-level requirements gated. Each is proven by a positive and a negative tagged test, or carries a written reason. Seven ratchets stop coverage, evidence, extraction sign-off, or public disclosure moving backwards. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
 | QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## DDoS mitigation

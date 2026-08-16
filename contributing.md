@@ -18,7 +18,7 @@ A few of those rules shape every contribution and are worth knowing about up fro
 
 - **TDD.** Tests are written before the implementation. The test exists, fails for the right reason, then the implementation makes it pass.
 - **Specs drive the work.** No code without a spec. This is not bureaucracy, it is the only way the project stays coherent under heavy AI-assisted development.
-- **`make ze-verify` must pass before submission.** That target runs the lint, the unit suite, the functional suite, and the ExaBGP suite. If any of them fail, the patch is not ready.
+- **`make ze-precommit-verify` must pass before submission.** That target runs the lint, the unit suite, the functional suite, and the ExaBGP suite. If any of them fail, the patch is not ready.
 - **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
 ## Licence and the CLA
@@ -29,7 +29,7 @@ Ze is licensed under the [GNU Affero General Public License v3.0](https://github
 
 The maintainer reviews patches through Claude Code's `/ze-review-deep` workflow. That review checks the patch against the spec, against the repo's coding standards, against the test plan, and against the documentation requirement. If you run that workflow yourself before sending the patch, you find the same problems the maintainer would find, only an hour earlier.
 
-The other tool that pays for itself is `make ze-verify-changed`, which runs the full verification only on packages your branch has touched. It is fast enough to run on every save once you get into the rhythm.
+The other tool that pays for itself is `make ze-precommit-verify-changed`, which runs the full verification only on packages your branch has touched. It is fast enough to run on every save once you get into the rhythm.
 
 ## Where the rules live
 

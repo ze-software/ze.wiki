@@ -14,7 +14,7 @@ The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://github.
 | `/ze-design` | Stress-test a design through structured decisions. |
 | `/ze-audit` | Pre-implementation: what code already exists for this spec? |
 | `/ze-implement` | Implement a spec end to end (TDD, review loops, docs). |
-| `/ze-verify` | Run `make ze-verify` and format the results. |
+| `/ze-precommit-verify` | Run `make ze-precommit-verify` and format the results. |
 | `/ze-debug` | Investigate a failing test with parallel hypotheses. |
 | `/ze-review` | Quick single-pass review of uncommitted changes. |
 | `/ze-review-deep` | Exhaustive review with nine specialised agents. |
@@ -39,7 +39,7 @@ The standard loop, start to finish.
 /ze-spec                   # Write the spec (design, acceptance criteria, test plan).
 /ze-audit                  # Check what is already implemented.
 /ze-implement              # TDD implementation with built-in reviews.
-/ze-verify                 # Run the full test suite.
+/ze-precommit-verify                 # Run the full test suite.
 /ze-review-deep            # Multi-agent review before submission.
 /ze-commit                 # Prepare the commit.
 ```
@@ -50,7 +50,7 @@ The maintainer runs the same workflow on every contribution before merging, so r
 
 ```text
 /ze-debug                  # Paste the failing test output, get parallel investigation.
-/ze-verify                 # Confirm the fix does not break anything else.
+/ze-precommit-verify                 # Confirm the fix does not break anything else.
 /ze-review                 # Quick review of the fix.
 /ze-commit                 # Prepare the commit.
 ```
@@ -94,7 +94,7 @@ A few things to know about the slash commands.
 
 `/ze-commit` does not run `git commit`. It generates a commit script that you run yourself. This is deliberate: commits are a human decision, and the tool makes it easy to prepare one without taking away your ability to inspect it first.
 
-`/ze-verify` is the same as `make ze-verify` with structured output. It does not do anything the Make target does not do.
+`/ze-precommit-verify` is the same as `make ze-precommit-verify` with structured output. It does not do anything the Make target does not do.
 
 All review commands are read-only. They report findings, they do not make changes.
 

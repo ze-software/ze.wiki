@@ -8,7 +8,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 **Specs drive the work.** No code without a spec. The spec is written under `plan/` before any code is written, and it defines what "done" looks like. The maintainer reviews specs before implementation starts.
 
-**`make ze-verify` must pass before submission.** That target runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
+**`make ze-precommit-verify` must pass before submission.** That target runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
 
 **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
@@ -58,7 +58,7 @@ make ze-lint
 
 **No flaky tests.** A flake is a bug. `ze-test bgp encode --count 10 <test>` is the stress-test mode that catches flakes.
 
-**`make ze-verify-changed` first.** Runs the full verification on the packages your branch touched. Fast enough to run on every save.
+**`make ze-precommit-verify-changed` first.** Runs the full verification on the packages your branch touched. Fast enough to run on every save.
 
 ## Commit rules
 
@@ -111,7 +111,7 @@ Recurring defects are counted rather than narrated. `plan/journal/<class>.md` ho
 ## See also
 
 - [Contributing](contributing) for the contribution workflow.
-- [Building](building) for `make ze-verify` and the rest of the make targets.
+- [Building](building) for `make ze-precommit-verify` and the rest of the make targets.
 - [Claude Code](claude-code) for the project-specific slash commands.
 - [`ai/rules/INDEX.md`](https://github.com/ze-software/ze/blob/main/ai/rules/INDEX.md) for the rule dispatch, one line per rule.
 

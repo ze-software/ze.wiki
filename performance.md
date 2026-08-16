@@ -65,10 +65,10 @@ ze-perf track --check --threshold-convergence 15 history.ndjson
 ## Make targets
 
 ```bash
-make ze-perf          # Build the ze-perf binary
+make ze-perf-build          # Build the ze-perf binary
 make ze-perf-bench    # Run a benchmark against the local Ze instance
 make ze-perf-report   # Generate a comparison report from result files
-make ze-perf-track    # Check history for regressions
+make ze-perf-history-record    # Check history for regressions
 ```
 
 ## Docker test infrastructure

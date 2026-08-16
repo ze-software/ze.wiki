@@ -437,7 +437,7 @@ Offline pipe formatting. Reads JSON from stdin and applies the same pipe operato
 Post-verify configuration validation check.
 
 ```bash
-make ze-validate                          # Run after ze-verify
+make ze-repository-check                          # Run after ze-precommit-verify
 ```
 
 ## show host

@@ -2,7 +2,7 @@
 
 Ze implements a lot of standards documents. This page describes what stands behind that claim, including the parts that do not flatter it.
 
-The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `make ze-rfc-check` refuses the build the moment that stops being true, and it runs inside `make ze-verify` on every push.
+The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `make ze-rfc-check` refuses the build the moment that stops being true, and it runs inside `make ze-precommit-verify` on every push.
 
 Figures below are from 2026-08-16. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
 
@@ -15,7 +15,7 @@ Figures below are from 2026-08-16. Each one names the file or command that produ
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
 | How many are proven that way? | 1,237. The other 1,728 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the index |
 | What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
-| What enforces it? | 23 checks in `make ze-rfc-check`, a stage of `make ze-verify` in both modes | `grep -c '^def check_' scripts/dev/rfc_requirements.py` |
+| What enforces it? | 23 checks in `make ze-rfc-check`, a stage of `make ze-precommit-verify` in both modes | `grep -c '^def check_' scripts/dev/rfc_requirements.py` |
 | Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
 
 Three files are worth opening before the rest of this page makes sense.
@@ -56,9 +56,9 @@ A tag is worth exactly what runs it. Ze records two things about every piece of 
 | Evidence | Test file | Run by | On every push? | Links today |
 |---|---|---|---|---|
 | `unit/verify` | `*_test.go` | `make ze-unit-test` | yes | 3,426 |
-| `functional/verify` | `*.ci` | `make ze-functional-test`, `make ze-exabgp-test` | yes, for the suites those targets name | 80 |
-| `editor/verify` | `*.et` | `make ze-editor-test` | yes | 0 |
-| `interop/nightly` | `*/check.py` | `make ze-interop-test`, `make ze-ipsec-interop-test` | no, scheduled and advisory | 33 |
+| `functional/verify` | `*.ci` | `make ze-functional-test`, `make ze-functional-exabgp-test` | yes, for the suites those targets name | 80 |
+| `editor/verify` | `*.et` | `make ze-functional-editor-test` | yes | 0 |
+| `interop/nightly` | `*/check.py` | `make ze-interop-test`, `make ze-interop-ipsec-test` | no, scheduled and advisory | 33 |
 
 A unit test proves the algorithm. A `.ci` test proves the daemon exposes the behavior to a user. An interop scenario proves a foreign implementation accepts it. These are not interchangeable, so every requirement row prints the distinction beside each test.
 
@@ -185,16 +185,16 @@ Worth stating plainly, since the rest of the page is a list of things that are c
 ## Reproduce the numbers
 
 ```bash
-make ze-rfc-check              # the checks themselves, and a stage of make ze-verify
-make ze-rfc-index              # regenerate the index and every rfc/requirements/ file
+make ze-rfc-check              # the checks themselves, and a stage of make ze-precommit-verify
+make ze-rfc-index-update              # regenerate the index and every rfc/requirements/ file
 make ze-rfc-extraction-status  # extraction sign-off counts, as JSON
-make ze-rfc-extract STEM=rfc7296   # write an unclassified extraction skeleton
+make ze-rfc-extraction-create STEM=rfc7296   # write an unclassified extraction skeleton
 make ze-rfc-reseal             # re-stamp the audit verdicts a code move only shifted
 ```
 
 Run them on a clean checkout. The check self-tests against its own fixtures before it judges the tree, and it refuses to run against a stale index, so a dirty working tree reports a failure that is about the tree rather than about compliance. Freshness covers the index, every per-RFC file, and the set of files present, so deleting one is caught the same way editing one is.
 
-`make ze-weekly` runs `make ze-rfc-extraction-status` as one of its members, which is how the extraction backlog gets read without anybody remembering the target name.
+`make ze-cadence-weekly-run` runs `make ze-rfc-extraction-status` as one of its members, which is how the extraction backlog gets read without anybody remembering the target name.
 
 ## See also
 

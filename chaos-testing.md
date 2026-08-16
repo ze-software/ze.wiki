@@ -116,11 +116,11 @@ The make targets give you both the unit and functional chaos suites at once.
 
 ```bash
 make ze-chaos-test       # Unit, functional, integration, and web chaos suites
-make chaos               # Build the orchestrator (bin/ze-chaos)
+make ze-chaos-build               # Build the orchestrator (bin/ze-chaos)
 make ze-chaos-verify     # The chaos gate, with a summary and an exit code
 ```
 
-`ze-chaos-verify` takes the same repository-wide lock as `make ze-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang. It runs as a gate member of `make ze-weekly`, which is how it gets run without anybody remembering the target name. In CI it is not a merge gate; the merge gate is `make ze-verify` alone.
+`ze-chaos-verify` takes the same repository-wide lock as `make ze-precommit-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang. It runs as a gate member of `make ze-cadence-weekly-run`, which is how it gets run without anybody remembering the target name. In CI it is not a merge gate; the merge gate is `make ze-precommit-verify` alone.
 
 ## See also
 

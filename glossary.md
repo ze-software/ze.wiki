@@ -216,7 +216,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Bus.** The content-agnostic pub/sub backbone (`internal/component/bus/`). Topics are hierarchical, subscriptions match on prefixes, payloads are opaque. Not the hot path for BGP data: that goes through direct calls.
 
-**Cadence target.** `make ze-daily`, `ze-weekly`, or `ze-monthly`. Each collects the checks that neither `ze-verify` nor a nightly workflow runs. A member is a *gate* (its non-zero exit fails the run) or a *note* (a census that reports and never fails).
+**Cadence target.** `make ze-cadence-daily-run`, `ze-cadence-weekly-run`, or `ze-cadence-monthly-run`. Each collects the checks that neither `ze-precommit-verify` nor a nightly workflow runs. A member is a *gate* (its non-zero exit fails the run) or a *note* (a census that reports and never fails).
 
 **CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
 

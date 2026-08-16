@@ -36,7 +36,7 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `ze-analyse` | MRT and RIB analysis. |
 | `ze-test` | Functional test driver. |
 
-`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf` target. `make ze` produces just the daemon.
+`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze` produces just the daemon.
 
 ## internal
 
@@ -135,7 +135,7 @@ Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`
 
 ## scripts
 
-Code generation and inventory tooling. `scripts/codegen/plugin_imports.go` generates the plugin import file that pulls every in-tree plugin into the binary. `scripts/inventory/` generates `make ze-inventory` and `make ze-command-list`. `scripts/docvalid/` runs `make ze-doc-drift` and `make ze-validate-commands`.
+Code generation and inventory tooling. `scripts/codegen/plugin_imports.go` generates the plugin import file that pulls every in-tree plugin into the binary. `scripts/inventory/` generates `make ze-inventory` and `make ze-command-list`. `scripts/docvalid/` runs `make ze-doc-drift-check` and `make ze-command-contract-check`.
 
 ## rfc
 

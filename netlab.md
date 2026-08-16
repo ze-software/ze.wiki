@@ -26,7 +26,7 @@ BIRD, dnsmasq, VPP, and netscaler are daemons. Ze is a daemon too. The tier cost
 netlab daemons usually build their own image. Ze does not: `contrib/netlab/ze.yml` sets `clab.build: False` and `image: netlab/ze:latest`, so netlab starts an image you build first.
 
 ```bash
-make ze-docker-lab
+make ze-docker-lab-build
 ```
 
 This is a **second** image, not a replacement for the deployment image. `docker/Dockerfile` stays a static binary on a scratch base. The lab image adds a shell and `iproute2`, because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares. Both images derive their feature tags from `feature-gates.txt`, so a defect cannot reproduce in a lab and disappear in production. See [Docker](docker) for the two images.

@@ -187,7 +187,7 @@ Contributors editing a template run `make generate`, which regenerates every `*_
 | `make generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
 | `make ze-templ-generate-check` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
 | `make ze-templ-orphan-check` | Report a `*_templ.go` whose source is gone. |
-| `make ze-check-vendor-web` | Refuse a vendored asset copy that differs from its source. |
+| `make ze-vendor-web-check` | Refuse a vendored asset copy that differs from its source. |
 | `make ze-htmx-upgrade-check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
 
 ## Localization and small screens

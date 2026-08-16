@@ -66,7 +66,7 @@ The PPP auth handler slot holds one handler, and configuration decides its owner
 
 ## Interoperability
 
-Two Docker lab scenarios run Ze in each PPPoE role. `make ze-deployment-pppoe-accel-docker-test` runs both.
+Two Docker lab scenarios run Ze in each PPPoE role. `make ze-deployment-docker-pppoe-accel-test` runs both.
 
 | Scenario | Ze role | Peer | Proves |
 |---|---|---|---|

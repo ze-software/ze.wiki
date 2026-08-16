@@ -24,14 +24,14 @@ go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_
 make build
 ```
 
-That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test driver), `bin/ze-chaos` (the chaos orchestrator), and `bin/ze-analyse`, and regenerates `docs/comparison.html` from the markdown source. `bin/ze-perf` is not included; build it separately with `make ze-perf`. The version is injected via `ldflags` from the current date in the form `YY.MM.DD`.
+That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test driver), `bin/ze-chaos` (the chaos orchestrator), and `bin/ze-analyse`, and regenerates `docs/comparison.html` from the markdown source. `bin/ze-perf` is not included; build it separately with `make ze-perf-build`. The version is injected via `ldflags` from the current date in the form `YY.MM.DD`.
 
 If you only want the daemon, the per-binary target is faster.
 
 ```bash
 make ze        # bin/ze only
-make chaos     # bin/ze-chaos only
-make test      # bin/ze-test only
+make ze-chaos-build     # bin/ze-chaos only
+make ze-test-build      # bin/ze-test only
 make analyse   # bin/ze-analyse only
 ```
 
@@ -40,16 +40,16 @@ make analyse   # bin/ze-analyse only
 Regenerating the gRPC API stubs requires `protoc`, `protoc-gen-go`, and `protoc-gen-go-grpc` on the PATH. These are only needed if you edit `api/proto/*.proto`; the committed generated Go files are enough for a normal build.
 
 ```bash
-make ze-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
+make ze-dev-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
 ```
 
-`protoc` itself is not a Go tool, so install it from your system package manager (`brew install protobuf`, `apt install protobuf-compiler`, etc.) or from the [protocol buffers release page](https://github.com/protocolbuffers/protobuf/releases). After `ze-setup` finishes, `make generate` regenerates the proto stubs. See [gRPC API](grpc-api) for the resulting service surface.
+`protoc` itself is not a Go tool, so install it from your system package manager (`brew install protobuf`, `apt install protobuf-compiler`, etc.) or from the [protocol buffers release page](https://github.com/protocolbuffers/protobuf/releases). After `make ze-dev-setup` finishes, `make generate` regenerates the proto stubs. See [gRPC API](grpc-api) for the resulting service surface.
 
 ## Gokrazy VM appliance
 
-`make ze-gokrazy-deps` and `make ze-gokrazy` build a bootable x86_64 VM image with Ze as its only application. The first target fetches the Linux kernel and gokrazy init packages into the Go module cache (one-time, ~42 MB). The second target cross-compiles Ze and assembles the image. `make ze-gokrazy-run` boots the result in QEMU for testing. The full appliance build walkthrough is on the [appliance](appliance) page.
+`make ze-gokrazy-deps-download` and `make ze-gokrazy-build` build a bootable x86_64 VM image with Ze as its only application. The first target fetches the Linux kernel and gokrazy init packages into the Go module cache (one-time, ~42 MB). The second target cross-compiles Ze and assembles the image. `make ze-gokrazy-run` boots the result in QEMU for testing. The full appliance build walkthrough is on the [appliance](appliance) page.
 
-Two kernel targets exist and they are not interchangeable. `make ze-kernel-vmlinuz KERNEL_ARCH=amd64` stops at `tmp/kernel/vmlinuz`, which is all the QEMU functional targets need, and it downloads no gokrazy module cache. `make ze-kernel` adds the out-of-tree gokrazy kernel package on top, and that half does need `make ze-gokrazy-deps` first. Both go through a durable cache under `~/.cache/ze`, keyed on architecture and resolved config, so a second build with the same key materialises instead of spending about 30 minutes.
+Two kernel targets exist and they are not interchangeable. `make ze-kernel-vmlinuz-stage KERNEL_ARCH=amd64` stops at `tmp/kernel/vmlinuz`, which is all the QEMU functional targets need, and it downloads no gokrazy module cache. `make ze-kernel-build` adds the out-of-tree gokrazy kernel package on top, and that half does need `make ze-gokrazy-deps-download` first. Both go through a durable cache under `~/.cache/ze`, keyed on architecture and resolved config, so a second build with the same key materialises instead of spending about 30 minutes.
 
 ## Build tags
 
@@ -81,7 +81,7 @@ ZE_TAGS=maprib make ze
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance` build with every default-on feature; `make ze-stripped` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance-build` build with every default-on feature; `make ze-stripped-build` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
 
 Thirty-six subsystems gate today.
 
@@ -144,7 +144,7 @@ Thirty-six subsystems gate today.
 Build a hardened, minimal daemon or add specific features on top:
 
 ```bash
-make ze-stripped                                 # SSH only, all optional features dropped
+make ze-stripped-build                                 # SSH only, all optional features dropped
 go build -tags 'ze_core ze_ssh ze_web' ./cmd/ze  # SSH plus web only
 go build -tags 'ze_core ze_ssh ze_ospf' ./cmd/ze # An OSPF-only router, no BGP
 ```
@@ -165,13 +165,13 @@ The Makefile splits tests into a few targets so you can run only what you need.
 | `make ze-functional-test` | Functional tests against a built `bin/ze`. |
 | `make ze-fuzz-test` | All fuzz tests. |
 | `make ze-chaos-test` | The unit, functional, integration, and web chaos suites. |
-| `make ze-test` | Lint, unit, functional, ExaBGP, and fuzz combined. |
-| `make ze-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
-| `make ze-ci` | Lint, unit tests, and build. |
-| `make ze-verify-changed` | Run `ze-verify` only on packages touched in your branch. |
+| `make ze-standard-test` | Lint, unit, functional, ExaBGP, and fuzz combined. |
+| `make ze-precommit-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
+| `make ze-ci-verify` | Lint, unit tests, and build. |
+| `make ze-precommit-verify-changed` | Run `ze-precommit-verify` only on packages touched in your branch. |
 | `make ze-tracked-build-check` | Compile what git holds, not the working tree. |
 
-`ze-verify` is the one that must pass before you submit a patch. `ze-ci` is a lighter target (lint, unit tests, and build) used in CI.
+`ze-precommit-verify` is the one that must pass before you submit a patch. `ze-ci-verify` is a lighter target (lint, unit tests, and build) used in CI.
 
 ## The tracked-build gate
 
@@ -188,21 +188,21 @@ The gate is detective rather than preventive: it judges what git already holds, 
 
 ## Cadence targets
 
-`make ze-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check, census, and audit targets, so the set in neither list was run by nobody. Three targets collect that set by how often it is worth running.
+`make ze-precommit-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check, census, and audit targets, so the set in neither list was run by nobody. Three targets collect that set by how often it is worth running.
 
 | Target | Cost | Members |
 |---|---|---|
-| `make ze-daily` | seconds, no Docker and no verify lock | `ze-validate` (gate), plus the STE writing check, the spec status report, the problem journal, and the `ze-setup` probe |
-| `make ze-weekly` | minutes, local | `ze-consistency`, `ze-race-reactor`, `ze-chaos-verify` (gates), plus the rules-router report, the RFC extraction backlog, the vendored-web update check, and the test-health record |
-| `make ze-monthly` | needs Docker, QEMU, or root | the deployment preflight, `ze-qemu-integration-test`, the performance gate, mutation testing on changed files, and the STE review |
+| `make ze-cadence-daily-run` | seconds, no Docker and no verify lock | `ze-repository-check` (gate), plus the STE writing check, the spec status report, the problem journal, and the `ze-dev-setup` probe |
+| `make ze-cadence-weekly-run` | minutes, local | `ze-consistency-check`, `ze-unit-reactor-test-race`, `ze-chaos-verify` (gates), plus the rules-router report, the RFC extraction backlog, the vendored-web update check, and the test-health record |
+| `make ze-cadence-monthly-run` | needs Docker, QEMU, or root | the deployment preflight, `ze-qemu-integration-test`, the performance gate, mutation testing on changed files, and the STE review |
 
-A member is a **gate** or a **note**. A gate has a verdict and its non-zero exit fails the run. A note is a census that exits 0 whatever it finds, so it is printed and never fails the run. Every member of `ze-monthly` is a note, because a machine without Docker or QEMU would otherwise learn only that the target always fails.
+A member is a **gate** or a **note**. A gate has a verdict and its non-zero exit fails the run. A note is a census that exits 0 whatever it finds, so it is printed and never fails the run. Every member of `ze-cadence-monthly-run` is a note, because a machine without Docker or QEMU would otherwise learn only that the target always fails.
 
-`ze-weekly` takes the same repository-wide lock as `ze-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang.
+`ze-cadence-weekly-run` takes the same repository-wide lock as `ze-precommit-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang.
 
 ## Test parallelism
 
-The Makefile caps test parallelism at half the available cores so a `make ze-verify` does not pin every core on the box. If you want to override that, set `GOMAXPROCS` directly. The Go build cache lives at `cache/go-cache` inside the checkout, not in `TMPDIR`, because Unix socket tests can hit the path-length limit on `/tmp`. `cache/` is a symlink to a durable location outside the tree, so wiping scratch does not cost you a full rebuild.
+The Makefile caps test parallelism at half the available cores so a `make ze-precommit-verify` does not pin every core on the box. If you want to override that, set `GOMAXPROCS` directly. The Go build cache lives at `cache/go-cache` inside the checkout, not in `TMPDIR`, because Unix socket tests can hit the path-length limit on `/tmp`. `cache/` is a symlink to a durable location outside the tree, so wiping scratch does not cost you a full rebuild.
 
 Go through `make` rather than calling `go test` directly. A bare `go test` drops the feature build tags, so it compiles a different binary from the one the suites run and can report a red that does not exist.
 
@@ -220,10 +220,10 @@ bin/ze-analyse    # MRT and RIB analysis tool
 ## Docker
 
 ```bash
-make ze-docker                                        # Build ze:latest
-make ze-docker ZE_DOCKER_IMAGE=myregistry/ze          # Custom image name
-make ze-docker ZE_TAGS=maprib                          # With extra build tags
-make ze-docker-lab                                    # Build netlab/ze:latest
+make ze-docker-build                                        # Build ze:latest
+make ze-docker-build ZE_DOCKER_IMAGE=myregistry/ze          # Custom image name
+make ze-docker-build ZE_TAGS=maprib                          # With extra build tags
+make ze-docker-lab-build                                    # Build netlab/ze:latest
 ```
 
 There are two images. `ze:latest` is a static binary on a scratch base (119 MB) for deployments. `netlab/ze:latest` is an Alpine base with `tini` and `iproute2` (137 MB) for labs under netlab and containerlab. Both derive their feature tags from `feature-gates.txt`, and `ZE_TAGS` adds to that set rather than replacing it. See [Docker](docker) for the full guide and [netlab](netlab) for the lab image.
@@ -234,10 +234,10 @@ There are two images. `ze:latest` is a static binary on a scratch base (119 MB) 
 make help                 # The full list of targets, grouped by category
 make generate             # Regenerate plugin imports
 make ze-lint              # Run the linter pass
-make ze-perf              # Build `bin/ze-perf`. Run benchmarks with `make ze-perf-bench`
+make ze-perf-build              # Build `bin/ze-perf`. Run benchmarks with `make ze-perf-bench`
 make ze-spec-status       # Spec status report
 make ze-command-list      # Generated command list
-make ze-doc-drift         # Detect docs that have drifted from the code
+make ze-doc-drift-check         # Detect docs that have drifted from the code
 ```
 
 ## See also
