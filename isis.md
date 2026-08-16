@@ -16,6 +16,23 @@ IS-IS routers belong to an area and operate at Level 1 (intra-area), Level 2 (in
 | `hostname` | Dynamic hostname advertised in TLV 137 (RFC 5301). |
 | `lsp-lifetime` | Maximum LSP age in seconds (default 1200). |
 
+### The dynamic hostname
+
+`hostname` is flooded in the Dynamic Hostname TLV 137, and a peer renders it wherever it would otherwise print a 6-octet system ID. RFC 5301 section 3 encodes the value in 7-bit ASCII and calls its content a domain name, so Ze enforces both at the config boundary.
+
+| Rule | Limit |
+|---|---|
+| Character set | Printable ASCII only, space (0x20) to tilde (0x7e). |
+| One label | 1 to 63 octets (RFC 2181 section 11). |
+| The whole name | 1 to 255 octets, separators included. |
+| Trailing dot | One is permitted, and it marks the root. |
+
+The character rule bounds octets, not vocabulary: RFC 2181 section 11 forbids restricting WHICH characters a label carries, so `core_1` and a name with spaces are both accepted.
+
+A name outside that shape is REFUSED, not repaired. `ze config validate` and a commit both fail, and the error names the offending octet or label. Ze applies no IDNA ToASCII conversion: `café.example` would reach the wire as `xn--caf-dma.example` while the config file still read `café.example`, and the name a peer sees must be the name the operator wrote. Use the ASCII form directly.
+
+A hostname a PEER advertises is untrusted, so it is accepted whatever its octets and filtered only for display (RFC 5301 section 4). Rejecting a peer's LSP over its hostname would hand any neighbor a way to break this router.
+
 ## Interface configuration
 
 Interfaces are configured under a single `interfaces { }` container holding a keyed `interface <name>` list. The name is the Ze *logical* interface name, which equals the kernel device by default but can be bound to a different kernel device through an `os-name` selector; IS-IS resolves the logical name to its kernel device through the shared iface resolver.
@@ -75,6 +92,21 @@ Routers discover each other by exchanging Hellos (IIH). When the holding time on
 Each router floods Link State PDUs (LSPs) describing its own links and reachable prefixes; the union of every router's LSPs forms the link-state database (LSDB). LSPs are stored verbatim (a single owned copy of the PDU bytes) with parsed freshness metadata, and re-flood byte-for-byte even when they carry TLVs Ze does not understand. Sequence numbers, Fletcher checksums, aging, purges, and 256-fragment fragmentation follow ISO/IEC 10589.
 
 From the synchronised LSDB, Ze runs a Dijkstra SPF over the topology and extracts routes. Inspect the database with `show isis database` (one row per LSP) or `show isis database detail` (each LSP's TLVs decoded), and recent SPF runs with `show isis spf-log` (time, level, trigger, duration, node count).
+
+### Which LSPs are this node's own
+
+Every row of `show isis database` and `show isis database detail` carries an `own` field, `true` on the LSPs this node originated and `false` on the LSPs it learned. The field is present on every row, in the text column and in the JSON key, so a filter can separate "not ours" from "this build does not report ownership". The marker is a field and never a character glued to `lsp-id`: `*` is an input token in Ze, and a sigil on an identifier does not survive `| json` or a match on the ID.
+
+| What you see | What it means |
+|---|---|
+| An `own` LSP whose `lifetime` falls toward 0 | The refresh timer is not re-stamping it. At 0 the node disappears from every neighbour's database. |
+| An `own` LSP with `purged` set | This node withdrew the LSP itself (a fragment its state shrank past, a pseudo-node it yielded with the DIS role, an LSP ID suspended after a sequence wrap), or the refresh failed and it aged out. The daemon logs `isis: own LSP purged` at warn for the same event. |
+
+### When another router claims one of this node's LSPs
+
+A system is the only authority for its own LSP IDs. When an LSP arrives carrying one of this node's LSP IDs at a sequence above the one this node issued, a zero-lifetime purge included, Ze does not store it and does not flood it onward. It raises its own origination sequence above the claimed value, regenerates the LSP, and floods the fresh copy on every circuit of the level, so the copy every neighbour keeps is this node's own. ISO/IEC 10589 clause 7.3.16.4 c) and clause 7.3.16.1 require that answer, and the same text is published as RFC 1142 sections 7.3.16.4 and 7.3.16.1. The answer is logged once at warn: `isis: own LSP claimed by another system, re-originating above it`, with the level, the LSP ID and the claimed sequence.
+
+Three shapes get no re-origination. A claim BELOW a sequence this node already issued needs none, because this node's own flood corrects the sender. A claim on an LSP ID this node does not originate is acknowledged in the next PSNP and not retained (clause 7.3.16.4 a). A REPEAT of a claim already answered is damped, so a retransmission does not re-flood the level again. A pseudo-node LSP is regenerated by the DIS re-election pass instead, so its answer lands within a second.
 
 ## ECMP
 

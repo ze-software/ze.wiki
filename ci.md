@@ -10,10 +10,18 @@ This page covers what actually runs when you push a branch, what to expect, and 
 |---|---|---|
 | `verify.yml` | Every push and pull request | `make ze-verify`. The merge gate. |
 | `govulncheck.yml` | Nightly, plus manual | `make ze-vulncheck`. Dependency vulnerability scan. |
-| `evidence-nightly.yml` | Nightly, plus manual | Fuzz and kernel integration suites. Advisory. |
+| `evidence-nightly.yml` | Nightly, plus manual | Fuzz, kernel integration, BGP interop, and IPsec interop. Advisory. |
+| `qemu-nightly.yml` | Nightly, plus manual | The Linux-only functional surface, inside a QEMU VM. Advisory. |
 | `perf-nightly.yml` | Nightly, plus manual | Performance benchmarks. |
 | `codeql.yml` | Scheduled and on push | CodeQL static analysis across the shipped build-tag combinations. |
-| `pages.yml` | On push | Documentation site build. |
+
+### What the verify runner needs
+
+Two of the merge gate's requirements are easy to miss when reading the workflow.
+
+**A full clone.** `actions/checkout` is pinned to `fetch-depth: 0`. A shallow clone attributes every file to the graft commit, so the test-health collector cannot derive package age and answers `unknown`, which never matches the `ok` committed in the tree. The regeneration gate was then red on every run with a diagnostic that could not fix it.
+
+**A second loopback address.** The runner adds `fd00::2/128` to `lo` before `make ze-verify`. A BGP session needs a different address at each end, and a host is given exactly `::1` in IPv6, so the IPv6 fixtures have nowhere to put the far end. The IPv4 fixtures spend `127.0.0.0/8`, which Linux already routes to `lo`. `make ze-setup` adds the same address on a developer machine.
 
 ## What gates a merge
 
@@ -27,7 +35,11 @@ Three kinds of work are kept off the merge path.
 
 **Vulnerability scanning.** `make ze-vulncheck` runs govulncheck against the Go vulnerability database and reports issues reachable from Ze's own call graph. It is scheduled rather than blocking on purpose: the scan fetches the vulnerability database over the network, and neither a transient fetch failure nor a newly published advisory should wedge the merge gate. The always-on supply-chain guard that does gate merges is the vendored-updater fix-marker test in the unit suite.
 
-**Heavy evidence.** Fuzz targets and the kernel integration suites need root and `CAP_NET_ADMIN`, so they run nightly on a runner that has them, and each job is advisory. `ze-qemu-integration-test` stays out: it needs nested virtualisation that GitHub-hosted runners do not reliably provide, and a pipeline that cannot start catches nothing.
+**Heavy evidence.** Fuzz targets and the kernel integration suites need root and `CAP_NET_ADMIN`, so they run nightly on a runner that has them, and each job is advisory. `evidence-nightly.yml` also runs the BGP interop suite and the IPsec interop suite, which had a runner and no automated caller.
+
+**The Linux-only functional surface.** `qemu-nightly.yml` is its own scheduled, advisory workflow with three jobs: `needs-linux` (`make ze-qemu-needs-linux-test`), `protocol-labs` (LDP and IS-IS against FRR, VRRP against keepalived), and `runtime-kernel-labs` (L2TP, PPPoE against accel-ppp, traffic usage). It is not a merge gate: one job boots a VM, cross-compiles three binaries, and runs every functional suite inside it, on a budget of 5400 seconds.
+
+Two things make it work on a hosted runner. A udev rule grants the runner user `/dev/kvm` when the device is present, and QEMU is started with `-machine accel=hvf:kvm:tcg`, so an unusable `/dev/kvm` costs time rather than stopping the run. Every job that runs a kernel-guarded target stages the kernel first with `make ze-kernel-vmlinuz KERNEL_ARCH=amd64`; a wiring test refuses a job that does not.
 
 **Everything else on demand.**
 
@@ -78,6 +90,12 @@ make ze-ci            # Quick local check: lint, unit tests, build
 ```
 
 `make ze-verify-changed` is the finest-grained iteration target: it only runs `ze-verify` on the packages your branch has touched. Use it on every save during development.
+
+## What neither the gate nor the schedule runs
+
+`ze-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check and census targets, so a large set was in neither and was run by nobody. `make ze-daily`, `make ze-weekly`, and `make ze-monthly` collect that set, and they are deliberately not stages of `ze-verify`: the merge gate must be fast and decisive, while most of what a cadence run surfaces is a census with no verdict to give. See [Building](building#cadence-targets).
+
+One check belongs to neither list for a different reason. `make ze-tracked-build-check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `ze-verify` in both modes and a structural gate on the commit path.
 
 ## Doc drift
 

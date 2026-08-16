@@ -112,7 +112,47 @@ family {
 
 The `warning` defaults to 90% of `maximum` when not set. When the received prefix count crosses the warning threshold upward, the BGP reactor pushes a `bgp/prefix-threshold` warning onto the operational report bus, which shows up in `ze show warnings` and on the CLI login banner. When the count crosses the maximum, the session is torn down with NOTIFICATION Cease/MaxPrefixes (subcode 1) unless `teardown false` is set.
 
+### What the count holds: `offered` or `installed`
+
+A per-family `count` leaf chooses what the number compared against `maximum` holds. RFC 4271 Section 6.7 does not say whether a prefix limit governs what the peer offered or what the receiver kept, so this is a choice.
+
+```text
+family {
+    ipv4/unicast {
+        prefix {
+            maximum 1000000;
+            count   installed;
+        }
+    }
+}
+```
+
+| Value | The count holds | A peer re-announcing the same prefix |
+|---|---|---|
+| `offered` (default) | Every announcement the peer sends, the announcements of a dropped UPDATE included. It rises on an announcement and falls on a withdrawal, whatever prefix each one names | Raises the count again. The peer holds the same route, and the count says it holds two |
+| `installed` | The set of prefixes this family currently holds, keyed on each NLRI's whole wire encoding, path identifier included. The count is that set's size | Nothing. The prefix is already in the set |
+
+A peer re-announces a prefix whenever it changes an attribute, which is ordinary BGP. `offered` reads that second announcement as a second prefix and `installed` reads it as the prefix it already has, so `offered` can sit above the maximum while the peer holds far fewer routes.
+
+Neither value is the size of the RIB. Both count what the family delivered to plugins, before import policy, so a counted prefix can still be rejected by a filter.
+
+`installed` keeps one entry per prefix for that family and stops growing at `maximum + 1`, so a refused message cannot make Ze build a map it discards. `offered` keeps a number.
+
 See [peers](peers) for the full prefix limit reference.
+
+## Unrecognized NLRI types in a typed family
+
+RFC 7606 Section 5.4 requires a speaker that advertises a typed address family to discard routes carrying an NLRI type it does not implement. Ze answers this per family, registered by the plugin that owns the family, so compiling a plugin out removes both the advertisement and the obligation.
+
+| Family | Ruling |
+|---|---|
+| `l2vpn/evpn` | Discard an unrecognized route type. |
+| `ipv4/mvpn`, `ipv6/mvpn` | Discard an unrecognized route type (RFC 6514 Section 4 framing). |
+| `ipv4/mup`, `ipv6/mup` | Discard an unrecognized route type (draft-ietf-bess-mup-safi Section 3.1 framing). |
+| `bgp-ls/bgp-ls` | No discard. RFC 9552 Section 5.2 deviates from Section 5.4 and requires an unknown Link-State NLRI type to be preserved and propagated. |
+| Every other family | No discard. A family nobody has ruled on discards nothing. |
+
+The recognizer answers about the route TYPE only. A well-typed but malformed NLRI is a Section 5.3 concern and is handled before this. When the length fields do not agree with the section, the boundaries between NLRIs are unknowable, so no discard decision is made rather than one being guessed.
 
 ## Extended next-hop
 

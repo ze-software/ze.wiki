@@ -73,6 +73,48 @@ bgp {
 `show bgp rpki status` reports the effective global actions and the resolved per-peer overrides
 with the source of each leaf.
 
+### Keeping a blackhole route that is Invalid on length alone
+
+| Path | Type | Default | Description |
+|---|---|---|---|
+| `peer / rpki / blackhole-exempt` | boolean | false | Keep a BLACKHOLE-tagged route whose only origin-validation fault is prefix length. |
+
+The leaf resolves peer then group, and it has NO global level. RFC 7999 Section 3.3 binds the
+blackhole agreement to one BGP session, so a daemon-wide exemption would reach sessions that
+agreed to nothing.
+
+A blackhole prefix is as long as possible, usually a /32 or a /128, while a ROA for the covering
+block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid on
+length alone, and a session running `action { invalid reject; }` drops it before anything can
+honor it. RFC 7999 Section 3.3 states that an operator must make sure origin validation does not
+block a legitimate announcement carrying BLACKHOLE, and this leaf is that mechanism.
+
+```text
+bgp {
+    peer transit-a {
+        rpki {
+            action { invalid reject; }
+            blackhole-exempt true;
+        }
+        blackhole {
+            communities blackhole;
+            prefixes    192.0.2.0/24;
+        }
+    }
+}
+```
+
+The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and
+disagrees on nothing but length. A wrong origin AS stays Invalid, which is the hijack RFC 6811
+exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption
+never reaches it.
+
+Set it on the same session that names a blackhole community. The exemption reads the communities
+THAT session agreed to, so a peer running RTBH on `65001:666` gets it for `65001:666`. On a
+session that names no community the leaf does nothing: it would accept a route it would have
+rejected and discard nothing, and ze logs that at configure time naming the peer. See
+[blackhole honoring](community-filters#blackhole-honoring-rfc-7999) for the `blackhole` container.
+
 ## The validation states
 
 Each received route gets one of three states, per RFC 6811.
@@ -83,9 +125,21 @@ Each received route gets one of three states, per RFC 6811.
 | **Invalid** | A VRP covers the prefix, but the origin AS or the prefix length does not match. | Reject. |
 | **NotFound** | No VRP covers the prefix. | Accept. |
 
+A prefix ze cannot parse gets Invalid and a warning, never NotFound. NotFound states that the VRP
+set was consulted and covers nothing, and the default `not-found accept` action accepts a route on
+that reading. A prefix that was never validated fails closed instead.
+
 Override the actions with `rpki/action/invalid` and `rpki/action/not-found`. Setting `action/invalid reject` is what you want in production: it implements RPKI-based route origin validation. Setting it to `log-only` is useful during deployment while you build confidence in your cache. The action can also be overridden per peer or per group (see above).
 
-When the VRP set changes (a cache update adds or removes ROAs), Ze automatically re-validates the routes already installed and applies the current action to any whose state changed, per RFC 6811 Section 4. You do not need to clear or refresh the session to pick up a new ROA.
+When the VRP set changes (a cache update adds or removes ROAs), Ze automatically re-validates every tracked route and applies the current action to any whose state changed, per RFC 6811 Section 4. You do not need to clear or refresh the session to pick up a new ROA.
+
+The decision reaches routes that are already INSTALLED, not only routes still pending. An accept
+rewrites the state in place and keeps the route's sequence number, so the route is not re-sent to
+a peer replaying from a cursor. A reject removes the route from the Adj-RIB-In.
+
+This matters most when UPDATEs arrive before the first sync completes. Those routes validate
+NotFound against an empty VRP set, and the default `not-found accept` installs them. The
+re-validation after the sync is what turns an RPKI-Invalid one into a reject.
 
 ## How the validation flows
 
@@ -119,19 +173,45 @@ An AS_SET at the end of the path has no single origin, so RPKI cannot validate i
 ## CLI commands
 
 ```bash
-ze cli -c "rpki status"      # RTR session count, VRP counts
-ze cli -c "rpki cache"       # Cache server connection details
-ze cli -c "rpki roa"         # ROA table summary
-ze cli -c "rpki summary"     # Validation statistics
-ze cli -c "rpki validate <prefix> <origin-as>"  # Manual validation check
-ze cli -c "rpki aspa"        # ASPA records and validation state
+ze cli -c "show bgp rpki status"    # RTR session count, sync state, VRP counts
+ze cli -c "show bgp rpki cache"     # Cache server connection details
+ze cli -c "show bgp rpki roa"       # ROA table summary
+ze cli -c "show bgp rpki summary"   # Validation statistics
+ze cli -c "show bgp rpki aspa"      # ASPA records and validation state
+ze cli -c "request bgp rpki validate <prefix> <origin-asn>"  # Manual validation check
 ```
+
+`cache`, `summary`, `roa <prefix>` and `request bgp rpki validate` each carry the `synced` flag
+too, because a `not-found` verdict from a cache that never synced is not a verdict about the
+prefix.
 
 Example output:
 
 ```json
-{"running":true,"vrp-count-ipv4":3,"vrp-count-ipv6":0,"sessions":1}
+{"running":true,"vrp-count-ipv4":3,"vrp-count-ipv6":0,"sessions":1,"sessions-synced":1,"synced":true,"aspa-enabled":false,"aspa-records":0,"cache-servers":[{"address":"192.0.2.1","port":3323,"state":"idle","synced":true,"version":2}],"actions":{"invalid":"reject","not-found":"accept","aspa-invalid":"log-only","aspa-unknown":"accept"},"peer-actions":[]}
 ```
+
+`running` says that a cache server is CONFIGURED. `synced` says that a cache server completed a
+sync and gave ze a VRP set. The two are different states, and the difference is the one an
+operator cannot otherwise see: while `synced` is false, ze holds no VRP set at all, so every
+prefix reads `not-found` and the default `not-found accept` action accepts it. A cache whose PDUs
+ze mis-decodes reads as a healthy validating router on `running` alone.
+
+`sessions-synced` counts the cache servers that delivered data, and each entry in `cache-servers`
+carries its own `synced`. `state` is the RTR connection state, which returns to `idle` between
+polls even after a successful sync, so it is not a sync indicator either.
+
+## RTR poll timing
+
+RFC 8210 Section 6 splits two intervals, and ze uses each for its own event.
+
+| Interval | Source | Counted from | Used when |
+|---|---|---|---|
+| Refresh | End Of Data PDU | receipt of that PDU | the previous query SUCCEEDED |
+| Retry | End Of Data PDU | the failure | the query FAILED, or none has ever succeeded |
+
+Waiting the retry interval after a completed sync polls the cache more often than the cache asked
+for. Against a cache sending refresh 3600 and retry 600, six times more often.
 
 ## RPKI events
 
@@ -300,14 +380,18 @@ When the `bgp-rpki` plugin is not loaded, routes flow directly into `bgp-adj-rib
 | Symptom | Cause | Fix |
 |---|---|---|
 | Routes delayed 30 seconds then accepted | RTR cache server unreachable. | Check connectivity, verify the port. |
-| All routes Invalid | Wrong cache server data, or origin AS mismatch. | Check `rpki roa`, verify VRP coverage. |
-| No VRPs loaded | RTR session not established. | Check `rpki status`, verify the cache server is running. |
+| All routes Invalid | Wrong cache server data, or origin AS mismatch. | Check `show bgp rpki roa`, verify VRP coverage. |
+| No VRPs loaded | RTR session not established. | Check `show bgp rpki status`, verify the cache server is running. |
+| Every prefix reads `not-found` | No cache server ever delivered data. | `show bgp rpki status` reports `"synced":false` with `"running":true`. Check the cache server and the RTR version it speaks. |
+| The cache is polled far more often than its refresh interval | A ze older than the RFC 8210 Section 6 poll fix. | Upgrade. Ze waits the Refresh Interval after a completed sync and the Retry Interval after a failure. |
+| A blackhole announcement is never honored | Origin validation rejected it on length. | Set `blackhole-exempt true` on the same session (see above). |
 | Routes accepted without validation | The `bgp-rpki` plugin is not bound to the peer. | Add `process bgp-rpki { receive [ update ] }` to the peer config. |
 
 ## See also
 
 - [Overview](overview) for the surrounding config model.
 - [BGP peers](peers) for the peer-level settings.
+- [Community filters](community-filters) for blackhole honoring and the `blackhole` container.
 - [Plugins](plugins) for `bgp-rpki` and `bgp-rpki-decorator`.
 
 > Adapted from [main/docs/guide/rpki.md](https://github.com/ze-software/ze/blob/main/docs/guide/rpki.md).

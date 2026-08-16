@@ -15,6 +15,7 @@ pppoe {
     enabled true;
     ac-name "my-bng";
     service-name "internet";
+    auth-method chap-md5;
     cookie-timeout 5;
     max-sessions 65535;
     padi-rate-limit 100;
@@ -26,6 +27,53 @@ pppoe {
     }
 }
 ```
+
+The subsystem starts only when `enabled` is true and the block lists at least one `interface`. A `pppoe` block with no `interface` entry registers nothing and answers no PADI.
+
+## Subscriber authentication
+
+`auth-method` is the PPP Auth-Protocol the access concentrator puts in its own LCP Configure-Request.
+
+| Leaf | Default | Values | Description |
+|---|---|---|---|
+| `auth-method` | `chap-md5` | `none`, `pap`, `chap-md5`, `ms-chap-v2` | Auth-Protocol advertised in the AC's LCP Configure-Request (RFC 1661 Section 6.2) |
+| `allow-no-auth` | `false` | boolean | Admit a subscriber whose LCP ends with no Auth-Protocol negotiated |
+
+`auth-method none` requires `allow-no-auth true` beside it: an access concentrator that asks nobody who they are is a decision, not a default. That combination, and a value the PPP driver does not know, are both refused when the daemon starts. The default matches the L2TP LNS default, so a credential configured for one transport is treated the same way on the other.
+
+The credential comes from the same auth plugins the L2TP LNS uses. `l2tp-auth-local` verifies it and `l2tp-pool` supplies the IPCP address, so a PPPoE-only BNG configures those two under `l2tp {}` and needs neither `l2tp enabled` nor an L2TP listener.
+
+```text
+l2tp {
+    auth {
+        local {
+            user alice {
+                password "s3cr3t";
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.20.0.1;
+            start 10.20.0.2;
+            end 10.20.0.254;
+        }
+    }
+}
+```
+
+The PPP auth handler slot holds one handler, and configuration decides its owner: `l2tp-auth-radius` claims it when a RADIUS server is configured, and `l2tp-auth-local` keeps it otherwise. A box with local users and no RADIUS block therefore authenticates against those users, on PPPoE and on L2TP.
+
+## Interoperability
+
+Two Docker lab scenarios run Ze in each PPPoE role. `make ze-deployment-pppoe-accel-docker-test` runs both.
+
+| Scenario | Ze role | Peer | Proves |
+|---|---|---|---|
+| `01-pppoe-chap-ipv4` | client | accel-ppp | Discovery, LCP, CHAP-MD5, the IPCP address on a kernel `pppN` interface, a ping to the AC gateway through the session, and a clean teardown |
+| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.1 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
+
+`make ze-qemu-pppoe-accel-test` runs the client half in QEMU, and `make ze-qemu-pppoe-test` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
 
 ## CLI
 

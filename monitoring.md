@@ -49,17 +49,48 @@ The metrics you actually need most of the time are these.
 
 There are also histograms for connection timing (`ze_peer_dial_seconds`, `ze_peer_connect_attempt_seconds`, `ze_peer_backoff_seconds`), per-peer overflow counters, and prefix-limit teardown counters. The full list lives in the in-tree monitoring guide.
 
+### Counters that name something silently dropped
+
+Each of these counts an action Ze took that nothing else reports to an operator. A non-zero rate is worth an alert.
+
+| Metric | Labels | What an increment means |
+|---|---|---|
+| `ze_bgp_announce_dropped_oversize_total` | `rail`, `stage` | An announce did not fit its build buffer and never reached one peer. Ze queries the encoded size before it writes, so the announce is abandoned whole and no truncated UPDATE goes out. The peer is not notified and the session is not disturbed. |
+| `ze_bgp_wellknown_community_suppressed_total` | `community` | A route carrying NO_EXPORT, NO_ADVERTISE, or NO_EXPORT_SUBCONFED was withheld from one destination peer. One observation is one destination, so a route withheld from 20 peers counts 20. The suppression is not configurable and is never logged per route. |
+| `ze_bgp_update_modify_failed_total` | `reason` | A configured egress modification (a next-hop rewrite, a community strip, a private-ASN removal) did not fit the route it applied to. Treat any increment as a policy that did not take effect. |
+| `ze_bgp_send_refused_total` | `process`, `type` | A program asked to generate a message toward a peer its config does not attach it to. The peer was dropped from that command. A steady rate usually means a program widened its selector to `peer *`; a step at reload usually means an attach block was removed while the program kept announcing. |
+| `ze_bgp_open_in_established_total` | `peer` | A peer tried to re-negotiate mid-session. Ze answers with a Cease and closes the connection. |
+| `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. |
+
+### Session lifecycle
+
+| Metric | Type | Labels |
+|---|---|---|
+| `ze_peer_sessions_established_total` | counter | `peer` |
+| `ze_peer_session_flaps_total` | counter | `peer` |
+| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` |
+| `ze_peer_notifications_sent_total` | counter | `peer`, `code`, `subcode` |
+| `ze_peer_notifications_received_total` | counter | `peer`, `code`, `subcode` |
+| `ze_peer_session_duration_seconds` | gauge | `peer` |
+| `ze_bgp_connect_retry_counter` | gauge | `peer` |
+
+`ze_bgp_connect_retry_counter` is RFC 4271 Section 8.1.1 mandatory session attribute 2: the number of times this peer has tried to establish a session. The FSM raises it by one on each teardown that Section 8.2.2 gives an increment clause. Two events set it back to zero, and only these two: the operator starts the peer, and the operator stops it. A reconnect does not.
+
+It is a **gauge, not a counter**, because those operator resets make the value go down, and a Prometheus counter that goes down reads as a counter reset to `rate()`. Use the value directly. The same number is on `show bgp peer <address> detail` as `connect-retry-counter`.
+
 ## Plugin event subscription
 
 Plugins are first-class consumers of the same event stream. A plugin binding under a peer declares which events it wants:
 
 ```text
 peer upstream {
-    process my-plugin {
+    attach process my-plugin {
         receive [ update state ]
     }
 }
 ```
+
+The `attach process <name>` block is the whole binding. `receive` is what the program is fed from this peer, and `send` is the permission to originate toward it. A program that addresses a peer no `attach process` block links it to has the peer dropped from that command, and `ze_bgp_send_refused_total` counts it.
 
 The plugin gets each event through its `OnEvent` callback. The set of recognised event types is the same as the CLI filter list, plus any extra types a plugin registers itself.
 

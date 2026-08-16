@@ -75,11 +75,11 @@ The TFTP server implements RFC 2347 option negotiation (OACK), required for UEFI
 
 ## Installer kernel
 
-The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `ze appliance kernel` (two profiles: `qemu` for tests, `hardware` for bare metal) and the build script fails loudly if a required option did not resolve to `=y`. See [Appliance](appliance) for the kernel build.
+The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `ze appliance kernel` (three profiles: `qemu` for tests, `hardware` for bare metal, `hardware-kms` for boxes with an Intel iGPU) and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
 
 ## Installer initrd
 
-The target PXE-boots an installer kernel plus initrd, not the disk image directly. The installer initrd (`tools/installer-initrd/`) is a single static busybox image that performs the disk write on the target:
+The target PXE-boots an installer kernel plus initrd, not the disk image directly. The installer initrd holds exactly one file: the `cmd/ze-installer` Go binary, packed as the `/init` entry of a pure-Go newc cpio. There is no busybox and no shell, so there is no applet that can be `not found` at install time. Everything the old init shelled out to (mount, DHCP, HTTP download, link, address, route, reboot) is an in-process syscall or a vendored library call. It performs the disk write on the target:
 
 1. Parses `ze.source`, `ze.server`, `ze.port`, `ze.image`, `ze.target`, and `ze.media-id` from the kernel command line.
 2. In HTTP (PXE) mode, downloads the gokrazy disk image over HTTP from the install server.
@@ -87,13 +87,15 @@ The target PXE-boots an installer kernel plus initrd, not the disk image directl
 4. In HTTP mode, mounts partition 4 (ext4, `/perm`) and writes the pre-provisioned `database.zefs` (SSH credentials) to `/perm/ze/database.zefs`.
 5. Reboots (HTTP mode) or powers off (ISO mode, so the media can be removed first).
 
-Build it with:
+Build it with the build-host binary. The Go toolchain is the only prerequisite: no `busybox`, `cpio`, or `gzip` host tool is needed.
 
 ```bash
-make -C tools/installer-initrd
+bin/ze-setup appliance initrd
 ```
 
-On a missing server IP, no writable disk, or a download that fails three times, the init script drops to a debug shell instead of rebooting.
+It cross-compiles `cmd/ze-installer` for the target architecture and writes `build/initrd/initrd.img.gz`. Copy that beside a kernel into the boot directory the image server serves (`build/pxe/boot/`).
+
+On a missing server IP, no writable disk, or a download that fails three times, the installer offers a rescue console gated behind the local admin password. With no admin credential set it reboots after a short delay instead of exposing an open shell.
 
 ## Visible installer console output
 
@@ -112,9 +114,9 @@ If you see the iPXE downloads (`boot.ipxe`, `vmlinuz`, `initrd.img.gz`) but neve
 On some hardware (for example Intel I226-V) the kernel `ip=dhcp` autoconfiguration races against NIC carrier detection, and on a non-isolated network it can win a lease from a foreign DHCP server whose default route cannot reach `ze.server`. The initrd guards against both:
 
 - It trusts the kernel-provided default route only when `ze.server` actually answers an HTTP probe.
-- If there is no default route, or the route present cannot reach the server, it brings up all non-loopback interfaces, waits up to 10 seconds for carrier, and runs `udhcpc` on each interface, verifying the server is reachable before accepting the lease.
+- If there is no default route, or the route present cannot reach the server, it brings up all non-loopback interfaces, waits up to 10 seconds for carrier, and runs its own in-process DHCP client on each interface, verifying the server is reachable before accepting the lease.
 - Interfaces that obtain a lease but cannot route to `ze.server:ze.port` are flushed and skipped.
-- If no interface produces a working route, the installer drops to a debug shell.
+- If no interface produces a working route, the installer offers the gated rescue console described above.
 
 Even after the network is up, the server may not be reachable yet (switch STP port transitions can block traffic for 30-50 seconds after a reboot). The initrd probes the server with a 2-second timeout, retrying up to 30 times, distinguishing "TCP unreachable" from "HTTP error response" so a 404 still counts as reachable. A foreign DHCP server on a shared segment can still defeat this if it also wins the per-interface lease race, which is why the provisioning network must be isolated.
 
@@ -149,7 +151,7 @@ SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which s
 `make ze-install-qemu-test` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
 
 ```bash
-ZE_INSTALL_KERNEL=$PWD/tools/installer-kernel/build/Image make ze-install-qemu-test
+ZE_INSTALL_KERNEL=$PWD/build/kernel/Image make ze-install-qemu-test
 ```
 
 `make ze-install-iso-qemu-test` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.

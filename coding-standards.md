@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has a set of coding rules that apply to every contribution, whether you write the code by hand or with AI assistance. They live in `.claude/rules/` in the repo and `main/CLAUDE.md` points to them. This page summarises the ones most contributors trip over. The rules in `.claude/rules/` are the authoritative version.
+Ze has a set of coding rules that apply to every contribution, whether you write the code by hand or with AI assistance. They live in `ai/rules/` in the repo, and the generated `CLAUDE.md` and `AGENTS.md` point to them. This page summarises the ones most contributors trip over. The files in `ai/rules/` are the authoritative version.
 
 ## The load-bearing rules
 
@@ -26,7 +26,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 ## Code rules
 
-**Buffer-first encoding.** Every BGP wire write goes into a pre-allocated buffer with a signature like `WriteTo(buf, off) int`. Allocating a new buffer per write is a performance regression. The rule is documented in `.claude/rules/buffer-first.md` and the review process catches violations.
+**Buffer-first encoding.** Every BGP wire write goes into a pre-allocated buffer with a signature like `WriteTo(buf, off) int`. Allocating a new buffer per write is a performance regression. The rule is `ai/rules/performance.md` and the review process catches violations.
 
 **No naked `panic` on user input.** Panics are for programming errors, not for malformed peers. BGP peers are hostile until proven otherwise, and the wire parser must return errors, not panic.
 
@@ -44,7 +44,9 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 make ze-lint
 ```
 
-26 linters run on every commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
+27 linters and two formatters (`gofmt`, `goimports`) run on every commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
+
+`make ze-lint-changed` is the one to run while you work: it lints only what your branch touched.
 
 ## Testing rules
 
@@ -83,29 +85,34 @@ The maintainer reviews contributions through Claude Code's `/ze-review-deep` wor
 
 The [Claude Code cheat sheet](claude-code) lists every command.
 
-## The rules in `.claude/rules/`
+## The rules in `ai/rules/`
 
-The canonical list, with the ones most contributors reach for.
+28 rules, one file per topic. Start at `ai/rules/INDEX.md`, which is one line per rule, or at the generated `ai/rules/TRIGGERS.md`, which names the situation that makes each rule apply. These are the ones most contributors reach for.
 
 | Rule file | Covers |
 |---|---|
-| `session-start.md` | What to read at the start of a session. |
-| `before-writing-code.md` | The pre-implementation checklist. |
-| `tdd.md` | TDD workflow. |
-| `testing.md` | Test coverage expectations. |
-| `planning.md` | How to write a spec. |
-| `rfc-compliance.md` | RFC adherence. |
+| `architecture.md` | Where a package belongs, and what to grep before proposing a design. |
+| `testing.md` | Test-first, coverage expectations, and which suite proves what. |
+| `planning.md` | Specs, phases, and the review gate. |
+| `completion.md` | What "done" means, and why a blocker is never parked. |
+| `rfc-compliance.md` | RFC adherence and the requirement tags. |
 | `git-safety.md` | Commit and push rules. |
-| `buffer-first.md` | Buffer-first encoding. |
-| `documentation.md` | Documentation expectations. |
+| `performance.md` | Buffer-first encoding, allocation, and string building. |
+| `writing.md` | Simplified Technical English for docs, comments, errors, and CLI output. |
+| `commands.md` | Which make target to run, and why a bare `go test` drops feature tags. |
+| `evidence.md` | Read the producer before stating what code does. |
 
-The `.claude/patterns/` directory has the "how to add a thing" patterns: CLI commands, web endpoints, plugins, config options, registration. Read the pattern before you add a new one.
+Long rules are assembled from one-instruction files under `ai/rules/points/`, which is what lets a check bind to the exact instruction it enforces.
+
+The `ai/patterns/` directory has the "how to add a thing" templates: CLI command, config option, plugin, web endpoint, BGP family, registration, functional test. Read the pattern before you add a new one.
+
+Recurring defects are counted rather than narrated. `plan/journal/<class>.md` holds one row per occurrence of a problem class, and a class that collects rows is what earns a deliberate fix pass. It replaced the older prose corpus of lessons.
 
 ## See also
 
 - [Contributing](contributing) for the contribution workflow.
 - [Building](building) for `make ze-verify` and the rest of the make targets.
 - [Claude Code](claude-code) for the project-specific slash commands.
-- [`main/CLAUDE.md`](https://github.com/ze-software/ze/blob/main/CLAUDE.md) for the canonical rules pointer.
+- [`ai/rules/INDEX.md`](https://github.com/ze-software/ze/blob/main/ai/rules/INDEX.md) for the rule dispatch, one line per rule.
 
-> Adapted from [main/CLAUDE.md](https://github.com/ze-software/ze/blob/main/CLAUDE.md) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).
+> Adapted from [main/ai/rules/](https://github.com/ze-software/ze/tree/main/ai/rules) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).

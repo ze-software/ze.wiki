@@ -7,38 +7,40 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 ## The most-used
 
 ```bash
-ze show peer list                 # Brief peer list with state
-ze show bgp summary               # The BGP summary table
-ze show peer <name> detail        # Everything about one peer
-ze show peer <name> capabilities  # Negotiated capabilities for one peer
-ze show rib routes received <peer> [family]
-ze show rib routes sent <peer> [family]
-ze show interface brief           # One-line-per-interface summary
-ze show interface rate            # Per-interface rate tracking
-ze show uptime                    # Daemon start time and running duration
-ze show rpki status               # RTR sessions and VRP counts
-ze show health                    # Component health registry
-ze show warnings                  # Active operational warnings
-ze show errors                    # Recent error events
-ze show version                   # Version, build, plugin list
-ze show debug                     # Live debug module state
+ze show bgp peer list                  # Brief peer list with state
+ze show bgp summary                    # The BGP summary table
+ze show bgp peer <name> detail         # Everything about one peer
+ze show bgp peer <name> capabilities   # Negotiated capabilities for one peer
+ze show bgp rib received [filters...]
+ze show bgp rib sent [filters...]
+ze show interface brief                # One-line-per-interface summary
+ze show interface rate                 # Per-interface rate tracking
+ze show uptime                         # Daemon start time and running duration
+ze show bgp rpki status                # RTR sessions and VRP counts
+ze show health                         # Component health registry
+ze show warnings                       # Active operational warnings
+ze show errors                         # Recent error events
+ze show version                        # Version, build, plugin list
+ze show debug                          # Live debug module state
 ```
 
-## peer list
+Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each.
+
+## show bgp peer list
 
 Brief table for "is anything down right now".
 
 ```text
-$ ze show peer list
+$ ze show bgp peer list
 NAME       REMOTE          AS       STATE
 upstream   10.0.0.1        65001    ESTABLISHED
 ixp        192.0.2.42      65010    ESTABLISHED
 backup     10.0.0.2        65001    CONNECT
 ```
 
-## bgp summary
+## show bgp summary
 
-The same shape network operators have been reading for thirty years.
+The same shape network operators have been reading for thirty years. Add a family (`show bgp summary ipv4/unicast`) for a per-family table.
 
 ```text
 $ ze show bgp summary
@@ -52,30 +54,41 @@ NEIGHBOR        AS       UP        STATE          PFXRCVD
 
 `ze show uptime` reports when the daemon started and how long it has been running. Two fields: `start-time` (RFC 3339) and `uptime` (duration string). Useful after a graceful restart or reload to confirm the process came up when you expected.
 
-For per-peer uptime, use `peer list` or `bgp summary`, which both show the per-session uptime in their tables.
+For per-peer uptime, use `show bgp peer list` or `show bgp summary`, which both show the per-session uptime in their tables.
 
-## peer <name> detail
+## show bgp peer <name> detail
 
 Everything Ze knows about one session, including capability negotiation, families, prefix counters, and timer state. Use it the moment a peer behaves oddly.
 
-## rib routes received and rib routes sent
+It reports `connect-retry-counter`, the RFC 4271 Section 8.1.1 session attribute counting how many times the peer has tried to establish a session. Only an operator start or stop resets it to zero, so a high value on an ESTABLISHED session says the session flapped to get there. The same value is exported as the `ze_bgp_connect_retry_counter` gauge.
 
-The Adj-RIB-In and Adj-RIB-Out, filterable by peer and family. Pipe through `| match` for a regex filter, `| count` for a row count, or `| json` for structured output.
+## show bgp rib received and show bgp rib sent
 
-```bash
-ze show rib routes received upstream ipv4/unicast | count
-ze show rib routes received upstream | match 192.0.2 | no-more
-```
-
-## interface brief
-
-`ze show interface brief` is the one-liner-per-interface view: name, state, MTU, and the first address. Drop `brief` to get the full interface dump (every address, counters, kernel attributes). Add a name to focus on one interface. Add `counters` after the name to get just the RX/TX statistics block for that interface. The long form returns structured JSON; pipe through `| table` or `| json` as needed.
+The Adj-RIB-In and Adj-RIB-Out, filterable by peer, family, prefix, AS path, and community. Pipe through `| match` for a regex filter, `| count` for a row count, or `| json` for structured output.
 
 ```bash
-ze show interface brief             # all interfaces, compact
-ze show interface eth0              # one interface, full detail
-ze show interface eth0 counters     # one interface, counters only
+ze show bgp rib received family ipv4/unicast count
+ze show bgp rib received community 65000:100
+ze show bgp rib received prefix 192.0.2.0/24 | no-more
+ze show bgp rib sent count
 ```
+
+## show interface
+
+The `show interface` family reshaped: the name is now selected with `name <name>` before the keyword, and each keyword has its own handler. `show interface detail <name>` and `show interface counters <name>` were removed.
+
+```bash
+ze show interface                       # every interface, full detail
+ze show interface brief                 # one line each: name, state, IP, MTU
+ze show interface scan                  # discover and classify every OS interface
+ze show interface type ethernet         # only interfaces of that type
+ze show interface errors                # only interfaces with a non-zero error or drop counter
+ze show interface rate [<name>]         # per-second rx/tx rates
+ze show interface name eth0 detail      # full detail for one interface
+ze show interface name eth0 counters    # counters for one interface
+```
+
+Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other seven go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
 
 ## Connectivity tests: resolve ping, resolve traceroute
 
@@ -104,9 +117,9 @@ Reverse Path Forwarding lookup on the sharded Loc-RIB. Returns the best-path ent
 ze show bgp rib rpf ipv4/unicast 10.0.1.5
 ```
 
-## rpki status, warnings, errors
+## show bgp rpki status, warnings, errors
 
-`rpki status` shows your RTR session count, the cache server, and the VRP totals. `warnings` and `errors` query the operational report bus that the BGP reactor and the rest of the subsystems publish to. Warnings are state-based (something is wrong right now). Errors are events (something happened, with a timestamp). Both return JSON by default.
+`show bgp rpki status` shows your RTR session count, the cache server, and the VRP totals. The rest of the family reads the same way: `show bgp rpki cache`, `show bgp rpki roa [<prefix>]`, `show bgp rpki summary`, `show bgp rpki aspa`, and `request bgp rpki validate <prefix> <origin-asn>`. `warnings` and `errors` query the operational report bus that the BGP reactor and the rest of the subsystems publish to. Warnings are state-based (something is wrong right now). Errors are events (something happened, with a timestamp). Both return JSON by default.
 
 ```bash
 ze show warnings | json
@@ -141,14 +154,19 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ## Routing and forwarding
 
 ```bash
+ze show rib                       # Protocol RIB as sysrib holds it
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
 ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
 ze show ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
+ze show isis database [detail]    # LSDB; every row carries own
 ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
-ze show policy test <policy> ...  # Dry-run a policy against routes, no apply
+ze show policy routes             # Policy-based routing rules (PBR)
+ze show policy test peer <peer> ...  # Dry-run a policy against routes, no apply
 ```
+
+`show rib` reports `route-type` for a discard route: `blackhole`, `unreachable`, or `prohibit`. The key is omitted for an ordinary route, so its presence is the signal. `show isis database` reports `own`, true for an LSP this node originated, on every row.
 
 ## Subsystem status
 
@@ -158,10 +176,27 @@ ze show storage smart             # Per-device SMART health and self-tests
 ze show gnmi                      # gNMI server status and subscriptions
 ze show audit                     # Local audit log (action/actor/surface/time filters)
 ze show pki certificates          # Certificate store
-ze show pki certificate <name> pem        # Export a certificate as PEM
-ze show pki certificate <name> bundle pem # Export the full chain as PEM
-ze show pki certificate <name> fingerprint
+ze show pki certificate name <name> pem        # Export a certificate as PEM
+ze show pki certificate name <name> bundle pem # Export the full chain as PEM
+ze show pki certificate name <name> fingerprint
 ```
+
+## IPsec
+
+```bash
+ze show vpn ipsec status                  # Engine status
+ze show vpn ipsec sa                      # Active IKE and Child SA detail
+ze show vpn ipsec peer name <name>        # One peer, full detail
+ze show vpn ipsec dataplane sa [spi <spi>]  # Kernel SAD read back
+ze show vpn ipsec dataplane policy        # Kernel SPD read back
+ze show vpn ipsec dataplane drift         # Child SAs the kernel does not hold
+ze clear vpn ipsec sa
+ze monitor vpn ipsec
+```
+
+`show vpn ipsec sa` and `show vpn ipsec peer name <name>` report `bytes-in`, `packets-in`, `bytes-out`, `packets-out`, and `counters-known` inside `child-sa`, plus `peer-window-size`. A counter is null, never zero, when the SAD could not be read, so a null says "unknown" and a zero says "no traffic".
+
+The three `dataplane` commands read the kernel rather than the engine's own belief about what it installed. `dataplane sa` refuses SPI 0, which RFC 4303 Section 2.1 reserves. `dataplane drift` exits non-zero when it finds a Child SA the engine counts as installed whose SPI the kernel SAD does not hold, so a script can test it. A rekey window holds two SPIs and is not drift.
 
 ## Traffic, anomaly, and DDoS
 

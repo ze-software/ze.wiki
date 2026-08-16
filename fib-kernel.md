@@ -30,6 +30,10 @@ Three operational behaviours worth knowing about:
 
 **Rich route programming.** `fib-kernel` programs more than a plain destination and next-hop. Via netlink it supports route type (`blackhole`, `unreachable`, `prohibit`), route metric, target table (VRF / policy-based installation), MPLS labels (lwtunnel label push), and SRv6 SIDs (seg6). The `fib-vpp` backend programs the same selections into VPP via GoVPP with multi-path, route-type, metric, and table parity.
 
+**A discard route names no next-hop.** Linux refuses a `blackhole`, `unreachable` or `prohibit` route that carries a gateway, a device or a multipath set: `fib_create_info` answers `EINVAL` with "Gateway, device and multipath can not be specified for this route type", and the whole netlink message is rejected, so nothing is programmed. Every BGP path resolves a next-hop, so `fib-kernel` drops the gateway, the output device, the multipath set and the encap when the route type discards. The next-hop stays on the selection itself, where `show rib` and the VPP backend both read it.
+
+A programmed discard appears in `ip route show proto 250` with the route type in front of the prefix and no `via` next-hop.
+
 ## Metrics
 
 Registered via `ConfigureMetrics`.
@@ -52,4 +56,4 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 
 ## Source
 
-`main/internal/plugins/fibkernel/`
+`main/internal/plugins/fib/kernel/`

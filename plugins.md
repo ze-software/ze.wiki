@@ -4,6 +4,12 @@ A plugin in Ze is a unit of behaviour that registers itself with the engine and 
 
 A plugin is either an in-tree Go module compiled into the binary, or an external process started by the daemon and spoken to through a TLS-framed line protocol. The two paths use the same APIs, the same event types, and the same registration model. The trade-off is the obvious one: in-tree plugins have direct access and lower latency; external plugins can be written in any language and crash without taking the daemon down with them.
 
+`ze --plugins` prints the registered set of the binary you are running, and it is the
+authority for a name. A few rows below name a subsystem that registers RPC handlers or
+an interface backend rather than an entry in the plugin registry: `gnmi`, `host`,
+`iface-netlink`, `iface-vpp`, `l2tp`, `pki`, `pppoe`, `storage` and `tacacs`. They are
+listed here because an operator looks for them here.
+
 ## Storage
 
 | Plugin | Description |
@@ -25,10 +31,11 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 
 | Plugin | Description |
 |---|---|
-| `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. Dynamic peers, RS-client role, community filtering. |
+| `bgp-rs` | Route server: client-to-client reflection per RFC 7947 with zero-copy fast path. Dynamic peers, RS-client role, and a control-community forwarding policy with full multi-community strip and withdrawal delivery to excluded clients. |
 | `bgp-rr` | Route reflector per RFC 4456, as an alternative to the route server forward-all model. |
-| `bgp-filter-community` | Community tag and strip filter (standard, large, extended). |
+| `bgp-filter-community` | Community tag and strip filter (standard, large, extended), RFC 7454 Section 11 own-GA scrub with a function keep-list, RFC 8195 relation tag, and the RFC 7999 blackhole propagation guard. |
 | `bgp-filter-community-match` | Community-match filter (accept/reject on community membership). |
+| `bgp-filter-family` | Named address-family policy filter: removes a family's NLRI, or tears the session down. |
 | `bgp-filter-prefix` | Per-prefix modify path for multi-prefix updates. |
 | `bgp-filter-aspath` | AS-path regex filter. |
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
@@ -37,6 +44,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 | `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
+| `redistribute-orchestrator` | Dispatches protocol route events to every registered redistribution consumer. |
 
 ## Resilience
 
@@ -57,6 +65,7 @@ A plugin is either an in-tree Go module compiled into the binary, or an external
 
 | Plugin | Description |
 |---|---|
+| `bgp-capa` | Core capability decoding: multiprotocol, 4-octet ASN, Add-Path, Paths-Limit, extended next-hop, extended message (RFC 4760, RFC 6793, RFC 7911, RFC 8654, RFC 8950). |
 | `bgp-aigp` | Accumulated IGP Metric (RFC 7311). |
 | `bgp-hostname` | FQDN capability. |
 | `bgp-llnh` | Link-local next-hop for IPv6 (RFC 2545). |
@@ -93,7 +102,12 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | Plugin | Description |
 |---|---|
 | `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
+| `l2tp-auth-local` | Static local user list for L2TP and PPPoE PPP authentication. |
+| `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP and PPPoE PPP sessions. See [RADIUS](radius). |
+| `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. |
+| `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions. |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
+| `firewall-irr` | IRR-based prefix-list filtering for firewall rules. |
 | `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
@@ -103,10 +117,11 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
-| `pppoe` | PPPoE client (RFC 2516) for WAN interfaces. See [PPPoE](pppoe). |
+| `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `allow-no-auth`), AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
 | `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
+| `connected` | Connected routes: redistributes directly connected interface prefixes. |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |
 
 ## DNS
@@ -114,27 +129,32 @@ Run `ze --plugins` to list every plugin compiled into the binary you are running
 | Plugin | Description |
 |---|---|
 | `as112` | AS112 anycast sink for misdirected reverse-DNS queries (RFC 7534/7535), with watchdog-gated BGP origination of the covering prefixes and optional DoT/DoH. See [AS112 DNS](as112). |
-| `geodns` | GeoDNS authoritative server with per-source-IP answers on the shared DNS harness, and optional DoT (RFC 7858) and DoH (RFC 8484). |
+| `geodns` | GeoDNS authoritative server with per-source-IP answers on the shared DNS harness, and optional DoT (RFC 7858) and DoH (RFC 8484). See [DNS](dns). |
+
+`as112` and `geodns` each take `tls { certificate <name> }`, which names an entry in
+the `pki {}` store instead of a `cert-file` and `key-file` pair. The two forms are
+mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
+`ze doctor` probes both transports.
 
 ## Security
 
 | Plugin | Description |
 |---|---|
-| `ipsec` | Native IKEv2 in Go with XFRM dataplane. See [IPsec VPN](ipsec). |
-| `pki` | X.509 certificate store for IPsec and TLS. Health monitoring with certificate expiry warnings. Prometheus metrics. |
+| `ike` | Native IKEv2 in Go with XFRM dataplane. Claims the `vpn` and `pki` config roots. The registered name is `ike`, not `ipsec`. See [IPsec VPN](ipsec). |
+| `pki` | X.509 certificate store for IPsec and TLS, served by the `ike` plugin's `pki` config root. Health monitoring with certificate expiry warnings. Prometheus metrics. Named by `environment.web.certificate` and by the as112 and geodns `tls { certificate }` leaves. |
 
 ## DDoS mitigation and anomaly detection
 
 | Plugin | Description |
 |---|---|
-| `ddos-detect-flow-source` | Automatic volumetric DDoS detection from live traffic stats: per-source packet-rate and bandwidth (BPS) p99 baselines, attack characterization, and incident confidence scoring. See [DDoS Mitigation](ddos). |
+| `ddos-detect` | Automatic volumetric DDoS detection from live traffic stats: per-source packet-rate and bandwidth (BPS) p99 baselines, attack characterization, and incident confidence scoring. See [DDoS Mitigation](ddos). |
 | `ddos-local` | Local firewall responder (INPUT drop) for box-directed attacks. |
 | `ddos-flowspec` | FlowSpec origination responder for transit attacks, announced upstream to peers. |
 | `ddos-flowtriq` | Flowtriq incident reporter. |
 | `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
-| `copp-input-chain` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
-| `anomaly-detect-feature-source` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
-| `anomaly-shape-firewall` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
+| `copp` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
+| `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
+| `anomaly-shape` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
 
 ## Provisioning
 
@@ -164,10 +184,9 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | Component | Description |
 |---|---|
 | `gnmi` | gNMI server (gRPC Network Management Interface) for YANG-modeled config: Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). |
-| `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). See [Flow Export](flow-export). |
+| `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Also runs the nf_conntrack-backed flow tracking that feeds DDoS attack characterization; `ze doctor` reports its readiness through the `flow-export-conntrack-tracking` check. See [Flow Export](flow-export). |
 | `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
 | `traffic-usage` | Per-interface and per-subscriber traffic accounting and usage reporting. |
-| `flow-export-conntrack-tracking` | nf_conntrack-backed flow tracking that feeds DDoS attack characterization. |
 | `exabgp-bridge` | Internal ExaBGP process bridge: runs an ExaBGP-style controller script sourced from config delivery. See [ExaBGP Migration](exabgp-migration). |
 
 ## Infrastructure
@@ -179,6 +198,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `fib-vpp` | Programs the VPP FIB through GoVPP binary API. See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
+| `iface-ra` | IPv6 Router Advertisement sender (RFC 4861): prefixes for SLAAC, the M and O flags, and RDNSS resolvers (RFC 8106) on an interface unit. Linux and the netlink backend only. See [Interfaces](configuration-interfaces). |
 | `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
 | `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
 | `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. |

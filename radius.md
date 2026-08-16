@@ -2,7 +2,7 @@
 
 Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the `system.authentication.radius` block is present. It is a PAP admin-authentication backend in the AAA chain, mirroring the existing TACACS+ backend. Local bcrypt users keep working as the fallback, so an unreachable server cannot lock you out of the device.
 
-This is the operator / admin login path. It is separate from, and does not touch, the pre-existing L2TP **subscriber** RADIUS path (`l2tp.auth.radius`), which authenticates PPP sessions and lives under the `l2tp` config root.
+This is the operator / admin login path. It is separate from, and does not touch, the pre-existing L2TP **subscriber** RADIUS path (`l2tp.auth.radius`), which authenticates PPP sessions and lives under the `l2tp` config root. That path also does subscriber accounting and CoA/DM; see [L2TP accounting attributes](l2tp#accounting-attributes) for what an Accounting-Request carries.
 
 ## What it does
 

@@ -51,7 +51,7 @@ Full reference:
 | `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
-| `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear. For BGP to bind on an LCP-shadowed interface, set this to a root-reachable namespace (`host` / `root`); `ze doctor` warns (`doctor-vpp-lcp-netns`) otherwise. |
+| `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear. For BGP to bind on an LCP-shadowed interface, set this to a root-reachable namespace (`host` / `root`); `ze doctor` warns (`doctor-vpp-lcp-netns`) otherwise. The value must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP's own parser ends the name at the first space rather than refusing it, so `netns my ns` would reach VPP as `my` and LCP pair creation would fail at apply on a config Ze had accepted. An empty value stays valid and is the remedy the diagnostics print. |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
 
 ### FIB programming
@@ -166,7 +166,17 @@ Two knobs tune VPP's host footprint:
 |---|---|
 | `doctor-vpp-hugepages` | No hugepages reserved (error), or the reservation is smaller than requested or than the estimated need (warning). |
 | `doctor-vpp-lcp-netns` | BGP is configured but `vpp.lcp.netns` is not root-reachable, so the BGP listener cannot bind on an LCP-shadowed interface. |
+| `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+
+`doctor-vpp-lcp-plugin` exists because a VPP built without the plugin accepts the
+config and then fails the *whole* apply at the binary-API layer, with a raw VPP
+error that names the failing message rather than the missing plugin. The check
+reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
+is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
+answer degrades to a warning and never claims the plugin is missing, because
+`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
+wedged VPP, and none of those says anything about the plugin set.
 
 ## Crash recovery and reconnect
 

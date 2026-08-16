@@ -13,14 +13,16 @@ This means no command is CLI-only or API-only. There is no translation layer bet
 ## Generating the machine-readable reference
 
 ```bash
-ze help --ai > ze-commands.json
+ze help ai --json > ze-commands.json
 ```
 
-`ze help --ai` generates a machine-readable command reference from the live binary. The output is assembled from the plugin registry, the YANG schemas, and the RPC registrations. It cannot go stale because it is generated from the code, not written by hand. Feed the file to an AI assistant as context and the assistant can pick the right command without trial and error.
+`ze help ai` generates a machine-readable command reference from the live binary. The output is assembled from the plugin registry, the YANG schemas, and the RPC registrations. It cannot go stale because it is generated from the code, not written by hand. Feed the file to an AI assistant as context and the assistant can pick the right command without trial and error.
+
+`ai` is the canonical subcommand. The older `ze help --ai` flag form is still accepted. An assistant already connected over [MCP](mcp) does not need the file at all: the `ze_reference` tool returns the same JSON.
 
 ## Runtime introspection commands
 
-The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `ze --plugins` and `ze help --ai`.
+The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `ze --plugins` and `ze help ai`.
 
 | Command | What it shows |
 |---|---|
@@ -34,9 +36,11 @@ The full introspection surface is a set of `ze schema` and `ze env` subcommands,
 | `ze env list -v` | The same, plus the current value of each. |
 | `ze env get <key>` | Full details of one environment variable. |
 | `ze --plugins` | Every plugin compiled into this binary, with its families, capabilities, and dependencies. |
-| `ze help --ai` | The machine-readable command reference. |
+| `ze help ai` | The machine-readable command reference. Add `--json` for JSON, or `api` for the daemon API endpoints. |
 
 Inside a running `ze cli`, the same information is available through `command-list` and `command-help <name>`.
+
+One flag removes a command from all of it. A plugin command registered with `Hidden` true is absent from completion, from help, from `/api/v1/commands`, and from the MCP tool list, because one function builds the metadata every one of those surfaces reads.
 
 ## Build-time verification
 
@@ -62,7 +66,7 @@ Add a plugin with a YANG schema and the CLI, the web UI, tab completion, schema 
 
 ## Why this matters
 
-Most network daemons add an API endpoint and hope someone wraps it for the use case in front of them. Ze exposes its entire command surface through a self-describing interface that an AI assistant or a script can discover and use without external documentation. `ze help --ai` is generated from code. The MCP tools have typed parameters. The command list is queryable at runtime.
+Most network daemons add an API endpoint and hope someone wraps it for the use case in front of them. Ze exposes its entire command surface through a self-describing interface that an AI assistant or a script can discover and use without external documentation. `ze help ai` is generated from code. The MCP tools have typed parameters. The command list is queryable at runtime.
 
 No other open-source network daemon is built this way.
 

@@ -276,6 +276,30 @@ Applied directly via kernel ioctl (SIOCETHTOOL) or sysfs. No `ethtool` binary re
 
 Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `mirror` container under an interface names the source and the destination, and Ze manages the `tc` setup and cleanup.
 
+**A mirror the config drops is torn down.** Ze compares the mirrors the new config
+asks for against the mirrors the previous config installed, and removes every one
+that was dropped or changed before it installs the new set. A changed destination
+is a remove followed by an install, because tc filters are additive: installing
+the new destination alone would leave the old one duplicating traffic. A daemon
+restart starts from no previous config, so a mirror deleted from the config file
+while Ze was down is not reconciled away.
+
+**The mirror owns its filters, not the qdisc it shares.** Mirroring attaches a tc
+mirred filter at priority 1 to the qdisc at handle `ffff:` on the source
+interface. That qdisc is a shared attachment point: flow-export sampling attaches
+its own filter at priority 100 to the same object, and both hooks, ingress and
+egress, hang off it. So mirror setup accepts a qdisc another subsystem created,
+and mirror teardown deletes its own filters and leaves the qdisc standing, empty.
+A teardown cannot know who created a shared qdisc. An empty qdisc carries no
+filter and classifies no packet, and the next mirror or sampling setup adopts it.
+Only the rollback of a failed setup deletes a qdisc, because it created that qdisc
+moments earlier and knows so.
+
+Ze always creates `clsact`, never the older `ingress` qdisc, because clsact carries
+both hooks and can therefore serve a mirror with a different destination per
+direction. `tc qdisc show` on an interface that once mirrored reports a clsact
+qdisc with no filter on it, which is expected.
+
 ## BGP integration
 
 The BGP reactor subscribes to the interface bus. When an address is added or removed on a unit that a BGP listener is bound to, the reactor starts or stops the listener automatically. When an address is migrated make-before-break (see below), the reactor signals `bgp/listener/ready` once the new listener is up, and the old listener is torn down only after that.
@@ -343,6 +367,33 @@ interface {
 | `ip6gre` | GRE over IPv6. |
 | `ip6gretap` | GRE L2 over IPv6. Requires `mac { address }`. |
 | `ip6tnl` | IPv6-in-IPv6 tunnel. |
+| `ipip6` | IPv4-in-IPv6 tunnel. Same kernel driver as `ip6tnl`, different inner protocol. |
+| `vxlan` | VXLAN overlay over a UDP/IPv4 underlay. Mandatory `vni` (1..16777215), optional `port` (default 4789). |
+
+All nine kinds are available on the gokrazy appliance image. The appliance kernel
+builds `NET_IPGRE_DEMUX`, `NET_IPGRE`, `IPV6_GRE`, `NET_IPIP`, `IPV6_TUNNEL`,
+`IPV6_SIT`, and `VXLAN` in, and the image build fails when any of the seven
+answers as a module instead. Earlier images could create only two of the nine
+kinds, so a config Ze accepted produced a device that never appeared.
+
+### A tunnel that already exists
+
+Ze compares the tunnel config against the config this process applied before, and
+a netdev outlives the process that made it. So at every daemon start, and at every
+plugin start, a tunnel has no previous spec and the create meets a device that is
+already there. What holds the name decides the result:
+
+| What holds the name | Result |
+|---|---|
+| Nothing | The create runs. |
+| A tunnel of the configured kind | Ze keeps it and logs a warning. The device is not deleted and not rebuilt, so traffic crossing it is not interrupted. Its encapsulation parameters are not compared: the read-back carries the link type and no encapsulation field. |
+| Any other device: a dummy, a bridge, a physical NIC, or a tunnel of a different kind | The apply fails. Ze does not delete a device it did not create. |
+
+The last row is also what you meet after editing `encapsulation` while the daemon
+is down. There is no previous spec to compare against, so the edit does not reach
+the delete-and-recreate path. Ze refuses the config instead of running the old
+encapsulation under the new addresses. Delete the tunnel, or give the new
+encapsulation a new interface name.
 
 ## WireGuard interfaces
 
@@ -375,7 +426,11 @@ Peers are reconciled on `commit`: added peers are created, removed peers are del
 
 ## Route priority
 
-The `route-priority` leaf on a unit controls the metric applied to routes learned from DHCP or other dynamic sources on that interface. Lower values mean higher priority.
+The `route-priority` leaf on a unit controls the metric applied to default routes
+learned from DHCP, from a router advertisement, or from another dynamic source on
+that interface. Lower values mean higher priority. The `pppoe-client` list carries
+the same leaf with the same meaning, for the route a PPPoE session installs when
+IPCP completes.
 
 ```text
 unit main {
@@ -385,6 +440,52 @@ unit main {
     route-priority 100;
 }
 ```
+
+**The leaf defaults to 254.** A learned default route therefore ranks below a
+static route and below every route a routing protocol produces. The number matches
+the order `rib admin-distance` uses for protocols: connected 0, static 10, ebgp 20,
+ospf 110, isis 115, ibgp 200. On link-down the metric is increased by 1024 to
+deprioritize the interface, and restored when the link returns.
+
+The metric decides ownership, not only preference. Ze installs a learned default
+route in replace mode, and the kernel matches such a route on destination, metric,
+and table. It does not match on the protocol that installed it. Two default routes
+at different metrics are two kernel routes, and the lower metric forwards. Two
+default routes at the same metric are one kernel route, owned by whoever wrote it
+last.
+
+### Upgrading from a release that installed learned routes at metric 0
+
+Before this release Ze installed a learned default at metric 0, where a plain
+static default route also lands, so the learned route replaced the operator's
+static default and took its gateway. Read the routes with `show route default`: a
+learned default that read `metric 0` yesterday reads `metric 254` today. Any policy
+that matches on that metric (an `ip rule`, a firewall mark, a monitoring check)
+must name 254. To keep the old metric, write `route-priority 0`. An explicit 0 is
+not the same as an absent leaf: it puts learned routes back on metric 0, with the
+takeover that metric carries.
+
+A unit that writes no `route-priority` still leaves the IPv6 router advertisement
+default routes to the kernel. Writing the leaf above 0 is what makes Ze set
+`accept_ra_defrtr=0` and install `::/0` itself when NDP neighbor events report a
+router.
+
+### Routes carry a protocol stamp
+
+Every route the interface layer installs is stamped with `rtm_protocol` 253, which
+`show route` renders as `ze-iface`. This covers the DHCPv4 client, the IPv6 RA
+default-route manager, the PPPoE client, and the PPP NCPs. A removal matches on
+that protocol as well as on the destination, gateway, link, and metric, so a DHCP
+lease expiry or a link bounce can no longer delete an operator static route that
+happened to share the rest of the key. A route that survives the delete under
+another protocol is logged as a warning that names that protocol.
+
+| Value | Name | Producer |
+|---|---|---|
+| 250 | `ze-fib` | The BGP/sysrib FIB kernel plugin |
+| 251 | `ze-static` | The static route plugin |
+| 252 | `ze-policy-route` | Policy routing auto-tables |
+| 253 | `ze-iface` | The interface layer: DHCP, RA, PPPoE, PPP |
 
 ## VPP interface backend
 
@@ -400,7 +501,148 @@ The VPP backend manages interface lifecycle (create, delete, admin up/down, MTU)
 
 ## IPv6 Router Advertisements
 
-Ze manages IPv6 default routes from Router Advertisements. When an interface has `accept-ra` enabled, RA-derived default routes are installed and removed as advertisements arrive and expire.
+Ze both receives and sends Router Advertisements, and the two are separate
+features.
+
+**Receiving.** Ze manages IPv6 default routes from advertisements another router
+sends. When a unit writes `route-priority` above 0, Ze sets `accept_ra_defrtr=0`,
+takes the default route over from the kernel, and installs `::/0` at the configured
+metric as NDP neighbor events report routers. See [Route priority](#route-priority).
+
+**Sending.** Ze advertises prefixes, flags, and resolvers on a LAN unit, which is
+the job radvd does on other systems. Hosts on the link build addresses by stateless
+address autoconfiguration (SLAAC), learn a default router, and learn DNS resolvers.
+The `iface-ra` plugin owns the socket, the timers, and the answers to Router
+Solicitations (RFC 4861).
+
+The `router-advertisement` container sits inside the per-unit `ipv6` container. It
+is Linux only and netlink only: a tree with `backend vpp` is rejected at config
+verify.
+
+```text
+interface {
+    backend netlink;
+    ethernet eth0 {
+        unit 0 {
+            ipv6 {
+                address [ 2001:db8:1::1/64 ];
+                forwarding true;
+                router-advertisement {
+                    enabled true;
+                    maximum-interval 900;
+                    minimum-interval 300;
+                    router-lifetime 1800;
+                    hop-limit 64;
+                    prefix 2001:db8:1::/64 {
+                        on-link true;
+                        autonomous true;
+                        valid-lifetime 86400;
+                        preferred-lifetime 43200;
+                    }
+                    rdnss {
+                        server [ 2001:db8:1::53 2001:db8:1::54 ];
+                        lifetime 3600;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+### Send and accept are separate
+
+An advertising interface tells hosts to send it their off-link traffic. Set
+`ipv6 { forwarding true; }` on that unit, or the kernel drops that traffic and
+every host on the link loses connectivity. Leave `accept-ra` at 0 unless the same
+interface also learns from another router.
+
+Config verify cannot catch this, because forwarding can arrive from a sysctl
+profile after verify runs. Ze reports the state instead: `ze doctor` emits
+`doctor-iface-ra-forwarding` for each advertising interface whose
+`net.ipv6.conf.<device>.forwarding` is 0.
+
+### Container leaves
+
+| Leaf | Range | Unit | Default | Meaning |
+|---|---|---|---|---|
+| `enabled` | | | `false` | Send advertisements on this unit. RFC 4861 Section 6.2.1 requires the default `false`, so a node never becomes a router by accident. |
+| `maximum-interval` | 4..1800 | seconds | 600 | Longest wait between unsolicited advertisements (MaxRtrAdvInterval). |
+| `minimum-interval` | 3..1350 | seconds | 200 | Shortest wait between unsolicited advertisements (MinRtrAdvInterval). |
+| `router-lifetime` | 0..9000 | seconds | 1800 | How long hosts keep Ze in their default router list (AdvDefaultLifetime). |
+| `hop-limit` | 0..255 | | 64 | Value hosts put in the Hop Limit field of their outgoing packets. 0 states no value. |
+| `managed` | | | `false` | The M flag: hosts get their addresses from DHCPv6. |
+| `other-config` | | | `false` | The O flag: hosts get other configuration, such as DNS, from DHCPv6. |
+| `reachable-time` | 0..3600000 | milliseconds | 0 | How long a host treats a neighbor as reachable after a confirmation. 0 states no value. |
+| `retransmit-timer` | | milliseconds | 0 | Time between retransmitted Neighbor Solicitations on this link. 0 states no value. |
+
+Each `prefix` entry becomes one Prefix Information option. The list key is the
+prefix in CIDR notation, and SLAAC needs a 64-bit prefix.
+
+| Prefix leaf | Unit | Default | Meaning |
+|---|---|---|---|
+| `on-link` | | `true` | The L flag: hosts treat addresses in this prefix as on-link. |
+| `autonomous` | | `true` | The A flag: hosts build addresses from this prefix by SLAAC. |
+| `valid-lifetime` | seconds | 2592000 | How long the prefix stays valid. 30 days. 4294967295 never expires. |
+| `preferred-lifetime` | seconds | 604800 | How long addresses from the prefix stay preferred. 7 days. |
+
+### Resolvers (RDNSS)
+
+The `rdnss` container points a link at a resolver without a DHCPv6 server
+(RFC 8106). `server` is a leaf-list of up to 8 IPv6 addresses, and all of them
+share one `lifetime`. That leaf has no default, which is what keeps the two
+zero-like cases apart:
+
+| You write | Ze advertises | Hosts do |
+|---|---|---|
+| No `lifetime` leaf | 3 x `maximum-interval` | Use the resolvers, and refresh them on each advertisement. |
+| `lifetime 0` | 0 | Stop using these resolvers. |
+| `lifetime 4294967295` | 4294967295 | Use the resolvers, and never expire them. |
+
+### Validation
+
+The YANG ranges bound each leaf on its own. Config verify applies the cross-leaf
+rules of RFC 4861 that no single range can express, and each one rejects the
+commit.
+
+| Rule | Rejected input |
+|---|---|
+| `minimum-interval` is at most 0.75 x `maximum-interval` | `minimum-interval 500` with `maximum-interval 600` |
+| `router-lifetime` is 0, or at least `maximum-interval` | `router-lifetime 300` with `maximum-interval 600` |
+| `preferred-lifetime` is at most `valid-lifetime` | `valid-lifetime 3600` alone, because `preferred-lifetime` defaults to 604800 |
+| The prefix carries no host bits | `prefix 2001:db8:1::1/64` |
+| The prefix is not link-local | `prefix fe80::/64` |
+
+`router-lifetime 0` is valid input: Ze then advertises its prefixes and its
+resolvers while it is not a default router. Ze rejects a prefix with host bits
+rather than masking them, because a masked prefix advertises something the operator
+did not write.
+
+### Send loop
+
+One goroutine owns the socket and every timer of one sender. It joins `ff02::2` to
+receive Router Solicitations, and it sends to `ff02::1`. Every advertisement leaves
+with Hop Limit 255, which a receiver checks.
+
+Each unsolicited interval is picked at random between `minimum-interval` and
+`maximum-interval`, which keeps two routers on one link from synchronizing. The
+first three advertisements after a start wait 16 seconds at most, so a new router
+is found quickly. A solicitation draws an answer after a random wait of 500
+milliseconds at most, and consecutive multicast advertisements stay 3 seconds
+apart, so a flood of solicitations cannot become a flood of advertisements. A
+sender that stops sends up to three advertisements with a Router Lifetime of 0, so
+each host drops Ze from its default router list at once. Nothing leaves a link that
+is down, and the next link-up event restarts the initial burst.
+
+### Counters
+
+| Metric | Labels | Counts |
+|---|---|---|
+| `ze_iface_ra_sent_total` | `interface` | Every advertisement put on the wire, unsolicited and solicited together. |
+| `ze_iface_ra_solicited_total` | `interface` | The advertisements that answered a Router Solicitation. |
+
+A solicited advertisement increments both counters, so `ze_iface_ra_sent_total`
+stays the total.
 
 ## Showing an interface
 
@@ -425,6 +667,24 @@ Addresses:
 | `OS Name` | The kernel device the logical name resolved to. Shown when it differs from, or aliases, the logical name. |
 | `MAC` | The operational (current) MAC, including any `mac { address }` override. |
 | `Perm MAC` | The permanent (factory) MAC (`IFLA_PERM_ADDRESS`). Omitted for virtual devices that report none. This is the address `mac { match }` binds to, so it stays stable across an operational override. |
+
+### The subcommands
+
+| Command | Returns |
+|---|---|
+| `show interface` | Every interface, full detail. |
+| `show interface brief` | One line per interface: name, state, IP, MTU. |
+| `show interface type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
+| `show interface errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
+| `show interface rate [<name>]` | Per-second rates. |
+| `show interface name <name> detail` | One interface, full detail. |
+| `show interface name <name> counters` | One interface, counters. |
+
+Each of these has its own dispatcher entry. Earlier builds gave `brief`, `type`,
+`errors`, and `rate` the same entry as their parent, and the dispatcher matched the
+longest key first, so the parent key consumed the keyword: `show interface errors`
+answered with every interface as if each one had errors, `show interface brief`
+answered with full detail, and `show interface type <t>` answered with usage text.
 
 ## Interface scanning
 
@@ -493,7 +753,7 @@ Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI inc
 
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VXLAN, VRF route isolation, VRRP, physical-layer tuning (speed, duplex, autoneg), and 802.1X. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN and VRRP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, and VRRP has its own [page](vrrp). The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 

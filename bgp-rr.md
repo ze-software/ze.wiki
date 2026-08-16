@@ -8,7 +8,7 @@ Policy.
 
 ## Configuration
 
-The route reflector plugin is auto-enabled when any peer has `route-reflector-client` set to true. No explicit plugin loading is needed.
+The RFC 4456 attribute handling is reactor logic and needs no plugin. It is enabled when any peer has `route-reflector-client` set to true.
 
 ```text
 bgp {
@@ -33,6 +33,25 @@ bgp {
     }
 }
 ```
+
+The `bgp-rr` plugin itself is a program, so a peer must attach it before it receives that peer's events.
+
+```text
+plugin {
+    internal rr { use bgp-rr; }
+}
+
+bgp {
+    peer client1 {
+        attach process rr {
+            receive [ update-received state open-received ];
+            send    [ update ];
+        }
+    }
+}
+```
+
+Write `update-received`, never `update`. Both directions of `update` deadlock the plugin: forwarding an UPDATE raises the sent event that the forward is waiting on. The `attach process` block is authoritative since 2026-08-15; see [Attached programs](peers#attached-programs).
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|

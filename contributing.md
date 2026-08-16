@@ -6,13 +6,15 @@ Contributions to Ze are welcome. The process is structured because the project i
 
 1. **Open an issue.** Describe what you want to work on. Explain the problem you are solving, not just the change you want to make.
 2. **Wait for a spec.** The maintainer creates a spec from `plan/TEMPLATE.md`. The spec is what defines the work. It is the source of truth for what "done" means and what the acceptance criteria are. Do not start coding before the spec exists.
-3. **Implement the spec.** Follow the rules in `.claude/rules/` in the repo. Those rules apply to every contribution, whether you write the code by hand or with AI assistance.
+3. **Implement the spec.** Follow the rules in `ai/rules/` in the repo. Those rules apply to every contribution, whether you write the code by hand or with AI assistance.
 4. **Run `/ze-review-deep` before submitting.** The maintainer reviews contributions with Claude Code. Submitting code that has already been through the deep review path makes that smooth. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists every project-specific command.
 5. **Sign your commits.** `git commit -s` certifies that you accept the terms of the [CLA](https://github.com/ze-software/ze/blob/main/CLA.md).
 
 ## The ground rules
 
-A few of the rules in `.claude/rules/` shape every contribution and are worth knowing about up front.
+The rules live in `ai/rules/`, one file per topic, and they are shared by every agent and every contributor rather than being tied to one tool. Two generated files sit beside them: `ai/rules/TRIGGERS.md` names every rule with the situation that makes it apply, and `ai/rules/CORE.md` carries in full the rules that apply before the shape of a task is known. `.claude/rules/` keeps only the Claude Code session mechanics.
+
+A few of those rules shape every contribution and are worth knowing about up front.
 
 - **TDD.** Tests are written before the implementation. The test exists, fails for the right reason, then the implementation makes it pass.
 - **Specs drive the work.** No code without a spec. This is not bureaucracy, it is the only way the project stays coherent under heavy AI-assisted development.
@@ -31,7 +33,8 @@ The other tool that pays for itself is `make ze-verify-changed`, which runs the 
 
 ## Where the rules live
 
-- [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) in the repo for the coding, testing, and workflow rules.
+- [`ai/rules/`](https://github.com/ze-software/ze/tree/main/ai/rules) in the repo for the coding, testing, and workflow rules, with `INDEX.md` as the dispatch.
+- [`ai/patterns/`](https://github.com/ze-software/ze/tree/main/ai/patterns) for the "how to add a thing" templates: CLI command, config option, plugin, web endpoint, BGP family, functional test.
 - [`docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the project's slash commands.
 - [`CONTRIBUTING.md`](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) for the canonical version of this page.
 
@@ -43,6 +46,6 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 - [Building](building) for how to get a working binary first.
 - [Plugin development](plugin-development) if your contribution is a plugin rather than a core change.
-- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) and [`.claude/rules/`](https://github.com/ze-software/ze/tree/main/.claude/rules) for the canonical rules.
+- [In-tree CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md) and [`ai/rules/`](https://github.com/ze-software/ze/tree/main/ai/rules) for the canonical rules.
 
 > Adapted from [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).

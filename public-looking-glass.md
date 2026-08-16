@@ -2,7 +2,7 @@
 
 Stand up a public Looking Glass for your AS. The goal is that your peers, your customers, and the general public can query your route table, see your peer state, and read your AS path topology graph, without logging in and without being able to mutate anything.
 
-The Looking Glass is a separate HTTP server inside Ze. It runs on its own port, with no authentication, and exposes both an HTMX web UI and a Birdwatcher-compatible JSON API that Alice-LG can consume.
+The Looking Glass is a separate HTTP server inside Ze. It runs on its own port, open by default, and exposes both an htmx web UI and a Birdwatcher-compatible JSON API that Alice-LG can consume.
 
 ## Configuration
 
@@ -26,7 +26,11 @@ environment {
 
 That is the whole configuration surface. The Looking Glass reads from the same BGP state as the rest of the daemon, so it shows whatever your peers have told you, exactly as your BGP RIB sees it.
 
+`tls true` is the default, so the line above is written for clarity rather than for effect. Set `tls false` when a reverse proxy terminates TLS for you. TLS needs a blob store to hold the certificate, so run `ze init` first: with `tls true` written out and no blob store, Ze reports the error and does not start the Looking Glass, and with the default it serves plaintext and warns.
+
 For TLS, Ze generates an ECDSA P-256 self-signed certificate on first start if none is configured. For a public deployment, you want a real certificate. Drop it into the blob store or terminate TLS in front of Ze with a reverse proxy (nginx, Caddy, haproxy) that proxies `/lg/` and `/api/looking-glass/`.
+
+If you want the Looking Glass gated after all, add `token <secret>` to the block. Every `/api/` and `/lg/` route then needs `Authorization: Bearer <secret>`, and a request without it gets `401`. Leave it unset for a genuinely public deployment, which is what this page describes.
 
 ## Exposing it
 
@@ -38,6 +42,8 @@ The Looking Glass listens on the IP and port you configure. To expose it publicl
 Option 2 is what most deployments pick because it lets you terminate TLS, add rate limiting, and put the Looking Glass on port 443 alongside other web services.
 
 ## Reverse proxy example (nginx)
+
+The `proxy_pass` lines below speak `http://`, so set `tls false` in the `looking-glass` block for this shape. Leave the default `tls true` and the upstream is HTTPS, which needs `proxy_pass https://127.0.0.1:8443` instead.
 
 ```nginx
 server {
@@ -69,11 +75,12 @@ server {
 
 ## Verifying
 
-The web UI lives at `/lg/`. Three tabs:
+The web UI lives at `/lg/`. Two tabs plus Help:
 
 - `/lg/peers`: every peer with state, ASN name from Team Cymru, and route counts.
-- `/lg/lookup`: prefix or IP lookup with the AS path topology graph rendered inline.
-- `/lg/search`: unified search by prefix, AS path pattern, or community.
+- `/lg/search`: unified search by prefix, AS path pattern, or community, with the AS path topology graph rendered inline.
+
+`/lg/lookup` is a legacy redirect to `/lg/search`.
 
 The Birdwatcher API lives at `/api/looking-glass/`. Test it with curl:
 

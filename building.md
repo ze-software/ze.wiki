@@ -47,7 +47,9 @@ make ze-setup      # Install protoc-gen-go and protoc-gen-go-grpc into $GOBIN
 
 ## Gokrazy VM appliance
 
-`make ze-gokrazy-deps` and `make ze-gokrazy` build a bootable x86_64 VM image with Ze as its only application. The first target fetches the Linux kernel, gokrazy init, and serial-busybox packages into the Go module cache (one-time, ~42 MB). The second target cross-compiles Ze and assembles the image. `make ze-gokrazy-run` boots the result in QEMU for testing. The full appliance build walkthrough is on the [appliance](appliance) page.
+`make ze-gokrazy-deps` and `make ze-gokrazy` build a bootable x86_64 VM image with Ze as its only application. The first target fetches the Linux kernel and gokrazy init packages into the Go module cache (one-time, ~42 MB). The second target cross-compiles Ze and assembles the image. `make ze-gokrazy-run` boots the result in QEMU for testing. The full appliance build walkthrough is on the [appliance](appliance) page.
+
+Two kernel targets exist and they are not interchangeable. `make ze-kernel-vmlinuz KERNEL_ARCH=amd64` stops at `tmp/kernel/vmlinuz`, which is all the QEMU functional targets need, and it downloads no gokrazy module cache. `make ze-kernel` adds the out-of-tree gokrazy kernel package on top, and that half does need `make ze-gokrazy-deps` first. Both go through a durable cache under `~/.cache/ze`, keyed on architecture and resolved config, so a second build with the same key materialises instead of spending about 30 minutes.
 
 ## Build tags
 
@@ -162,17 +164,47 @@ The Makefile splits tests into a few targets so you can run only what you need.
 | `make ze-unit-test` | Go unit tests for everything except `cmd/ze-chaos`. |
 | `make ze-functional-test` | Functional tests against a built `bin/ze`. |
 | `make ze-fuzz-test` | All fuzz tests. |
-| `make ze-chaos-test` | Unit and functional chaos suites, and chaos web tests. |
+| `make ze-chaos-test` | The unit, functional, integration, and web chaos suites. |
 | `make ze-test` | Lint, unit, functional, ExaBGP, and fuzz combined. |
 | `make ze-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
 | `make ze-ci` | Lint, unit tests, and build. |
 | `make ze-verify-changed` | Run `ze-verify` only on packages touched in your branch. |
+| `make ze-tracked-build-check` | Compile what git holds, not the working tree. |
 
 `ze-verify` is the one that must pass before you submit a patch. `ze-ci` is a lighter target (lint, unit tests, and build) used in CI.
 
+## The tracked-build gate
+
+Every other build and test target here compiles the WORKING TREE. A commit that lands a consumer while its producer stays uncommitted therefore passes every gate and breaks `main` for everyone else. On one day in August 2026 four commits did exactly that, each green at the moment it landed.
+
+```bash
+make ze-tracked-build-check              # judge HEAD
+make ze-tracked-build-check REV=<sha>    # judge any past commit
+```
+
+It extracts the commit with `git archive` and compiles the extracted tree over six build-tag flavors. Each flavor names a tag-gated file its own tags must select, and the run counts the selected packages against a floor, because `go build ./...` exits 0 over a pattern that matched nothing buildable. A warm run is about 45 seconds.
+
+The gate is detective rather than preventive: it judges what git already holds, so the commit that breaks HEAD is caught by the next run. `_test.go` files are outside it forever, because `go build` never compiles them.
+
+## Cadence targets
+
+`make ze-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check, census, and audit targets, so the set in neither list was run by nobody. Three targets collect that set by how often it is worth running.
+
+| Target | Cost | Members |
+|---|---|---|
+| `make ze-daily` | seconds, no Docker and no verify lock | `ze-validate` (gate), plus the STE writing check, the spec status report, the problem journal, and the `ze-setup` probe |
+| `make ze-weekly` | minutes, local | `ze-consistency`, `ze-race-reactor`, `ze-chaos-verify` (gates), plus the rules-router report, the RFC extraction backlog, the vendored-web update check, and the test-health record |
+| `make ze-monthly` | needs Docker, QEMU, or root | the deployment preflight, `ze-qemu-integration-test`, the performance gate, mutation testing on changed files, and the STE review |
+
+A member is a **gate** or a **note**. A gate has a verdict and its non-zero exit fails the run. A note is a census that exits 0 whatever it finds, so it is printed and never fails the run. Every member of `ze-monthly` is a note, because a machine without Docker or QEMU would otherwise learn only that the target always fails.
+
+`ze-weekly` takes the same repository-wide lock as `ze-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang.
+
 ## Test parallelism
 
-The Makefile caps test parallelism at half the available cores so a `make ze-verify` does not pin every core on the box. If you want to override that, set `GOMAXPROCS` directly. The Go test cache lives in `tmp/go-cache` rather than `TMPDIR` because Unix socket tests can hit the path-length limit on `/tmp`.
+The Makefile caps test parallelism at half the available cores so a `make ze-verify` does not pin every core on the box. If you want to override that, set `GOMAXPROCS` directly. The Go build cache lives at `cache/go-cache` inside the checkout, not in `TMPDIR`, because Unix socket tests can hit the path-length limit on `/tmp`. `cache/` is a symlink to a durable location outside the tree, so wiping scratch does not cost you a full rebuild.
+
+Go through `make` rather than calling `go test` directly. A bare `go test` drops the feature build tags, so it compiles a different binary from the one the suites run and can report a red that does not exist.
 
 ## Build outputs
 

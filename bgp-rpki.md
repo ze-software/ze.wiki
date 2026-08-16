@@ -37,6 +37,18 @@ When ASPA validation is enabled (`aspa { validation true; }`) and the RTR sessio
 
 The plugin holds routes in the `bgp-adj-rib-in` validation gate while it computes the state. If the plugin does not respond within `validation-timeout` seconds (default 30), pending routes are fail-open promoted to installed. When every RTR cache server disconnects, the existing VRP cache is retained until a connection comes back.
 
+A prefix the plugin cannot parse gets Invalid, never NotFound: NotFound states that the VRP set was consulted, and the default `not-found accept` action would accept a route on that reading.
+
+When the VRP set changes, every tracked route is re-validated (RFC 6811 Section 4) and the decision is applied to routes that are already INSTALLED, not only to routes still pending. An accept rewrites the state in place and keeps the sequence number; a reject removes the route.
+
+Polling follows RFC 8210 Section 6: the Refresh Interval from the End Of Data PDU after a completed sync, and the Retry Interval after a failed query or before any query has ever succeeded.
+
+`show bgp rpki status` separates two states that used to look like one. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set. `sessions-synced` counts them, and each cache server entry carries its own `synced`.
+
+### Blackhole exemption
+
+`peer / rpki / blackhole-exempt` (boolean, default false) keeps a route carrying a blackhole community when its only origin-validation fault is that the prefix is longer than a covering VRP allows. It is narrow by construction: the covering VRP must name the route's own origin AS, so a wrong origin AS stays Invalid. It reads the communities the SAME session agreed in its `blackhole` container, so a peer running RTBH on its own community gets the exemption for that community. See [RPKI](rpki#keeping-a-blackhole-route-that-is-invalid-on-length-alone).
+
 The plugin emits `rpki` events that other plugins can subscribe to. `bgp-rpki-decorator` consumes those events and produces merged `update-rpki` events that combine the UPDATE and the validation state in one envelope.
 
 ## Metrics

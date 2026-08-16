@@ -67,13 +67,23 @@ Beyond a plain destination and next-hop, the FIB pipeline carries richer route a
 
 | Attribute | Meaning |
 |---|---|
-| Route type | `blackhole`, `unreachable`, or `prohibit` for special-disposition routes. |
+| Route type | The forwarding action: `unicast`, `blackhole`, `unreachable`, or `prohibit`. |
 | Metric | Route metric / priority. |
 | VRF table ID | Target routing table for policy-based and per-VRF installation. |
 | MPLS labels | Label stack for labeled-unicast forwarding. |
 | SRv6 SID | Segment Routing over IPv6 segment identifier. |
 
 The kernel backend programs these via netlink (route type, metric, table, MPLS lwtunnel, SRv6 seg6). The VPP backend programs them through GoVPP with multi-path, route-type, metric, and table parity.
+
+### The forwarding action
+
+The route type travels the whole pipeline. The protocol RIB sets it on the winning path, `sysrib` copies it onto the selected route and emits it on every change (a replay included), and the FIB backend programs a discard instead of a next-hop. Today the only producer is the BGP RIB honoring the RFC 7999 BLACKHOLE community for a peer that is configured and authorized for it. An unset action means the producer stated nothing, and the backend installs an ordinary unicast route.
+
+The action never decides the winner: best-path arbitration and admin distance ignore it, so a route cannot win for being a discard. It is part of the change test, so a prefix that turns into a discard with its next-hop, metric and labels unchanged still reaches the FIB.
+
+On Linux, `fib-kernel` drops the gateway, the output device, the multipath set and the encap when the action discards. The kernel refuses a `blackhole`, `unreachable` or `prohibit` route that carries any of them (`fib_create_info` returns `EINVAL`), and every BGP path resolves a next-hop, so the whole netlink message would be rejected and nothing programmed. The next-hop stays on the selection, where `show rib` and the VPP backend both read it.
+
+`show rib` reports the action in a `route-type` key, by name and not as the Linux `RTN_` number. The key is omitted for an ordinary route.
 
 ## The `fib-kernel` plugin
 

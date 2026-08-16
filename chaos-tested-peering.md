@@ -52,6 +52,8 @@ ze start ze.conf
 
 **Hold timer enforcement.** Hold timers are enforced correctly under fault conditions. A failure here usually means the FSM is not tracking timers properly.
 
+Ze granted one reprieve on a hold expiry until 2026-08-03, when the read loop had recently seen traffic. That grace is gone: RFC 4271 Section 8.2.2 Event 10 permits no such deviation. A hold expiry now always sends NOTIFICATION Hold Timer Expired and ends the session. Worst-case dead-peer detection falls from two hold times to one, and a high `--chaos-rate` that saturates the daemon drops sessions the grace used to keep. Read a session teardown at a high rate as a load signal before you read it as a bug.
+
 **Message ordering.** Messages are delivered in the correct order. A failure here usually means an ordering bug in the event pipeline.
 
 ## When a run fails

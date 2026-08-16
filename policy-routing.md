@@ -135,14 +135,17 @@ Rules are evaluated in `order` value order (lower first). Rules with equal order
 | Tables 253-255 | kernel | default (253), main (254), local (255) |
 | Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
 | Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
+| Tables 3000 and above | user | Explicit table IDs in config |
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
 
-User-specified table IDs in the 1000-2999 range are rejected at config validation time.
+User-specified table IDs in the 1000-2999 range are rejected at config validation time, as are 0 and the kernel tables 253-255.
+
+The upper bound is the kernel's own: table IDs run to 4294967295. A 32-bit build cannot program an ID above 2147483647, because the netlink bindings carry a table ID in a machine int, and it rejects a larger one at config validation rather than installing a rule that would silently select no table. Ze's released targets are 64-bit, where the whole range is available.
 
 ## CLI
 
 ```
-ze> show policy-routes
+ze> show policy routes
 ```
 
 Returns JSON with all configured policy routes, their interface bindings, rules, and actions.

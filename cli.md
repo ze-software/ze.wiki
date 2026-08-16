@@ -6,10 +6,10 @@ The CLI is a network OS shell, not a Unix wrapper. You connect over SSH, you get
 
 ```bash
 ze cli                              # Interactive shell
-ze cli -c "peer list"               # One-shot command, exits after
-ze show peer upstream detail        # Read-only query, safe in scripts
+ze cli -c "show bgp peer list"      # One-shot command, exits after
+ze show bgp peer upstream detail    # Read-only query, safe in scripts
 ze start --cli                      # Start daemon + interactive CLI attached
-ze debug show | ze pipe match reactor    # Offline pipe formatting
+ze show debug | ze pipe match reactor    # Offline pipe formatting
 ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 ```
@@ -20,7 +20,17 @@ Every command that takes a **filename argument** treats `-` as stdin (reading) o
 
 ## Verb-first grammar
 
-Operational commands read verb first: the action comes first, then the object, then any filters. Queries start with `show`, live streams with `monitor`, and runtime actions with `request` (or a dedicated action verb such as `announce`, `withdraw`, `clear`, `set`, `delete`, `update`, `route-refresh`).
+Operational commands read verb first: the action comes first, then the object, then any filters. One registry holds the whole vocabulary, and it holds twelve verbs. Both the grammar gate and the plugin registration gate derive their verb set from it, so there is no second list.
+
+| Role | Verbs | What the role means |
+|---|---|---|
+| Read | `show`, `monitor`, `resolve` | Reads state and changes nothing. |
+| Config-tree mutation | `set`, `delete` | The only verbs allowed to target an object in the config YANG tree, in path form. |
+| Runtime action | `clear`, `request`, `commit`, `update`, `cache`, `create`, `debug` | Acts on live state. `create` and `delete` also manipulate live kernel resources such as netlink interfaces. `debug` perturbs live protocol state for introspection, which is why it is not a read. |
+
+A small, learnable verb set is the point, so adding a verb is a vocabulary decision rather than a convenience.
+
+Two surfaces are deliberately outside the verb-first grammar. The text-bridge compatibility verbs `announce`, `withdraw`, `peer`, and `help` mirror a legacy line protocol whose grammar that protocol fixes. `stop`, `restart`, and `reboot` are answered by the SSH exec middleware before the dispatcher, which registers no key for them.
 
 ```bash
 show host                                   # read-only query
@@ -36,6 +46,44 @@ announce flowspec destination 192.0.2.0/24 discard
 After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
 
 The grammar is now uniform: the last noun-first reads were nested under `show` (`event list` became `show event list`, `command list`/`help`/`complete` became `show command ...`), enabling debug for a subsystem became `set debug module <name>` and disabling it `delete debug module <name>`, and `clear interface counters [<name>]` puts the action ahead of the interface name.
+
+**The bare forms are gone, not deprecated.** The migration removed the spellings below from the command tree, so the dispatcher answers `unknown command` for the left column.
+
+| Removed | Type instead |
+|---|---|
+| `daemon reload` | `request reload` |
+| `daemon status` | `show status` |
+| `daemon quit` | `request halt` |
+| `daemon shutdown` | `request shutdown` |
+| `bgp summary` | `show bgp summary` |
+| `bgp health` | `show bgp health` |
+| `bgp monitor` | `monitor bgp` |
+| `bgp metrics values` / `bgp metrics list` | `show metrics values` / `show metrics list` |
+| `peer list` | `show bgp peer list` |
+| `rib routes received` / `rib routes sent` | `show bgp rib received` / `show bgp rib sent` |
+| `rib clear-in` / `rib clear-out` | `clear bgp rib in` / `clear bgp rib out` |
+| `rib inject` / `rib withdraw` | `request bgp rib inject` / `request bgp rib withdraw` |
+| `cache list` | `show cache` |
+| `cache forward <id> <peer>` | `request cache forward <id> <selector>` |
+| `cache retain <id>` / `cache release <id>` / `cache expire <id>` | `request cache retain <id>`, `request cache release <id>`, `request cache expire <id>` |
+| `commit start <name>` and its siblings | `request commit start <name>` |
+| `rpki status` and the rest of the family | `show bgp rpki status`, `show bgp rpki cache`, `show bgp rpki roa`, `show bgp rpki summary`, `show bgp rpki aspa` |
+| `route-refresh <family>` | `request peer <sel> refresh <family>` |
+| `subscribe` / `unsubscribe` | `request subscribe` / `request unsubscribe` |
+| `command-list` / `command-help <name>` | `show command list` / `show command help <name>` |
+| `del bgp peer <name>` | `delete bgp peer <sel>` |
+| `system memory` / `system platform` / `system sockets tcp` / `system update` | `show system memory`, `show system platform`, `show system sockets tcp`, `show system update` |
+| `system profile heap` / `system goroutines summary` / `system file-descriptors summary` | `show system profile heap`, `show system goroutines summary`, `show system file-descriptors summary` |
+| `system file-descriptors max <n>` | `set system file-descriptors max <n>` |
+| `system kernel-log count <n>` / `system memory-map` | `show system kernel-log count <n>` / `show system memory` |
+| `interface rate [<name>]` | `show interface rate [<name>]` |
+| `show interface detail <name>` / `show interface counters <name>` | `show interface name <name> detail` / `show interface name <name> counters` |
+| `capture interface [<name>]` | `show capture interface [<name>]` |
+| `runtime memory` | `show runtime memory` |
+| `traceroute <target>` / `tcp-check <host> <port>` | `show traceroute <target>` / `show tcp-check <host> <port>` |
+| `set bgp peer <name> with <config>` / `set bgp peer <name> save` | Removed with no replacement. Peer config goes through the editor. |
+
+Two notes on that table. `cache` stays in the verb vocabulary above while no operator command registers a path under it: the cache commands moved under `show` and `request`, and the command tree carries no top-level `cache` node. The `commit` row is about the BGP commit windows below, which live under `request commit`. It says nothing about the config editor's own `commit`, which is unchanged.
 
 **Hyphen names one thing; a space opens a namespace.** A hyphen inside a token joins words that name a single indivisible thing, so `graceful-restart`, `as-set`, `max-prefix`, and `show class-of-service` keep their hyphens. When the left part is an object with members, it becomes its own token so completion can enumerate the members and the command tree keeps mirroring the plugin tree. Several commands moved to this namespace form: `show traffic stat` (was `show traffic-stat`), `show traffic feature`, `monitor traffic stat`, `show bgp health` (was `show bgp-health`), `show flow export` / `show flow recent`, `show policy routes`, `show runtime memory` (Go allocator) and `show system memory` (OS process, was `show system memory-map`), `ze pipe` (was `ze format`), and `ze isis decode` (was `ze isis-decode`). If you have muscle memory for the old hyphenated spellings, retype them with a space.
 
@@ -98,47 +146,57 @@ The full list lives in [reference/command-reference.md](command-reference). The 
 ### Peer commands
 
 ```text
-peer list
-peer * show
-peer <selector> teardown <code>
-peer <selector> capabilities
-peer <selector> pause
-peer <selector> resume
-set bgp peer <name> with <config>
-del bgp peer <name>
-bgp summary
+show bgp peer list
+show bgp peer <selector> detail
+show bgp peer <selector> capabilities
+show bgp peer <selector> statistics
+show bgp peer <selector> history
+show bgp peer <selector> rib
+show bgp summary [<afi>/<safi>]
+show bgp health
+request peer <selector> teardown <code> [message]
+request peer <selector> pause
+request peer <selector> resume
+request peer <selector> flush
+request peer <selector> clear soft
+request peer <selector> refresh <family>
+delete bgp peer <selector>
 ```
 
-The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65001`), an IP exclusion (`!<IP>`), or a comma-separated list of IPs.
+The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65001`), a prefix, an exclusion (`!edge1`), or a comma-separated list.
+
+**A peer-scoped destructive command takes one peer and refuses anything else.** `request peer <sel> teardown`, `pause`, `resume`, `flush`, `clear soft`, `peer <sel> raw`, and `delete bgp peer <sel>` share one resolver, which accepts a name, an address, an ASN, or a prefix. It refuses `*` and an empty selector, because the command needs one specific peer. It refuses every exclusion form (`!edge1`, `!as65001`, `!10.0.0.0/24`), because an exclusion names a set: in a two-peer topology it would resolve to one peer and tear down the other, then start failing the day a third peer is configured. It refuses any selector that matches more than one peer. A selector that resolves to nothing is an error, not a silent success reported as done.
 
 ### Route and RIB commands
 
 ```text
 peer <sel> update text <attrs> nlri <family> <op> <prefix>
 peer <sel> update hex <hex>
-rib routes received [peer] [family]
-rib routes sent     [peer] [family]
-rib clear-in        [peer] [family]
-rib clear-out       [peer] [family]
-rib inject  <peer> <family> <prefix> [attrs...]
-rib withdraw <peer> <family> <prefix>
+show bgp rib [received | sent | in | out] [filters...]
+show bgp rib best [filters...]
+show bgp rib best status
+show bgp rib status
+clear bgp rib in  <selector>
+clear bgp rib out <selector> [family]
+request bgp rib inject   <peer> <family> <prefix> [attrs...]
+request bgp rib withdraw <peer> <family> <prefix>
 show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-RIB (CIDR families)
 ```
 
-`rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.
+`request bgp rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected. `show bgp rib` filters on `family`, `prefix`, `path`, `community`, `large-community`, `first N`, and `last N`, and `count` and `graph` change the shape of the answer.
 
 ### Commit windows
 
 The commit workflow lets you batch multiple route operations into one named transaction.
 
 ```text
-commit start <name>
-commit end <name>
-commit eor <name>
-commit rollback <name>
-commit show <name>
-commit withdraw <name>
-commit list
+request commit start <name>
+request commit end <name>
+request commit eor <name>
+request commit rollback <name>
+request commit show <name>
+request commit withdraw <name> route <prefix>
+request commit list
 ```
 
 ### Config editor verbs
@@ -161,23 +219,37 @@ In edit mode, `show | compare` diffs the candidate against the committed config 
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|platform|all]
 show health                     # Component health registry
 show policy list                # BGP filter types and named instances
-show policy chain <peer>        # Effective BGP filter chain for a peer
+show policy chain peer <peer>   # Effective BGP filter chain for a peer
 show policy routes              # Policy-based routing rules (PBR)
 show static                     # Static routes with BFD status
-show interface rate             # Per-interface rate tracking
+show rib                        # Protocol RIB (route-type marks a discard route)
+show interface                  # Every interface, full detail
+show interface brief            # One line each: name, state, IP, MTU
+show interface scan             # Discover and classify every OS interface
+show interface type <type>      # Only interfaces of that type
+show interface errors           # Only interfaces with a non-zero error or drop counter
+show interface rate [<name>]    # Per-interface rate tracking
+show interface name <n> detail  # Full detail for one interface
+show interface name <n> counters # Counters for one interface
 show bmp sessions               # BMP receiver sessions
 show bmp peers                  # BMP monitored peers
 show bmp collectors             # BMP sender collector status
 show bmp rib                    # BMP monitored routes
 show rr status                  # Route reflector running state
 show rr peers                   # Route reflector peer states
-show vpn ipsec status              # IPsec tunnel status
-show vpn ipsec sa                   # Active IKE and Child SA details
+show vpn ipsec status           # IPsec engine status
+show vpn ipsec sa               # Active IKE and Child SA details, with byte and packet counters
+show vpn ipsec peer name <name> # One IPsec peer, full detail
+show vpn ipsec dataplane sa [spi <spi>]   # Kernel SAD read back
+show vpn ipsec dataplane policy # Kernel SPD read back
+show vpn ipsec dataplane drift  # Child SAs the kernel does not hold; exits non-zero on drift
 show pki certificates           # Loaded certificates with expiry
-rpki status
-rpki cache
-rpki roa
-rpki aspa                       # ASPA records and validation state
+show bgp rpki status
+show bgp rpki cache
+show bgp rpki roa [<prefix>]
+show bgp rpki summary
+show bgp rpki aspa              # ASPA records and validation state
+request bgp rpki validate <prefix> <origin-asn>
 show dns lookup <name>          # DNS resolution
 show dns cache list             # Cache entries with TTL
 show dns cache stats            # Hit/miss statistics
@@ -210,15 +282,20 @@ monitor traceroute <target>     # mtr-style continuous traceroute
 monitor system netlink all      # Kernel route/link/address changes
 monitor interface rate          # Live interface rate tracking
 monitor traffic stat            # Full-screen live traffic monitor
-bgp monitor                     # Live event stream (see Monitoring)
-bgp monitor peer <addr> event update direction received
-daemon shutdown
-route-refresh <family>
+monitor bgp                     # Live event stream (see Monitoring)
+monitor bgp peer <addr> event update direction received
+monitor vpn ipsec               # Live IPsec event stream
+request reload                  # Re-read the configuration
+request shutdown                # Graceful shutdown
+request halt                    # Goroutine dump and immediate exit
+request peer <sel> refresh <family>   # ROUTE-REFRESH toward one peer (RFC 2918)
+show status                     # Daemon status dump
+show reload-status              # Result of the last reload
 help
 help command                    # Self-documenting command catalog
 help command --json             # Machine-readable catalog
-command-list
-command-help <name>
+show command list
+show command help <name>
 ```
 
 `show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic stat`, `show traffic usage`, `show traffic feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
@@ -258,7 +335,7 @@ environment {
 }
 ```
 
-A session override is `set cli format <value>` in operational mode; `set cli format` with no argument prints the current format. An explicit display pipe on a command always wins over the configured or session default, so `show peer list | json` is JSON regardless of the default.
+A session override is `set cli format <value>` in operational mode; `set cli format` with no argument prints the current format. An explicit display pipe on a command always wins over the configured or session default, so `show bgp peer list | json` is JSON regardless of the default.
 
 ### Command-owned filters
 
@@ -272,7 +349,7 @@ Operational command arguments are YANG-typed. The schema that drives completion 
 
 ### Show convention
 
-Read-only queries follow the `show <noun> ...` convention with the selector after the noun: `show peer detail <selector>`, `show peer capabilities <selector>`, `show summary`, and `show summary <afi>/<safi>` for a per-family summary. The family argument on `show summary` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp summary`, and `show bgp summary <afi>/<safi>` for a per-family summary. The family argument on `show bgp summary` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
 
 ## Session transcript
 
@@ -299,8 +376,11 @@ The equivalent environment variable is `ze.cli.transcript`.
 | `ze signal reload` | Reload the on-disk config. |
 | `ze signal stop` | Graceful shutdown without the GR marker. |
 | `ze signal restart` | Graceful restart with the GR marker. |
+| `ze signal reboot` | Graceful shutdown, then an OS reboot. Needs root on Linux. |
 | `ze signal status` | Dump daemon status. |
 | `ze signal quit` | Goroutine dump and exit. |
+
+`ze signal reload`, `ze signal status`, and `ze signal quit` send the verb-first daemon commands `request reload`, `show status`, and `request halt`. `ze signal stop`, `ze signal restart`, and `ze signal reboot` send the bare words `stop`, `restart`, and `reboot`, which the SSH exec middleware answers before the dispatcher.
 
 The same actions are available as Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged at Warn level via the structured logger, `SIGQUIT` dumps goroutines (mapped to `ze signal quit`).
 

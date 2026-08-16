@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze operates as both a route server (RFC 7947) and an iBGP route reflector (RFC 4456). Route serving is the `bgp-rs` plugin driven by `process` bindings; it forwards every received route to every other peer with zero-copy wire optimization when peers share an encoding context. iBGP route reflection is a session-level option (`session/route-reflector-client` plus `session/cluster-id`) that turns an iBGP peer into a reflector client and applies the RFC 4456 rules (ORIGINATOR_ID, CLUSTER_LIST, client vs non-client forwarding).
+Ze operates as both a route server (RFC 7947) and an iBGP route reflector (RFC 4456). Route serving is the `bgp-rs` plugin driven by `attach process` bindings; it forwards every received route to every other peer with zero-copy wire optimization when peers share an encoding context. iBGP route reflection is a session-level option (`session/route-reflector-client` plus `session/cluster-id`) that turns an iBGP peer into a reflector client and applies the RFC 4456 rules (ORIGINATOR_ID, CLUSTER_LIST, client vs non-client forwarding).
 
 This page covers both. Pick the mode that matches the deployment: a route server at an IXP or transit exchange, or a route reflector inside an autonomous system.
 
@@ -64,8 +64,10 @@ Set the same `cluster-id` on every reflector in the cluster. Ze's CLUSTER_LIST p
 The route server model uses the `bgp-rs` plugin, bound per peer via `process`. It forwards every received route to every other peer with no best-path selection, which is what IXP members expect: the server is a transparent bus and the members run their own policy downstream.
 
 ```text
-# bgp-rs and bgp-adj-rib-in are internal plugins; no separate "plugin { }" block is
-# needed unless you want to override defaults.
+plugin {
+    internal rs         { use bgp-rs; }
+    internal adj-rib-in { use bgp-adj-rib-in; }
+}
 
 bgp {
     router-id 10.0.0.254;
@@ -77,8 +79,13 @@ bgp {
             asn { remote 65001; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
-        process bgp-rs         { receive [ update ]; send [ update ]; }
-        process bgp-adj-rib-in { receive [ update state ]; }
+        attach process rs {
+            receive [ update-received state open-received refresh ];
+            send    [ update ];
+        }
+        attach process adj-rib-in {
+            receive [ update-received state ];
+        }
     }
 
     peer client-b {
@@ -87,13 +94,53 @@ bgp {
             asn { remote 65002; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
-        process bgp-rs         { receive [ update ]; send [ update ]; }
-        process bgp-adj-rib-in { receive [ update state ]; }
+        attach process rs {
+            receive [ update-received state open-received refresh ];
+            send    [ update ];
+        }
+        attach process adj-rib-in {
+            receive [ update-received state ];
+        }
     }
 }
 ```
 
-Every peer gets both plugin bindings. `bgp-rs` does the forwarding. `bgp-adj-rib-in` stores received routes so they can be replayed when a peer reconnects.
+Every peer gets both attachments. `bgp-rs` does the forwarding. `bgp-adj-rib-in` stores received routes so they can be replayed when a peer reconnects.
+
+The received direction is not a preference. A route server that also receives the UPDATEs Ze sends deadlocks: forwarding one raises the sent event that the forward is waiting on. Write `update-received`, never `update`.
+
+The block is authoritative since 2026-08-15, so a peer with no `attach process rs` is fed nothing and cannot be announced to. See [Attached programs](peers#attached-programs).
+
+### A route server without per-peer entries
+
+An IXP route server can take its members from a [dynamic peer group](peers#dynamic-peer-groups) instead of a `peer` block for each one. The group opens its own listening socket, so a configuration that names no static peer still accepts members, and a member inherits the group's `attach process` blocks, its families, its filter chains and its per-peer plugin configuration.
+
+```text
+bgp {
+    group ix {
+        connection {
+            remote { ip dynamic; connect false; range 198.51.100.0/24; max-peers 500; }
+            local  { ip 198.51.100.1; accept true; }
+        }
+        session {
+            asn { local 64500; }
+            router-id 198.51.100.1;
+            family { ipv4/unicast { prefix { maximum 200000; } } }
+        }
+        role { import rs; }
+
+        attach process rs {
+            receive [ update-received state open-received refresh ];
+            send    [ update ];
+        }
+        attach process adj-rib-in {
+            receive [ update-received state ];
+        }
+    }
+}
+```
+
+A static peer whose address falls inside the range keeps its own session and its own settings.
 
 ### The forward-all model
 
@@ -135,21 +182,25 @@ A batch of bug fixes in 2026 closed three latent bugs in this path (wrong-direct
 
 ### The plugin bindings in detail
 
-**`bgp-rs` plugin.** Needs `receive [ update ]` (so it sees routes coming in) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
+**`bgp-rs` plugin.** Needs `receive [ update-received state open-received refresh ]` (the UPDATEs the peer sends, its session state, the capabilities in its OPEN, and route refresh) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
 
-**`bgp-adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
+**`bgp-adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update-received state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
 
 ### Cache commands
 
 Routes in transit are exposed through the cache surface.
 
-```text
-cache list
-cache forward <id> <peer>
-cache release <id>
-```
+| Command | Description |
+|---|---|
+| `show cache` | List cached messages. |
+| `request cache retain <id>` | Prevent cache eviction. |
+| `request cache release <id>` | Release a cached message. |
+| `request cache expire <id>` | Remove a cached message immediately. |
+| `request cache forward <id> <peer>` | Forward a cached message to a peer. |
 
 Use these when you want to inspect or reroute a specific cached message. They are more of a debugging surface than a day-2 operator tool, but they are the mechanism that lets a plugin take control of forwarding decisions for a specific UPDATE.
+
+`request cache forward` is gated by the destination peer's `send` list, like every other rail that reaches a peer's socket. An operator command is not gated: AAA checks the operator before dispatch.
 
 ### Without `bgp-rs`
 
@@ -163,7 +214,7 @@ When `bgp-rs` is not loaded, routes are not forwarded between peers. The `bgp-ri
 | Best-path selection | Yes, then forward best path per prefix (or all paths with ADD-PATH) | No, forward every path |
 | Modifies NEXT_HOP | By default yes on eBGP → iBGP borders (routable inside AS) | No, forward unchanged (RFC 7947) |
 | Adds ORIGINATOR_ID / CLUSTER_LIST | Yes | No |
-| Config knob | `session/route-reflector-client`, `session/cluster-id` | `process bgp-rs` binding, `process bgp-adj-rib-in` binding |
+| Config knob | `session/route-reflector-client`, `session/cluster-id` | `attach process` bindings for `bgp-rs` and `bgp-adj-rib-in` |
 | Plugin | Built-in reactor logic | `bgp-rs` plugin |
 
 Pick based on intent: if you want to distribute routes inside an AS without a full iBGP mesh, it is a route reflector. If you want a transparent route exchange where members build their own RIBs from every available path, it is a route server.

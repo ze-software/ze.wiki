@@ -37,8 +37,8 @@ Generic command execution and discovery. This is the gRPC equivalent of the REST
 | RPC | Type | Purpose |
 |---|---|---|
 | `Execute` | unary | Run a command, receive the result. |
-| `Stream` | server-stream | Run a streaming command (e.g. `peer monitor`, `subscribe`). |
-| `ListCommands` | unary | Enumerate every command registered with the dispatcher. |
+| `Stream` | server-stream | Run a registered streaming command, for example `monitor event`. |
+| `ListCommands` | unary | Enumerate every command registered with the dispatcher. A plugin command registered with `Hidden` true is absent, as it is from completion, help and the [MCP](mcp) tool list. |
 | `DescribeCommand` | unary | Metadata for a single command. |
 | `Complete` | unary | Tab completion (future). |
 
@@ -73,7 +73,7 @@ stub = ze_pb2_grpc.ZeServiceStub(channel)
 
 metadata = [("authorization", "Bearer alice:password123")]
 resp = stub.Execute(
-    ze_pb2.CommandRequest(command="bgp summary"),
+    ze_pb2.CommandRequest(command="show bgp summary"),
     metadata=metadata,
 )
 ```
@@ -104,7 +104,7 @@ grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
 # Execute a command
 grpcurl -plaintext \
     -H "authorization: Bearer alice:password123" \
-    -d '{"command":"bgp summary"}' \
+    -d '{"command":"show bgp summary"}' \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```
 
@@ -130,10 +130,10 @@ Minimum TLS version is 1.2. Unlike REST, gRPC's TLS is transport-native — no r
 
 ## Streaming commands
 
-`Stream` is a server-stream RPC. The server sends one `CommandResponse` message per chunk until the command completes or the client closes the stream. Use this for `peer monitor`, `rib watch`, or any other command that produces output over time.
+`Stream` is a server-stream RPC. The server sends one `CommandResponse` message per chunk until the command completes or the client closes the stream. Use this for `monitor event` or any other registered streaming command.
 
 ```python
-req = ze_pb2.CommandRequest(command="peer monitor")
+req = ze_pb2.CommandRequest(command="monitor event")
 for chunk in stub.Stream(req, metadata=metadata):
     print(chunk.data)
 ```

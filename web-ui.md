@@ -42,7 +42,11 @@ Both login paths run through the same AAA chain as the SSH CLI, so RADIUS and TA
 curl -k -u admin:password https://localhost:3443/show/bgp/?format=json
 ```
 
-Every authenticated response carries the security headers you would expect: HSTS (`max-age=63072000`), `Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
+Every response carries the security headers you would expect: HSTS (`max-age=63072000; includeSubDomains`), `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`. An authenticated response adds `Cache-Control: no-store` and `X-Ze-Version`.
+
+`script-src 'self'` is load-bearing, not decoration. It refuses an inline script and it refuses `Function()`, so no page carries an inline event handler and no htmx attribute uses a bracketed trigger filter. Tests refuse both in any template source, after a filter that the CSP silently dropped turned an Enter-only trigger into a bare keyup and sent one POST per keystroke.
+
+A session lasts 24 hours, and ends earlier if the configuration stops declaring the user. Remove a user and reload, and their open browser tab is refused on its next request, with no daemon restart. A user authenticated by RADIUS or TACACS+ keeps their session: the local user list did not grant it and does not end it.
 
 ## Role-based access control
 
@@ -63,7 +67,8 @@ The URL pattern is verb-first and three-tier.
 | Config | `/config/edit/<path>` | GET | Editable config tree. |
 | Config | `/config/set/<path>` | POST | Set a leaf value. |
 | Config | `/config/add/<path>` | POST | Create a list entry. |
-| Config | `/config/delete/<path>` | POST | Delete a leaf value. |
+| Config | `/config/rename/<path>` | POST | Rename a keyed list entry. |
+| Config | `/config/delete/<path>` | POST | Delete the node named by the `leaf` form field: a leaf, a leaf-list member, a container, a whole list, or one list entry. |
 | Config | `/config/add-form/` | GET | Add new entry overlay form. |
 | Config | `/config/changes` | GET | Commit bar HTML with pending change count. |
 | Config | `/config/commit/` | GET/POST | Diff and commit. |
@@ -93,11 +98,15 @@ When you are inside a list entry, the detail panel shows a context heading at th
 
 Each authenticated user gets an independent draft session. Your edits are tracked per user and never affect other users until you commit.
 
-Text and number fields auto-save one second after you stop typing, in addition to saving on blur and Enter. The commit bar at the bottom of the page tracks the count of pending changes. Click "Review and Commit" to see a diff and either commit or discard.
+Text and number fields auto-save one second after you stop typing, in addition to saving on blur and Enter. Enter commits inside the debounce, so three keystrokes and an Enter send one POST, not four. The commit bar at the bottom of the page tracks the count of pending changes. Click "Review and Commit" to see a diff and either commit or discard.
+
+Deleting works on whatever the delete control names, not on leaves alone. The delete button on a list row removes that entry, and the same endpoint takes a leaf, a leaf-list member, a container or a whole list. It dispatches by schema, which is what the list-row button needed: list entries do not live where a leaf lives, so the old leaf-scoped path answered "path not found" and the browser threw the answer away.
 
 Conflicts with another user are detected at commit time. The conflict report names the paths and shows both your value and the other user's value. You resolve them and try again.
 
 If a colleague commits while you have the page open, a Server-Sent Events stream pushes a notification banner with their username and a Refresh button. The SSE broker supports up to 100 concurrent clients.
+
+A refused action raises a toast carrying the status and the message the daemon wrote, and the same message lands in the field or panel the action came from. A request that gets no answer at all raises a different toast: the daemon is unreachable, and nothing was changed. The two cases are told apart on the response, because htmx 4 requests with `fetch` and merges both into one error event.
 
 The editor manager allows up to 50 concurrent draft sessions. Idle sessions (no activity for one hour) are evicted when capacity is reached.
 
@@ -106,6 +115,19 @@ The editor manager allows up to 50 concurrent draft sessions. Idle sessions (no 
 You can move the whole configuration through the browser. `GET /config/download` streams the committed config as a `ze.conf` text attachment. Any authenticated session may download it, and the download is audit-logged.
 
 `POST /config/upload` replaces the entire configuration from an uploaded file. The upload is validated exactly like a commit: an invalid config is rejected with the validation error (HTTP 400) and nothing is applied. A valid config is applied, the reload fires, and the action is audit-logged. Upload is an edit action, so read-only sessions are refused. The body is capped to reject oversized uploads.
+
+## Secrets never render
+
+No render path prints a value the schema marks `ze:sensitive` or `ze:bcrypt`. One predicate answers "does this leaf hold a secret", and both the display mask and the write guard read it, so the two halves cannot drift apart.
+
+| Surface | What you see |
+|---|---|
+| The config tree, the diff, the compare view, the download | A secret that holds a value reads as a placeholder. An unset secret stays empty, so the field still reads as unconfigured. |
+| The commit diff | A rotated secret is named as a changed path. Neither the old value nor the new one is printed. |
+| The CLI bar and the terminal | `show` masks the same leaves. `show` needs no config authorization, so before this any authenticated session could read them. |
+| Commit, load, upload | A tree carrying the placeholder in a secret leaf is refused, rather than silently resolved. Restore the real value from the edit-authorized raw download, or set it through `plaintext-<name>` or `ze passwd`. |
+
+That last row is the reason the guard reads the same predicate as the mask: a guard narrower than the mask beside it turns the mask into a way to destroy what it protects. A dump-then-upload round trip used to overwrite the stored config with the placeholder.
 
 ## The CLI bar
 
@@ -149,6 +171,24 @@ The Workbench is now the default web UI. It provides:
 - **Theme**: unified CSS custom properties, switchable at runtime.
 
 The previous Finder-style UI is still accessible by setting `ZE_WEB_UI=finder`. The `--web-only` flag on `ze cli` launches the daemon with only the web UI (no interactive CLI session).
+
+## How the pages are built
+
+Every page, panel, fragment and out-of-band swap is written in a `.templ` source and compiled to Go by [templ](https://templ.guide). No Go file in the web package builds markup: the exemption table is empty, and a test holds it at zero. That is the point of the port. A renamed view-model field is now a compile error, where the old engine rendered a blank panel and answered 200.
+
+htmx 4.0.0-beta6 is embedded. The same library serves the [Looking Glass](looking-glass) and the [chaos dashboard](dashboard), which also load `hx-sse.min.js`, htmx 4's SSE extension. The web UI does not: its live-update stream is a plain `EventSource` that listens for a named `config-change` event, so it needs no htmx extension.
+
+Each page loads only the assets its component graph reaches, and the sets are generated rather than written down. Of the six pages in the web package, four load no htmx at all: the two L2TP views, the sign-in page, and the snapshot page.
+
+Contributors editing a template run `make generate`, which regenerates every `*_templ.go` from its source and syncs the vendored browser assets. It needs no network and nothing on `PATH`, because the generator runs from `vendor/`. Run `make generate` rather than a bare `templ generate`: the walk root is written into the generated Go, so a bare run rewrites every file and reds the check.
+
+| Target | What it does |
+|---|---|
+| `make generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
+| `make ze-templ-generate-check` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
+| `make ze-templ-orphan-check` | Report a `*_templ.go` whose source is gone. |
+| `make ze-check-vendor-web` | Refuse a vendored asset copy that differs from its source. |
+| `make ze-htmx-upgrade-check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
 
 ## Localization and small screens
 

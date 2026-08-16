@@ -62,7 +62,7 @@ Beyond loop detection, several filter and modifier plugins define their instance
 
 | Plugin | Filter type | Policy block | Decision |
 |---|---|---|---|
-| `bgp-filter-modify` | `modify` | `modify <name> { set/increment/decrement }` | Always modify (set/inc/dec attributes, community add/remove). See [route attribute modifier](bgp-route-modify). |
+| `bgp-filter-modify` | `modify` | `modify <name> { match/set/increment/decrement }` | Modify (set/inc/dec attributes, community add/remove, MED removal). A definition with a `match` block modifies only the routes that meet the condition and passes the rest through unchanged. See [route attribute modifier](bgp-route-modify). |
 | `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with strip\|peer-as }` | Modify (strips RFC 6996 private ASNs from AS_PATH, or replaces them with the peer AS). |
 | `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N }` | Accept or reject based on AS_PATH hop count. |
 | `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <community> { type standard\|large\|extended; action accept\|reject } }` | Accept or reject on first matching entry; implicit reject if none match. |
@@ -86,6 +86,26 @@ bgp {
 ```
 
 For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
+
+### Conditioning a modifier without dropping the rest
+
+A chain is a pipe in which a reject drops the route, so a `community-match` placed before a modifier expresses one thing: modify these and discard everything else. When the routes the modifier does not touch must keep flowing, put the condition on the modifier itself:
+
+```text
+bgp {
+    policy {
+        modify blackhole-to-discard {
+            match { community [ blackhole ]; }
+            set   { next-hop 192.0.2.1; }
+        }
+    }
+    peer customer {
+        filter { import [ blackhole-to-discard ]; }
+    }
+}
+```
+
+A route carrying the community gets the rewrite. Every other route from that peer leaves the filter unchanged and keeps going down the chain. `65535:666` and `blackhole` select the same community. See [route attribute modifier](bgp-route-modify#match-block-condition).
 
 ### Referencing filters by name
 
@@ -144,18 +164,31 @@ Egress filters run per destination peer, per route, as the route is being forwar
 
 Because the destination peer is different on every egress, the same underlying cached UPDATE can produce different wire bytes on the way out to different peers. Ze only materialises those different bytes when a filter actually changes something. A destination peer with no egress-modifying filters gets the cached bytes unchanged when source and destination share an encoding context.
 
+### Rules a policy cannot override
+
+Four RFC 4271 rules are asked after the export chain has run, so a filter cannot grant what the RFC refuses:
+
+- LOCAL_PREF is removed from every UPDATE toward an external peer (Section 5.1.5). A filter that sets it does not win.
+- A MULTI_EXIT_DISC that arrived from one neighboring AS is removed before the route reaches another (Section 5.1.4). A metric a filter sets is kept, because that is Ze originating one rather than relaying somebody else's.
+- A route whose final next hop is the destination peer's own address is withheld from that peer rather than rewritten (Section 5.1.3).
+- An UPDATE that advertises no reachable NLRI keeps no attribute a filter would have created on it (Sections 4.3 and 6.3). A prepend, a community tag or a next-hop rewrite is held back on a withdrawal.
+
+The full table is on the [bgp page](bgp#attribute-rules-on-egress).
+
+**When a modification cannot be applied, the route is suppressed for that destination.** An oversize or malformed rewrite used to forward the route unmodified, which leaks exactly what the policy exists to strip. Every failure increments `ze_bgp_update_modify_failed_total` with a `reason` label. Treat any increment as a policy that did not take effect.
+
 ## What to use today
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement and community add/remove (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
 
 **What does not.** Prefix list matching with `ge`/`le`, AS-path regex, a named-policy DSL. If any of these are load-bearing for your deployment, Ze is the wrong answer today.
 
 ## See also
 
 - [Route filters](redistribution) for the filter chain configuration syntax.
-- [Peers — Session policy](peers#session-policy) for session-level route reflection, next-hop, AS override, community filtering.
+- [Peers: session policy](peers#session-policy) for session-level route reflection, next-hop, AS override, community filtering.
 - [BGP Role](configuration-bgp-role) for RFC 9234.
 - [RPKI](rpki) for origin validation.
 - [Architecture](architecture) for the egress copy-on-need story.

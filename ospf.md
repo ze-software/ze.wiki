@@ -98,7 +98,22 @@ Ordinary operator config triggers this. A virtual link is only accepted on an AB
 
 A stub area carries no AS-External information. The E-bit is clear in every Hello and Router-LSA originated within it (a Hello whose E-bit does not match is dropped and no adjacency forms), Type 4 ASBR-Summary and Type 5 AS-External LSAs are neither accepted from nor flooded into the area, and each attached ABR injects a single Type 3 default (`0.0.0.0/0`; OSPFv3 injects the equivalent `::/0` as an Inter-Area-Prefix-LSA) at the configured `default-cost`. A totally-stubby area (`no-summary true`) additionally suppresses every inter-area Type 3 summary except that default, so a spoke holds only intra-area routes plus one default.
 
-An NSSA (`area-type nssa`, RFC 3101) is stub-like but permits local external redistribution. The N-bit must match between neighbours (the E-bit stays clear as in a stub). An NSSA ASBR originates Type 7 / NSSA LSAs for the routes it redistributes. In OSPFv3 the P-bit lives in the prefix options and a non-zero IPv6 forwarding address is carried in the external body. A router that cannot inject a Type 5 directly sets the P-bit so its Type 7 is translatable; one that can clears it. The ABR may also originate a Type 7 default (`nssa { default-originate true }`).
+An NSSA (`area-type nssa`, RFC 3101) is stub-like but permits local external redistribution. The N-bit must match between neighbours (the E-bit stays clear as in a stub). An NSSA ASBR originates Type 7 / NSSA LSAs for the routes it redistributes. In OSPFv3 the P-bit lives in the prefix options and a non-zero IPv6 forwarding address is carried in the external body. A router that cannot inject a Type 5 directly sets the P-bit so its Type 7 is translatable; one that can clears it.
+
+### The NSSA default
+
+RFC 3101 section 2.4 requires an NSSA border router to originate a default into every attached NSSA, with no operator gate. In OSPFv2 Ze does that:
+
+| The area | The default it gets |
+|---|---|
+| A regular NSSA | A Type 7 default with the P-bit CLEAR, from every attached border router. |
+| A no-summary (totally-NSSA) area | A Type 3 default at `default-cost`, instead of the Type 7. |
+
+`nssa { default-originate true }` no longer describes the border router. It now means an INTERNAL NSSA router (one that is not an ABR) originates a P-set Type 7 default, and it does so only when it has a usable non-zero forwarding address.
+
+On receive, an NSSA border router refuses two shapes of Type 7 default. One is a default whose P-bit is clear (RFC 3101 section 2.4). The other is any Type 7 default at all when the router suppresses Type 3 summary import, which is a no-summary area (RFC 3101 section 2.5). Both gates are address-family neutral.
+
+OSPFv3 does NOT yet originate the required default. A v6 NSSA border router reaches the OSPFv2 producer, so its Type 7 default is keyed `0x0007` instead of the OSPFv3 `0x2007`, and a no-summary v6 NSSA gets no default at all. The two receive-side gates above hold for both families. The RFC 3101 row in the in-tree [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) records the remainder.
 
 ```
 ospf {
@@ -114,7 +129,6 @@ ospf {
             nssa {
                 translate-role candidate
                 stability-interval 40
-                default-originate true
             }
         }
     }
@@ -330,7 +344,9 @@ ospf {
 }
 ```
 
-As the restarting router Ze ensures the FIB is current, originates one Grace-LSA per interface, persists the restart fact to non-volatile storage, and stops without withdrawing routes. On resume it suppresses self-LSA origination and route install, retains the pre-restart kernel routes, and exits on the earliest of the three RFC 3623 triggers (all pre-restart adjacencies re-reach Full, an inconsistent LSA is received, or the grace period expires). As a helper it keeps advertising the adjacency to a restarting neighbour until the Grace-LSA is flushed, the grace period expires, or (with strict LSA checking) a topology change would have flooded to the restarter. With GR disabled (the default) Ze originates no Grace-LSA and restarts as a router without the feature. `show ospf graceful-restart` and `show ospf ipv6 graceful-restart` report per-family restarter and helper state; `doctor-ospf-graceful-restart-nvs` warns when the non-volatile store is unwritable. Metrics are the `ze_ospf_gr_*` series.
+As the restarting router Ze ensures the FIB is current, originates one Grace-LSA per interface, persists the restart fact to non-volatile storage, and stops without withdrawing routes. On resume it suppresses self-LSA origination and route install, retains the pre-restart kernel routes, and exits on the earliest of the three RFC 3623 triggers (all pre-restart adjacencies re-reach Full, an inconsistent LSA is received, or the grace period expires). As a helper it keeps advertising the adjacency to a restarting neighbour until the Grace-LSA is flushed, the grace period expires, or (with strict LSA checking) a topology change would have flooded to the restarter. With GR disabled (the default) Ze originates no Grace-LSA and restarts as a router without the feature. `show ospf graceful-restart` and `show ospf ipv6 graceful-restart` report per-family restarter and helper state; `doctor-ospf-graceful-restart-nvs` warns when the non-volatile store cannot be opened. Metrics are the `ze_ospf_gr_*` series.
+
+**The non-volatile store needs a pinned config directory.** OSPF runs as its own process and opens the ZeFS store itself, so it writes the restart fact only when the operator pinned a directory with `ze.config.dir`. Unpinned, that path is binary-relative and shared by every `ze` invocation on the host, and ZeFS locks in process rather than across processes, so OSPF opens nothing at all. Two things then degrade: the restart fact is not persisted, and the RFC 7474 boot count falls back to a hashed clock seed instead of a stored counter. `doctor-ospf-graceful-restart-nvs` warns when the restarter is enabled in that state. The appliance image already pins `ze.config.dir=/perm/ze`.
 
 ## BFD (RFC 5880, RFC 5881)
 

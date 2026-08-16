@@ -118,6 +118,8 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string) (str
 
 The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is the structured result, typically JSON. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
 
+A command that stops the daemon still gets its answer. The reply to a request already running is written on a context whose cancellation is removed, so stopping the server does not swallow the response. Two lifetimes are kept apart: reading the NEXT request stops when the server stops, while answering one already dispatched does not. The reply stays bounded by the write deadline and by the socket error if the plugin is gone.
+
 ### `OnConfigVerify` and `OnConfigApply`
 
 The reload path. When the operator reloads the config, every plugin with a `Verify` handler gets the candidate config first, before anything is applied. If any plugin returns an error, the reload is rejected and nothing is applied.
@@ -135,6 +137,10 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error {
 ```
 
 `ConfigDiffSection` carries added, removed, and changed paths, so you can react minimally instead of re-parsing the full tree.
+
+Shutdown does not arrive as a wave of plugin crashes. A daemon that stops while a transaction is running cancels the transaction, names shutdown as the cancellation cause, and waits up to 3 seconds for it to unwind before any plugin connection closes. A transaction cancelled for shutdown emits no abort and no rollback: there is no running system left to restore. Every other cancellation still rolls back.
+
+A plugin is selected for a reload by the config roots it declares in its `Registration`. A config root no plugin claims is stored and delivered to nobody, which `ze doctor` reports as `doctor-config-root-unclaimed`.
 
 ### `OnValidateOpen`
 

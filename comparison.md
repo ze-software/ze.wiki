@@ -38,18 +38,21 @@ A short list, all from the in-tree comparison.
 - **YANG-modeled config end to end.** Plugins extend the YANG tree with their own schemas. FRR has partial YANG. The rest have none.
 - **Atomic commit workflow.** Edit, diff, commit, rollback, commit confirmed.
 - **Five operator surfaces over one config tree.** SSH CLI, web UI, Looking Glass, MCP, and REST + gRPC (both share one API engine).
+- **Refuses to publish an unauthenticated management plane.** One boot-time, fail-closed check runs after every address and credential is resolved, and before anything binds. Web in insecure mode, MCP, gNMI, REST, or gRPC on a non-loopback address with no authentication makes Ze exit 1 instead of binding. Wildcards, empty addresses, DNS names, and `localhost` all count as non-loopback. FRR, BIRD, and GoBGP have no equivalent boot-time guard.
+- **Operator TLS certificate from the PKI store.** `environment.web.certificate` names a `pki {}` store entry, and the listener serves the leaf plus every stored intermediate. A name the store does not hold stops the listener; Ze never falls back to self-signed for a configured name. A reload rotates the material through a per-handshake lookup, with no rebind.
+- **One validator set offline and at boot.** The registered `ze:validate` value validators run on the same walk for `ze config validate`, for daemon start, and for SIGHUP, so the offline check and the daemon cannot disagree about the same bytes.
 - **Interactive TUI launcher.** Running `ze` with no arguments opens a hierarchical, filterable command menu; a single 7-role semantic color system (structure, identity, value, caution, danger, muted, context) spans the CLI, help, editor, dashboard, and monitors.
-- **Schema discovery from the CLI.** `ze help --ai` makes all features of the CLI available via command line for AI.
+- **Schema discovery from the CLI.** `ze help ai` makes all features of the CLI available via command line for AI.
 - **Built-in SSH server over TLS.** Only the configuration is stored on disk; credentials live in blob storage.
 - **Built-in PeeringDB integration** for prefix limits.
 - **Built-in Team Cymru ASN-name decoration** in the CLI, web UI, and Looking Glass.
 - **Chaos testing framework as a first-class citizen** with deterministic replay.
-- **MCP server** for AI assistants. The structured-tools surface for `ze_announce`, `ze_withdraw`, `ze_peers`, and the auto-generated tools from the command registry.
+- **MCP server** for AI assistants. Protocol revision 2026-07-28, stateless, authenticated on every request. Two handcrafted tools (`ze_execute`, `ze_reference`) plus one typed tool auto-generated for every command in the registry.
 - **`ze config migrate` from ExaBGP** with a bridge plugin for unconverted scripts.
 - **Update groups, automatic.** Cross-peer UPDATE building and deduplication without explicit peer-group assignment.
 - **BFD with authentication and echo mode (RFC 5880/5881/5882/5883).** Sub-second failure detection with BGP peer opt-in, keyed SHA1/MD5 auth, Prometheus metrics.
-- **BMP receiver and sender (RFC 7854, RFC 8671, RFC 9069).** Accepts feeds from routers and streams to collectors, with Adj-RIB-Out and Loc-RIB (Peer Type 3) monitoring.
-- **Native IKEv2 in Go.** No external IKE daemon. Initiator and responder roles, full IKE_SA_INIT/AUTH/CREATE_CHILD_SA with real make-before-break rekeying, EAP-MSCHAPv2, EAP-TLS, NAT-T, DPD, MOBIKE, XFRM dataplane. strongSwan interop.
+- **BMP receiver and sender (RFC 7854, RFC 8671, RFC 9069).** Accepts feeds from routers and streams to collectors, with Adj-RIB-Out and Loc-RIB (Peer Type 3) monitoring. A byte-bounded per-collector transmit queue keeps a slow or stalled collector off the BGP path.
+- **Native IKEv2 in Go.** No external IKE daemon. Initiator and responder roles, full IKE_SA_INIT/AUTH/CREATE_CHILD_SA with real make-before-break rekeying, EAP-MSCHAPv2, EAP-TLS over TLS 1.2 and 1.3, NAT-T, DPD, COOKIE anti-DoS, RFC 7296 Section 2.9 traffic-selector narrowing, transport mode, and an XFRM dataplane with kernel read-back. Every gated MUST of RFC 7296 is proven in both polarities. strongSwan interop.
 - **Self-update with fleet rollout.** SHA-256 verified download, atomic binary replacement, spread scheduling, maintenance windows, server-side pause, rollback.
 - **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze explain` remediation. Runtime health registry.
 - **11 built-in diagnostic commands** replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. No external Linux tools needed.
@@ -59,6 +62,7 @@ A short list, all from the in-tree comparison.
 - **MPLS with LDP and RSVP-TE.** Kernel MPLS FIB for BGP labeled unicast, LDP (RFC 5036), and RSVP-TE (RFC 3209/2205) with bandwidth admission, make-before-break, and RFC 4090 facility-backup fast reroute. SRv6 Prefix-SID (RFC 9252, RFC 8669) for VPN and EVPN.
 - **Native OSPFv2 / OSPFv3 and IS-IS IGPs.** One OSPF engine for IPv4 (RFC 2328) and IPv6 (RFC 5340) with areas, ABR, stub and NSSA (RFC 3101), bidirectional BGP redistribution, and a full extension family (Segment Routing, TE, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-AF, and OSPFv3 IPsec); native IS-IS (ISO/IEC 10589, RFC 1195) with L1/L2 levels, wide metrics, dual-stack IPv6 (RFC 5308), and HMAC-SHA authentication. No external IGP daemon.
 - **VRRP first-hop redundancy (RFC 9568 / 3768).** A shared gateway address that survives router loss, IPv4 and IPv6, with a per-group virtual-MAC macvlan so failover is transparent at L2. VRRPv2 opt-in for legacy peers. keepalived interop. No other daemon in the table ships a first-hop redundancy protocol.
+- **IPv6 Router Advertisement sender (the radvd role).** Ze advertises prefixes for SLAAC, a default router, and RDNSS resolvers (RFC 4861, RFC 8106) on an interface unit, so no separate radvd is needed. FRR does the same work in zebra. The other BGP daemons in the table manage no interfaces at all.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) in both LNS (answering) and LAC (initiator) roles, with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, PPPoE-to-L2TP relay, and subscriber route redistribution. xl2tpd interop.
@@ -66,7 +70,10 @@ A short list, all from the in-tree comparison.
 - **Firewall and traffic control.** nftables and VPP backends with commit-time capability checks. Global-options sysctl, masquerade port mapping.
 - **TACACS+ AAA (RFC 8907).** SSH authentication with priv-lvl mapping, accounting, local bcrypt fallback.
 - **Built-in route filters.** AS-path regex, community match, prefix filter, route attribute modifier, all as plugins.
-- **MRT recording and analysis (RFC 6396).** Daemon-side recording with three streams (updates, all, periodic RIB), plus a standalone analysis tool with inject, replay, serve, filter, convert, and export commands.
+- **RFC 1997 honored as an RFC, not as policy.** FRR and BIRD apply the route-map first, so stripping NO_EXPORT there restores advertisement. Ze scans the route as it was received, so no operator policy can grant what the RFC refuses. There is no switch.
+- **RFC 7999 blackhole agreement in both directions.** One per-session community list decides what Ze honors and what Ze may advertise, so `announce blackhole` never reaches a peer that did not agree.
+- **MRT recording and analysis (RFC 6396).** Daemon-side recording with three streams (updates, all, periodic RIB), plus a standalone analysis tool with inject, replay, serve, filter, convert, and export commands. RFC 8050 add-path dumps decode, and malformed records are reported rather than printed as fact.
+- **Protocol event capture and replay.** A peer writes every inbound message to a bounded JSONL file, with the config operations applied alongside, and `ze-test replay <file>` drives the same read path with an injected clock. This is not MRT: MRT records decoded routes for analysis, a capture records the bytes the peer sent, the malformed UPDATE included.
 - **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Two images: a static binary on a scratch base (119 MB) for deployments, and an Alpine lab image (137 MB) for netlab and containerlab. Compose included.
 - **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. CLI commands for inspection and manual refresh.
@@ -87,6 +94,7 @@ A short list, equally honest.
 
 - **No FIB integration in the engine.** `fib-kernel` is a plugin and the FIB story is not on par with FRR or BIRD. If you need to program the kernel FIB at scale, FRR is the answer.
 - **No full confederation (RFC 5065).** AS path segment parsing exists, but full confederation deployment behavior is not supported. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
+- **No MOBIKE (RFC 4555).** The IKE engine sends no `MOBIKE_SUPPORTED` notify and runs no `UPDATE_SA_ADDRESSES` exchange. An endpoint address change needs the SA to be established again.
 - **No production deployments.** Pre-alpha, no releases.
 - **Best-path selection is missing AIGP.** Multipath is configurable via `bgp/multipath` (`maximum-paths`, `relax-as-path`) and works for equal-cost paths.
 - **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.

@@ -5,7 +5,8 @@ The MCP server is the surface you use when an AI assistant should drive Ze. It s
 ## Starting the server
 
 ```bash
-ze start --mcp 8080 config.conf
+ze start --mcp 8080            # start from stored (blob) config; run `ze init` first
+ze --mcp 8080 config.conf      # start from a config file
 ```
 
 ```text
@@ -20,20 +21,22 @@ environment {
 }
 ```
 
-The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config.
+The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
 
 ## The tools
 
-Only `ze_execute` has a hand-written wrapper. The remaining tools (`ze_announce`, `ze_withdraw`, `ze_peers`, `ze_peer_control`, `ze_commands`) are auto-generated from the command registry at runtime, so any new YANG command or plugin command appears as a typed MCP tool with no code changes.
+Two tools are hand-written: `ze_execute` and `ze_reference`. Every other tool is auto-generated from the command registry at runtime, so any new YANG command or plugin command appears as a typed MCP tool with no code changes. A command prefix becomes the tool name, with `-` and space mapped to `_`: `show bgp rib` becomes `ze_show_bgp_rib`.
 
 | Tool | Description |
 |---|---|
-| `ze_execute` | Run any CLI command. The escape hatch. Hand-written wrapper. |
+| `ze_execute` | Run any CLI command. The escape hatch. Hand-written. |
+| `ze_reference` | The full machine-readable reference for this daemon: commands, RPC endpoints, dispatch keys, plugins, families, services. Same JSON as `ze help ai --json`. Call it first. Hand-written. |
 | `ze_announce` | Announce routes with typed parameters: origin, next-hop, communities, prefixes. Auto-generated. |
 | `ze_withdraw` | Withdraw routes. Auto-generated. |
-| `ze_peers` | Peer state, ASN, uptime. Returns structured JSON. Auto-generated. |
-| `ze_peer_control` | Teardown, pause, resume, flush a peer. Auto-generated. |
-| `ze_commands` | List all available daemon commands. Auto-generated. |
+| `ze_show_bgp` | Peer state, ASN, uptime, and summary views. Auto-generated from `show bgp ...`. |
+| `ze_request_peer` | Teardown, pause, resume, flush a peer. Auto-generated from `request peer ...`. |
+
+A plugin command registered with `Hidden` true reaches no tool list. The flag already removed the command from completion and from help, and one function builds the metadata both the MCP tool list and the [REST](rest-api) command list read, so the flag now means one thing on every surface.
 
 `ze_execute` is the part that turns "structured tools for the common cases" into "full daemon control": anything you can do at `ze cli` or `ze cli -c`, the assistant can do here. Route management, RIB queries, peer lifecycle, configuration commits, cache operations, event subscription, schema discovery: all of it.
 
@@ -41,38 +44,64 @@ Only `ze_execute` has a hand-written wrapper. The remaining tools (`ze_announce`
 
 An assistant connected through MCP can do something like this without ever touching plain text.
 
-1. Call `ze_peers` to get every peer's state as structured JSON.
-2. Call `ze_announce` with `origin=igp`, `next-hop=10.0.0.1`, `prefixes=[10.0.0.0/24]`.
-3. Call `ze_execute` with `rib routes sent peer1 ipv4/unicast` to verify propagation.
-4. Call `ze_withdraw` if it needs to roll back.
+1. Call `ze_reference` once to learn what this daemon exposes.
+2. Call `ze_show_bgp` to get every peer's state as structured JSON.
+3. Call `ze_announce` with `origin=igp`, `next-hop=10.0.0.1`, `prefixes=[10.0.0.0/24]`.
+4. Call `ze_execute` with `show bgp rib sent peer peer1 family ipv4/unicast` to verify propagation.
+5. Call `ze_withdraw` if it needs to roll back.
 
 Each call returns structured data, not text the assistant has to scan.
 
 ## Generating an AI command reference
 
-The tool registry is auto-generated, but the command catalogue is too. `ze help --ai` produces a machine-readable command reference from the code, suitable for feeding to an assistant as context. Lists every command, parameter, description, and example.
+The tool registry is auto-generated, but the command catalogue is too. `ze help ai` produces a machine-readable command reference from the code, suitable for feeding to an assistant as context. It lists every command, parameter, description, and example.
 
 ```bash
-ze help --ai > ze-commands.json
+ze help ai --json > ze-commands.json
+ze help ai api                      # daemon API endpoints (ze-show:*, ze-set:*, ...)
 ```
 
-Drop the file into the assistant's context and the assistant can pick the right command without trial and error.
+The legacy `ze help --ai` flag form is still accepted. Drop the file into the assistant's context and the assistant can pick the right command without trial and error.
 
 ## Testing and CI
 
 `ze-test mcp` provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
 
-## Task-augmented tools
+It also provides a `probe-*` directive family, which drives deliberately malformed requests at the conformance surface: header mismatch, unsupported version, malformed `_meta`, GET and DELETE. Task behavior is driven by `task-call`, its twin `call-sync` (which requires a synchronous answer and no taskId), then `task-get`, `task-update`, `task-cancel` and `task-wait`. The `--tasks` flag declares the Tasks extension on every request; a run without the flag is itself a test, because the server must still serve an undeclaring client synchronously.
 
-Ze's MCP server implements the MCP 2025-11-25 task-augmented tools/call extension. When a tool call includes task context, Ze tracks the task lifecycle and reports progress through the MCP protocol. This allows AI assistants to run long-running operations (config commits, peer teardown sequences) with structured progress reporting.
+## Protocol revision 2026-07-28
 
-## Apps resources
+Ze speaks MCP protocol revision `2026-07-28` and no other. Revisions 2024-11-05 through 2025-11-25 were dropped rather than maintained alongside it.
 
-The MCP server exposes an Apps resources capability (Phase 5), providing structured access to Ze's configuration tree, peer state, and plugin registry as MCP resources. Resources are read-only and follow the same YANG-modeled structure as the CLI and web UI.
+The profile is stateless. Every message is its own HTTP POST to `/mcp`, carrying its own protocol version, client capabilities and credential in three standard headers and a `_meta` block inside `params`. Four things the old transport was built on are gone, because the revision removes them: the `initialize` handshake, protocol-level sessions and `Mcp-Session-Id`, the GET stream, and server-initiated JSON-RPC requests.
+
+Two consequences are worth stating plainly.
+
+**Authentication runs on every request.** A revoked token stops working on the very next call rather than at session expiry, and there is no long-lived identifier acting as a bearer credential in its own right. A stolen session id used to be exactly that.
+
+**Elicitation is inverted, not gone.** A server can no longer push a prompt, because the revision forbids it to send an independent request on any stream. The server returns the prompt instead: `ze_execute` called with no `command` answers `resultType: "input_required"` with an `inputRequests` map carrying an `elicitation/create` request. The client retries the original call with `inputResponses`. Ze holds nothing between the two requests and authenticates each one on its own. A client that did not declare form-mode elicitation is never prompted; it gets the missing-argument error instead.
+
+### Discovery, caching and extensions
+
+Capability discovery is a single optional call. `server/discover` returns the supported versions, the server's capabilities, and natural-language instructions. Its `capabilities.extensions` names two: `io.modelcontextprotocol/ui` (MCP Apps) and `io.modelcontextprotocol/tasks` (Tasks). The second is what makes the `task` result type interpretable, because a client may reject a `resultType` that no advertised extension defines.
+
+`server/discover`, `tools/list`, `resources/list` and `resources/read` return `ttlMs` and `cacheScope`, so a client can hold a result rather than re-fetch it every turn. The tool inventory and the discovery result are fresh for 60 seconds; the embedded UI assets for one hour. Every one is scoped `private`, so a shared gateway may not serve one caller's response to another. `tools/call` and the `tasks/*` methods return no hints and are not cacheable.
+
+Ze has no push invalidation, so that 60-second TTL is also the window in which a client can still offer a command a config reload has removed. Calling it returns an error, which the protocol names as grounds for an early re-fetch.
+
+### Long-running work
+
+Background execution goes through the Tasks extension: a `tools/call` the server answers with a task handle, then polling with `tasks/get`, client-to-server input with `tasks/update`, and `tasks/cancel`. The redesigned extension replaced the blocking `tasks/result` with polling and removed `tasks/list`, so Ze implements neither and answers both `-32601`. A client that declares no extension is still served, synchronously, which is itself a tested case.
+
+### Resources and MCP Apps
+
+`resources/list` and `resources/read` serve every conformant caller, with no client-capability gate. `resources` is a member of `ServerCapabilities`, not of `ClientCapabilities`, so a conformant client never declares it and a gate on it refused everybody. A `ui://` URI is validated before any read: the scheme must match, the cleaned path must equal the given path, and the depth is capped at eight segments.
+
+Tool descriptors for command groups carrying a `ze:ui-resource` YANG annotation include `_meta.ui`, pointing at a `ui://` asset the host renders in a sandboxed panel. That metadata is emitted only when the request declared the UI extension. A host without MCP Apps support gets the same tool list, the same tools and the same behavior, minus the panel metadata. Ze rejects nothing.
 
 ## See also
 
-- [Introspection](introspection) for `ze help --ai` and the schema discovery surfaces.
+- [Introspection](introspection) for `ze help ai` and the schema discovery surfaces.
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.
 

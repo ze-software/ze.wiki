@@ -149,6 +149,19 @@ ddos {
 
 **Leak-probe.** Once the upstream drops the attack, Ze's local sensors go blind (the traffic never arrives), so the detector's clear signal is not trustworthy. The responder ignores it and runs its own leak-probe cycle: after `hold-down` it periodically narrows the rule to a small non-zero rate (`probe-rate`, default 1 Mbps) and observes whether the leaked traffic saturates it. If it does, the flood is still arriving and the rule is re-tightened with exponential backoff. If not, the rule is withdrawn.
 
+The probe reads the detector's attack-ongoing events, which carry the bandwidth measured behind the filter, so it compares a real observation against `probe-rate` rather than a synthetic tick.
+
+**Withdraw paths.** An announce is withdrawn when any of these happens:
+
+| Trigger | What it means |
+|---|---|
+| The leak-probe sees no leak at `probe-rate` | The flood has stopped |
+| `max-mitigation-duration` expires | The wall-clock cap fires even when the attack goes quiet and the ongoing events stop arriving. Checked once a second; `0` means no cap |
+| Characterization carries the exemption decision | The traffic policy exempts this attack from the mitigation action, so a blackhole fallback installed on the fast signal is taken back |
+| Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
+
+The last two follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
+
 ### FlowSpec origination
 
 FlowSpec rules are originated onto the wire through the BGP reactor. `ddos-flowspec` renders an `update text` command carrying the RFC 8955 traffic-rate extended community and the FlowSpec NLRI. The same origination is available manually through the `announce flowspec` CLI verb:
@@ -228,7 +241,9 @@ Ze marks its own BGP TCP traffic with DSCP CS6 (Internet Control, `IP_TOS` / `IP
 | `show ddos local` | `ddos-local` | Whether an on-host nft drop is installed and the vector it covers |
 | `show ddos flowspec` | `ddos-flowspec` | Whether an upstream FlowSpec rule is announced, its vector, and whether the leak-probe is running |
 
-Inspect the flow ring directly with `show flow-recent` and `show flow-recent dst <prefix>`.
+`show ddos local` and `show ddos flowspec` read an immutable snapshot that the writer publishes under its own lock, so neither command waits on a netlink reconcile or on an RPC round trip to the BGP engine. A status command answers while mitigation is being applied.
+
+Inspect the flow ring directly with `show flow recent` and `show flow recent dst <prefix>`.
 
 ## Configuration reference
 
@@ -256,7 +271,7 @@ Inspect the flow ring directly with `show flow-recent` and `show flow-recent dst
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
 | `response-level` | `alert` | alert, enforce | `alert` logs only; `enforce` installs nft drop rules |
-| `max-mitigation-duration` | `3600` | 0-86400 s | Force-remove the rule after this many seconds (0 = no cap) |
+| `max-mitigation-duration` | `3600` | 0-86400 s | Parsed and range-checked, but the local responder does not act on it yet. An on-host drop is removed when the attack clears, not on a timer |
 | `confidence-min` | `0` | 0-100 | Minimum incident confidence to mitigate a characterized attack (0 = no gate) |
 | `forward-mitigation` | `false` | bool | Also drop a remote victim's traffic on the FORWARD hook |
 
@@ -270,6 +285,7 @@ Inspect the flow ring directly with `show flow-recent` and `show flow-recent dst
 | `hold-down` | `300` | 1-86400 s | Minimum seconds before the first leak-probe |
 | `probe-interval` | `60` | 1-3600 s | Seconds between leak-probe attempts |
 | `probe-rate` | `1000000` | 1+ bps | Bits per second allowed during a leak-probe |
+| `max-mitigation-duration` | `3600` | 0-604800 s | Force-withdraw the announce after this many seconds. Checked once a second; `0` means no cap |
 | `blackhole-fallback` | `false` | bool | Immediate upstream `discard` on a `critical` fast signal |
 | `confidence-min` | `0` | 0-100 | Minimum confidence to announce a characterized rule (fast path never gated) |
 

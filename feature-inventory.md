@@ -15,6 +15,15 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Path attributes | ORIGIN, AS_PATH, NEXT_HOP, MED, LOCAL_PREF, ATOMIC_AGGREGATE, AGGREGATOR, COMMUNITY, ORIGINATOR_ID, CLUSTER_LIST, MP_REACH_NLRI, MP_UNREACH_NLRI, EXTENDED_COMMUNITY, LARGE_COMMUNITY, PREFIX_SID, AIGP (RFC 7311). |
 | Route loop detection | AS loop (RFC 4271 section 9), ORIGINATOR_ID (RFC 4456), CLUSTER_LIST (RFC 4456). All three run before prefix-limit counting and silently treat the route as withdrawn. |
 | UPDATE coalescing | Consecutive IPv4 unicast UPDATEs with identical attributes are merged into a single UPDATE message. |
+| Egress attribute rules | RFC 4271 Section 5 enforced at one site per rule, on every announce, forward and route-server rail: LOCAL_PREF off an external session (5.1.5), a received MULTI_EXIT_DISC not relayed to another neighboring AS (5.1.4, route-server client exempt per RFC 7947 2.2.3), no peer sent its own address as NEXT_HOP (5.1.3), the Partial bit on an unrecognized transitive optional attribute (Sections 5 and 9), withdrawals applied before announces (4.3), no attribute created on a relayed withdrawal (4.3 and 6.3), and attributes inserted by ascending type code with MP_UNREACH first. |
+| Configured MED removal | `bgp/policy/modify/<name>/set/med-remove`, the mechanism RFC 4271 Section 5.1.4 requires. Import chain only; an export chain refuses it and logs why (Section 9.1.2.2). |
+| Conditional route modification | A `modify` policy carries its own `match` container over standard, large and extended communities. A route that meets no stated value passes through unchanged rather than being rejected. |
+| Path Identifier regeneration | Ze generates its own RFC 7911 Path Identifier for every route it re-advertises, keyed on the ingress path (source peer plus received identifier), so two route-server clients that pick the same identifier no longer collide at a third. |
+| Typed-family NLRI discard | RFC 7606 Section 5.4 answered per family by the plugin that owns it: EVPN, MCAST-VPN and MUP discard an unrecognized route type; BGP-LS preserves and propagates it, as RFC 9552 Section 5.2 requires. |
+| RFC 7999 BLACKHOLE | Per-session honoring, off by default. The peer names the community (`blackhole communities`, well-known or its own) and the prefixes it may blackhole within (`blackhole prefixes`); both Section 3.3 conditions must hold. Honored routes become a Linux FIB discard route or a VPP drop. The same list gates the send side: `announce blackhole` and `announce unicast community 65535:666` reach only sessions that agreed. |
+| Dynamic peer groups | A group whose `connection/remote/ip` is `dynamic` accepts a session from any address in its `range` list and opens its own listening socket, so a configuration naming no static peer still accepts members. A member inherits the group's whole resolved settings, `attach process` blocks and per-peer plugin config included. Longest-prefix-match across overlapping ranges. `max-peers` defaults to 1000. |
+| Peer-to-program delivery | `attach process <name>` states what a peer feeds a program (`receive`) and what that program may originate toward it (`send`). Both halves are read at delivery, so a peer that attaches no program feeds it no peer-scoped event. Event tokens carry a direction (`update-received`, `update-sent`); `*` names every registered type. |
+| Protocol event capture and replay | A peer writes every inbound message to a bounded JSONL file with the config operations applied alongside. `ze-test replay <file>` drives the same read path with an injected clock. Off by default. |
 
 ## Configuration
 
@@ -25,13 +34,16 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | Per-user drafts | Each user gets an independent editor session; drafts survive disconnection. |
 | Hot reload | No daemon restart required for config changes. Session resets only when the underlying change demands it. Graceful listener migration on config reload for web, LG, REST, gRPC, MCP endpoints. Auto-reload config on web UI commit. |
 | Prefix limits (RFC 4486) | Mandatory per-family per-peer maximum. Refuses to start without one. |
+| Prefix-limit counting mode | Per-family `prefix { count offered \| installed; }`. `offered` counts wire events, `installed` counts the set of prefixes the family currently holds. |
 | Update groups | Automatic cross-peer UPDATE building deduplication, based on encoding context. |
 | Keepalive timer | Configurable keepalive interval (RFC 4271 Section 10 MAY). Default 0 = hold-time/3 derivation. Non-zero overrides. Clamped to negotiated-hold/3 if peer negotiates a lower hold time. |
-| Session resilience | TCP_NODELAY, DSCP CS6, graceful close, Send Hold Timer (RFC 9687), congestion extension for hold timer, bounded overflow pool with GR-aware teardown. |
+| Session resilience | TCP_NODELAY, DSCP CS6, graceful close, Send Hold Timer (RFC 9687), bounded overflow pool with GR-aware teardown. A hold expiry runs the full RFC 4271 Section 8.2.2 Event 10 action list, with no grace period. |
 | Deactivate/activate | Mark any node (container or leaf) inactive. Kept in the config file, skipped at apply time. |
 | Config nop keyword | `nop` keyword in set format replaces `set` + `inactive:` for easier scripting. |
 | Env var promotion | Aliases and deprecation support for env vars. Reactor tuning, L2TP auth/NCP, route server worker-queue-size, web UI mode, and log color promoted from env vars to YANG config leaves. |
 | Granular debug | Persistent per-subsystem debug with toggle semantics, per-module flag/direction/scope filtering, named profiles (`ze debug profile save/list/delete`). Stored in `debug.zefs`. `show debug` queries live daemon state. |
+| Validation at startup | The registered `ze:validate` value validators run at daemon start and on SIGHUP, on the same walk `ze config validate` uses, so the offline check and the daemon cannot disagree on the same bytes. A refusal stops the daemon, fails the reload without touching the running config, and declines rollback recovery. |
+| Config claim audit | `ze doctor` reports `doctor-config-root-unclaimed` for a configured subtree delivered to no plugin and no hub handler. A build-time gate refuses a schema that adds one. |
 
 ## Interface management
 
@@ -52,11 +64,13 @@ Additional interface types:
 
 | Interface type | Notes |
 |---|---|
-| `tunnel` (gre, gretap, ipip, sit, ip6gre, ip6gretap, ip6tnl) | Full tunnel family support via netlink. |
+| `tunnel` (gre, gretap, ip6gre, ip6gretap, ipip, ipip6, sit, ip6tnl, vxlan) | Nine encapsulation kinds via netlink, all creatable on the appliance kernel. |
 | `wireguard` | WireGuard encrypted tunnels with peer reconciliation on reload. |
 | `xfrm` | XFRM interface for route-based IPsec. Traffic routed through the interface is encrypted; traffic arriving on it is decrypted. |
 
 VPP interface backend is also available (`interface { backend vpp; }`) for GoVPP-backed lifecycle, addressing, bridge, and monitoring.
+
+IPv6 Router Advertisement sender (RFC 4861), through the `iface-ra` plugin: a `router-advertisement` container per unit with the M and O flags, four timers, a prefix list carrying the L and A flags, and up to 8 RDNSS resolvers (RFC 8106). Linux and netlink only; a `backend vpp` tree is rejected at config verify. There is no `show` command for it. Observe it with the `ze_iface_ra_sent_total{interface}` and `ze_iface_ra_solicited_total{interface}` counters. Interface-installed routes carry `rtm_protocol` 253 (`ze-iface`) and a delete matches on it, so a lease expiry cannot remove an operator static route; learned default routes default to metric 254.
 
 Address changes are make-before-break: the new address is added before the old one is removed. A renumber *inside one subnet* therefore briefly makes the new address a Linux IPv4 secondary of the old, and Linux flushes every secondary of a subnet along with its primary, so the netlink backend enables `net.ipv4.conf.<device>.promote_secondaries` before such a removal. If the knob cannot be set, the removal fails naming the addresses that would have been destroyed rather than silently emptying the interface. IPv6 has no primary/secondary distinction and is untouched, as is the VPP backend. See [Configuring interfaces](configuration-interfaces).
 
@@ -67,12 +81,16 @@ First-hop redundancy: VRRP (`vrrp` plugin, compile-out `ze_vrrp`) implements RFC
 | Surface | Transport | Auth |
 |---|---|---|
 | CLI | SSH, port 2222 by default. | User database with bcrypt passwords, SSH public keys (ed25519, RSA, ECDSA), ED25519 host key. |
-| Web UI | HTTPS, port 3443 by default. Workbench V2 (default). | Same user database. Session cookies for browsers, Basic Auth for API clients. |
-| Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). | None. Read-only by design. |
-| MCP | HTTP on `127.0.0.1`, port must be specified. | Optional bearer token. Task-augmented tools/call, Apps resources. |
+| Web UI | HTTPS, port 3443 by default. Workbench V2 (default). Rendered through templ; htmx 4.0.0-beta6. | Same user database. Session cookies for browsers, Basic Auth for API clients. Sessions end when the config stops declaring the user. |
+| Looking Glass | HTTP or HTTPS on its own configurable port (separate from the web UI). TLS on by default. Rendered through templ with typed views; htmx 4.0.0-beta6. | Optional bearer token, off by default. Read-only by design. |
+| MCP | HTTP on `127.0.0.1`, port must be specified. Protocol revision 2026-07-28, stateless. | Bearer token, checked on every request. Tasks and MCP Apps extensions. |
 | REST API | Dedicated HTTP(S) server on port 8081 by default, `/api/v1/execute`, `/api/v1/commands`, typed config sessions, Swagger UI. | Bearer per-user or single token. |
 | gRPC API | Dedicated server on port 50051 by default, `ze.api.v1.ZeService` + `ze.api.v1.ZeConfigService`, server reflection, built-in TLS. | Bearer metadata (same tokens as REST). |
 | gNMI | gRPC Network Management Interface on port 9339 by default (env-gated `ze.gnmi.enabled`). Capabilities, Get, Set, Subscribe ONCE and STREAM. See [gNMI](gnmi). | Bearer token (constant-time compare), optional TLS. |
+
+Every web and Looking Glass page is a `.templ` source compiled to Go, so a renamed view-model field is a compile error rather than a blank panel. A test with an empty exemption table holds the rule.
+
+One boot-time, fail-closed check refuses to start web (insecure), MCP, gNMI, REST, or gRPC on a non-loopback address without authentication. It runs after every address and credential is resolved and before anything binds, so a refusal leaves nothing bound. Wildcards, empty addresses, DNS names, and `localhost` all count as non-loopback.
 
 ## Plugins
 
@@ -81,16 +99,16 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 | Category | Plugins |
 |---|---|
 | Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
-| Policy | `bgp-rs` (with dynamic peers, RS-client, community filtering), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community`, `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
+| Policy | `bgp-rs` (with dynamic peers, RS-client, control-community forwarding policy with full multi-community strip and withdrawal delivery to excluded clients), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community` (tag/strip plus RFC 7454 own-GA scrub, RFC 8195 relation tag, RFC 7999 propagation guard), `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
-| Validation | `bgp-rpki` (RFC 6811 ROA origin validation with a configurable per-state action reject/log-only/accept plus per-peer/group override, automatic re-validation of installed routes on VRP change, ASPA path verification, RTR v2 RFC 9582), `bgp-rpki-decorator`. |
+| Validation | `bgp-rpki` (RFC 6811 ROA origin validation with a configurable per-state action reject/log-only/accept plus per-peer/group override, automatic re-validation of installed routes on VRP change, ASPA path verification, RTR v2 RFC 9582, per-session RFC 7999 blackhole-exempt, and RFC 8210 Section 6 refresh/retry poll separation), `bgp-rpki-decorator`. |
 | Capabilities | `bgp-aigp` (RFC 7311), `bgp-hostname`, `bgp-llnh`, `bgp-softver`. |
 | Protocol | `bfd` (RFC 5880, auth, echo mode), `bgp-bmp` (RFC 7854, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration). |
 | Address families | `bgp-nlri-vpn`, `bgp-nlri-evpn`, `bgp-nlri-flowspec`, `bgp-nlri-ls`, `bgp-nlri-labeled`, `bgp-nlri-vpls`, `bgp-nlri-mvpn`, `bgp-nlri-rtc`, `bgp-nlri-mup`, `bgp-nlri-srpolicy`. |
 | Subsystems | `l2tp` (RFC 2661, PPP, BNG, RADIUS, shaping, CQM, web UI), `pppoe` (RFC 2516, AC + client), `firewall` (nftables + VPP, global-options, FlowSpec bridge), `traffic` (tc/VPP), `ntp`, `sysctl`, `tacacs` (RFC 8907), `static`, `vrrp` (RFC 9568/3768, virtual-MAC macvlan, compile-out `ze_vrrp`), `dhcpserver` (multiple named ranges), `kernel`, `flowspec-firewall` (FlowSpec-to-nftables bridge), `cos` (802.1p QoS maps and class-of-service profiles, dynamic per-subscriber CoS via RADIUS). |
 | Security | `ipsec` (native IKEv2 in Go, XFRM dataplane), `pki` (X.509 certificate store, health monitoring, Prometheus metrics). |
 | Provisioning | `tftpserver` (RFC 1350), `imageserver` (HTTP image server with Range support). |
-| Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
+| Infrastructure | `interface`, `fib-kernel`, `fib-vpp` (GoVPP, MPLS), `fib-p4`, `iface-dhcp`, `iface-ra` (IPv6 Router Advertisement sender, RFC 4861 and RFC 8106), `iface-vpp`, `rib` (system RIB, unified Loc-RIB), `host` (inventory, SMART, tuning), `vpp`. |
 
 ## IPsec VPN
 
@@ -105,11 +123,20 @@ Native IKEv2 implementation in Go. No external IKE daemon.
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
 | DPD | Dead Peer Detection via INFORMATIONAL exchange. |
 | Rekeying | Real on-the-wire CREATE_CHILD_SA rekeying for both Child SA and IKE SA, make-before-break, collision handling. |
-| MOBIKE (RFC 4555) | Address update on interface change. |
-| Virtual IP pool | Remote-access server assigns addresses from a configured pool. |
+| MOBIKE (RFC 4555) | Not implemented. An endpoint address change requires the SA to be re-established. |
+| Identity binding | `remote-id` is checked against the asserted IDi/IDr and against the peer certificate. `remote-id-type` pins one identity type. |
+| Certificates | `certificate-count` bounds the chain sent and accepted (default 4, RFC 7296 Section 3.6). Ordered intermediates. Bounded Hash-and-URL fetch through `hash-and-url` and `certificate-url`, off by default. |
+| Traffic selectors | Per-peer `traffic-selector` list. RFC 7296 Section 2.9 narrowing on both roles, `TS_UNACCEPTABLE` when nothing is acceptable. |
+| Transport mode | `mode transport` negotiates USE_TRANSPORT_MODE. `transport-required` deletes the SA instead of accepting a tunnel-mode downgrade. |
+| Denial of service | COOKIE challenge before a half-open slot is committed (`cookie-threshold`, default 0), and the INVALID_KE_PAYLOAD group retry. |
+| ESP wire forms | One Child SA receives UDP-encapsulated and bare ESP (RFC 7296 Section 2.23), served for IPv4. |
+| EAP-TLS 1.3 | RFC 9190 Section 2.5 protected success indication. No session resumption: Ze issues no TLS session ticket. |
+| Pre-shared secrets | `pre-shared-secret-encoding` reads the value as `ascii` (default) or `hex`, per RFC 7296 Section 2.15. |
+| Virtual IP pool | Not wired. The `remote-access` container parses and validates, and no session reads it. |
 | XFRM dataplane | Route-based IPsec via XFRM interfaces. |
-| Interop testing | Docker-based interop tests against strongSwan 5.9.14. |
-| CLI | `show vpn ipsec sa`, `show vpn ipsec status`, `show vpn ipsec peer`, `clear vpn ipsec sa`, `monitor vpn ipsec`. |
+| Dataplane read-back | `show vpn ipsec dataplane sa / policy / drift` read the kernel SAD and SPD. Drift also degrades the health status. |
+| Interop testing | Docker-based interop tests against strongSwan, sixteen scenarios. |
+| CLI | `show vpn ipsec sa`, `show vpn ipsec status`, `show vpn ipsec peer`, `show vpn ipsec dataplane sa\|policy\|drift`, `clear vpn ipsec sa`, `monitor vpn ipsec`. |
 | Health | IPsec component in health registry. Prometheus metrics. |
 
 ## PKI certificate store
@@ -118,6 +145,7 @@ Native IKEv2 implementation in Go. No external IKE daemon.
 |---|---|
 | Certificate management | X.509 certificates, private keys, CA certificates loaded from PEM files. |
 | TLS integration | Serves TLS certificates for web UI and gRPC API. |
+| Named TLS listeners | `environment.web.certificate` and the as112/geodns `tls { certificate }` name a `pki {}` store entry. The listener serves the leaf plus every stored intermediate. A name that does not resolve stops the listener; ze never falls back to self-signed. Reload rotates the material through a per-handshake lookup with no rebind. |
 | Health monitoring | Certificate expiry warnings (30 days) and errors (expired). |
 | Prometheus metrics | `ze_pki_certificate_expiry_seconds`, `ze_pki_certificate_valid`. |
 | CLI | `show pki certificates`. |
@@ -147,6 +175,7 @@ BGP Monitoring Protocol (RFC 7854) in both directions.
 | Sender | Streams to collectors. Peer Up/Down, Route Monitoring (pre-policy and post-policy), Statistics, Initiation, Termination. |
 | Adj-RIB-Out (RFC 8671) | Sender wraps sent UPDATEs as post-policy Route Monitoring with O+L flags. |
 | Loc-RIB (RFC 9069) | `loc-rib true` on the sender streams local RIB best-path changes as Route Monitoring with a Loc-RIB peer header (Peer Type 3): one Peer Up per RIB instance, a full-table replay on enable, Peer Down on shutdown. Communities and LOCAL_PREF are absent (best-change feed limit). |
+| Delivery | Per-collector transmit queue, byte-bounded at 256 MiB, drained off the producer goroutine, so a slow collector never blocks BGP. Overflow resets the session and never drops a message. A Loc-RIB dump closes every family it owes, an empty one included. |
 | Looking glass integration | BMP-monitored routes visible in dedicated LG endpoints under "bmp" protocol namespace. |
 | CLI | `ze show bmp sessions`, `ze show bmp peers`, `ze show bmp collectors`, `ze show bmp rib`. |
 
@@ -162,7 +191,8 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | PPPoE relay | Relays a PPPoE subscriber into an L2TP incoming call (LAC role) via a kernel channel bridge instead of terminating PPP locally. xl2tpd interop. |
 | PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
 | Kernel data plane | `l2tp_ppp` via netlink. |
-| RADIUS | Authentication and accounting. CoA/DM listener. Configurable source address. |
+| RADIUS | Authentication and accounting. Every Accounting-Request carries Framed-IP-Address (the IPCP-assigned address, RFC 2866 Section 4.1) and NAS-Port-Id from a `{nas-id}`/`{tunnel-id}`/`{session-id}` template resolved once per session. CoA/DM listener. Configurable source address. |
+| Malformed SCCRQ | An Assigned Tunnel ID of 0 (RFC 2661 Section 4.4.3) draws a StopCCN with Result Code 2 and Error Code 3, rate-bounded to one per source slot per second and allocating no tunnel. |
 | Traffic shaping | TBF/HTB qdisc on pppN interfaces, per-session rates via RADIUS or config. |
 | CQM | Firebrick-style per-session event ring and 24h sample buckets. |
 | Session observer | Event namespace, CQM sampler. |
@@ -179,9 +209,16 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Feature | Detail |
 |---|---|
 | Discovery | PADI/PADO/PADR/PADS/PADT with AC-Cookie, service-name filtering. |
+| Subscriber authentication | `auth-method` (`none`, `pap`, `chap-md5` default, `ms-chap-v2`) advertised in the AC's own LCP Configure-Request; `allow-no-auth` is the explicit opt-in for `none`. Credential verified by the shared `l2tp-auth-local` or `l2tp-auth-radius` handler. Interop-tested in both roles: Ze client against accel-ppp, Ze AC against pppd 2.5.1 with rp-pppoe. |
 | PPP driver | Shared with L2TP: LCP, auth, IPCP/IPv6CP, pool, shaper. |
 | Security | HMAC-SHA256 AC-Cookie, PADI rate limiting, MAC binding. |
 | Concurrent | Runs alongside L2TP on the same daemon. |
+
+## RIB and FIB
+
+| Feature | Detail |
+|---|---|
+| Forwarding action | A route carries `unicast`, `blackhole`, `unreachable` or `prohibit` from the protocol RIB through sysrib to the FIB backend. Excluded from best-path arbitration, included in the change test. `show rib` reports it as `route-type`, omitted for an ordinary route. Linux discard routes name no next-hop, device, multipath or encap. Static routes program `blackhole` and `reject` through their own backend instead. |
 
 ## Static routes
 
@@ -213,7 +250,7 @@ Native OSPFv2 (IPv4) and OSPFv3 (IPv6) on one engine. `ospf` config root; `addre
 | Unified engine | One engine drives OSPFv2 (IPv4) and OSPFv3 (IPv6). Interface/neighbor state, LSDB flooding, SPF, ABR/NSSA policy, redistribution, and route install are shared; wire codec, raw transport, and prefix strategy are address-family specific. |
 | Areas and ABR | Per-interface area binding. ABR originates Type 3 Summary-Network and Type 4 Summary-ASBR LSAs, applies area ranges (cost / not-advertise), computes inter-area cost as cost-to-ABR plus summary metric. |
 | Stub / totally-stubby | E-bit cleared, Type 4/5 blocked, single Type 3 default at `default-cost` (OSPFv3: a `::/0` Inter-Area-Prefix-LSA). `no-summary true` suppresses all inter-area summaries except the default. |
-| NSSA (RFC 3101) | Local external redistribution via Type 7 / NSSA-LSAs. Highest-Router-ID translator election (`translate-role candidate/always/never`, `stability-interval`), Type 7 to Type 5 translation, optional Type 7 default. |
+| NSSA (RFC 3101) | Local external redistribution via Type 7 / NSSA-LSAs. Highest-Router-ID translator election (`translate-role candidate/always/never`, `stability-interval`), Type 7 to Type 5 translation. In OSPFv2 every NSSA border router originates the required default with no operator gate: a P-clear Type 7 into a regular NSSA, a Type 3 at `default-cost` into a no-summary one. `default-originate` now means an internal router's P-set default. A received Type 7 default is refused when its P-bit is clear or the router suppresses summary import. |
 | AS-external / ASBR | Type 5 (IPv4), AS-External-LSA `0x4005` (normal IPv6), NSSA-LSA `0x2007` (NSSA IPv6). E1/E2 metric types. `default-information originate` (with `always`). Bidirectional BGP redistribution (`import ospf` / `destination ospf`). |
 | OSPFv3 Link-LSAs | Per-link link-scoped LSDB carrying link-local address and routable IPv6 prefixes. |
 | Authentication | Per-interface named key chains. AuType 0/1/2/3 (RFC 2328/5709/7474): simple, keyed-MD5, HMAC-SHA-1/256/384/512, extended sequence. Constant-time compare, replay protection. |
@@ -241,6 +278,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Dual-stack | IPv6 over the same instance (RFC 5308, single-topology): one adjacency carries IPv4 + IPv6 on a shared SPF tree. No RFC 5120 Multi-Topology. |
 | Authentication | Cleartext, HMAC-MD5 (RFC 5304), HMAC-SHA (RFC 5310) via Authentication TLV 10. Named key-chains, `$9$`-encoded secrets, hitless rotation, authenticated purges. |
 | Redistribution | Single `isis` source/consumer, both directions, IPv4 (TLV 135) and IPv6 (TLV 236). Loop-prevention auto-rejects IS-IS self-import. |
+| LSDB operations | `own` field on every `show isis database` row. A received claim on one of this node's LSP IDs, a purge included, is refused and answered by re-originating above the claimed sequence (ISO/IEC 10589 clause 7.3.16.4 c). Dynamic hostname refused at config time outside 7-bit ASCII (RFC 5301 Section 3, RFC 2181 Section 11). |
 
 ## MPLS and traffic engineering
 
@@ -290,6 +328,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | RADIUS (RFC 2865) | PAP operator authentication (SSH, web, MCP) in the AAA chain: reply-attribute to authz-profile mapping (default Filter-Id). A reject stops the chain, unreachable falls through to local. Separate from the L2TP subscriber RADIUS path. |
 | AAA chain | Pluggable backend registry (VFS-shaped). RADIUS priority 50, TACACS+ priority 100, local bcrypt priority 200. |
 | Web RBAC | Read-only web sessions gated (403) from the admin console and config editor; web login runs through the AAA chain. Config download and upload with commit-equivalent validation. |
+| Live credential revocation | Every credential surface reads the running config's user list. A removed user stops authenticating on the web password, the web session cookie, the SSH password, the SSH public key, and REST/gRPC Bearer, at the next reload. Sessions a RADIUS or TACACS+ backend granted are not revoked by the local list. |
 | Junos format | `$9$` encrypted passwords supported in config. |
 
 ## System
@@ -362,12 +401,14 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 
 | Feature | Detail |
 |---|---|
-| Self-describing | `ze help --ai` (grouped by sections), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. `ze format` for offline pipe formatting (json, table, match, count, resolve). `ze validate` post-verify config check. |
+| Self-describing | `ze help ai` (grouped by sections; `ze help --ai` stays as a hidden alias), `ze help command` (self-documenting command catalog, also `--json`), `ze schema list`, `ze env list`, `ze --plugins`. Unified verb-first grammar for all commands. Backend-aware completion filtering. `ze help --json` for structured output. `ze format` for offline pipe formatting (json, table, match, count, resolve). `ze validate` post-verify config check. |
 | Plugin SDK | Go SDK for in-tree plugins, line-protocol SDK for external plugins in any language. Plugin `internal` keyword for declaring in-process built-in plugins in config. |
 | ExaBGP migration | `ze config migrate` converts configs, `ze exabgp plugin` runs existing scripts unchanged. |
 | `ze bgp decode` / `ze bgp encode` | Offline BGP message codec. |
 | Fuzz testing | Every external-input parser has a fuzz harness. |
 | Interop testing | 30+ Docker-based scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
+| Cadence targets | `make ze-daily`, `ze-weekly`, `ze-monthly` run the checks that are in neither `ze-verify` nor a nightly workflow. Each member is a gate (fails the run) or a note (reports only). |
+| Tracked-build gate | `make ze-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
 
 ## Testing surface
 
@@ -379,7 +420,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Chaos scenarios | Configurable, deterministic, with event-log replay and shrinking. MRT recording output. |
 | Interop suite | Docker scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Mutation testing | gomu integration for multi-package mutation testing. |
-| RFC requirement gate | `make ze-rfc-check` (part of `make ze-verify`). 138 RFCs enrolled; every MUST-level requirement of an enrolled RFC is bound to a positive and negative tagged test or a reasoned annotation. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
+| RFC requirement gate | `make ze-rfc-check` (part of `make ze-verify`). 171 documents enrolled (167 RFCs, 3 IETF drafts, sFlow v5), 2,965 MUST-level requirements gated. Each is proven by a positive and a negative tagged test, or carries a written reason. Seven ratchets stop coverage, evidence, extraction sign-off, or public disclosure moving backwards. `ai/RFC-REQUIREMENTS.md` is the generated requirement-to-test ledger and backlog; `/ze-rfc-audit` checks the tests enforce the letter and spirit. See [RFC Implementation](rfc-implementation). |
 | QEMU integration | Full test suite in a single QEMU Linux VM with host-compiled binaries. |
 
 ## DDoS mitigation
@@ -395,6 +436,7 @@ Automatic volumetric DDoS detection and surgical mitigation. See [DDoS Mitigatio
 | Direction-aware mitigation | Box-local victims dropped at INPUT, transit victims dropped at FORWARD or blackholed upstream via FlowSpec. |
 | Traffic policy | One allow/deny policy (default-action plus prefix-keyed rules, longest-prefix match, per-rule source/destination match and detection/mitigation scope) replaces per-responder allowlists. |
 | FlowSpec origination | Wired end to end with the `announce flowspec` verb. |
+| Mitigation lifetime | The leak probe runs off the detector's attack-ongoing bandwidth, and `max-mitigation-duration` force-withdraws a FlowSpec announce (checked once a second, `0` = no cap). A characterized exemption, or a victim that reclassifies from remote to local, withdraws the upstream rule. |
 | Flowtriq reporting | Incident export to a Flowtriq collector. |
 | Control-plane protection | GTSM / TTL-security (RFC 5082), CoPP policing on TCP/179, egress CS6 scheduling. |
 | Plugins | `ddos-detect-flow-source`, `ddos-observe`, `ddos-local`, `ddos-flowspec`, `ddos-flowtriq`, `copp-input-chain`. |
@@ -414,13 +456,14 @@ Behavioral anomaly detection, a separate domain from volumetric DDoS. See [Anoma
 
 ## DNS
 
-Authoritative DNS services and resolver validation. See [AS112 DNS](as112).
+Authoritative DNS services and resolver validation. See [DNS](dns) and [AS112 DNS](as112).
 
 | Feature | Detail |
 |---|---|
 | AS112 anycast | RFC 7534/7535 sink for misdirected reverse-DNS (RFC 1918, link-local) and the EMPTY.AS112.ARPA DNAME zone. Watchdog-gated BGP origination of the covering prefixes with an operator-chosen origin AS (default 112). FRR and BIRD interop tested. |
 | GeoDNS | Authoritative per-source-IP DNS server on the shared DNS harness. |
 | Encrypted transports | DoT (RFC 7858) and DoH (RFC 8484) listeners for AS112 and GeoDNS, sharing the same authoritative answer policy as cleartext. |
+| Authoritative answer policy | One harness for `as112` and `geodns`: REFUSED with AA clear outside every served zone, NXDOMAIN inside a zone that does not own the name, NOERROR with the zone SOA for a type it holds no record of (RFC 2308 Section 3), NOTIMP for a non-query opcode, and a UDP reply bounded to 512 octets or the OPT-advertised buffer (RFC 6891 Section 6.2.3) with TC set. See [DNS](dns). |
 | DNSSEC validation | Stub-resolver DNSSEC modes (off, permissive, strict): strict fails closed on a broken chain, permissive fails open. `ze resolve dns --dnssec`. |
 | Plugins | `as112`, `geodns`. |
 

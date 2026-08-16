@@ -46,6 +46,12 @@ Concurrent v4 and v6 on the same unit is supported. DHCPv6 Renew is not quite co
 - Uses `iface-netlink` (the backend) for address installation.
 - The BGP reactor subscribes to lease events and starts or stops listeners when addresses change.
 
+A default route from a lease is installed at the unit's `route-priority` metric,
+which defaults to 254, and is stamped `rtm_protocol` 253 (`ze-iface`). A lease
+expiry removes only a route carrying that protocol, so it cannot delete an
+operator static default that shares the rest of the kernel key. See
+[Route priority](configuration-interfaces#route-priority).
+
 ## Source
 
-`main/internal/plugins/ifacedhcp/`
+`main/internal/plugins/iface/dhcp/`

@@ -95,6 +95,24 @@ Setting `loc-rib true` on the sender streams the router's own best paths (post b
 - Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
 - A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
 
+#### Every connection is a fresh session, and the dump always closes
+
+A BMP session carries no state across TCP connections, so a collector that connects, or reconnects after a drop, is told everything again: Initiation, a Peer Up for every established BGP peer, then (with `loc-rib true`) the Loc-RIB Peer Up, a full fresh table dump, and an End-of-RIB marker for every family the dump owes. The families are IPv4 unicast and IPv6 unicast.
+
+A family the dump carried no route for still gets its marker, so a table with IPv6 populated and IPv4 empty closes both, and a wholly empty Loc-RIB closes both as well. RFC 4724 section 4 requires the marker "including the case when there is no update to send" for an address family, and RFC 7854 section 5 imports that definition for the BMP dump. Without it a collector cannot tell an empty table from a dump still in flight.
+
+Each dump carries a correlation token that the RIB echoes back on every batch it produces, and dumps are serialized, so two collectors that reconnect together each get a complete dump of their own. Ze closes a family only for a batch whose token matches. A replay another subsystem asks for still fans out to every collector as Route Monitoring, because those routes are real, but it closes no family.
+
+Reconnection is not immediate: after a connection ends Ze waits out its reconnect interval before redialing, so a flapping collector cannot drive a dump loop.
+
+### A slow collector cannot stall BGP
+
+Nothing that produces a BMP message writes to the collector socket. Each message is copied into that collector's transmit queue, and the session's own goroutine drains it, so an unresponsive collector costs the BGP RIB a memory copy rather than a blocking write.
+
+The queue is bounded in bytes, 256 MiB per collector, sized to absorb a full Loc-RIB dump. The bound is not what catches a collector that stops reading outright: the drain's per-write deadline catches that one in seconds, long before 256 MiB accumulates. The bound bites for the other shape, a collector that keeps reading but steadily slower than Ze produces, where every write succeeds and it is the backlog that grows. In either case Ze logs `bmp: collector connection stalled, resetting session` and resets the session with a plain TCP close, with no Termination message, because the session is abandoned rather than shut down. The collector's next connection gets a complete fresh session. A message is never silently dropped: either it is delivered, or the session that owed it is reset.
+
+Stopping a collector session is different. It sends a Termination message (RFC 7854 section 4.5) and then closes the TCP connection. When a socket write is already in flight to a collector that is not reading, Ze gives it one second and closes anyway rather than delaying the shutdown of the other collectors.
+
 Loc-RIB Route Monitoring carries ORIGIN, AS_PATH, and NEXT_HOP with the NLRI. The best-change feed does not carry communities or LOCAL_PREF, so those attributes are absent from the Loc-RIB stream (a documented fidelity limit: RFC 9069 forbids a RIB back-door for the full attribute set).
 
 ## Looking glass integration

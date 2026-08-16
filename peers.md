@@ -196,14 +196,40 @@ IPv4 and IPv6 unicast and multicast are built into the engine. Every other famil
 
 ## Prefix limits
 
-Prefix limits are mandatory and are enforced per family per peer.
+Prefix limits are mandatory. Every leaf in the `prefix` container belongs to the family that holds it, and the family that exceeded its maximum is the one that decides what happens next. Another family's value never applies.
 
 | Setting | Default | Behaviour |
 |---|---|---|
 | `maximum` | required | Hard cap. Exceeded means the session is torn down with NOTIFICATION Cease / MaxPrefixes (subcode 1). |
 | `warning` | 90 % of `maximum` | Warning threshold. Logged and exported as a metric. |
+| `count` | `offered` | `offered` counts every announcement on the wire, so a re-announcement raises the count again. `installed` counts the prefix set the family currently holds. |
 | `teardown` | `true` | Tear down on exceed. Set `false` to warn-only and drop further NLRIs in the family. |
-| `idle-timeout` | `0` | Seconds before automatic reconnect after a teardown. `0` means no reconnect. |
+| `idle-timeout` | `0` | Seconds to wait before reconnect. The wait doubles on each repeat teardown, up to one hour. |
+| `reconnect` | see below | `never`, `backoff`, or `timer`. |
+
+```text
+session {
+    family {
+        ipv4/unicast {
+            prefix {
+                maximum      1000000;
+                idle-timeout      300;
+                reconnect       timer;
+            }
+        }
+        ipv6/unicast {
+            prefix {
+                maximum       250000;
+                teardown        false;
+            }
+        }
+    }
+}
+```
+
+`reconnect` with no value means `timer` when `idle-timeout` is above zero, and `never` when it is zero. A family that configured neither leaf therefore keeps the peer down after a teardown. The peer state reads `idle-hold`, the log line names the family and the reason, and `ze show warnings` carries the prefix-hold warning until an operator recreates the peer.
+
+The teardown NOTIFICATION and the error carry the family that exceeded its maximum.
 
 `ze resolve peeringdb max-prefix <ASN>` queries PeeringDB for each peer's ASN and updates the maximums automatically with a configurable margin. Review the change with `ze config diff` and commit it like any other edit.
 
@@ -228,7 +254,9 @@ Ze validates the BGP Identifier on both sides of the OPEN exchange.
 
 Locally, a router-id of zero is rejected, both on the global leaf and on a per-peer override. On receive, an OPEN is answered with OPEN Message Error / Bad BGP Identifier when its identifier is zero, or when it equals Ze's own identifier and the peer is internal. The same identifier from an external peer is accepted, which is what section 2.2 requires. Both receive paths validate: the ordinary one and the connection that won collision resolution.
 
-AS-wide uniqueness is enforced by default. A second peer in the same AS claiming an identifier already held by an established session is rejected. The claim is taken during OPEN validation and released on teardown.
+Both checks run for a dynamic peer too. A dynamic peer has no configured remote AS when its OPEN arrives, so Ze reads the AS the peer advertises in its 4-octet AS capability (RFC 6793), and falls back to the My AS field when the peer advertises none. Reading the absent configured AS as zero made "internal peer" false for every dynamic peer, so a genuine iBGP dynamic peer presenting Ze's own identifier used to be accepted.
+
+AS-wide uniqueness is enforced by default. A second peer in the same AS claiming an identifier already held by an established session is rejected. The claim is taken during OPEN validation and released on teardown. It reads the same 4-octet AS capability: a 4-byte-AS speaker must send AS_TRANS (23456) in My AS, so reading My AS put every such peer in one shared bucket and refused the second of two peers in genuinely different 4-byte ASes that shared an identifier. Section 2.1 scopes uniqueness per AS and licenses no such rejection.
 
 ```text
 bgp {
@@ -289,6 +317,20 @@ timer {
 
 RFC 9687 introduces a send-side hold timer: if Ze cannot write a KEEPALIVE or UPDATE to a peer within `send-hold-time` seconds, it tears the session down. This protects against a peer that accepts TCP data but never reads from the socket. With the default `receive-hold-time` of 90, the effective send hold time is 480 seconds.
 
+### When the hold timer expires
+
+Ze runs the full RFC 4271 Section 8.2.2 Event 10 action list. It sends NOTIFICATION Hold Timer Expired (error 4), releases the session resources, moves the FSM to Idle, and increases the ConnectRetryCounter. The NOTIFICATION had no producer at all until 2026-08-03: a hold expiry dropped the connection and told the peer nothing.
+
+Ze also granted one reprieve on a hold expiry when the read loop had recently seen traffic. That grace is removed. Event 10 permits no such deviation, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions the grace used to keep.
+
+ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer <name> detail`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC's own clauses reset it to zero on an operator start and on an operator stop.
+
+## Session end conditions
+
+**A second OPEN is refused.** An OPEN that arrives while the connection is already in Established or OpenConfirm is answered with NOTIFICATION Cease (error 6) and the session ends. Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The `ze_bgp_open_in_established_total` counter names the peer that tried. RFC 4271 Section 8.2.2 routes Event 19 through collision detection in both of those states, and the termination action there is a Cease.
+
+**Every read-loop exit ends the session.** An import policy teardown, an OPEN that fails to unpack, an OPEN the peer-level validator rejects, and a local capability parse error each close the connection and mark the peer down. A peer left marked up behind a dead socket, with its routes retained and replayed on reconnect, cannot happen through these paths.
+
 ## Behaviour
 
 The `behavior { }` container holds operational knobs that affect how Ze builds and sends UPDATEs for a peer. It can live at the group or peer level.
@@ -333,13 +375,13 @@ rib {
 | `out/auto-commit-delay` | uint32 (ms) | `0` | Delay before auto-committing a batch of outbound updates. `0` means commit immediately. |
 | `out/max-batch-size` | int32 | `0` | Max updates per outbound batch. `0` means unlimited. |
 
-## Process content block
+## Attached programs
 
-The `process` binding connects a peer to a plugin (built-in or external). The `content { }` sub-container inside `process` controls the encoding and filtering of events sent to the plugin.
+`attach process <name>` connects a peer to a program (built-in or external). It is written as one statement per program, and Ze prints it back in the same flat form.
 
 ```text
-process my-plugin {
-    receive [ update state ];
+attach process my-plugin {
+    receive [ update-received state ];
     send    [ update ];
     content {
         encoding json;
@@ -349,13 +391,36 @@ process my-plugin {
 }
 ```
 
+The block is authoritative in both directions. `receive` is what this peer feeds the program. `send` is what the program may originate toward this peer. A peer that attaches no program feeds it no peer-scoped event and cannot be announced to by it. An event that carries no peer address is not peer-scoped, so no attach block describes it and every subscriber still receives it.
+
+The keyword was `process <name>` until 2026-08-15, and the daemon read neither list. Both lists are now read at delivery, and the send permission is enforced at every rail that reaches a peer's socket.
+
 | Leaf | Type | Description |
 |---|---|---|
-| `encoding` | string | Event encoding format (`json`, `text`, …). |
-| `format` | string | Event output format (`raw`, …). |
-| `attribute` | string | Attribute filter expression controlling which path attributes are included. |
+| `receive` | leaf-list | Event types this peer feeds the program. |
+| `send` | leaf-list | Message types the program may send toward this peer: `update`, `refresh`, `enhanced-refresh`, or `*`. |
+| `content/encoding` | string | Event encoding format (`json`, `text`, …). |
+| `content/format` | string | Event output format (`raw`, …). |
+| `content/attribute` | string | Attribute filter expression controlling which path attributes are included. |
 
-`receive` lists the event types the plugin wants to consume: `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `sent`, `negotiated`, plus any plugin-registered types. `send` lists the message types the plugin may inject: `update`, `refresh`, `enhanced-refresh`.
+### Event types carry a direction
+
+The BGP namespace registers `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, `congested`, `resumed`, `rpki`, `listener-ready`, and `update-notification`. Plugins register more, such as `update-rpki`.
+
+| Token | Grants |
+|---|---|
+| `update` | Both directions of that type. |
+| `update-received` | The inbound half only. |
+| `update-sent` | The outbound half only. |
+| `*` | Every registered type, in both directions. |
+
+A token that names a registered type keeps its whole name, so a plugin type ending in `-sent` is never read as a direction. `all` is not accepted: a word that reads like a type would silently grant a type a plugin registers later, which `*` says on purpose. A bare `sent` or `received` is a direction and not a type; Ze refuses it and names the token to write instead.
+
+Both directions of `update` deadlock `bgp-rs` and `bgp-rr`: forwarding an UPDATE raises the sent event that the forward is waiting on. Give those plugins `update-received`.
+
+Ze logs a warning when the two halves of an edge disagree. The four cases are a grant the plugin never declared, a declaration no peer grants, a direction mismatch, and a program that no peer attaches at all.
+
+An operator command is not gated by `send`. The list grants authority to a program, and AAA already checks the operator before dispatch.
 
 ## Verification
 
@@ -380,9 +445,87 @@ ze# peer upstream capabilities
 
 `ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
 
-## Dynamic peers (route server)
+## Dynamic peer groups
 
-For IXP route server deployments, Ze supports dynamic peers. Instead of configuring each peer individually, define a peer group template and let peers connect dynamically. Dynamic peers inherit configuration from the group and are created on first connection.
+A group whose `connection/remote/ip` is `dynamic` accepts a session from any address inside its ranges. Ze builds one peer per accepted connection. Use it for an IXP route server, or for any fabric whose members are not known when you write the configuration.
+
+```text
+bgp {
+    group ix {
+        connection {
+            remote {
+                ip dynamic;
+                connect false;
+                range 198.51.100.0/24;
+                range 2001:db8:1::/64;
+                max-peers 500;
+            }
+            local {
+                ip 198.51.100.1;
+                accept true;
+            }
+        }
+        session {
+            asn { local 64500; }
+            router-id 198.51.100.1;
+            family { ipv4/unicast { prefix { maximum 200000; } } }
+        }
+        role { import rs; }
+
+        attach process rs {
+            receive [ update-received state open-received refresh ];
+            send    [ update ];
+        }
+        attach process adj-rib-in {
+            receive [ update-received state ];
+        }
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `connection/remote/ip` | `dynamic` | none | Marks the group as a dynamic peer group. Valid at group level only; a peer that states it is rejected. |
+| `connection/remote/range` | leaf-list of prefixes | none | The addresses that may open a session. Overlapping ranges take the longest match. |
+| `connection/remote/max-peers` | uint32 | 1000 | Maximum members of this group. |
+
+Two statements are required and the configuration is refused without them: at least one `range`, and an explicit `connect false`. Ze only accepts on a dynamic group and never dials one, so an absent `connect` leaf, which YANG defaults to true, is refused rather than corrected.
+
+### What a member inherits
+
+Inheritance is the default and divergence is the exception. A member is built from the group's own resolved settings, so it carries every leaf the group states: address families and their prefix limits, ADD-PATH require and refuse sets, import and export filter chains, static routes, MD5, BFD, capture, `attach process` blocks, community send, AS override, route-reflector-client, cluster ID, and the local-AS options.
+
+Seven values diverge, and only these seven.
+
+| Field | Value on a member |
+|---|---|
+| Name | `dyn-<address>` |
+| Group name | The group's name |
+| Address | The address the connection arrived from |
+| Port | The canonical BGP port, because the source port names no configuration |
+| Remote AS | Learned from the peer's OPEN (RFC 4271 Section 4.2) |
+| Connection mode | Passive |
+| Dynamic flag | Set |
+
+A dynamic group is held to the same rules as a static peer. A family with no `prefix { maximum }` is refused (RFC 4486), and a hold time RFC 4271 Section 4.2 refuses is refused here too.
+
+### The listener
+
+The group opens its own listening socket on `connection/local/ip` and the group's listen port. A configuration that names no static peer at all is therefore enough to accept members, which is the shape a route server has.
+
+When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address. A static peer whose address is inside the group's range keeps its own session and its own settings. A reload that adds a group opens a listener for it without restarting the others.
+
+### Plugin configuration reaches the members
+
+A per-peer plugin setting stated on the group is delivered to its members. Ze resolves a member's config by address first and by its group second, so a member that states its own value keeps it. This covers the RFC 9234 role gates and the Role capability, the RPKI action, the RFC 7999 blackhole agreement, and the community policy.
+
+See the [BGP Role](configuration-bgp-role) page for the role side.
+
+### Reload
+
+A configuration reload leaves a member's session up when its settings did not change. Ze removes a member only when its group is gone, when its address left every range, or when the group template would now build different settings for that one address.
+
+A wider `range` or a raised `max-peers` changes nothing a running member holds, so neither bounces a session. A member whose template changed is removed and rebuilt, so the next connection is accepted under the new settings.
 
 See [bgp-rs](bgp-rs) for the route server plugin configuration.
 

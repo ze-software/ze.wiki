@@ -227,6 +227,8 @@ Authorization profiles apply to command dispatch and to web config mutation, not
 
 REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access.
 
+Every surface reads the user list of the running config. Removing a user and reloading revokes that user on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. A web session records which backend authenticated it, so a session a RADIUS or TACACS+ backend granted is not revoked by the local list. A connection that is already open outlives the removal until it closes; removal governs new connections.
+
 ## Audit trail
 
 Config commits and discards, daemon reloads, and failed authentication are recorded in a local audit log across SSH, web, REST, gRPC, MCP, CLI, and system surfaces. See [Audit Trail](audit) for storage and `show audit` query details.

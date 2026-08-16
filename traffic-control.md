@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic-control { }` YANG section. The same config is consumed by two backends; the operator chooses one via the `backend` leaf.
+Ze programs per-interface queueing disciplines, classes, and filters from a single `traffic { control { } }` YANG section. The same config is consumed by two backends; the operator chooses one via the `backend` leaf.
 
 ## Backends
 
@@ -12,19 +12,25 @@ Ze programs per-interface queueing disciplines, classes, and filters from a sing
 ## Configuration
 
 ```
-traffic-control {
-    backend tc;
-    interface eth0 {
-        qdisc {
-            type htb;
-            class fast {
-                rate 10mbit;
-                ceil 20mbit;
+traffic {
+    control {
+        backend tc;
+        interface eth0 {
+            qdisc {
+                type htb;
+                class fast {
+                    rate 10mbit;
+                    ceil 20mbit;
+                }
             }
         }
     }
 }
 ```
+
+The tc backend attaches exactly one root qdisc per link, at handle `1:0`, and hangs
+every class off it as `1:<minor>`. The major is an invariant of the backend, not a
+choice: a qdisc tree under any other major is one this backend cannot reconcile.
 
 ## The tc backend and the existing root qdisc
 
@@ -44,13 +50,19 @@ The VPP backend rejects qdisc and filter types that cannot be represented faithf
 
 | qdisc type | vpp | Notes |
 |-----------|-----|-------|
-| `htb` with exactly 1 class | accepted | One policer: CIR = Rate kbps, EIR = Ceil kbps (2R3C RFC 2698). |
+| `htb` with exactly 1 class | accepted | One policer: CIR = Rate kbps, EIR = Ceil kbps (2R3C RFC 2698). The one class may be unfiltered: that is the interface-wide rate limit. |
 | `tbf` with exactly 1 class | accepted | One policer: CIR = EIR = Rate kbps (1R2C). |
-| `htb` / `tbf` with 0 or >1 classes | rejected | Multi-class shaping needs filter-based classification (deferred). |
+| `htb` / `tbf` with more than 1 class | accepted when every class carries a `protocol` or `dscp` steering filter | Each class steers its own traffic to its own policer. Two classes may not carry the same filter type and value. |
+| `htb` / `tbf` with more than 1 class, any class unfiltered | rejected | Two unfiltered classes stack in series on the egress arc: the effective rate becomes the smallest of them. |
+| `htb` / `tbf` with 0 classes | rejected | No rate to program. |
 | `prio` | rejected | Class-index to DSCP-value mapping needs explicit design. |
-| `hfsc`, `fq`, `sfq`, `fq_codel`, `netem` | rejected | No VPP equivalent. |
+| `hfsc`, `fq`, `sfq`, `fq_codel`, `netem`, `clsact`, `ingress` | rejected | No VPP equivalent. |
 
-All filter types are currently rejected under the VPP backend.
+| filter type | vpp | Notes |
+|------------|-----|-------|
+| `protocol` | accepted | Per-family classify tables bound to `policer-classify`. Values 0-255. |
+| `dscp` | accepted | Same pipeline, matching the DiffServ Code Point. Values 0-63. This polices DSCP-matched traffic; it is not a QoS remark. |
+| `mark` | rejected | VPP's classifier matches packet-header bytes, not Linux SKB metadata. |
 
 ## Operational notes
 

@@ -50,13 +50,25 @@ Ze adds a small set of YANG extensions on top of the standard types. The ones yo
 
 **`ze:suggest`.** Marks a leaf that is not mandatory but should be offered in the web UI creation form with inherited defaults. Used for fields that have a sensible default but that operators typically override per peer.
 
-**`ze:decorate`.** Attaches a decorator to a leaf so the web UI can show enriched display text. AS numbers carry a decorator that looks up the organisation name via Team Cymru DNS, which is why the web UI shows `AS30740 (Exa Networks)` instead of just `30740`.
+**`ze:decorate`.** Attaches a decorator to a leaf so the web UI can show enriched display text. AS numbers carry a decorator that looks up the organisation name via Team Cymru DNS, which is why the web UI shows `AS30740 (Exa Networks)` instead of just `30740`. Only a single-valued leaf can carry a decorator. A `ze:decorate` written on a leaf-list is refused when the schema is built, naming the decorator and the path, because the render path reads the decorator off a single-leaf node and would drop it in silence.
 
 ## Validation runs everywhere
 
-Every place that touches the config tree runs the same validators. That includes commit on the SSH CLI, save in the web UI, a commit from the REST API, a commit from an MCP tool, and `ze config validate` on a file. There is one set of rules, and it is enforced in one place: the YANG parser and the validators that sit behind it.
+Every place that touches the config tree runs the same validators. That includes commit on the SSH CLI, save in the web UI, a commit from the REST API, a commit from an MCP tool, `ze config validate` on a file, daemon startup, and SIGHUP reload. There is one set of rules, and it is enforced in one place: the YANG parser and the validators that sit behind it.
 
-Validation covers the obvious things (type checks, ranges, regex patterns, enum values, length limits) and a few of the less obvious ones. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
+**The registered `ze:validate` value validators run at daemon start and on reload.** Until recently they ran in `ze config validate`, in the API commit hook, and in the web editor, and nowhere else, so a config edited by hand and loaded with `ze start` reached the protocol encoders unchecked. One walk now serves both the offline check and the daemon, so the two cannot reach different verdicts on the same bytes.
+
+A value a registered validator refuses stops the daemon, and fails a SIGHUP reload without touching the running config. There is no override and no force flag. The reload message names the section, the leaf, and the rule:
+
+```
+reload error: reload: parse config: config validation failed: ...
+```
+
+A refusal never rewrites the config file on disk. Rollback recovery is declined for a validator refusal and kept for a parse failure, so an operator's typo cannot start the daemon on a config they never wrote. A refusal on a leaf that holds a secret prints the error type and not the value.
+
+A missing mandatory field is graded a warning rather than a refusal, on both surfaces, so a config an operator checked before an upgrade and a daemon that loads it after agree.
+
+Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
 
 Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
 

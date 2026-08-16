@@ -2,7 +2,7 @@
 
 Named route attribute modifier. Modifies route attributes on import or export without filtering. Plugin `bgp-filter-modify`, filter type `modify`.
 
-The modifier always applies its declared operations: it unconditionally returns the `modify` action. For conditional modification, compose it with a match filter earlier in the chain (for example a community-match or AS-path-length filter that rejects first).
+A definition with no `match` container applies its operations to every route that reaches it. A definition that states a `match` condition applies them only to a route that meets the condition; every other route passes through unchanged.
 
 ## Category
 
@@ -46,7 +46,37 @@ bgp {
 }
 ```
 
-A `modify` definition has three blocks: `set`, `increment`, and `decrement`. At least one operation must be present or the config is rejected.
+A `modify` definition has four blocks: `match`, `set`, `increment`, and `decrement`. At least one operation must be present or the config is rejected.
+
+### `match` block (condition)
+
+`match` states the condition a route meets before the operations apply. A route that meets none of the stated values returns accept and passes through unchanged. It is never rejected: the chain drops a rejected route, and a conditional modifier exists so the routes it does not touch keep flowing.
+
+| Leaf | Type | Description |
+|---|---|---|
+| `community` | leaf-list | Apply only to a route whose COMMUNITIES attribute (RFC 1997, type 8) carries this value. `ASN:VAL`, or a well-known name (`blackhole`, `no-export`, `no-advertise`, `no-export-subconfed`, `nopeer`). |
+| `large-community` | leaf-list | Apply only to a route whose LARGE COMMUNITIES attribute (RFC 8092, type 32) carries this value. `GA:LD1:LD2`. |
+| `extended-community` | leaf-list | Apply only to a route whose EXTENDED COMMUNITIES attribute (RFC 4360, type 16) carries this value. `target:ASN:NN`, `origin:ASN:NN`, or a hex string. |
+
+Values across the three leaf-lists are alternatives: any one present in the route satisfies the condition. An absent `match` container applies the operations to every route.
+
+The two spellings of a well-known community are equivalent. `65535:666` and `blackhole` select the same community, which RFC 7999 Section 4 names with that keyword. The value is normalized through the attribute's own text form, so both spellings fire.
+
+This is what lets a community select an action. A next-hop rewrite toward a discard address on a route that carries the operator's blackhole community, while every other route from that peer forwards normally:
+
+```text
+bgp {
+    policy {
+        modify blackhole-to-discard {
+            match { community [ blackhole ]; }
+            set   { next-hop 192.0.2.1; }
+        }
+    }
+    peer customer {
+        filter { import [ blackhole-to-discard ]; }
+    }
+}
+```
 
 ### `set` block (static)
 
@@ -55,7 +85,8 @@ A `modify` definition has three blocks: `set`, `increment`, and `decrement`. At 
 | Leaf | Type | Description |
 |---|---|---|
 | `local-preference` | uint32 | Set LOCAL_PREF. |
-| `med` | uint32 | Set MED. |
+| `med` | uint32 | Set MULTI_EXIT_DISC. |
+| `med-remove` | boolean (default `false`) | Remove MULTI_EXIT_DISC from the route. Import chain only, see below. |
 | `origin` | igp, egp, incomplete | Set ORIGIN. |
 | `next-hop` | IP address | Set NEXT_HOP. |
 | `as-path-prepend` | uint8 (1-32) | Prepend own AS N times. |
@@ -67,6 +98,27 @@ A `modify` definition has three blocks: `set`, `increment`, and `decrement`. At 
 | `extended-community-remove` | leaf-list | Remove extended communities. |
 
 Community values are validated at config time. Add and remove are emitted as text directives that the engine maps to wire-level add/remove operations.
+
+### `med-remove`, the RFC 4271 Section 5.1.4 mechanism
+
+RFC 4271 Section 5.1.4 requires a speaker to implement a mechanism, based on local configuration, that removes MULTI_EXIT_DISC from a route. `set { med-remove true; }` is that mechanism.
+
+```text
+bgp {
+    policy {
+        modify drop-metric { set { med-remove true; } }
+    }
+    peer upstream {
+        filter { import [ drop-metric ]; }
+    }
+}
+```
+
+It applies on an **import** chain only, so the route enters the decision process with no metric, which is what the same section requires (removal before Decision Process phases 1 and 2). On an export chain the directive is refused and a log line says why: Section 9.1.2.2 states that comparing on MULTI_EXIT_DISC and then advertising the route without it has been proven to cause route loops. `show policy test` takes the direction, so it reports the removal on import and promises none on export.
+
+`med-remove` is mutually exclusive with `set med`, `increment med`, and `decrement med`. Within one chain the order decides: a later filter that sets the metric cancels an earlier removal.
+
+A metric received from one neighboring AS is already kept off another one with no configuration at all (the same RFC 4271 Section 5.1.4, described in [bgp](bgp#attribute-rules-on-egress)). This leaf is for the operator who wants the metric gone from the route itself.
 
 ### `increment` and `decrement` blocks (dynamic)
 

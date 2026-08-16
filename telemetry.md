@@ -31,6 +31,22 @@ With this configuration, Ze serves metrics at `http://0.0.0.0:9273/metrics`.
 
 Multiple server entries are supported. Each creates a separate HTTP listener, useful when you need metrics on both a management VRF address and a loopback.
 
+## HTTP Basic authentication
+
+`telemetry/prometheus/basic-auth` guards every handler on the Prometheus service, `/metrics` and `/health` both.
+
+| Path | Type | Default | Description |
+|---|---|---|---|
+| `basic-auth/enabled` | boolean | `false` | Require HTTP Basic Authentication. |
+| `basic-auth/realm` | string | `ze prometheus` | The realm sent in the challenge. |
+| `basic-auth/username` | string | -- | The username. |
+| `basic-auth/password` | string | -- | The bcrypt hash. Set this directly when automation already holds a hash from `ze passwd`. |
+| `basic-auth/plaintext-password` | string | -- | Write-only input. Ze hashes it into `password` and removes this leaf. |
+
+The plaintext leaf is hashed at two moments, not one. The config editor hashes it at commit and writes only the hash. A config **file** loaded at daemon start or at SIGHUP gets the same transform in memory, and Ze then warns that the plaintext is still on disk. Your file is not rewritten.
+
+Before that second path existed, a file carrying `plaintext-password` loaded with an empty `password`, every authentication attempt for that user failed, and `ze config validate` called the file valid. The same transform applies to every `ze:bcrypt` leaf in the schema, not only this one.
+
 ## YANG structure
 
 The YANG module `ze-telemetry-conf` defines the schema:

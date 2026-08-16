@@ -7,12 +7,14 @@ The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon. You 
 Ze does not have a separate management daemon. Every CLI access goes through the SSH server built into the Ze process. Once `ze start` is running, you have three ways to talk to it.
 
 ```bash
-ze cli                              # Interactive shell
-ze cli -c "peer list"               # One-shot command
-ze show peer upstream show           # Read-only query, safe in scripts
+ze cli                                   # Interactive shell
+ze cli -c "show bgp peer list"           # One-shot command
+ze show bgp peer upstream detail         # Read-only query, safe in scripts
 ```
 
 The interactive shell (`ze cli`) is what you use day to day. `ze show` is the read-only path you put in monitoring scripts and dashboards because it cannot mutate state.
+
+**Every command starts with its verb.** `show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six, and the words after the verb are the YANG path. The bare forms that used to work without a verb (`bgp summary`, `system memory`, `daemon reload`) were removed from the command tree: the dispatcher answers `unknown command` for them. Write `show bgp summary`, `show system memory`, and `request reload`.
 
 ## A first session
 
@@ -20,12 +22,12 @@ Drop into the shell, list your peers, and look at one in detail.
 
 ```text
 $ ze cli
-ze# peer list
+ze# show bgp peer list
 NAME       REMOTE          AS       STATE
 upstream   10.0.0.1        65001    ESTABLISHED
 ixp        192.0.2.42      65010    ESTABLISHED
 
-ze# peer upstream show
+ze# show bgp peer upstream detail
 peer upstream {
     connection { remote { ip 10.0.0.1; } }
     session    { asn { remote 65001; } }
@@ -36,6 +38,8 @@ peer upstream {
 ```
 
 Tab completion works on every position: command verbs, peer names, address families, log levels. Hit Tab twice to see the candidates.
+
+A peer selector accepts a name, an address, an ASN (`as65001`), or a prefix. One resolver answers for every peer-scoped command, so a selector that works on one verb works on all of them. A destructive command that acts on ONE peer refuses a wildcard (`*`) and refuses an exclusion selector (`!edge1`, `!as65001`), because a set complement cannot name one target and its meaning would change the day you add another peer.
 
 ## Edit, diff, commit, rollback
 
@@ -67,9 +71,10 @@ ze# commit confirm
 The shell has a small set of pipe operators borrowed from network OS shells, not from Unix.
 
 ```text
-ze# bgp summary | json
-ze# peer list | match upstream
-ze# rib routes received upstream | count
+ze# show bgp summary | json
+ze# show bgp peer list | match upstream
+ze# show bgp peer list | count
+ze# show bgp rib | received | peer upstream
 ```
 
 `| json` is the one you will use most often, both interactively (to inspect a structure) and from scripts (to parse the output cleanly). `| no-more` disables paging when you want to dump a long table into a file.

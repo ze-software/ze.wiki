@@ -41,9 +41,36 @@ Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and 
 
 `no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
 
+### Colon-less FlowSpec actions
+
+Most extended communities carry their value after a colon, so `extended-community` splits on the first one. Three FlowSpec traffic actions (RFC 8955 Section 7) carry their whole meaning in the name and have no colon. They are accepted as written, in `update text` and in config alike.
+
+| Keyword | Meaning |
+|---|---|
+| `discard` | Traffic-rate 0. Drop matching traffic. |
+| `copy-to-nexthop` | Copy and redirect to next hop. |
+| `redirect-to-nexthop-draft` | Redirect to next hop, pre-IETF draft encoding. |
+
+```bash
+ze cli -c "peer upstream update text \
+    origin igp nhop self \
+    extended-community [ discard ] \
+    nlri ipv4/flow add <flowspec-nlri>"
+```
+
+`copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep.
+
+An unknown keyword is refused with an error that names the keywords Ze does accept, derived from the same table both parsers read.
+
 ### Next-hop self
 
 `nhop self` resolves to the local bind address of each destination peer at wire time. This is usually what you want on route servers and iBGP next-hop-self configurations.
+
+### A peer never receives its own address as next hop
+
+RFC 4271 Section 5.1.3 states that a route originated by a speaker shall not be advertised to a peer using an address of that peer as NEXT_HOP. Ze asks that question of the built body, after the export filter chain, on every rail that originates a next hop: configured static routes, default-originate, the RIB queue drain, the announce batch, and the RFC 9494 stale re-advertise.
+
+The route is withheld from that one peer and the refusal is logged with the peer, the next hop and the section. Ze does not rewrite the address, because rewriting would invent a next hop nobody configured. Other peers in the same selector still receive the route, and withdrawals in the same UPDATE still reach the withheld peer.
 
 ### NLRI operations
 

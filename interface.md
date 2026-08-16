@@ -50,7 +50,10 @@ The interface model follows a JunOS-style two-layer design: physical interface p
 - The BGP reactor subscribes to interface events to react to link-state changes.
 - `iface-netlink` is the default Linux backend that performs the actual netlink operations.
 - `iface-dhcp` is a separate plugin for DHCP client behaviour on managed interfaces.
+- `iface-ra` sends IPv6 Router Advertisements on the units that enable them. The component parses the configuration and decides which senders run; the plugin owns the socket and the timers. Remove the plugin and no sender starts.
 - `fib-kernel` consumes interface events to keep the Linux FIB consistent.
+
+Every route this component installs in the kernel carries `rtm_protocol` 253, which `show route` renders as `ze-iface`, and a removal matches on that protocol. This covers the DHCPv4 client, the IPv6 RA default-route manager, the PPPoE client, and the PPP NCPs.
 
 ## Source
 

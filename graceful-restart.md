@@ -7,7 +7,10 @@ The operator story is on the [upgrade and restart](upgrade-and-restart) page. Th
 ## The short version
 
 ```text
-`bgp-gr` and `bgp-rib` are internal plugins loaded automatically.
+plugin {
+    internal gr  { use bgp-gr; }
+    internal rib { use bgp-rib; }
+}
 
 bgp {
     peer upstream {
@@ -20,13 +23,29 @@ bgp {
                 }
             }
         }
-        process bgp-gr  { receive [ state eor ]; }
-        process bgp-rib { receive [ state ]; send [ update ]; }
+        attach process gr {
+            receive [ open-received state eor ];
+            send    [ update ];
+        }
+        attach process rib {
+            receive [ update state refresh ];
+            send    [ update ];
+        }
     }
 }
 ```
 
-The `bgp-gr` plugin needs to see peer state changes (to know when the session dropped) and EOR markers (to know when the new session has converged). The `bgp-rib` plugin needs state and the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both are internal plugins and do not need a `plugin { external }` block.
+The `bgp-gr` plugin needs the peer's OPEN, its state changes (to know when the session dropped) and EOR markers (to know when the new session has converged). The `bgp-rib` plugin needs updates, state, refresh, and the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both run in the daemon process through `internal` and need no `plugin { external }` block.
+
+The `attach process` block is authoritative since 2026-08-15. A peer that attaches neither program feeds neither one any peer-scoped event, so neither one acts on that peer's session. See [Attached programs](peers#attached-programs).
+
+### Keep the bgp-gr engine in the daemon process
+
+Load the plugin with `internal <name> { use bgp-gr; }`, as every example on this page does. `run "ze plugin bgp-gr"` starts the plugin engine in a child process, and that changes what the daemon sends to every peer.
+
+The RFC 9494 egress filter runs in the daemon. The peer capability state it reads is written by the plugin engine, so with `run` that state stays empty for the life of the daemon process. The filter then treats every neighbour as one from which the LLGR Capability was never received: it withdraws stale routes from external peers and attaches `NO_EXPORT` with `LOCAL_PREF` 0 to the routes it sends to internal peers. Peers that negotiated LLGR with the child engine get the same treatment.
+
+`ze doctor` reports the arrangement as `doctor-bgp-gr-out-of-process`. Run `ze explain doctor-bgp-gr-out-of-process` for the full text.
 
 ## Configuration reference
 
@@ -106,9 +125,17 @@ Ze uses a graduated stale level system for route prioritisation.
 
 ### Readvertising a stale route to a peer that does not speak LLGR
 
-RFC 9494 section 4.6 governs what happens when an LLGR-stale route is advertised onward to a neighbour that did not negotiate LLGR. Toward an internal neighbour the route carries `NO_EXPORT` and `LOCAL_PREF` 0; toward an external neighbour it is withdrawn instead.
+RFC 9494 sections 4.3 and 4.6 govern what happens when an LLGR-stale route is advertised onward to a neighbour that did not negotiate LLGR.
+
+| Destination | Action |
+|---|---|
+| LLGR was received from it | Advertise unchanged. |
+| Internal, LLGR not received | Advertise with `NO_EXPORT` and `LOCAL_PREF` 0 (section 4.6). |
+| External, LLGR not received | Withdraw the route (section 4.3). |
 
 The stale level, not the restart state, decides this. A route can become stale without any restart having happened: `request bgp rib mark-stale`, run by an operator or by the GR timer, marks routes stale on a session that never went down. Those routes take the same depreference on readvertisement as ones staled by a peer restart.
+
+The filter fails closed. When it cannot read the peer capability state, it answers "LLGR was not received" for every destination, raises one warning per process, and then withdraws or depreferences. An unread state used to accept, which put a long-lived stale route into a neighbour that never agreed to hold one. The one arrangement that leaves the state permanently unread is `run "ze plugin bgp-gr"`.
 
 ### Skipping GR, going straight to LLGR
 

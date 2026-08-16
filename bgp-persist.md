@@ -13,9 +13,20 @@ plugin {
     internal persist { use bgp-persist }
     internal rib     { use bgp-rib }
 }
+
+bgp {
+    peer upstream {
+        attach process persist {
+            receive [ update-sent state open-received ]
+            send    [ update ]
+        }
+    }
+}
 ```
 
-`bgp-persist` is not bound to peers. It subscribes to sent UPDATE events and tracks which routes have been advertised to each peer.
+`bgp-persist` tracks the UPDATEs Ze sends, so it needs the SENT direction: `update-sent`, not `update`. It also needs `state` and `open-received`, and `send [ update ]` so it can replay.
+
+Every peer whose advertisements you want tracked must attach it. The `attach process` block is authoritative since 2026-08-15, so a peer that attaches no program feeds it no peer-scoped event. Ze logs a warning when a program declares events and no peer attaches it.
 
 ## Behaviour
 

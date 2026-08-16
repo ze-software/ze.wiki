@@ -45,6 +45,7 @@
 - [TACACS+ AAA](tacacs)
 - [RADIUS AAA](radius)
 - [AS112 DNS](as112)
+- [DNS](dns)
 - [Authorization](authorization)
 - [Fleet](fleet)
 - [BGP](configuration-bgp)

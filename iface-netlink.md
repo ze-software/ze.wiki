@@ -28,6 +28,23 @@ It also runs the netlink multicast monitor that publishes bus events for every i
 - `iface-dhcp` uses this plugin's address operations to install DHCP leases.
 - The BGP reactor subscribes to the monitor's bus events.
 
+## Route ownership
+
+Routes this backend installs carry `rtm_protocol` 253, and a removal matches on
+that protocol as well as on the destination, gateway, link, and metric. A DHCP
+lease expiry or a link bounce therefore cannot delete an operator static route
+that happened to share the rest of the key. A route that survives the delete under
+another protocol is logged as a warning naming that protocol.
+
+## Traffic mirroring and the shared qdisc
+
+Mirroring attaches a `tc mirred` filter at priority 1 to the `clsact` qdisc at
+handle `ffff:`. That qdisc is a shared attachment point, so setup adopts one
+another subsystem created (flow-export sampling attaches at priority 100), and
+teardown deletes its own filters and leaves the qdisc standing, empty. Only the
+rollback of a failed setup deletes a qdisc, because it created that qdisc moments
+earlier.
+
 ## Source
 
-`main/internal/plugins/ifacenetlink/`
+`main/internal/plugins/iface/netlink/`

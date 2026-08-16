@@ -18,6 +18,8 @@ Symptom-based troubleshooting using Ze's built-in diagnostic commands. All comma
 | Process killed | `show system kernel-log level err` |
 | Route/link/addr changes | `monitor system netlink all` |
 | Packet-level debugging | `show capture interface eth0 tcp port 179 count 10 format text` |
+| Config commits and nothing happens | `ze doctor --json`, look for `doctor-config-root-unclaimed` |
+| IPsec peers never establish | `ze doctor --json`, look for `doctor-ipsec-iface` |
 
 ## Diagnostic commands
 
@@ -140,6 +142,26 @@ Reads from `/proc/self/status`. Compare VmRSS with Go heap-in-use.
 show system cpu
 show system conntrack
 ```
+
+### Config accepted, feature does nothing
+
+A config block that commits cleanly and changes no behavior usually reaches nobody. Ze picks the plugins for a config change by matching the changed path against the config roots each plugin declares, and a path that matches nothing is stored and delivered to no one.
+
+```text
+ze doctor --json
+ze explain doctor-config-root-unclaimed
+```
+
+The diagnostic names the subtree. The usual cause is a plugin that is not compiled into this binary or did not start; check with `ze plugin list`.
+
+### IPsec peers never establish
+
+```text
+ze doctor --json
+ze explain doctor-ipsec-iface
+```
+
+Three distinct faults share this code, and each used to be silent. The `vpn ipsec` section failing to parse (a malformed `esp-group` or `ike-group`) was reported by no layer at all, so `ze doctor` said `"ready": true` over a section that cannot be used. An **empty** `interface` leaf passes `ze config validate` and resolves to nothing at runtime, so every peer without an explicit `local-address` fails to establish with only a debug-level line about a missing IPv4 address. An interface name absent from the host gives the same outcome.
 
 ## Platform detection
 

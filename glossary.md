@@ -12,11 +12,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **AS path.** The sequence of autonomous systems a route has traversed. AS_SEQUENCE (strictly ordered) and AS_SET (unordered, from aggregation) are both valid. Ze stores the parsed form under `bgp-rib`, but the wire layer never decodes it unless something actually asks.
 
+**Attach block.** The `attach process <name>` statement on a peer. `receive` names the event types that peer feeds the program; `send` names the message types the program may originate toward it. Both halves are read at delivery, so a peer that attaches no program feeds it no peer-scoped event. See [BGP peers](peers#attached-programs).
+
 **Best path.** The one route the router selects from the set of available paths to a prefix. Ze's best-path runs in the `bgp-rib` plugin when acting as a route server. In ExaBGP-style operation, there is no best-path selection: plugins decide what to forward.
 
 **BGP-LS.** BGP Link State. RFC 7752. Carries IGP topology over BGP.
 
 **BFD.** Bidirectional Forwarding Detection. RFC 5880/5881/5882/5883. Sub-second liveness detection. Ze implements BFD as a plugin with authentication, echo mode, and BGP peer opt-in. See [BFD](bfd).
+
+**BLACKHOLE community.** RFC 7999. 65535:666. Asks the receiving network to discard traffic toward the tagged prefix. Ze honors it per session, off by default, and installs a discard route directly. See [Community filters](community-filters#blackhole-honoring-rfc-7999).
 
 **BMP.** BGP Monitoring Protocol. RFC 7854. Ze implements BMP as both a receiver and sender, with Adj-RIB-Out support (RFC 8671). See [BMP](bmp).
 
@@ -26,9 +30,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Community.** An opaque tag attached to a route. Standard communities are 32 bits, large communities (RFC 8092) are 96, extended communities are 64. Ze handles all three.
 
+**ConnectRetryCounter.** RFC 4271 Section 8.1.1 mandatory session attribute 2: how many times a peer has tried to establish a session. Reset to zero only by an operator start or stop. Shown as `connect-retry-counter` in `show bgp peer <name> detail` and exported as the `ze_bgp_connect_retry_counter` gauge.
+
+**Control community.** A community a route-server client uses to steer its own routes (`0:<asn>`, `<rs-asn>:<asn>`, `<rs-asn>:0`). Ze removes every one before forwarding. See [bgp-rs](bgp-rs#control-communities).
+
 **EVPN.** Ethernet VPN. RFC 7432. L2VPN with a BGP control plane. Ze ships `bgp-nlri-evpn` for it.
 
 **DPD.** Dead Peer Detection. IKEv2 mechanism (RFC 7296 Section 2.4) for detecting unresponsive peers via INFORMATIONAL exchange.
+
+**Dynamic peer group.** A `group` whose `connection/remote/ip` is `dynamic`. It accepts a BGP session from any address inside its `range` list and builds one peer per accepted connection, named `dyn-<address>`. The member inherits the group's whole resolved settings. See [BGP peers](peers#dynamic-peer-groups).
 
 **Flowspec.** RFC 8955. BGP for distributing traffic filtering rules. Ze ships `bgp-nlri-flowspec`. Used for DDoS mitigation. The `flowspec-firewall` plugin converts FlowSpec rules into nftables entries.
 
@@ -52,9 +62,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **NOTIFICATION.** RFC 4271 section 4.5. The BGP message that ends a session. Ze logs every notification sent and received through the operational report bus.
 
+**Offered versus installed prefix count.** What a per-family prefix limit counts: `offered` counts announcement events, `installed` counts the set of prefixes the family currently holds.
+
 **Origin AS.** The last ASN in an AS_PATH. The AS that introduced the prefix into BGP.
 
 **OTC.** Only To Customer. RFC 9234 attribute. Stamped by the Role plugin on eligible egress updates to prevent leaks from provider to non-customer peers.
+
+**Own-GA scrub.** RFC 7454 Section 11. Removing inbound communities whose Global Administrator is the local AS, except the function numbers a keep-list names.
+
+**Path Identifier.** The 4-byte value RFC 7911 prefixes to each NLRI so one prefix can carry several paths. Ze generates its own when it re-advertises a route, rather than relaying the one the source chose.
 
 **PATHS-LIMIT.** draft-abraitis-idr-addpath-paths-limit. Capability that lets an ADD-PATH receiver advertise the maximum number of paths it wants per prefix per family, preventing uncontrolled path proliferation.
 
@@ -68,11 +84,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Route server.** A daemon that reflects routes between IXP members without modifying the next hop. Ze's `bgp-rs` plugin implements RFC 7947 route server behaviour.
 
+**RTBH.** Remotely Triggered Black Hole. Discarding traffic for a prefix on a neighbor's request, signaled by a community. Most operators use their own community rather than the well-known 65535:666, which is why Ze's `blackhole communities` leaf is a list.
+
 **AIGP.** Accumulated IGP Metric. RFC 7311. Path attribute carrying the IGP cost from origin. Ze encodes, decodes, and exposes the metric but does not use it in best-path selection.
 
 **ASPA.** Autonomous System Provider Authorization. Verifies AS_PATH hop authorization against provider-customer records distributed via RTR v2 (RFC 9582). Ze implements ASPA with configurable policy enforcement (reject/log-only/accept).
 
-**MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints.
+**MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints. Ze does not implement it: an endpoint address change needs the SA to be established again.
 
 **PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install remote` uses PXE with DHCP options 43/60/66/67/93 (BIOS/UEFI bootfile selection) for zero-touch provisioning.
 
@@ -91,6 +109,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **RPKI.** Resource Public Key Infrastructure. RFC 6480. Cryptographic validation of route origins. Ze ships `bgp-rpki` for the RTR client.
 
 **RTR.** RPKI to Router protocol. RFC 6810 and RFC 8210. The protocol between a router and an RPKI cache.
+
+**VRP.** Validated ROA Payload. One prefix, maxLength and origin AS triple that an RTR cache delivers to a router. Ze's `bgp-rpki` validates against the merged VRP set of every configured cache.
 
 **SR-Policy.** Segment Routing Policy. SAFI 73. Carries SR policy state over BGP for traffic-engineering headend programming. Ze ships `bgp-nlri-srpolicy` for it.
 
@@ -130,6 +150,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **OSPF.** Open Shortest Path First. Link-state IGP. Ze runs OSPFv2 (RFC 2328, IPv4) and OSPFv3 (RFC 5340, IPv6) on one engine. See [OSPF](ospf).
 
+**Own LSP.** An LSP this IS-IS node originated, marked `own` in `show isis database`.
+
 **Pseudo-node.** A virtual IS-IS node representing a broadcast LAN, collapsing the full adjacency mesh into a star centred on the DIS.
 
 **SPF.** Shortest Path First (Dijkstra). The algorithm that builds the OSPF or IS-IS route table from the link-state database.
@@ -138,7 +160,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ZTP.** Zero-Touch Provisioning. Bare-metal install with no per-device manual setup, driven by `ze install remote` over DHCP, TFTP, and HTTP. See [Zero-Touch Provisioning](ze-install).
 
+**Access concentrator (AC).** The PPPoE server side: it answers PADI with PADO, validates the AC-Cookie in PADR, allocates a session id in PADS, and then terminates PPP. Ze acts as an AC and as a PPPoE client.
+
 **AS112.** Anycast DNS sink for misdirected reverse-DNS queries (RFC 7534 / 7535). Ze runs an AS112 node and originates the covering prefixes into BGP under a watchdog.
+
+**clsact.** The Linux tc qdisc at handle `ffff:` that carries both an ingress and an egress hook. Ze's mirror and flow-export sampling share one, so each owns only its own filters.
+
+**COOKIE (IKEv2).** RFC 7296 Section 2.6. A stateless token an IKE responder returns instead of creating state, so a forged source address cannot exhaust its half-open slots. Ze mints it as an HMAC over the initiator's nonce, source address, and SPI. `cookie-threshold` sets how many half-open SAs are tolerated before challenging.
 
 **CoPP (Control-Plane Policing).** Rate-limiting of traffic destined to the control plane, for example TCP/179, to keep the daemon responsive under load.
 
@@ -148,9 +176,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **DNSSEC.** DNS Security Extensions. Ze's stub resolver can validate upstream answers in permissive or strict mode (`ze resolve dns --dnssec`).
 
-**GeoDNS.** An authoritative DNS server that answers based on the querying source IP.
+**Forwarding action.** What a FIB entry does with a matching packet: forward to a next-hop, or discard as `blackhole`, `unreachable` or `prohibit`.
+
+**GeoDNS.** An authoritative DNS server that answers based on the querying source IP. See [DNS](dns).
 
 **GTSM (Generalized TTL Security Mechanism).** RFC 5082. Rejects BGP packets whose TTL is below a threshold, enforced on the socket via IP_MINTTL. Also called TTL security.
+
+**Hash-and-URL.** RFC 7296 Section 3.6. A CERT payload that carries a 20-octet SHA-1 hash and a URL resolving to the certificate, instead of the certificate itself. Ze's fetch is off by default, http only, 64 KiB, 5 seconds, no redirects.
 
 **LAC (L2TP Access Concentrator).** The initiator side of an L2TP tunnel: it dials the tunnel and places calls. Ze can act as both LAC and LNS.
 
@@ -158,7 +190,23 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **LDP-IGP sync.** Holds an IGP link's metric high until LDP label bindings are ready, avoiding traffic black holes during convergence.
 
+**NAS-Port-Id.** RFC 2869 Section 5.17 RADIUS attribute naming the port a subscriber came in on. An LNS has no physical port, so Ze composes one from a `{nas-id}`/`{tunnel-id}`/`{session-id}` template, resolved once per session so accounting records join.
+
+**Protected success result indication.** RFC 9190 Section 2.5. An encrypted TLS record carrying application data 0x00, sent by an EAP-TLS 1.3 server after the client Finished. Without it a peer such as strongSwan derives no MSK and the IKE SA never establishes.
+
+**RA.** Router Advertisement. RFC 4861 ICMPv6 message a router multicasts to `ff02::1` so hosts on the link autoconfigure addresses, learn a default router, and learn resolvers. Ze both sends them (the `iface-ra` plugin) and consumes them for its own default routes. See [Interfaces](configuration-interfaces#ipv6-router-advertisements).
+
+**RDNSS.** Recursive DNS Server option. RFC 8106. Carries resolver addresses inside a Router Advertisement, so a link gets DNS without DHCPv6.
+
+**SAD / SPD.** Security Association Database and Security Policy Database. RFC 4301 Section 4.4 keeps them separate: the SAD holds the keyed SAs, the SPD holds the selectors that decide which traffic uses one. `show vpn ipsec dataplane sa` and `... policy` read the kernel's copy of each.
+
+**SLAAC.** Stateless Address Autoconfiguration. RFC 4862. A host builds its own IPv6 address from a prefix advertised with the A flag set.
+
+**StopCCN.** The L2TPv2 control message that tears down a control connection. Ze also sends one, outside any tunnel, to refuse an SCCRQ whose Assigned Tunnel ID is zero.
+
 **TI-LFA (Topology-Independent Loop-Free Alternate).** A fast-reroute technique that computes a guaranteed loop-free backup path using segment routing. Ze's OSPF supports both LFA and TI-LFA.
+
+**Traffic-selector narrowing.** RFC 7296 Section 2.9. The responder reduces the initiator's proposed TSi and TSr to a subset its own policy allows, rather than accepting or rejecting them whole.
 
 **Virtual link (OSPF).** A logical link across a transit area that connects an area to a discontiguous backbone.
 
@@ -168,25 +216,43 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Bus.** The content-agnostic pub/sub backbone (`internal/component/bus/`). Topics are hierarchical, subscriptions match on prefixes, payloads are opaque. Not the hot path for BGP data: that goes through direct calls.
 
+**Cadence target.** `make ze-daily`, `ze-weekly`, or `ze-monthly`. Each collects the checks that neither `ze-verify` nor a nightly workflow runs. A member is a *gate* (its non-zero exit fails the run) or a *note* (a census that reports and never fails).
+
 **CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
 
 **Commit confirmed.** Commit with an auto-rollback timer. If you do not `commit confirm` before the timer expires, Ze reverts the change. Use it for remote changes that might lock you out.
 
 **Config archive.** Every committed config is kept. `rollback N` jumps back N commits. `show archive` lists what is available.
 
+**Config claim.** A plugin's declared config root, or a hub handler path. Config under a root nothing claims is stored and delivered to nobody.
+
 **ContextID.** An identifier for a peer's negotiated encoding context: ASN4, ADD-PATH, Extended Message, Extended Next Hop, iBGP vs eBGP, ASN values. Two peers with the same ContextID can receive the same cached wire bytes unchanged.
 
 **DirectBridge.** The in-process plugin transport. Internal plugins bypass the IPC layer entirely and call through a direct bridge.
 
+**Dormant block.** An `environment { <service> { } }` block with no `enabled true`. It starts no listener, but it still supplies the token, TLS material, certificate, and listen address of a service that an environment variable or a flag started. `insecure` is the one setting a dormant block does not supply.
+
 **Enricher.** A plugin-contributed data source for show commands. Plugins register enrichers via `show.MustRegister()` to add supplemental data to output. External plugins use a callback protocol with a 2-second timeout.
+
+**Enrolled RFC.** A document listed in `rfc/enrolled.txt`. Every MUST-level requirement it declares is either proven by a positive and a negative tagged test, or annotated with a written reason. Enrolment only ever grows.
 
 **EventDispatcher.** The plugin-facing bridge. Delivers events to subscribed plugins, routes commands back.
 
+**Extraction sign-off.** `rfc/extraction/<stem>.json`. A reviewer's classification of every normative site in an RFC's own text, which bounds what the requirement checklist could have missed. Six of 171 enrolled documents carry one.
+
 **`fib-kernel`.** The plugin that programs the Linux FIB through netlink.
+
+**htmx.** The browser library the web UI, the Looking Glass and the chaos dashboard use for fragment swaps and SSE. Ze ships htmx 4.0.0-beta6, which holds its extensions inside the core package and sets `implicitInheritance` false.
 
 **Hub.** The TLS transport for plugin communication and fleet management. Named `server` blocks declare listeners; `client` blocks declare outbound connections.
 
 **In-process vs external plugin.** In-process plugins are Go code compiled into the binary. External plugins are separate processes started by Ze. Same APIs; different transport.
+
+**Leak probe.** The FlowSpec responder's own attack-end test. It narrows the announced rule to `probe-rate` and reads the detector's attack-ongoing bandwidth to see whether the flood still arrives. It exists because an upstream drop blinds the box's own sensors.
+
+**Management listener guard.** The boot-time, fail-closed check that refuses to start any management service (web in insecure mode, MCP, gNMI, REST, gRPC) on a non-loopback address without authentication. It runs once, after every address and credential is resolved, and before anything binds.
+
+**MCP revision 2026-07-28.** The one Model Context Protocol revision Ze speaks. Stateless: no `initialize` handshake, no session id, no GET stream, no server-initiated request. Every POST carries its own version, capabilities and credential.
 
 **ModAccumulator.** The lazy data structure an egress filter writes into when it needs to modify an outgoing UPDATE. If nothing writes to it, no copy happens.
 
@@ -200,6 +266,10 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Process.** In Ze config, a `process` block under a peer binds a plugin to receive events from that peer.
 
+**Protocol event capture.** A bounded JSONL file of every message one peer sent, replayable with `ze-test replay`.
+
+**Rail.** One of the code paths that writes an UPDATE: an announce rail encodes a route Ze produced, the forward rail relays another speaker's UPDATE, the route-server rail forwards between clients.
+
 **Role claim.** A `Claims` entry in a plugin's static registration naming an exclusive runtime role it takes over from another plugin's default behaviour (for example `bgp-peer-up-replay`). The engine unions the claims of the startup set and delivers them on the Stage-2 configure callback, so the standing-down plugin knows before any peer starts. Unclaimed reads false, which is the fail-closed direction. See [Go plugins](go-plugins#exclusive-roles).
 
 **Reactor.** The BGP event loop and message cache. Holds the per-peer FSMs and the cached WireUpdates.
@@ -207,6 +277,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Register.** Every plugin calls `registry.Register()` in its `init()`. This is how the plugin, its families, its commands, and its schema become visible to the rest of the binary.
 
 **Report bus.** The cross-subsystem operator-visible issue bus. Producers push warnings and errors, `ze show warnings` and `ze show errors` read, the CLI login banner reads the BGP subset.
+
+**Structural operation.** An editor change recorded in the per-user change file rather than in the value tree: a list-entry, container, or list delete, a rename, a positioned insert, and deactivate or activate. Included in `diff` and `show | changes`.
 
 **Subsystem.** A logical grouping of code. BGP is a subsystem. Interface management is a subsystem. Subsystems plug into the supervisor, the bus, the config provider, and the plugin manager.
 
@@ -216,7 +288,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
-**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. All commands follow this pattern.
+**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state), and the words after it are the YANG path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
 
 **ze format.** Offline pipe formatting tool. Applies the same pipe operators (json, table, match, count, resolve, origin, first, last) to any command's stdout without a running daemon.
 
@@ -226,11 +298,17 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
 
+**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `make generate`.
+
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
+
+**Tracked-build gate.** `make ze-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
 
 **ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 
 **ze-chaos.** The chaos testing orchestrator.
+
+**ze-iface.** The `rtm_protocol` 253 stamp on every kernel route the interface layer installs (DHCP, RA, PPPoE, PPP). A delete matches on it.
 
 **Audit trail.** The structured local audit log. Records config commit/discard, daemon reload, and failed authentication across every operator surface. Disk-backed JSON-lines when Ze starts from a config file, memory-only for stdin configs. Read with `show audit`. See [Audit](audit).
 

@@ -41,10 +41,33 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-platform-unknown` | Unrecognized runtime platform. |
 | `doctor-platform-perm` | Gokrazy /perm not writable. |
 | `doctor-platform-container-ro` | Container with read-only root. |
+| `doctor-config-root-unclaimed` | A config subtree is stored and delivered to nobody. |
+| `doctor-config-claims-unavailable` | The delivery check could not build its own subject list. |
+| `doctor-tls-reference` | A listener names a PKI certificate that cannot serve TLS. |
+| `doctor-bgp-capture-directory` | A peer sets `capture { enabled true }` and the directory is not writable. |
+| `doctor-iface-ra-forwarding` | A unit sends Router Advertisements while IPv6 forwarding is off. |
+| `doctor-ipsec-iface` | The `vpn ipsec` section cannot be parsed, or its interface leaf is empty, invalid, or absent from the host. |
+
+Three of those are worth reading in full, because each names a failure that is otherwise silent.
+
+**`doctor-config-root-unclaimed`.** Ze picks the plugins for a config change by matching the changed path against the config roots each plugin declares. A path that matches nothing is stored, logged at info level, and delivered to no one, so the config commits and the feature does nothing. The usual cause is a plugin that is not in this binary or did not start; check `ze plugin list`.
+
+**`doctor-tls-reference`.** A listener that names a certificate the PKI store cannot serve does not start, and Ze never substitutes a self-signed certificate for a name the operator configured. The entry may not exist, may have no private key, or its stored intermediate may not build a chain to a configured CA.
+
+**`doctor-ipsec-iface`.** This check used to return nothing when the `vpn ipsec` config failed to parse, and no other layer reported that either: the IPsec validator hangs off a callback the config system deliberately does not run for a live plugin. A config with an unparseable `esp-group` and a nonexistent interface reported `"ready": true` and exit 0. It is now an error, because that parse fails from exactly one cause, a malformed `esp-group` or `ike-group`. An **empty** interface leaf is also an error, since it passes `ze config validate` and resolves to nothing at runtime; an **absent** leaf stays silent.
 
 Plugins can register their own doctor checks via the `DoctorChecks` field on the plugin `Registration` struct. This makes the health check system extensible: a plugin that knows about its own runtime dependencies (e.g., an external service, a kernel module, a file path) can declare checks that run alongside the built-in ones.
 
 Exit code 0 means ready; exit code 1 means at least one error-severity issue.
+
+### The listener inventory is derived, not listed
+
+`doctor-listen-unavailable` used to probe a hand-maintained list of services, and its own test folded its total from the same map it compared against, so it could never see a service nobody listed. The inventory now comes from the YANG schema, and enabling that check found six services it had never probed: gnmi, bmp, l2tp, geodns, and both as112 anycast listeners.
+
+Two things changed with it, and both alter what a passing probe means.
+
+- **The transport is registered per service.** A listener declares its protocols rather than being assumed TCP, and a service can declare both. The l2tp daemon binds UDP, so a TCP probe of port 1701 succeeded whatever held it. The as112 and geodns listeners bind a UDP `PacketConn` **and** a TCP `Listener` per endpoint, so probing TCP/53 alone passed while UDP/53, the transport nearly every resolver uses, was held by something else.
+- **An entry with an ip and no port is registered separately.** Such an entry fell through the collector while the daemon bound the default port anyway, so doctor probed nothing for a listener that was listening. Registering it plainly would have been wrong in the other direction: doctor would then probe 1701 for an empty list the daemon never binds.
 
 ## Offline: `ze support`
 

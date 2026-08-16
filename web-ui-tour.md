@@ -32,7 +32,11 @@ A breadcrumb at the top mirrors the YANG path, and every segment is a link.
 
 Each authenticated user gets an independent draft session. Your edits are tracked per user and never affect anyone else until you commit.
 
-The flow is a four-step loop. You navigate to the leaf or list you want to change. You edit it in place: text and number fields auto-save one second after you stop typing, and they also save on blur and Enter. The commit bar at the bottom of the page tracks the count of pending changes. You click "Review and Commit", read the diff, and either commit or discard.
+The flow is a four-step loop. You navigate to the leaf or list you want to change. You edit it in place: text and number fields auto-save one second after you stop typing, and they also save on blur and Enter. Enter commits inside the debounce, so typing a value and pressing Enter sends one save, not one per keystroke. The commit bar at the bottom of the page tracks the count of pending changes. You click "Review and Commit", read the diff, and either commit or discard.
+
+Deleting works on whatever the delete control names, not on leaves alone: the button on a list row removes that entry, and the same path handles a leaf, a leaf-list member, a container or a whole list.
+
+Values the schema marks as secrets never render. You see a placeholder, and a rotated secret shows in the diff as a changed path with neither value printed.
 
 Conflicts with another user are detected at commit time, not at edit time, and the conflict report names the paths and shows both values. You resolve them and try again.
 

@@ -58,6 +58,56 @@ Peer startup is deferred until all higher-tier plugins have completed their hand
 
 Configuration changes use a three-phase transaction protocol (verify, apply, rollback). The apply phase reconciles the running peer set against the new config tree through a journaled operation that can be rolled back on failure.
 
+## Attribute rules on egress
+
+Several rails write an UPDATE: the announce rails that encode a route Ze produced, the forward rail that relays another speaker's UPDATE, and the route-server rail. Each rule below is answered at one site that every rail asks, rather than re-derived per rail, because the rails that re-derived a rule disagreed about it.
+
+| Rule | RFC | What Ze does |
+|---|---|---|
+| LOCAL_PREF stays off an external session | 4271 Section 5.1.5 | The attribute is removed from every UPDATE toward an external peer, a relayed one included. A session is internal when the local AS equals the peer AS. An export filter that sets LOCAL_PREF does not override the removal: the prohibition is not a policy a filter can grant. Ze names no confederation member-AS, so the RFC 3065 exception is never active. |
+| A received MULTI_EXIT_DISC is not relayed | 4271 Section 5.1.4 | A metric that arrived from one neighboring AS is removed before the route reaches another. A metric Ze sets, from an export filter or from an announce rail, is sent unchanged. A route-server client keeps the received metric, which RFC 7947 Section 2.2.3 requires. |
+| A peer never receives its own address as next hop | 4271 Section 5.1.3 | The question is asked of the built body, after the export filter chain, for a route Ze originates and for a route Ze relays. The route is withheld from that peer, never rewritten, so RFC 7947 Section 2.2.2 transparency holds. Withdrawals in the same UPDATE still reach the peer. Each refusal logs the peer, the next hop and the section. |
+| An unrecognized transitive optional attribute carries the Partial bit | 4271 Sections 5 and 9 | The bit is stamped at ingest. Recognition comes from Ze's own attribute registry, so removing a plugin makes that plugin's attribute unrecognized again. |
+| Withdrawals are applied before announces | 4271 Section 4.3 | One UPDATE that names the same prefix in WITHDRAWN ROUTES and in NLRI leaves that prefix reachable. All withdrawals run before all announces, in the legacy sections and in the multiprotocol ones. |
+| A relayed withdrawal carries no path attributes | 4271 Sections 4.3 and 6.3 | An UPDATE that advertises no reachable NLRI leaves Ze with no attribute created on it. A next-hop rewrite, an RFC 4456 reflection stamp, a community tag, a policy delta and an AS_PATH prepend are all held back. An attribute the source already carries is still rewritten, so the RFC 6793 Section 4.2.2 width transcode holds. |
+| One attribute order for every builder | 4271 Section 5 | Path attributes are inserted by type code in ascending order, on every rail. MP_UNREACH_NLRI stays first, out of type-code order, so a withdrawal precedes an announcement in the same message. |
+| The next-hop wire form matches its length octet | 4760, 2545 Section 3 | The MP_REACH Next Hop length and the bytes written come from one value, so the field can no longer promise 16 octets it does not write. The IPv6 link-local address is appended after the global one only when this speaker shares a locally connected subnet with the peer and with the entity the global next hop names, which is the condition RFC 2545 Section 3 states. The `link-local` leaf supplies the address; it does not decide that the address is sent. |
+
+A route whose egress modification cannot be applied is suppressed for that destination rather than forwarded unmodified, and the failure is counted by reason on `ze_bgp_update_modify_failed_total`. See [monitoring](monitoring).
+
+## Protocol event capture
+
+A peer can write every message it receives to a bounded JSONL file, together with the config operations applied while the capture runs. `ze-test replay <file>` feeds the file back through the same read path with an injected clock, so a session bug on an operator box reproduces on a developer desk.
+
+```text
+bgp {
+    peer upstream {
+        capture {
+            enabled      true;
+            directory    /var/lib/ze/capture;
+            maximum-size 100;
+            on-limit     rotate;
+        }
+    }
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | Capture this peer's inbound protocol events to a file. |
+| `directory` | string | `/var/lib/ze/capture` | Directory holding the files, created if absent. One file per peer, named `bgp-<peer-address>.jsonl`. `ze doctor` reports whether it is writable. |
+| `maximum-size` | uint32 megabytes (1-1024) | `100` | Hard cap on one file. A record that would cross the cap is refused rather than written in part. |
+| `on-limit` | `rotate`, `stop` | `rotate` | `rotate` renames the file to `<file>.1`, replacing any earlier rotation, and starts a fresh file. `stop` closes the file and captures nothing further. |
+
+Replay reads the file and reports the FSM states, the steps and the messages sent:
+
+```bash
+ze-test replay /var/lib/ze/capture/bgp-10.0.0.2.jsonl
+ze-test replay --json --local-as 65000 --peer-as 65001 capture.jsonl
+```
+
+The capture holds the peer's routing data. It holds no local secret: TCP-MD5 keys never appear on the wire, and captured config payloads are redacted. Handle the file like a routing-table dump. Capture is a diagnostic aid, so leave it off in steady state; the tee costs one nil comparison and no allocation per received message.
+
 ## Interactions
 
 - Every other BGP plugin depends on this one. It is always the first BGP component loaded.

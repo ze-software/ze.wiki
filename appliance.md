@@ -28,9 +28,22 @@ brew install e2fsprogs    # ext4 filesystem tools
 brew install qemu         # VM runtime (testing only)
 ```
 
+Linux:
+
+```bash
+sudo apt-get install -y e2fsprogs qemu-system-x86   # Debian, Ubuntu
+sudo dnf install -y e2fsprogs qemu-system-x86       # Fedora
+```
+
 For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `ze appliance iso` checks for them before staging.
 
-The three e2fsprogs tools the build needs (`mkfs.ext4`, `debugfs`, `e2fsck`) are resolved independently, each in its own right, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so with both packages installed no single directory held all three, and the build refused with `e2fsprogs not found` while pointing at a package that was already installed. A missing tool is now named individually rather than blamed on the package.
+### Where the build finds e2fsprogs
+
+The two build paths resolve the tools differently, and both fail closed rather than get part-way and stop.
+
+`make ze-gokrazy` needs `mkfs.ext4` and `debugfs` in one directory: it formats `/perm` with the first and injects the seed database with the second. It searches `/usr/sbin`, `/sbin`, `/usr/local/sbin`, then the Homebrew Cellar, and takes the first directory that holds BOTH. A one-tool probe would accept a half-installed package and die later. Name the directory instead with `make ze-gokrazy E2FS=/path/to/sbin`. An empty `E2FS=` is not an override and does not resume the search: it leaves the variable empty and the guard refuses, naming the missing tools and the package to install.
+
+`ze appliance build` resolves each tool on its own, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so no single directory holds all three. `e2fsck` is optional on this path and the structural check is skipped when it is absent.
 
 The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
 
@@ -338,13 +351,24 @@ Set `image.kernel-profile` in `appliance.json` so `ze appliance kernel <name>` p
 
 ## Build outputs and incremental kernel builds
 
-Installer artifacts land under a single `build/` tree: the installer kernel at `build/kernel/Image`, the initrd at `build/initrd/initrd.img.gz`, and (for PXE) the assembled TFTP root under `build/pxe/`. Resolved kernel and initrd artifacts are also cached under `~/.cache/ze/` and reused on later runs.
+Installer artifacts land under a single `build/` tree: the installer kernel at `build/kernel/Image`, its resolved config at `build/kernel/config`, the initrd at `build/initrd/initrd.img.gz`, and (for PXE) the assembled TFTP root under `build/pxe/`. Resolved kernel and initrd artifacts are also cached under `~/.cache/ze/` and reused on later runs.
 
 Kernel rebuilds are incremental. The QEMU kernel builder keeps a compiler cache (ccache) across runs, so a second kernel build after a small config change is much faster than the first.
 
+`make -C tools/installer-kernel` and `make -C gokrazy/kernel` are incremental as well. Each rebuilds when a config fragment, a builder file, the Makefile, or `internal/appliance/kernel.version` is newer than the built image. Each also rebuilds when the requested architecture, profile, or builder differs from the last build, which it records in `build/kernel/.request` (the installer) or `tmp/kernel/build/.request` (the runtime). A variable change cannot be expressed as a file prerequisite: an amd64 image and an arm64 one live at one path. A repeated build with the same request does no work at all.
+
+Two records exist and they answer different questions.
+
+| Record | Written by | Says |
+|---|---|---|
+| `.request` | both Makefiles | what was ASKED for: architecture, profile, builder. Only the Makefile reads it |
+| `.variant` | the installer Makefile | what was BUILT: architecture, profile, kernel version, builder. `ze appliance iso` reads it |
+
+`ze appliance kernel` writes the image without running either Makefile, so it deletes the records of the target it just built. The next `make` then rebuilds rather than trust a record it did not write, and `ze appliance iso` cannot read a replaced image as the profile the old record named.
+
 ## Runtime kernel (L2TP / PPP / tunnels)
 
-The on-device runtime kernel is built separately from the installer kernel. Ze's L2TP LNS and PPPoE paths need PPP/L2TP support compiled into the runtime kernel, which the pinned upstream gokrazy kernel is not assumed to provide. The repo-local runtime kernel config keeps these built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP`, and `CONFIG_L2TP_V3` (the former `CONFIG_L2TP_NETLINK` was removed in kernel 7.0, where netlink is always built with L2TP). Tunnel and WireGuard support comes from `CONFIG_NET_UDP_TUNNEL`, `CONFIG_WIREGUARD`, and `CONFIG_TUN`. The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box.
+The on-device runtime kernel is built separately from the installer kernel. Ze's L2TP LNS and PPPoE paths need PPP/L2TP support compiled into the runtime kernel, which the pinned upstream gokrazy kernel is not assumed to provide. The repo-local runtime kernel config keeps these built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP`, and `CONFIG_L2TP_V3` (the former `CONFIG_L2TP_NETLINK` was removed in kernel 7.0, where netlink is always built with L2TP). The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box. The pinned appliance kernel is version 7.1.4.
 
 Build the runtime kernel before building an appliance that terminates L2TP subscribers:
 
@@ -355,7 +379,24 @@ make ze-kernel KERNEL_ARCH=arm64                 # runtime arm64 kernel
 make ze-gokrazy USER=admin PASS=secret
 ```
 
-`make ze-kernel` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. The pinned appliance kernel is version 7.1.1.
+`make ze-kernel` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. `make ze-kernel-vmlinuz` is the shorter half: it stages `tmp/kernel/vmlinuz` and stops, which is what the QEMU test targets need and what the nightly workflow runs.
+
+### What the runtime kernel is required to carry
+
+The two manifests beside the config fragments, `gokrazy/kernel/kernel.require` and `gokrazy/kernel/runtime.require`, pin 59 symbols between them. Each is checked against the resolved config, and only `=y` is accepted, so a Kconfig answer of `m` fails the BUILD rather than shipping an appliance where a feature Ze accepts in config cannot work. A module is unreachable in the QEMU test VM in any case, because that VM boots this kernel beside Alpine's own modules built for another version.
+
+Each symbol has a producer in Ze rather than a test that wanted it.
+
+| Group | Symbols | What in Ze needs them |
+|---|---|---|
+| Subscriber | `PPP`, `PPPOL2TP`, `PPPOE`, `L2TP`, `L2TP_V3` | The L2TP LNS and the PPPoE server and client. |
+| Firewall | `NF_TABLES`, `NF_TABLES_INET`, `NF_TABLES_IPV4`, `NF_TABLES_IPV6`, `NF_CONNTRACK`, `NF_NAT`, `NFT_CT`, `NFT_NAT`, `NFT_MASQ`, `NFT_REDIR`, `NFT_LIMIT`, `NFT_LOG`, `NFT_REJECT` | The nftables backend and control-plane policing, which emits the `inet` family. Without `NF_TABLES_INET` the kernel answers EOPNOTSUPP, the firewall plugin fails startup, and the daemon exits. |
+| Tunnels | `NET_IPGRE_DEMUX`, `NET_IPGRE`, `IPV6_GRE`, `NET_IPIP`, `IPV6_TUNNEL`, `IPV6_SIT`, `VXLAN` | The nine tunnel kinds `ze-iface-conf.yang` models. Before these, a `gre`, `gretap`, `ip6gre`, `ip6gretap`, `ipip`, `ip6tnl`, `sit`, or `vxlan` block was accepted and produced no device. Cost: 98,304 bytes on the image, 0.60%. |
+| Policy routing | `IP_MULTIPLE_TABLES`, `IPV6_MULTIPLE_TABLES`, `IP_ROUTE_MULTIPATH` | Policy routing and multipath. Without the IPv6 one the kernel folds every table id into the main table and says nothing. |
+| Traffic control | `NET_SCH_HTB`, `TBF`, `FQ_CODEL`, `HFSC`, `FQ`, `SFQ`, `NETEM`, `PRIO`, `INGRESS`, `NET_CLS_U32`, `NET_CLS_FW`, `NET_CLS_MATCHALL`, `NET_ACT_MIRRED` | Class-of-service profiles, rate limiting, and mirroring. |
+| Interfaces and VPN | `DUMMY`, `VETH`, `MACVLAN`, `VLAN_8021Q`, `INET_ESP`, `INET6_ESP`, `XFRM_STATISTICS`, `HUGETLBFS`, `BPF_SYSCALL`, `BPF_JIT` | Interface creation, IPsec, hugepages for VPP, and the eBPF surfaces. |
+
+`CONFIG_NET_UDP_TUNNEL`, `CONFIG_WIREGUARD`, and `CONFIG_TUN` are set to `=y` in the config fragment but are not pinned in a manifest.
 
 ## ze.wait kernel parameter
 

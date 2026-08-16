@@ -69,7 +69,9 @@ That is enough for Ze to accept a `my-plugin { enabled true; }` block in a confi
 
 ## Constraints
 
-Ze runs the schema validators on every commit. Use them. Do not defer validation to your handler code when the schema can catch the problem at commit time.
+Ze runs the schema validators on every commit, on `ze config validate`, at daemon start, and on SIGHUP reload. Use them. Do not defer validation to your handler code when the schema can catch the problem at commit time.
+
+`range`, `pattern`, `length`, and `enum` are all enforced. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. A `length` you write is a real constraint, not documentation.
 
 ```yang
 leaf port {
@@ -180,6 +182,10 @@ leaf group {
 3. **Set sensible defaults.** Reduce the amount of config a user has to write to get something working.
 4. **Validate in YANG first.** Ranges, patterns, enums, lengths, leafrefs. Do not duplicate validation in handler code.
 5. **List your handler prefixes.** The `Handlers` field in `SchemaDecl` tells Ze which config paths your plugin handles. Without it, the plugin does not see the config sections.
+
+**Claim your config root.** A top-level config root no plugin and no hub handler claims is stored and delivered to nobody, so the operator's config has no effect while looking accepted. `ze doctor` reports it as `doctor-config-root-unclaimed`, and a build-time gate refuses a schema that adds one.
+
+**`ze:decorate` goes on a single-valued leaf only.** A decorator on a leaf-list is refused when the schema is built, naming the decorator and the path, because the render path reads it off a single-leaf node and would otherwise drop it in silence.
 
 ## A complete example
 

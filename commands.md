@@ -102,6 +102,32 @@ On a handler error:
 
 The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP). Use it to narrow your command's effect to the peers the operator targeted.
 
+## How a positional token finds its argument
+
+Ze matches the operator's positional tokens against the declared `ArgDef` list before your handler runs.
+
+- Every argument kind takes part in the match, typed kinds included. A `uint16` port and a plain string are both offered a token, so `show tcp-check 127.0.0.1 1 timeout 2s` binds `1` to the port instead of skipping it and then failing with `required argument missing: port`.
+- Mandatory definitions are offered a token before optional ones. An optional pattern-less string can no longer take the value a required argument needed.
+- A single spare token becomes the peer selector when the command declares that it requires one, no selector arrived out of band, and there is exactly one spare token. That is what makes `delete bgp peer 127.0.0.1` work when `peer` is the last key word of the command. A command that takes one token AND declares a mandatory selector, such as `announce`, is not affected: the one-spare-token fence keeps its argument out of the selector slot.
+- A validation failure is reported at the position where it was found, so the operator-visible message order does not change.
+
+## Wildcards and exclusions on a destructive command
+
+A command that acts on ONE peer resolves its selector through the shared resolver. It accepts a name, an address, an ASN (`as65001`), or a prefix, and it refuses two forms:
+
+| Selector | Verdict |
+|---|---|
+| `*` or empty | Refused: the command requires one specific peer |
+| `!edge1`, `!as65001`, `!10.0.0.0/24` | Refused: an exclusion selector cannot name one peer |
+| A selector matching several peers | Refused as ambiguous, never resolved to a guess |
+| A selector matching nothing | Refused, with the selector quoted |
+
+A filter for a `show` command is different: a complement is a good answer when the command narrows a list rather than acting on one target.
+
+## A proxied command appears once
+
+A plugin-proxied command is registered in both the dispatcher and the plugin command registry, deliberately, so the dispatcher can route to the plugin. The merged command list deduplicates on the name both sources key on, keeps the dispatcher entry, fills an empty dispatcher help text from the plugin description, and sorts by name. Consumers of the list (the MCP tool schema, the API command lister) therefore see one stable entry per command rather than two whose content depended on map iteration order.
+
 ## A few patterns that come up
 
 **Forward to a worker.** The handler runs on the plugin's event loop. If the command does real work, push the request onto a channel and return a status that says "accepted" or "in progress". The operator can poll for the result with a separate command.

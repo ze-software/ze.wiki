@@ -32,7 +32,7 @@ Once running, hit it with `curl`:
 curl http://localhost:8081/api/v1/commands
 curl -X POST http://localhost:8081/api/v1/execute \
      -H "Content-Type: application/json" \
-     -d '{"command":"bgp summary"}'
+     -d '{"command":"show bgp summary"}'
 ```
 
 Interactive docs (Swagger UI) are at `http://localhost:8081/api/v1/docs`.
@@ -69,7 +69,7 @@ The core endpoints are uniform — any command exposed by the dispatcher (BGP, R
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/v1/commands` | List all commands with metadata. |
+| `GET` | `/api/v1/commands` | List all commands with metadata. A plugin command registered with `Hidden` true is absent, as it is from completion, help and the [MCP](mcp) tool list. |
 | `GET` | `/api/v1/commands/{path}` | Describe one command, e.g. `/bgp/summary`. |
 | `POST` | `/api/v1/execute` | Execute any command. |
 | `GET` | `/api/v1/execute/stream?command=...` | Stream command output via Server-Sent Events. |
@@ -79,7 +79,7 @@ The core endpoints are uniform — any command exposed by the dispatcher (BGP, R
 
 ```json
 {
-  "command": "bgp rib routes",
+  "command": "show bgp rib",
   "params": {"family": "ipv4/unicast"}
 }
 ```
@@ -95,23 +95,23 @@ Response:
 
 ### Convenience routes
 
-These map to the generic `execute` endpoint internally. The data they return is identical to the equivalent `execute` call.
+Most of these map to the generic `execute` endpoint internally, and the data they return is identical to the equivalent `execute` call. The refresh row is the exception: it gives the generic `execute` command to send instead.
 
 | Method | Path | Maps to |
 |---|---|---|
-| `GET` | `/api/v1/peers` | `bgp summary` |
-| `GET` | `/api/v1/peers/{name}` | `peer {name} detail` |
-| `DELETE` | `/api/v1/peers/{name}` | `peer {name} teardown` |
-| `POST` | `/api/v1/peers/{name}/refresh` | `peer {name} refresh` |
-| `GET` | `/api/v1/rib/{family}` | `rib routes {family}` |
-| `GET` | `/api/v1/rib/{family}/best` | `rib best {family}` |
+| `GET` | `/api/v1/peers` | `show bgp summary` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer {name} detail` |
+| `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
+| `POST` | `/api/v1/peers/{name}/refresh` | Use `/api/v1/execute` with `request peer {name} refresh {family}` |
+| `GET` | `/api/v1/rib/{family}` | `show bgp rib family {family}` |
+| `GET` | `/api/v1/rib/{family}/best` | `show bgp rib best family {family}` |
 | `GET` | `/api/v1/system/version` | `show version` |
-| `GET` | `/api/v1/system/status` | `daemon status` |
-| `POST` | `/api/v1/system/reload` | `daemon reload` |
+| `GET` | `/api/v1/system/status` | `show status` |
+| `POST` | `/api/v1/system/reload` | `request reload` |
 
 ### Streaming
 
-`/api/v1/execute/stream?command=...` opens a Server-Sent Events stream for commands that keep producing output (for example, `peer monitor` or `subscribe`). Each chunk is one SSE event with a JSON payload. Close the connection to stop the stream.
+`/api/v1/execute/stream?command=...` opens a Server-Sent Events stream for a registered streaming command, for example `monitor event`. Each chunk is one SSE event with a JSON payload. Close the connection to stop the stream. It uses the same handler registry, authorization, and accounting path as the SSH monitor commands.
 
 ## Config editing
 

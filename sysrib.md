@@ -36,15 +36,25 @@ After admin-distance selection, `sysrib` runs two additional phases before publi
 
 The plugin then publishes selection change events for `fib-kernel`, `fib-vpp`, or `fib-p4` to install into the actual forwarding table.
 
+## Forwarding action
+
+A route carries a forwarding action beside its next-hop: `unicast`, `blackhole`, `unreachable`, or `prohibit`. The protocol RIB sets it, `sysrib` copies it onto the winning route, and it rides out on every emitted change, a replay included, so the FIB backend programs a discard rather than a next-hop.
+
+The action takes no part in selection. Admin distance, priority and metric decide the winner exactly as before, so a route never wins for being a discard. It IS part of the change test: a prefix that becomes a discard with its next-hop, metric and labels unchanged is still emitted, because the FIB must hear about it.
+
+An unset action means the producer stated nothing, and the backend installs an ordinary unicast route. Today the only producer is the BGP RIB honoring the RFC 7999 BLACKHOLE community for a peer that is configured and authorized for it.
+
 ## Commands
 
 | Command | Output |
 |---|---|
-| `show rib` | Cross-protocol selected routes: `prefix`, `family`, `next-hop`, `protocol`, `priority`, and `ecmp-paths`. |
+| `show rib` | Cross-protocol selected routes: `prefix`, `family`, `next-hop`, `protocol`, `priority`, `route-type`, and `ecmp-paths`. |
 | `show nexthop-table` | Resolver tracking table: per next-hop `next-hop`, `resolved`, `direct-nh`, `igp-metric`, and `dependents`. |
 | `show ecmp-groups` | Active groups: `prefix`, `family`, and a `paths` array of `next-hop` / `weight` / `labels`. |
 
 All return JSON.
+
+`route-type` names the forwarding action by name (`blackhole`, `unreachable`, `prohibit`), not as the Linux `RTN_` number the wire contract carries. The key is OMITTED for an ordinary route, so finding the discards in a table is a search for the key rather than a read of every value.
 
 ## Metrics
 
@@ -65,4 +75,4 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 
 ## Source
 
-`main/internal/plugins/sysrib/`
+`main/internal/component/sysrib/`, with the forwarding-action vocabulary in `main/internal/core/rib/routetype/`.

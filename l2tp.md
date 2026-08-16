@@ -66,6 +66,12 @@ The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name match
 
 Initiator tunnel interop is verified against xl2tpd.
 
+## Rejecting a malformed SCCRQ
+
+RFC 2661 Section 4.4.3 makes the Assigned Tunnel ID "a 2 octet non-zero unsigned integer". An SCCRQ that carries zero is a protocol error, and Ze answers it with a StopCCN carrying Result Code 2 (general error, see the Error Code) and Error Code 3 (a field value out of range). The reply goes out with Tunnel ID 0, because the peer supplied no tunnel id to address it by, and no tunnel entry is created for it.
+
+The reply is rate-bounded: one StopCCN per source-address slot per second, over a fixed 256-slot table. A spoofed SCCRQ flood therefore allocates nothing and draws at most 256 replies per second from the whole reactor. Every other malformed TunnelID=0 datagram keeps its silent drop.
+
 ## Control plane after the first session
 
 When a tunnel's first session reaches the kernel data plane, Ze hands the kernel a second UDP socket, bound to the listener's own address and port with `SO_REUSEPORT` and connected to the peer. Linux ranks a connected socket above an unconnected one when demultiplexing, so from that moment every datagram from that peer arrives on the adopted socket. The kernel consumes only data frames; control frames fall through to that socket's receive queue, and Ze reads them there.
@@ -89,7 +95,7 @@ LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configur
 
 ## Authentication
 
-Ze separates PPP auth wire format from credential validation. Two auth handlers ship:
+Ze separates PPP auth wire format from credential validation. Two auth handlers ship. The slot holds one handler, and configuration decides its owner: `l2tp-auth-radius` claims it when a RADIUS server is configured, and `l2tp-auth-local` keeps it otherwise. Both transports read that one slot, so the same rule governs a PPPoE subscriber.
 
 ### l2tp-auth-local
 
@@ -120,11 +126,13 @@ l2tp {
     auth {
         radius {
             nas-identifier ze-lns;
+            nas-port-id-format "{nas-id}:{tunnel-id}.{session-id}";
             timeout 3;
             retries 3;
             acct-interval 300;
             coa-port 3799;             // RFC 5176 CoA/Disconnect listener; unset = off (no default)
-            server 10.0.0.10 {
+            server main {
+                address 10.0.0.10;     // mandatory; the list key is the entry name
                 port 1812;
                 shared-key radiussecret;
             }
@@ -132,6 +140,18 @@ l2tp {
     }
 }
 ```
+
+#### Accounting attributes
+
+Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. NAS-IP-Address, NAS-Identifier and NAS-Port-Id are added when they are configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
+
+**Framed-IP-Address** carries the address the session was actually given, which RFC 2866 Section 4.1 requires of the attribute. The value is the IPCP-negotiated peer address the reactor put on `pppN`, so a RADIUS server can join an accounting record to a subscriber. RFC 2865 Section 5.8 makes the attribute four octets, so a session with no address yet, or one whose only assignment is IPv6, sends no attribute rather than a wrong one.
+
+**NAS-Port-Id** (RFC 2869 Section 5.17) is composed by the operator, because an LNS has no physical port to number. `nas-port-id-format` is a template over `{nas-id}`, `{tunnel-id}` and `{session-id}`; every other character is copied. All three values are known before the session has an interface, so the Access-Request and every accounting record of one session carry the same text and a billing system can join them. The text is resolved once per session, so a config reload does not move it mid-session.
+
+Three templates are refused when the config is committed: one naming a placeholder that does not exist, one longer than 253 characters (the largest value a RADIUS attribute can carry, RFC 2865 Section 5), and one using `{nas-id}` with no `nas-identifier` set. Unset sends no attribute.
+
+Framed-Interface-Id, Framed-IPv6-Prefix and Delegated-IPv6-Prefix are deliberately absent: no runtime value exists for them.
 
 ## IP address pool
 

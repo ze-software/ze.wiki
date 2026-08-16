@@ -21,6 +21,7 @@
 - [First Steps](https://github.com/ze-software/ze/wiki/first-steps): This section takes you from an empty Linux box to a Ze daemon with its first BGP peer up.
 - [Install](https://github.com/ze-software/ze/wiki/install): You build Ze from source.
 - [Docker](https://github.com/ze-software/ze/wiki/docker): Run Ze in a Docker container for evaluation, lab testing, or lightweight deployments where you don't need interface configuration or kernel-level features (VPP, L2TP, nftables).
+- [netlab](https://github.com/ze-software/ze/wiki/netlab): netlab builds a lab from a short YAML topology and starts each node under containerlab.
 - [Appliance](https://github.com/ze-software/ze/wiki/appliance): Ze ships a bootable VM appliance image: a minimal Linux system built with gokrazy that runs Ze as its only application.
 - [Quick Start](https://github.com/ze-software/ze/wiki/quick-start): You have a built ze binary.
 - [ExaBGP Migration](https://github.com/ze-software/ze/wiki/exabgp-migration): This is the first page to read if you already run ExaBGP.
@@ -47,7 +48,7 @@
 - [Static Routes](https://github.com/ze-software/ze/wiki/static-routes): Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject.
 - [Policy Routing](https://github.com/ze-software/ze/wiki/policy-routing): Ze supports policy-based routing (PBR) to steer traffic through alternate routing tables or next-hops based on L3/L4 match criteria.
 - [Firewall](https://github.com/ze-software/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section.
-- [Traffic Control](https://github.com/ze-software/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic-control { } YANG section.
+- [Traffic Control](https://github.com/ze-software/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic { control { } } YANG section.
 - [Class of Service](https://github.com/ze-software/ze/wiki/class-of-service): Class-of-Service (CoS) in Ze maps the 3-bit IEEE 802.1p Priority Code Point (PCP) in 802.1Q VLAN headers to internal priorities and back.
 - [L2TP/PPP](https://github.com/ze-software/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
 - [PPPoE](https://github.com/ze-software/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
@@ -57,6 +58,7 @@
 - [TACACS+ AAA](https://github.com/ze-software/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
 - [RADIUS AAA](https://github.com/ze-software/ze/wiki/radius): Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present.
 - [AS112 DNS](https://github.com/ze-software/ze/wiki/as112): Ze's as112 plugin runs an AS112 anycast DNS node: an authoritative sink for misdirected reverse-DNS queries about RFC 1918 and link-local address space (RFC 7534), plus the EMPTY.AS112.ARPA DNAME-r...
+- [DNS](https://github.com/ze-software/ze/wiki/dns): Ze is on both sides of DNS.
 - [Authorization](https://github.com/ze-software/ze/wiki/authorization): Ze supports profile-based command authorization.
 - [Fleet](https://github.com/ze-software/ze/wiki/fleet): Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place".
 - [BGP](https://github.com/ze-software/ze/wiki/configuration-bgp): The BGP subtree of the config.
@@ -145,7 +147,7 @@
 - [l2tp](https://github.com/ze-software/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
 - [pppoe](https://github.com/ze-software/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
 - [firewall](https://github.com/ze-software/ze/wiki/firewall): Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section.
-- [traffic-control](https://github.com/ze-software/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic-control { } YANG section.
+- [traffic-control](https://github.com/ze-software/ze/wiki/traffic-control): Ze programs per-interface queueing disciplines, classes, and filters from a single traffic { control { } } YANG section.
 - [ntp](https://github.com/ze-software/ze/wiki/ntp): Ze includes an NTP client plugin for system clock synchronization.
 - [sysctl](https://github.com/ze-software/ze/wiki/sysctl): Ze includes a sysctl plugin that manages kernel parameters with named profiles.
 - [tacacs](https://github.com/ze-software/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
@@ -200,7 +202,7 @@
 - [Testing](https://github.com/ze-software/ze/wiki/testing): Ze has five test suites: unit, functional, fuzz, chaos, and mutation.
 - [Debugging](https://github.com/ze-software/ze/wiki/debugging): Debugging Ze is mostly a matter of knowing which tool to reach for.
 - [CI](https://github.com/ze-software/ze/wiki/ci): Ze's CI runs the same Make targets that you run locally, so that "works locally" and "passes CI" are the same statement.
-- [RFC Implementation](https://github.com/ze-software/ze/wiki/rfc-implementation): Ze implements a lot of RFCs.
+- [RFC Compliance](https://github.com/ze-software/ze/wiki/rfc-implementation): Ze implements a lot of standards documents.
 - [Contributing](https://github.com/ze-software/ze/wiki/contributing): Contributions to Ze are welcome.
 - [Claude Code](https://github.com/ze-software/ze/wiki/claude-code): Ze is developed with Claude Code, and the repo ships a set of project-specific slash commands under .claude/skills/.
 - [Performance](https://github.com/ze-software/ze/wiki/performance): ze-perf is a BGP propagation latency benchmark tool.

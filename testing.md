@@ -35,7 +35,13 @@ make ze-verify-changed          # Same as ze-verify, only on packages your branc
 make ze-interop-test            # Docker interop against FRR, BIRD, GoBGP
 make ze-live-test               # Live BGP tests
 make ze-stress-test             # Stress suite
+make ze-tracked-build-check     # Compile what git holds, not the working tree
+make ze-daily                   # The unrun checks worth a daily look
+make ze-weekly                  # The unrun checks worth a weekly look
+make ze-monthly                 # The unrun checks that need Docker, QEMU, or root
 ```
+
+The last four are described on the [building](building) page. `ze-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
 
 `make ze-verify-changed` is the one you want to run on every save. It is fast enough that it does not break flow, and it catches most problems before you push.
 
@@ -100,13 +106,28 @@ Two directives matter when a test touches the kernel:
 
 | Directive | Effect |
 |---|---|
-| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU Alpine VM under `make ze-qemu-all-test`. |
+| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU VM under `make ze-qemu-all-test` or `make ze-qemu-needs-linux-test`. |
 | `option=needs-linux:caps=net-admin` | Also needs privileged network configuration (creating interfaces, bringing links up, netlink). Without the capability the test skips rather than hanging. |
 | `option=netns-link:name=<if>[:address=<cidr>]` | Provisions an interface inside the per-test network namespace before Ze launches: a dummy link, assigned the CIDR when given, then brought up. Only consumed under netns mode; inert and host-safe otherwise. |
 
 `netns-link` exists because the namespace setup brings up loopback and nothing else, so a test that routes through an interface the daemon never creates has nothing to resolve against. A policy-routing next-hop needs a connected route to resolve its gateway, for example.
 
 "This needs real hardware" is almost never true. A Linux-only test that *fails* rather than skips on macOS is missing its `needs-linux` marker, not blocked on the environment.
+
+#### The QEMU targets boot Ze's own kernel
+
+Every QEMU target boots the runtime kernel this tree builds, never the stock Alpine one. Stage it first:
+
+```bash
+make ze-kernel-vmlinuz KERNEL_ARCH=amd64   # or arm64
+make ze-qemu-needs-linux-test
+```
+
+The guard fails closed and never falls back. It compares the staged `tmp/kernel/vmlinuz` against the durable cache entry for this host's architecture, so a kernel of the wrong architecture, or one staged before a config fragment changed, is refused by name rather than dying mid-boot.
+
+The switch is why the firewall suite runs at all. Its 23 tests were skipped by default because `nft` set-element timeouts crashed the stock Alpine kernel, and the in-tree 7.1.4 kernel has no separate Kconfig symbol for that surface: `NFT_RBTREE`, `NFT_PAYLOAD`, `NFT_META`, `NFT_COUNTER`, and `NFT_OBJREF` are folded into `nf_tables`. The switch also exposed that `CONFIG_NF_TABLES_INET` was never requested, so the `inet` family Ze's own config offers made the firewall plugin fail startup and the daemon exit.
+
+Each QEMU target cross-compiles all three device-under-test binaries (`ze`, `ze-stripped`, `ze-test`) from one shared definition, so `make ze-qemu-debug` and `make ze-qemu-shell` reproduce what the suite ran rather than a subset of it. Those two accept `NOBUILD=1` to skip the cross-build and reuse the binaries already staged.
 
 The same applies to Go unit tests for Linux-only packages. The installer suite is cross-compiled for Linux, so it cannot exec on a macOS host. `make ze-unit-test` runs it for real only when the host is Linux, and elsewhere type-checks the tag-guarded files with `go vet`, which compiles the `_test.go` files without running them. The real execution happens in the Alpine VM under `make ze-qemu-integration-test`, so the rescue, console, and bootstrap logic is genuinely exercised on every platform's evidence path rather than skipped off Linux. Before that, `make ze-unit-test` was red on every macOS machine, and with it `make all`, `make ze-test`, and `make ze-smoke`.
 

@@ -127,6 +127,39 @@ When `backend vpp` is configured and VPP is running, the firewall uses VPP's ACL
 
 The VPP backend supports the same YANG config surface. Features not yet supported by VPP are rejected at commit time via the backend gate.
 
+## The reconcile deadline
+
+Ze serializes the whole firewall reconcile: a snapshot of every owner's tables
+followed by one `Apply` call, under one process-wide lock. The owners are the
+firewall component, `control-plane-protection`, `policy-routes`, and
+`ddos-local`. A dataplane call that never returns therefore does not stall one
+owner, it stalls all of them.
+
+Both backends bound their dataplane round-trip. Neither bound can be turned off:
+a value below the floor or above the ceiling is clamped, and an unparseable value
+falls back to the default.
+
+| Backend | Bounds | Environment variable | Default | Range |
+|---|---|---|---|---|
+| `nft` | One nftables netlink round-trip | `ze.firewall.nft.netlink-timeout` | 10s | 1s to 60s |
+| `vpp` | One VPP binary-API round-trip | `ze.firewall.vpp.reply-timeout` | 10s | 1s to 60s |
+
+The VPP backend previously ran with no bound at all: govpp's own default disables
+the reply timeout, so a wedged VPP held the reconcile lock indefinitely.
+
+When the deadline expires, the apply fails, and Ze logs an error saying the
+dataplane did not answer and its ruleset is now behind the registry. A dataplane
+that is *absent* (VPP not running, no netlink permission) is a different condition
+and is not reported as a timeout.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `ze_firewall_apply_duration_seconds` | histogram | `result` | Time spent in the reconcile. `result` is `ok`, `timeout`, `error`, or `panic`. |
+| `ze_firewall_apply_timeout_total` | counter | | Reconciles that failed because the dataplane did not answer within the deadline. |
+
+The `result` label is what separates a healthy-but-slow apply from one that gave
+up: a 10 second success and a 10 second timeout land in the same latency bucket.
+
 ## Named sets
 
 ```text

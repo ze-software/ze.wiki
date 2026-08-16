@@ -58,6 +58,10 @@ ze# diff
 
 `diff` shows your draft against the committed tree. Additions are prefixed with `+`, removals with `-`, changes are shown as a remove plus an add. This is the command you run every time before you commit, because it is the one that catches "wait, I did not mean to touch that".
 
+`diff` and `show changes` include the structural operations of the draft: a deleted list entry, a deleted container, a deleted list, a rename, an `insert` at a position, and a `deactivate` or `activate`. These live only in the per-user change file, not in the value tree, and on a blob-backed store they were previously invisible: the diff read empty while the operation still applied at commit. Both surfaces now read the same change file whichever backend holds it.
+
+A leaf the schema marks as holding a secret is masked wherever it is displayed. `diff` reports a rotated credential as changed and shows neither the old value nor the new one. `ze config show`, `ze config dump`, the annotated view, the search results, and the blame view all mask the same set. One predicate answers the question for every surface, so a value one command hides is never published by another.
+
 ### `commit`
 
 ```text
@@ -174,6 +178,10 @@ Full list of editor commands:
 | `exit` | Exit the editor. |
 
 The prompt reflects the current edit context: `ze[bgp peer upstream]#` means you are inside `bgp/peer[name='upstream']`, and `set` commands operate relative to that context.
+
+## Pasting a block of commands
+
+The config commands of one session run one at a time, in the order you entered them. Paste a block of `set` lines followed by `commit` over SSH and every `set` lands before the `commit` reads the draft. Nothing is dropped and nothing is refused for being too quick: each command waits for its turn instead of racing the one before it.
 
 ## Draft conflicts
 

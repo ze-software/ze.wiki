@@ -54,6 +54,32 @@ A peer that reconnects triggers a three-phase replay from `bgp-adj-rib-in`: snap
 
 Community filtering is applied per peer when configured, allowing selective route filtering based on standard, large, or extended communities.
 
+## Control communities
+
+A client steers its own routes by tagging them with communities the route server reads and then removes. The tags are interpreted only for a peer marked `rs-client true` under its `session` block.
+
+| Community | Meaning |
+|---|---|
+| `0:<asn>` | Do not advertise this route to `<asn>`. |
+| `<rs-asn>:<asn>` | Advertise this route ONLY to the listed ASNs. |
+| `<rs-asn>:0` | Do not advertise this route to any client. |
+
+A whitelist wins over a blacklist: if a route carries any `<rs-asn>:<asn>` tag, only the listed ASNs receive it. A standard community's high half is 16 bits, so a route server with a 4-octet ASN matches `<rs-asn>:<asn>` on the low 16 bits of its ASN alone.
+
+`65535:666` is not a control community here. RFC 7999 BLACKHOLE steers no route-server forwarding and is never stripped, so a client's blackhole request reaches the other clients as the client wrote it. Ze's own answer to a received BLACKHOLE is the per-session `blackhole` container and the ingress `blackhole-propagation` leaf. See [community filters](community-filters#blackhole-honoring-rfc-7999).
+
+Every control community on the route is removed before forwarding, not just the first one. The removal travels as ONE operation carrying every matched value, and the handler that applies it reads the buffer as a set of whole values. Under the earlier arity guard a route carrying two or more control communities had NONE of them removed, and leaked the route server's own tags to its clients. Communities the route server does not recognise are forwarded untouched and in their original order.
+
+A control community decides about a ROUTE, not about a MESSAGE. One UPDATE can carry withdrawn routes and an announcement together, and the withdrawn routes carry no attribute. A client the announcement excludes therefore still receives the withdrawals in that UPDATE. Without that, an excluded client would keep a prefix an earlier UPDATE did advertise to it, and the route server could not take it back until the session reset. RFC 1997 suppression on the same rail behaves the same way.
+
+RFC 1997 is asked BEFORE any operator policy on both rails. A route-server client is an external peer, so a route received carrying `NO_EXPORT` reaches none of them.
+
+## Opaque NLRI withdrawal
+
+On peer-down the route server emits a withdrawal for every route the departing peer contributed. For a family with no dedicated parser, such as BGP-LS, the NLRI is recorded as hex and emitted in its wire form, and one blob is split into its individual NLRIs with the same sizer the wire parser uses.
+
+Both halves are the fix. Recording the parsed value's text rendered a size summary that carried none of the data bytes, so the text parser rejected it and the routes were never withdrawn from the other clients. Keeping one key for a whole UPDATE meant a later MP_UNREACH naming one NLRI missed the key and left the rest announced. Batches are sorted, so one peer-down emits the same bytes on every run.
+
 ## The peer-up cut
 
 Replay and live forwarding are two writers to one session, so a route arriving in the establishment window could go out twice, in scheduling order. Because replay carries announcements only, a replayed announce landing after a live withdrawal resurrected a withdrawn route permanently.
@@ -77,7 +103,7 @@ A forward whose source peer cannot be resolved is refused rather than sent with 
 - `bgp-adj-rib-in` stores received routes for the reconnect replay.
 - The reactor's forwarding pool carries the bytes between peers.
 - `bgp-role` filters apply per peer when the RFC 9234 Role plugin is loaded.
-- Community filtering applies per peer when configured.
+- Community filtering applies per peer when configured. See [community filters](community-filters).
 
 ## Source
 

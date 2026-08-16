@@ -6,7 +6,7 @@ This is the developer's section. The audience is people writing Go code in the Z
 
 - [Building](building). Build Ze from source. Targets, prerequisites, common Make targets.
 - [Repo Layout](repo-layout). The directory tour: `cmd/`, `internal/`, `pkg/`, and the rest.
-- [Coding Standards](coding-standards). The rules in `.claude/rules/` and what reviewers check.
+- [Coding Standards](coding-standards). The rules in `ai/rules/` and what reviewers check.
 - [Testing](testing). Unit, functional, fuzz, and chaos suites, plus the Make targets.
 - [Debugging](debugging). Tools, logs, pprof, and goroutine dumps.
 - [CI](ci). What runs on every push and how to reproduce a failure locally.

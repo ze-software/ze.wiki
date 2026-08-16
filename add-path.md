@@ -101,6 +101,22 @@ The same prefix can appear multiple times in one UPDATE with different path IDs,
 
 A withdrawal with ADD-PATH must include the same path ID used in the announcement to withdraw a specific path. Withdrawing without a path ID is not valid on an ADD-PATH session.
 
+## Ze generates its own Path Identifiers
+
+RFC 7911 Section 2 requires a speaker that re-advertises a route to generate its own Path Identifier, and to assign it so that (prefix, identifier) uniquely names a path advertised to a neighbor. Ze does that on both forward rails, rather than relaying the identifier the source chose.
+
+The reason is a route server. Each client picks its identifiers alone, so two clients that both pick `1` for one prefix would reach a third client as one (prefix, identifier) pair, and RFC 7911 Section 5 makes the receiver treat the second as a replacement for the first. One path is lost. A source that negotiated no ADD-PATH at all sends every path under identifier `0`, so without regeneration every path from every ordinary client reached an ADD-PATH client as (prefix, 0).
+
+| Property | Behaviour |
+|---|---|
+| Key | The path at ingress: the source that sent it and the identifier that source used. Never the message and never the attributes. |
+| Withdrawal | A withdrawn route carries no path attributes, so the ingress key is the only one that can be recomputed when the path leaves. The withdrawal names the identifier Ze advertised. |
+| Re-announcement | A source that re-announces one path with changed attributes keeps the identifier it already has, so the destination sees a replacement rather than a duplicate. |
+| Release | Identifiers are released when the peer is removed, not when the session goes down. A peer that reconnects re-announces the same paths, and reusing its identifiers is the replacement its destinations expect. |
+| Zero | `0` is minted and accepted like any other value, which RFC 7911 Section 3 requires. |
+
+Regeneration runs whenever either side of the forward frames identifiers. A session where neither side negotiated ADD-PATH keeps its zero-copy forward.
+
 ## Encoding context and zero-copy forwarding
 
 This is where ADD-PATH interacts with Ze's cache-forward architecture. Peers that negotiate the same ADD-PATH direction and mode share an `ContextID`. Two peers with the same `ContextID` can receive the same cached wire bytes from the reactor without re-encoding.

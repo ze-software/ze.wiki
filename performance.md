@@ -116,6 +116,31 @@ Scaling impact across the three storage layers:
 
 The attribute deduplication pool (`AttrPool`) uses per-pool shard counts tuned to each attribute type's cardinality. High-cardinality pools (AS_PATH, communities) get more shards; low-cardinality pools (ORIGIN, ATOMIC_AGGREGATE) get fewer. Per-shard compaction runs independently, reducing lock contention and GC pressure proportionally.
 
+## One attribute encoder
+
+Ze had two attribute encoders: one for a route it built itself and one for a route it relays. Two encoders that emit the same route are two chances to disagree, and they did, on attribute order among other things. The second encoder is retired. A route Ze originates is now an edit set over an empty base, and a relayed route makes the received bytes the base; both go through the same writer. The two rails agree byte for byte, proven before and after the change, and no golden output moved.
+
+The same rework removed a second full payload copy per destination on the forward rails. The AS-path prepend and the ASN4 width transcode became generate slots resolved during one exactly-sized rebuild, rather than a separate borrow and copy each.
+
+Measured as read-pool buffers in use per destination:
+
+| Case | Before | After |
+|---|---|---|
+| General eBGP rail, dual-AS prepend | 1 | 0 |
+| Route-server rail, dual-AS prepend and RS client | 2 | 0 |
+| In-flight hold | 1 | 0 |
+
+Full payload copies per destination go from 2 to 1 on the general rail, and from 3 to 1 for a route-server client that needs both transforms.
+
+## Forward-path pooling
+
+| Change | Effect |
+|---|---|
+| Pooled transcode buffer | A cross-context forward allocated `len(payload) * 2 + 1024` off the heap on every UPDATE. It now takes the buffer from the read pool and adopts it onto the received UPDATE, so it is released at cache eviction rather than by the garbage collector. The buffer is aliased into an asynchronous TCP write, so it cannot be returned on function exit. |
+| One attribute-section walk | The RFC 7606 validation walk and the RFC 8669 PrefixSID lookup each walked the attribute section. The validation walk now reports PrefixSID presence, so the second walk is gone. |
+| Pooled buffer returned on stop | A forward pool that is stopped returns its pooled buffer instead of leaking it. |
+| Bounded pooled writes | Every write into a pooled build buffer on both announce rails is bounded, thirteen in total. An unbounded write resliced into the neighbouring slab slot, which transmitted another session's memory. The build now fails loudly instead, and the refusal is counted on `ze_bgp_announce_dropped_oversize_total`. |
+
 ## Hot-path optimization campaign
 
 Ze has undergone a systematic optimization campaign targeting the UPDATE processing pipeline. Key results:

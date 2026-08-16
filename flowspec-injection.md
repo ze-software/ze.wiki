@@ -108,7 +108,24 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 **No high-level encoder.** Constructing FlowSpec NLRIs by hand is error-prone. Use canned rules with parameter substitution, and test every variation before using it in production.
 
-**Available traffic actions.** FlowSpec rules support three traffic actions: `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
+**Available traffic actions.** A FlowSpec traffic action rides in the EXTENDED_COMMUNITIES attribute. `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
+
+Three actions are written as a single word with no colon, and `update text` accepts them in that form:
+
+| Keyword | Meaning |
+|---|---|
+| `discard` | Traffic-rate 0. Drop matching traffic. |
+| `copy-to-nexthop` | Copy and redirect to next hop. |
+| `redirect-to-nexthop-draft` | Redirect to next hop, pre-IETF draft encoding. |
+
+```bash
+ze cli -c "peer upstream-flowspec update text \
+    origin igp nhop self \
+    extended-community [ discard ] \
+    nlri ipv4/flow add <flowspec-nlri>"
+```
+
+`copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep. An unknown keyword is refused with an error naming the keywords Ze accepts.
 
 **Upstream policy.** Most transit providers apply their own policy to FlowSpec rules they receive from customers. A well-constructed rule may still be rejected because the provider does not trust customer FlowSpec in general. Check with your upstream before building anything on top of this.
 

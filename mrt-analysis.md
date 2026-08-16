@@ -215,6 +215,29 @@ HTTP and HTTPS URLs are accepted anywhere a file path is expected. Compression i
 bin/ze-analyze statistics https://data.ris.ripe.net/rrc00/2026.06/updates.20260607.0000.gz
 ```
 
+## Damaged input
+
+A dump from a public collector can carry a truncated or corrupt record. `ze-analyze` reports the damage rather than printing a short result as fact.
+
+| What you get | Where |
+|---|---|
+| `warning: N malformed MRT record(s) skipped or partially decoded; results are incomplete` | stderr, from `density`, `attributes`, `aspath`, `communities`, `count-attrs`, `mrt-dump`, `routes` and `show`. A report that scrolls prints it before the numbers it qualifies. A clean file prints nothing. |
+| `HH:MM:SS <peer> [unparseable: truncated] <error>` | `show`, for a record that decoded to nothing. The tag is `truncated`, `unsupported-afi`, or `damaged`. |
+| `A=3+` or `W=12+` | `show`, for a partial count. The `+` says "at least this many"; a count with no `+` is exact. A damaged record prints the field even at zero, so a missing count and a zero count stay distinct. |
+| `mrt: truncated record 41902 (type 13 subtype 2, timestamp 1780272000): unexpected EOF` | stderr, when the file itself stops early. The record ordinal is 1-based over the stream, so the failing record can be found in a multi-gigabyte dump. |
+
+Damage never discards what already decoded. A record holding 500 good prefixes and one truncated prefix reports the 500 and counts one damaged record.
+
+## AS width and add-path
+
+Two properties of an MRT record decide how its BGP payload reads, and neither can be inferred from the payload bytes.
+
+**AS width comes from the record type** (RFC 6396). TABLE_DUMP is 2-byte (section 4.2), TABLE_DUMP_V2 is 4-byte (section 4.3.4), BGP4MP_MESSAGE is 2-byte (section 4.4.2), and BGP4MP_MESSAGE_AS4 is 4-byte (section 4.4.3). A 2-byte and a 4-byte AS_PATH can occupy the same number of octets, so a wrong width yields fictitious ASNs instead of an error. Every subcommand derives the width from the record it is reading.
+
+**The MP_REACH_NLRI inside a RIB entry is abbreviated** (RFC 6396 section 4.3.4): it keeps only the next-hop length and address, because the AFI, SAFI and prefix are already in the RIB record header. It has its own decoder, so IPv6 RIB next-hops are read correctly.
+
+**Add-path dumps are decoded.** The RFC 8050 TABLE_DUMP_V2 RIB subtypes 8 to 12 and the add-path BGP4MP subtypes 8 to 11 carry a Path Identifier before each prefix, and they are dispatched like the non-add-path subtypes.
+
 ## MRT formats
 
 `ze-analyze` handles two MRT record types from RFC 6396.

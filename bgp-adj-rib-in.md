@@ -33,6 +33,12 @@ Two use cases:
 
 The plugin also provides the validation gate for RPKI: when `bgp-rpki` is loaded, the adj-rib-in holds pending routes until validation returns.
 
+## Re-validation of an installed route
+
+A validation decision that names a route the store already holds is applied to that route, not filed as an early decision. An accept rewrites the validation state in place and KEEPS the route's sequence number, because the wire bytes did not change and a new number would re-send the route to every peer replaying from a cursor. A reject deletes the route.
+
+The early-decision slot stays for what it is named after: a decision that arrives BEFORE its route. Reading only the pending map sent every re-validation there, so a route validated against an empty VRP set kept its arrival state for the life of the session, and a route that later became Invalid stayed installed under `invalid reject`.
+
 ## Replay cursors
 
 The replay is driven by a resume cursor, not a bookmark. The caller passes the first sequence it still wants, and the plugin returns the last sequence it delivered, so the caller must resume from one past that. A delta replay whose cursor is fed straight back re-relays its boundary route on every iteration, which is what happened until the parameter and the return value were given distinct meanings.

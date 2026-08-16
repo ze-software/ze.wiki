@@ -38,6 +38,8 @@ The SSH server shares the same user database as the web UI and the REST API. The
 
 Two forms of password are accepted in the config: `password "$2a$10$..."` (pre-hashed bcrypt) and `plaintext-password "secret"` (auto-hashed to bcrypt at commit time and removed from the persisted config). The password is never stored in plaintext.
 
+Every credential surface reads the user list of the RUNNING config, not a snapshot taken at boot. A user you delete and reload stops authenticating at once on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. The daemon does not restart, and the 24-hour web session TTL is a ceiling rather than the only test. A connection that is already open outlives the removal until it closes. A session a remote backend granted (RADIUS, TACACS+) is not revoked by the local list, because the local list never authenticated it.
+
 ### SSH public key authentication
 
 Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.
@@ -69,9 +71,34 @@ environment {
 }
 ```
 
-When no TLS certificate is configured, Ze generates an ECDSA P-256 self-signed certificate on first start with SANs for `localhost`, `127.0.0.1`, `::1`, and the listen address. Real production deployments should put a real certificate in front of the port.
+When no TLS certificate is configured, Ze generates an ECDSA P-256 self-signed certificate on first start with SANs for `localhost`, `127.0.0.1`, `::1`, and the listen address.
 
-The `--insecure-web` command-line flag turns off authentication and forces the listener back to `127.0.0.1`. It exists for development. Do not use it on a public interface.
+To serve your own chain instead, name a `pki { }` store entry with the `certificate` leaf:
+
+```text
+environment {
+    web {
+        enabled true;
+        certificate lan;
+        server main {
+            ip   0.0.0.0;
+            port 3443;
+        }
+    }
+}
+```
+
+The listener sends the leaf certificate and every intermediate certificate the store entry holds, so a client can build the full chain. The reference is fail-closed: a name the store does not hold, or an entry with no private key, stops the web server and rejects the reload. Ze never falls back to a self-signed certificate for a configured name.
+
+```
+error: environment.web.certificate: pki: certificate no-such-cert not found (available: lan)
+```
+
+A reload that changes the certificate rotates the served material through a per-handshake lookup, so the listener does not rebind and open connections survive. Bad material is refused and the previous certificate stays in place. `ze.web.certificate` sets the same name from the environment and takes precedence over the config file. The name accepts 1 to 255 characters from `[A-Za-z0-9._-]`.
+
+The `certificate` leaf applies whenever the `environment { web { } }` block exists, whatever started the server. It is not gated on `enabled true`, so `--web`, `ze.web.listen`, and `ze.web.enabled` all serve the chain the block names.
+
+The `--insecure-web` command-line flag turns off authentication and forces the listener back to `127.0.0.1`. It exists for development. Do not use it on a public interface. The `insecure` leaf in the config block is the one setting a dormant block does NOT supply, because it removes authentication: the block decides web authentication only when the block also starts the server and names the listen address. In every other case the daemon keeps authentication on and logs a WARN naming `environment.web.insecure`. Set `ze.web.insecure=1` to remove web authentication from the environment.
 
 ## Looking Glass listener
 
@@ -87,7 +114,13 @@ environment {
 }
 ```
 
-The Looking Glass runs on its own port, separate from the web UI. It is read-only and unauthenticated by design. TLS is optional (`tls true`).
+The Looking Glass runs on its own port, separate from the web UI. It is read-only and unauthenticated by design.
+
+**TLS is on by default.** A `looking-glass` block with no `tls` leaf serves `https://`. Write `tls false` in the block, or set `ze.looking-glass.tls=false`, to serve plaintext behind a TLS-terminating proxy. A box with no blob storage that only inherited the default gets a warning naming `ze init` rather than a failure, so a hardening default does not remove a working looking glass. An explicit `tls true` on such a box is an error.
+
+An optional bearer token gates the routes. Write it in the `token` leaf, or set `ze.looking-glass.token`.
+
+The `tls`, `token`, and `server` settings apply whenever the block exists, whatever started the server. `ze.looking-glass.enabled` and `ze.looking-glass.listen` start a listener without any `enabled true` leaf, and the block still supplies its settings to it. When no block names a server at all, an env-started looking glass binds `0.0.0.0:8443`.
 
 See [looking-glass](looking-glass) for the deeper reference.
 
@@ -105,7 +138,37 @@ environment {
 }
 ```
 
-The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it. Bearer-token authentication is available through `ze.mcp.token` or the `token` leaf.
+The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it. Bearer-token authentication is available through `ze.mcp.token` or the `token` leaf. A token written beside an explicit `auth-mode none` does not authenticate: the server builds its accept-all authenticator, and the guard below reads the mode the server will actually use.
+
+**Every `server` entry under `environment { mcp { } }` must name its port explicitly.** One entry with an `ip` and no `port` makes MCP start no listener at all, and both `ze config validate` and `ze doctor` name the entries that are missing one. The YANG `refine port { default 8080; }` in `ze-mcp-conf.yang` does NOT reach the daemon, unlike the same refine on `environment.web` and `environment.gnmi`, so following it is exactly the mistake the message reports. Before this check existed such an entry reached the binder as `127.0.0.1:` and bound a kernel-chosen port that nothing could probe.
+
+## Management listener guard
+
+Ze refuses to start an unauthenticated management service on a non-loopback listener. The guard runs once at boot, after every address and credential is resolved and before anything binds, so a refusal leaves the daemon fully stopped rather than half-started. It exits with status 1 and prints one line per offending listener.
+
+```
+error: refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
+  set ze.gnmi.token (or environment.gnmi token), or bind to 127.0.0.1/::1 only
+```
+
+| Service | Authentication that permits a remote listener |
+|---|---|
+| Web in insecure mode | Drop `insecure` and configure users |
+| MCP | `ze.mcp.token`, or an `environment.mcp auth-mode` that gates every request (`bearer`, `bearer-list`, `oauth`) |
+| gNMI | `ze.gnmi.token` or `environment.gnmi token` |
+| REST and gRPC API | `ze.api-server.token`, or initialize zefs users |
+
+Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard addresses (`0.0.0.0`, `::`, `:port`), empty addresses, DNS names, and the name `localhost` all count as non-loopback, because the guard fails closed when it cannot prove an address is local. A surface whose feature gate is compiled out of the binary never declares, because it cannot bind.
+
+The public Looking Glass is a separate, intentionally unauthenticated read-only service and is not covered by this guard.
+
+`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for a remote gNMI listener with no token, `config-mcp-invalid` for an MCP block that asks for a remote bind with no authentication. Neither command can read another process's environment, so a listener published only by an environment variable is caught at boot instead.
+
+### A dormant block still names the listener it authenticates
+
+`enabled` answers "start a listener". It never answers "how does this service authenticate". A block without `enabled true` still supplies the token, the TLS material, and the address of a service that `ze.web.enabled`, `ze.gnmi.enabled`, `ze.looking-glass.enabled`, `ze.api-server.rest.enabled`, or `ze.api-server.grpc.enabled` starts.
+
+Two upgrade consequences follow. A service you reached from off-box through the `0.0.0.0` default now answers only where its block says, so delete the `server` entry or name the address you want in order to publish on every interface again. And a boot that used to be refused for a missing credential now finds the credential the operator had already written in the dormant block.
 
 ## Logging
 
@@ -233,6 +296,12 @@ plugin {
 | `encoder` | enum: `json`, `text` | Event encoding format. |
 | `respawn` | boolean | Respawn the process if it exits (external only). |
 | `timeout` | string | Startup timeout (e.g. `10s`, `1m`). |
+
+The list key is a label you choose, and `use` names the registered plugin. Dependency resolution keys on the registered name, not on the label, so `internal rs { use bgp-rs }` pulls in the plugins `bgp-rs` declares. A label that differs from the plugin name is fully supported.
+
+A config whose only top-level blocks are `plugin { }` and interfaces boots the same daemon as any other config. There is one runtime and one parser, so `ze config validate` and `ze start` cannot reach different verdicts on the same bytes. `ze start --plugin <name>` works for every config, and `ze start --web` is no longer refused for a config with no `bgp { }` block.
+
+A top-level `env { }` block is refused. It was never read by the daemon, and both of the keys it carried have homes under `environment { }`.
 
 See [External plugins](external-plugins) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
 
@@ -423,6 +492,18 @@ show pki certificate <name> fingerprint
 
 The `pem` and `bundle pem` sub-commands export PEM for downstream consumers; `fingerprint` shows the certificate fingerprint.
 
+A TLS listener names a store entry rather than a file path, and `ServerTLSMaterial` gives it the leaf certificate plus every stored intermediate. Three listeners read the store today:
+
+| Listener | Leaf |
+|---|---|
+| Web UI and REST/gRPC HTTPS | `environment { web { certificate <name>; } }` |
+| as112 DoT and DoH | `tls { certificate <name>; }` inside the as112 block |
+| geodns DoT and DoH | `tls { certificate <name>; }` inside the geodns block |
+
+On as112 and geodns the `certificate` leaf and the `cert-file` / `key-file` pair are mutually exclusive; setting both is a configuration error. The PKI store lives in the hub process, so a geodns or as112 plugin started as an external process cannot resolve a store name: its secure listeners then do not start and the error is logged. Cleartext DNS is unaffected.
+
+`ze doctor` carries the `web-tls-certificate` check for the web listener, reporting `doctor-tls-reference` for a name the store cannot resolve and `doctor-tls-expired` for material past its validity.
+
 ## Self-update
 
 Ze can periodically check for updates, and optionally download, verify, and install them automatically. The full feature covers fleet-scale rollout with spread scheduling, maintenance windows, and server-side pause.
@@ -497,6 +578,10 @@ ze explain <code>
 
 Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. `--json` emits stable diagnostic codes; `ze explain <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
 
+**Config nobody receives.** `doctor-config-root-unclaimed` reports a configured subtree that Ze stores and delivers to no plugin and no hub handler, so it has no effect. It fires when the owning plugin is not built into this binary, when it did not load, or when its config root is missing. The check fails closed: when no plugin in the build declares a config root at all, it reports `doctor-config-claims-unavailable` rather than flagging every root in the tree.
+
+**The listener inventory probes the transport the daemon binds.** A DNS service (as112, geodns) binds UDP and TCP on every endpoint, so both are probed. Previously only TCP was probed and the check passed while UDP was held by something else. A service whose YANG carries no listen default now registers its default from its own package, so `ze doctor` probes the address the daemon binds rather than nothing at all.
+
 ## Tech-support bundle: ze support
 
 `ze support` generates an offline tech-support archive with 20 pure-Go collection modules (no shell-outs, gokrazy-safe), one JSON file per module.
@@ -549,6 +634,17 @@ Config files carry a schema version stamp. On load, Ze checks the stamp against 
 ## Graceful listener migration
 
 When a config reload changes listener endpoints (web UI, Looking Glass, REST, gRPC, MCP), Ze migrates gracefully: the new listener starts before the old one stops. In-flight connections on the old listener are drained before close.
+
+A reload rebuilds the credentials of the running REST and gRPC servers. Add a token, rotate it, remove it, or edit the user list, and the change takes effect on the next reload with no restart and no rebind.
+
+The web and MCP servers choose their authentication once, when they are built. A reload that asks either of them for a different mode fails the whole commit before anything is applied:
+
+```
+<service> cannot change its authentication while running: it is serving
+<mode> and the config asks for <mode>; restart ze to apply it
+```
+
+The management listener guard runs again over the pair each service holds once the reload applies, and it reads the rebuilt authentication rather than the mode the server started with. A reload that removes the API credentials and moves the same listener off loopback is refused for that reason, and the refusal restores the credentials the reload had already installed.
 
 ## See also
 

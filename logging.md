@@ -85,6 +85,12 @@ export ZE_LOG_PLUGIN_RELAY=disabled    # silence the plugin
 
 The default relay level is `warn`, so plugins that write to stderr at `info` or below do not clutter the engine log.
 
+The relay keeps the LAST line a plugin wrote. Ze attaches its own pipe to the child and drains it after reaping the process, with a bounded grace period, so a verdict written immediately before the plugin exits still reaches the log. A grandchild that holds the descriptor open cannot hold the drain open forever.
+
+A quoted value in a relayed line arrives decoded. The parser reads the escapes Go's structured logger wrote, so a backslash no longer doubles at every relay hop, and a value that ends in a backslash no longer runs the parser into the attributes after it.
+
+A fatal diagnostic from a dying process goes to the real stderr rather than to the crash-capture pipe. Crash capture redirects `os.Stderr` into a pipe whose reader goroutine dies with the process, so a fatal message written there was lost. The last thing a dying process says now reaches the terminal.
+
 ## Subsystems
 
 The full list is under `ze env list`. The ones you will touch most often:

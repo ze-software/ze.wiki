@@ -16,17 +16,29 @@ plugin {
 
 bgp {
     peer upstream {
-        capability {
-            graceful-restart {
-                restart-time          120;
-                long-lived-stale-time 3600;
+        session {
+            capability {
+                graceful-restart {
+                    restart-time          120;
+                    long-lived-stale-time 3600;
+                }
             }
         }
-        process gr  { receive [ state eor ] }
-        process rib { receive [ state ];  send [ update ] }
+        attach process gr {
+            receive [ open-received state eor ]
+            send    [ update ]
+        }
+        attach process rib {
+            receive [ update state refresh ]
+            send    [ update ]
+        }
     }
 }
 ```
+
+The `attach process` block is authoritative since 2026-08-15. A peer that attaches neither program feeds neither one any peer-scoped event, so neither one acts on that peer's session.
+
+Load the plugin with `internal`, never with `run "ze plugin bgp-gr"`. The RFC 9494 egress filter runs in the daemon and reads state the plugin engine writes. A child engine leaves that state empty for the life of the daemon, and the filter then fails closed for every neighbour. `ze doctor` reports the arrangement as `doctor-bgp-gr-out-of-process`.
 
 Full reference on the [Graceful Restart configuration page](graceful-restart).
 
@@ -34,7 +46,9 @@ Full reference on the [Graceful Restart configuration page](graceful-restart).
 
 When a peer session drops, the plugin sends `retain-routes` to the RIB, which marks the routes stale. It starts a restart timer of `restart-time` seconds. When the peer reconnects, fresh routes replace the stale ones and `purge-stale` removes what did not come back. If the timer expires without a reconnect, every stale route is purged (with a 5-second safety margin).
 
-When `long-lived-stale-time` is configured, the LLGR flow kicks in after the GR window expires. Stale routes get the LLGR_STALE community and stale level 2 (deprioritised in best-path selection). Routes with NO_LLGR are deleted on entry. The LLST timer is per family.
+When `long-lived-stale-time` is configured, the LLGR flow starts after the GR window expires. Stale routes get the LLGR_STALE community and stale level 2 (deprioritised in best-path selection). Routes with NO_LLGR are deleted on entry. The LLST timer is per family.
+
+A stale route that Ze forwards on is governed by RFC 9494 sections 4.3 and 4.6. A destination that sent the LLGR Capability gets the route unchanged, an internal destination that did not gets it with `NO_EXPORT` and `LOCAL_PREF` 0, and an external destination that did not has the route withdrawn. The filter fails closed on a capability state it cannot read.
 
 ## Interactions
 

@@ -137,10 +137,10 @@ ze cli -c "peer transit-a capabilities"
 Look for `graceful-restart: yes`, `bgp-role: yes` with the role pair `(provider, customer)`, and ADD-PATH not negotiated (you do not need it for a customer edge).
 
 ```bash
-ze cli -c "rpki status"
+ze cli -c "show bgp rpki status"
 ```
 
-Look for a non-zero VRP count and an established RTR session. If the count is zero, RPKI is not actually validating anything.
+Look for `"synced":true` and a non-zero VRP count. `"running":true` alone says only that a cache server is CONFIGURED. While `synced` is false ze holds no VRP set, so every prefix reads `not-found` and the default `not-found accept` action accepts it: the daemon looks like a healthy validating router and validates nothing.
 
 ```bash
 ze cli -c "rib routes received transit-a ipv4/unicast | count"
@@ -164,18 +164,53 @@ This is where you catch the interesting operational problems: prefix threshold c
 
 ## What could go wrong
 
-**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/action/not-found reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
+**RPKI cache unreachable on startup.** The daemon starts normally but drops nothing, because the VRP count stays at zero. `show bgp rpki status` reports `"synced":false` in that state. Monitor `ze show warnings` for the RPKI health state. Alternatively, set `rpki/action/not-found reject` during RPKI outages as a belt-and-braces measure (dangerous: drops everything until the cache comes back).
+
+Routes that arrived before the first sync are NOT stranded on their arrival state. When the cache syncs, every tracked route is re-validated and the decision is applied to the routes already installed, so an Invalid one is removed then (RFC 6811 Section 4).
+
+**RTBH announcements dropped as Invalid.** `action { invalid reject; }` on a session drops a /32 blackhole announcement, because a ROA for the covering block carries its maxLength at the aggregate and RFC 6811 makes the /32 Invalid on length alone. The symptom is a peer that reports the announcement as sent and a ze that installs nothing. Set `blackhole-exempt true` on the same session that names a blackhole community.
+
+```text
+peer transit-a {
+    rpki {
+        action { invalid reject; }
+        blackhole-exempt true;
+    }
+    blackhole {
+        communities blackhole;
+        prefixes    192.0.2.0/24;
+    }
+}
+```
+
+The exemption is narrow: a wrong origin AS stays Invalid, and a prefix with no covering VRP is NotFound rather than Invalid. See [RPKI](rpki#keeping-a-blackhole-route-that-is-invalid-on-length-alone).
 
 **Transit AS-path regex rejection.** If your policy is "reject routes whose path goes through AS X", use the `bgp-filter-aspath` plugin: a named AS-path regex filter with ordered entries (first match wins, accept/reject). Reference it in the peer's import `filter` chain.
 
 **Customer announcing more than you expect.** The customer's prefix maximum is 10,000 here. If they accidentally leak their full table, Ze tears down the session with Cease/MaxPrefixes. That is usually what you want, but it can be a surprise if the customer never hits that limit in normal operation.
 
-**Missing community scrubbing on the customer ingress.** This config does not include a community-scrub filter. A real transit edge would scrub customer communities on ingress to prevent control leakage. The `bgp-filter-community` plugin does this; the specific filter set is deployment-specific.
+**Missing community scrubbing on the customer ingress.** This config does not scrub customer communities. A real transit edge scrubs them on ingress to prevent control leakage. The `bgp-filter-community` plugin has a built-in leaf for it, so you do not need to write a filter:
+
+```text
+group customers {
+    filter {
+        ingress {
+            community {
+                scrub-own-ga        true;
+                scrub-keep-function [ 100 200 ];
+            }
+        }
+    }
+}
+```
+
+`scrub-own-ga` removes every inbound community whose Global Administrator is AS 65000, and `scrub-keep-function` is the carve-out for the function numbers customers are allowed to signal with. It is a keep-list, so an empty list keeps nothing. Well-known communities are never reached, so a customer's `NO_EXPORT` or `BLACKHOLE` survives. See [community filters](community-filters#ingress-rules-from-the-rfcs).
 
 ## See also
 
 - [BGP peers](peers) for the peer reference.
 - [RPKI](rpki) for the full origin validation reference.
+- [Community filters](community-filters) for the ingress scrub, the relation tag, and blackhole honoring.
 - [BGP Role](configuration-bgp-role) for RFC 9234.
 - [Graceful Restart](graceful-restart) for the restart-time story.
 - [Operational reports](operational-reports) for `ze show warnings` and `ze show errors`.

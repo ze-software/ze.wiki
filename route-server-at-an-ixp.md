@@ -134,12 +134,46 @@ Members use the Looking Glass to verify what the route server thinks it sees fro
 
 This configuration does not show per-member filters. A real IX route server applies at least:
 
-- **Prefix sanity.** Reject bogons, reject routes with `no-export`, reject routes longer than `/24` (v4) or `/48` (v6), reject routes with a default route.
+- **Prefix sanity.** Reject bogons, reject routes longer than `/24` (v4) or `/48` (v6), reject a default route.
 - **AS-path sanity.** Reject routes with known bad AS_PATH attributes.
 - **Community scrubbing.** Strip communities the IXP owns to prevent members from injecting control communities.
 - **RPKI Invalid dropping.** Already in this config via `action { invalid reject; }`.
 
-Those filters are implemented as policy plugins. The [redistribution](redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
+Community scrubbing is a built-in leaf rather than a filter you have to write. `scrub-own-ga true` under `filter { ingress { community { } } }` removes every inbound community whose Global Administrator is the IXP's own ASN, and `scrub-keep-function` lists the function numbers members are allowed to signal with. It is a keep-list, so an empty list keeps nothing. See [community filters](community-filters#the-scrub-is-a-keep-list).
+
+```text
+group members {
+    filter {
+        ingress {
+            community {
+                scrub-own-ga        true;
+                scrub-keep-function [ 100 200 ];
+            }
+        }
+    }
+}
+```
+
+Do NOT add a filter that rejects routes carrying `no-export`. Ze honors RFC 1997 on egress with no configuration and before any operator policy, so a route received carrying `NO_EXPORT` or `NO_ADVERTISE` reaches no external peer. Every route-server client is external.
+
+The rest of the chain is implemented as policy plugins. The [redistribution](redistribution) page covers the mechanism. The specific filter set is deployment-specific: not every filter ships in-tree, and some deployments use external scripts for parts of the chain.
+
+## Member control communities and blackholes
+
+A member steers its own routes with the control communities the route server reads and removes: `0:<asn>` to keep a route away from one member, `<rs-asn>:<asn>` to send it only to the listed members, `<rs-asn>:0` to send it to none. Every matched tag is removed before forwarding, so no member sees another member's steering. A member the announcement excludes still receives the WITHDRAWALS in the same UPDATE, so it never keeps a prefix the route server can no longer take back. See [bgp-rs](bgp-rs#control-communities).
+
+For RFC 7999 blackhole honoring, the listen-range group is where the agreement is written: a session the group accepts has no `peer` block of its own.
+
+```text
+group ix {
+    connection { remote { ip dynamic; range 192.0.2.0/24; } }
+    blackhole  { prefixes 192.0.2.0/24; }
+}
+```
+
+`prefixes` alone turns standard RTBH on for every member of the range and resolves the community to the well-known 65535:666. Ze installs a discard route for a covered prefix a member tags. See [community filters](community-filters#blackhole-honoring-rfc-7999).
+
+With `action { invalid reject; }` in this config, add `blackhole-exempt true` to the same group, or every /32 blackhole is dropped as RPKI Invalid on length alone.
 
 ## What could go wrong
 

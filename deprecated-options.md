@@ -140,6 +140,39 @@ nop system ntp
 
 The old syntax is still accepted during parsing for backward compatibility.
 
+## Top-level `env { }` block removed
+
+A top-level `env { }` block is refused with a parse error, because `env` is not a top-level keyword. `ze config validate` has always rejected it. The daemon used to accept it on one code path, read it once, and discard it. Both keys the block carried have homes under `environment { }`.
+
+## Bare command forms removed
+
+Every command starts with its verb. The bare spellings that once worked without one were removed from the command tree, and the dispatcher answers `unknown command` for them.
+
+| Removed | Write instead |
+|---|---|
+| `daemon reload` | `request reload` |
+| `daemon status` | `show status` |
+| `daemon quit` | `request halt` |
+| `daemon shutdown` | `request shutdown` |
+| `bgp summary`, `bgp health`, `bgp monitor` | `show bgp summary`, `show bgp health`, `monitor bgp` |
+| `system memory`, `system platform`, `system sockets tcp`, `system profile heap`, `system goroutines summary`, `system file-descriptors summary`, `system update` | the same words after `show` |
+| `interface rate`, `capture interface`, `runtime memory` | `show interface rate`, `show capture interface`, `show runtime memory` |
+
+`stop`, `restart`, and `reboot` are the exception. The SSH exec middleware intercepts those three lifecycle verbs before the dispatcher, so they stay spelled exactly as they are. Rewriting them verb-first routes them to a dispatcher that holds no such key.
+
+`ze signal` is unaffected as an operator command. Its subcommands now send the verb-first spelling under the hood.
+
+## `show interface` subcommand keywords
+
+`show interface` is a local, in-process handler registered at two words, and its own argument is an interface NAME. Every keyword below it goes to the daemon: `brief`, `scan`, `type <type>`, `errors`, `rate`, and the two `name <name> ...` forms. Only the bare `ze show interface` and `ze show interface <name>` are answered in-process. Before this rule existed, all seven reached the local handler and were read as interface names, so `ze show interface brief` looked for an interface called `brief`.
+
+The detail and counters forms take the name after a `name` keyword:
+
+```bash
+ze show interface name eth0 detail
+ze show interface name eth0 counters
+```
+
 ## The migration workflow
 
 ```bash

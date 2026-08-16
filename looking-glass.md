@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The Looking Glass is the public, read-only side of Ze. It runs as a separate HTTP server on its own port, with no authentication, designed for IXPs and operators who want to expose their peer state and route table to the world without giving anyone access to the rest of the daemon.
+The Looking Glass is the public, read-only side of Ze. It runs as a separate HTTP server on its own port, open by default, designed for IXPs and operators who want to expose their peer state and route table to the world without giving anyone access to the rest of the daemon. It serves HTTPS unless you turn TLS off, and an optional bearer token gates every route when you set one.
 
 ![Looking Glass peers](images/looking-glass-peers.png)
 
@@ -25,13 +25,22 @@ environment {
 | `enabled` | `false` | Enable the looking glass server. |
 | `server <name> { ip }` | `0.0.0.0` | Listen address. Set to `127.0.0.1` for local-only. |
 | `server <name> { port }` | `8443` | Listen port. Must differ from the web UI port. |
-| `tls` | `false` | Enable TLS. Requires blob storage (`ze init`). |
+| `tls` | `true` | Serve HTTPS. Certificates come from blob storage (`ze init`). Set `false` to serve plaintext, for example behind a proxy that terminates TLS. |
+| `token` | (empty) | Bearer token. When set, every `/api/` and `/lg/` route needs `Authorization: Bearer <token>`. Empty leaves the Looking Glass open. |
 
-When the `looking-glass` block is absent, the server does not start and no resources are consumed. Environment overrides exist for ad-hoc starts: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.tls=true`.
+When the `looking-glass` block is absent, the server does not start and no resources are consumed. Environment overrides exist for ad-hoc starts: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.tls=false`, `ze.looking-glass.token=<token>`.
+
+### TLS is on by default
+
+The Looking Glass binds `0.0.0.0` and publishes route data and session state, so it serves HTTPS unless you turn TLS off. Without blob storage there is no certificate. If you wrote `tls true`, Ze reports the error and does not start the Looking Glass. If you wrote nothing and took the default, Ze serves plaintext and prints a warning naming `ze init` as the remedy.
+
+### The optional bearer token
+
+A Looking Glass is normally public and read-only, so `token` is off by default. Set it and the check wraps the whole mux, so it gates every route. Ze compares the token constant-time over SHA-256 digests. A request with no token, a wrong token, or an `Authorization` header that is not `Bearer <token>` gets `401` and a `WWW-Authenticate: Bearer` header. The scheme match is case-insensitive per RFC 7235; the token itself stays case-sensitive.
 
 ## The web UI
 
-The HTMX UI lives at `http://<host>:<port>/lg/`. It is a single-page tab layout with HTMX fragment swaps. Two navigation tabs plus Help cover the operator's needs.
+The htmx UI lives at `https://<host>:<port>/lg/` (`http://` when you set `tls false`). It is a single-page tab layout with htmx fragment swaps. Two navigation tabs plus Help cover the operator's needs.
 
 | Tab | URL | What it shows |
 |---|---|---|
@@ -47,6 +56,12 @@ Per-peer routes are reachable at `/lg/peer/{address}`, route detail at `/lg/rout
 | Peer download | `/lg/peer/{address}/download` | Route download for a specific peer. |
 | Events | `/lg/events` | SSE event stream for live updates. |
 | Help | `/lg/help` | Help page. |
+
+### How the pages are built
+
+Every page and fragment is written in a `.templ` source and compiled to Go, and each view takes a typed struct rather than a `map[string]any`. A renamed field is a compile error, where the old engine rendered a blank panel and answered 200. The two SVG graph builders keep their markup in Go, because every attribute they write is a coordinate the layout pass computed.
+
+htmx 4.0.0-beta6 is embedded, and the peers page also loads `hx-sse.min.js`, htmx 4's SSE extension. The peers stream sends unnamed messages: htmx 4 swaps an unnamed message and dispatches a named one as a DOM event that swaps nothing. An engine that cannot answer therefore reports in the table body, as its only row, because one stream carries one kind of message.
 
 ## The AS path topology graph
 
@@ -67,6 +82,8 @@ A few details worth knowing.
 ## Birdwatcher REST API
 
 The looking glass exposes a Birdwatcher-compatible JSON API at `/api/looking-glass/`. Field names are `snake_case`, not Ze's standard `kebab-case`, because the Birdwatcher convention is snake.
+
+The surface has a written specification: [Birdwatcher compatibility](https://github.com/ze-software/ze/blob/main/docs/architecture/api/birdwatcher-compat.md) states the endpoints, the envelope, the protocol object, the route object and every divergence in RFC 2119 terms. Upstream birdwatcher publishes no schema of its own, so every claim there about upstream behavior was established by reading `alice-lg/birdwatcher`'s source and names the function it came from.
 
 | Endpoint | Description |
 |---|---|
@@ -105,7 +122,7 @@ sources:
   - name: "Ze Router"
     type: birdwatcher
     birdwatcher:
-      api: "http://ze-host:8443/api/looking-glass"
+      api: "https://ze-host:8443/api/looking-glass"
 ```
 
 ## BMP monitoring routes
@@ -118,11 +135,13 @@ The route lifecycle follows BMP protocol events: routes are injected from Route 
 
 ## Security
 
-The looking glass is intended to be public. It is read-only and unauthenticated, and the implementation acts like it.
+The looking glass is intended to be public. It is read-only, and open unless you set `token`, and the implementation acts like it.
 
-Input validation uses character allowlists and length limits on every query parameter. The server emits the usual restrictive headers (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`). HTML is rendered through Go's `html/template` so it is auto-escaped. The SSE connection limit is 100 concurrent clients. There are no direct RIB or plugin imports: all data is fetched through the command dispatcher, the same one the CLI uses.
+Input validation uses character allowlists and length limits on every query parameter. The server emits the usual restrictive headers (`Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`). HTML is rendered through templ, which escapes every interpolated value; the two SVG graph builders escape their labels themselves. The SSE connection limit is 100 concurrent clients. There are no direct RIB or plugin imports: all data is fetched through the command dispatcher, the same one the CLI uses.
 
-When TLS is enabled it uses TLS 1.2 minimum with the same certificate infrastructure as the web UI.
+`default-src 'self'` is what a browser applies to script here, because no `script-src` sits beside it. No page carries an inline handler or an inline script block, and a test refuses one in any `.templ` source of the package. That check was added after a shipped failure: the route table's graph-mode buttons carried an `onclick`, so the pressed button never gained its active class in any browser.
+
+TLS uses TLS 1.2 minimum with the same certificate infrastructure as the web UI.
 
 ## See also
 

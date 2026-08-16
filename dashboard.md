@@ -1,6 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The chaos dashboard is a live web UI for `ze-chaos`. It shows peers, routes, convergence, chaos events, and property verification in real time, with an interactive control panel for pausing the chaos scheduler, adjusting the rate, and triggering manual faults. It is built with HTMX and Server-Sent Events, with every asset embedded in the binary via `go:embed`.
+The chaos dashboard is a live web UI for `ze-chaos`. It shows peers, routes, convergence, chaos events, and property verification in real time, with an interactive control panel for pausing the chaos scheduler, adjusting the rate, and triggering manual faults. It is built with htmx and Server-Sent Events, with every asset embedded in the binary via `go:embed`.
+
+The library is htmx 4.0.0-beta6, the same version the [web UI](web-ui) and the [Looking Glass](looking-glass) serve, plus `hx-sse.min.js` for the event stream. The stream sends unnamed messages, because htmx 4 swaps an unnamed message and dispatches a named one as a DOM event that swaps nothing.
 
 ![Chaos dashboard overview](images/chaos-dashboard-overview.png)
 
@@ -68,6 +70,10 @@ The control panel is the difference between "watch a run" and "drive a run". Thr
 **Adjust the rate live.** The slider goes from 0.0 (no faults) to 1.0 (fault every operation). Moving it does not restart the run. This is the fastest way to turn the heat up or down while watching the dashboard.
 
 **Trigger a manual fault.** Pick an action from the dropdown and a target peer from the table, and hit the button. The orchestrator queues the fault for the next event loop tick. This is how you reproduce a specific fault on a specific peer without depending on the PRNG.
+
+**Freeze the live updates.** The Freeze checkbox stops every polling panel, which is what you want before a screenshot or a copy-paste. htmx 4 has no trigger filter, so Freeze works through a marker attribute on the panels it owns and one `htmx:before:request` listener that cancels a poll while the box is ticked. Panels that are not polls are unaffected.
+
+A refused action reports in its own region rather than replacing what asked for it. `#action-error` carries the message for ten seconds; a separate region reports a dropped connection. Under htmx 2 a refusal replaced the peer table body or the control that sent it.
 
 ## How it plugs in
 
