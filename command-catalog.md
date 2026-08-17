@@ -4,58 +4,50 @@
 
 ## Contents
 
-- [cache](#cache) (1)
-- [clear](#clear) (10)
-- [command](#command) (3)
-- [commit](#commit) (1)
-- [config](#config) (1)
-- [crashes](#crashes) (2)
-- [daemon](#daemon) (5)
-- [debug](#debug) (3)
-- [del](#del) (1)
+- [announce](#announce) (1)
+- [clear](#clear) (19)
+- [create](#create) (9)
+- [debug](#debug) (4)
+- [delete](#delete) (6)
 - [doctor](#doctor) (1)
-- [event](#event) (1)
 - [explain](#explain) (1)
+- [fakeas112](#fakeas112) (2)
 - [fakel2tp](#fakel2tp) (2)
 - [fakeredist](#fakeredist) (3)
 - [generate](#generate) (1)
-- [help](#help) (2)
-- [host](#host) (2)
-- [interface](#interface) (13)
-- [log](#log) (3)
-- [metrics](#metrics) (3)
-- [monitor](#monitor) (7)
-- [peer](#peer) (15)
-- [ping](#ping) (1)
+- [help](#help) (3)
+- [monitor](#monitor) (8)
+- [peer](#peer) (2)
 - [plugin](#plugin) (10)
-- [request](#request) (2)
+- [request](#request) (33)
 - [resolve](#resolve) (11)
-- [set](#set) (3)
-- [show](#show) (152)
+- [set](#set) (5)
+- [show](#show) (253)
 - [skills](#skills) (1)
-- [subscribe](#subscribe) (1)
-- [summary](#summary) (1)
 - [support](#support) (1)
 - [system](#system) (8)
-- [unsubscribe](#unsubscribe) (1)
-- [update](#update) (6)
+- [update](#update) (13)
 - [validate](#validate) (1)
+- [withdraw](#withdraw) (1)
 
-## cache
+## announce
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `cache` | read-only | Manage cached BGP UPDATE messages. |
+| `announce` | daemon | Announce a route on demand to selected peers. |
 
-### `cache`
+### `announce`
 
-Manage cached BGP UPDATE messages.
-Actions: list (show cached entries), retain (hold a message),
-release (free a retained message), expire (force eviction),
-forward (send a cached message to peers). Grammar: cache <action>
-<id> [args].
+Announce a route on demand to selected peers.
+Usage: announce <unicast|blackhole|flowspec> <args> [tag <key> <value>] [for <duration>]
 
-Mode: read-only | Wire: `ze-bgp:cache`
+Mode: daemon | Wire: `ze-bgp:announce`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -66,14 +58,23 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 |---------|------|-------------|
 | `clear bgp rib in` | daemon | Remove all routes received from a peer. |
 | `clear bgp rib out` | daemon | Re-advertise all routes to a peer. |
-| `clear dns cache` | daemon | Clear the DNS cache. |
-| `clear interface` | daemon | Reset interface traffic counters. |
-| `clear interface counters` | daemon | Zero the Rx/Tx counters for one interface or all. |
-| `clear l2tp session teardown` | daemon | Disconnect one subscriber session. |
-| `clear l2tp session teardown-all` | daemon | Disconnect every L2TP session on this box. |
-| `clear l2tp tunnel teardown` | daemon | Gracefully tear down one L2TP tunnel. |
-| `clear l2tp tunnel teardown-all` | daemon | Tear down every L2TP tunnel on this box. |
+| `clear debug` | offline | Clear the default debug profile. |
+| `clear dns cache` | daemon | Flush all DNS cache entries and reset all DNS cache counters. |
+| `clear dns cache record` | daemon | Evict DNS cache entries for one record name, or one name and type when a type is provided. |
+| `clear dns cache stats` | daemon | Reset DNS cache hit, miss, eviction, and expiry counters without removing cached entries. |
+| `clear interface counters` | daemon | Zero the Rx/Tx counters for every managed interface. |
+| `clear interface name counters` | daemon | Zero the Rx/Tx counters for one interface. |
+| `clear isis adjacency` | daemon | Tear down every IS-IS adjacency so neighbors re-form. |
+| `clear isis counters` | daemon | Reset IS-IS observational counters and the SPF log. |
+| `clear l2tp session all` | daemon | Disconnect every L2TP session on this box. |
+| `clear l2tp session id` | daemon | Disconnect one subscriber session. |
+| `clear l2tp tunnel all` | daemon | Tear down every L2TP tunnel on this box. |
+| `clear l2tp tunnel id` | daemon | Gracefully tear down one L2TP tunnel. |
+| `clear ospf counters` | daemon | Reset the OSPF SPF-run history. |
+| `clear ospf neighbor` | daemon | Tear down every OSPF adjacency so neighbors re-form. |
+| `clear ospf process` | daemon | Full OSPF reset: tear down every adjacency and re-run SPF. |
 | `clear vpn ipsec sa` | daemon | Tear down IKE Security Associations. |
+| `clear vrrp statistics` | daemon | Reset every VRRP virtual router's counters to zero. |
 
 ### `clear bgp rib in`
 
@@ -103,51 +104,83 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 ### `clear dns cache`
 
-Clear the DNS cache.
-With no argument, flushes everything. Use 'record <name>' to evict
-one entry, or 'stats' to see hit/miss rates without flushing.
-
 Mode: daemon | Wire: `ze-clear:dns-cache`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `clear interface`
+**Subcommands:** `record`, `stats`
 
-Reset interface traffic counters.
-Zeroes Rx/Tx byte and packet counters. Without a name, clears every
-managed interface. Some backends store a baseline instead of resetting
-the kernel counters directly.
+### `clear dns cache record`
 
-Mode: daemon | Wire: `ze-clear:interface-counters`
+Mode: daemon | Wire: `ze-clear:dns-cache-record`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+| `type` | enum |  | A, AAAA, CNAME, MX, NS, PTR, TXT |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Subcommands:** `counters`
+### `clear dns cache stats`
+
+Mode: daemon | Wire: `ze-clear:dns-cache-stats`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ### `clear interface counters`
 
-Zero the Rx/Tx counters for one interface or all.
-Usage: clear interface counters [<name>].
+Zero the Rx/Tx counters for every managed interface.
+Usage: clear interface counters.
 
 Mode: daemon | Wire: `ze-clear:interface-counters`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `clear l2tp session teardown`
+### `clear interface name counters`
 
-Disconnect one subscriber session.
-Sends a CDN to gracefully close the session. Pass the local
-session ID.
+Zero the Rx/Tx counters for one interface.
+Usage: clear interface name <name> counters.
 
-Mode: daemon | Wire: `ze-l2tp-api:session-teardown`
+Mode: daemon | Wire: `ze-clear:interface-counters`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `clear l2tp session teardown-all`
+### `clear isis adjacency`
+
+Tear down every IS-IS adjacency so neighbors re-form.
+Usage: clear isis adjacency. Adjacencies re-learn from the next Hello;
+the circuit is not closed and the configuration is unchanged.
+
+Mode: daemon | Wire: `ze-clear:isis-adjacency`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear isis counters`
+
+Reset IS-IS observational counters and the SPF log.
+Usage: clear isis counters. Monotonic Prometheus series are not reset;
+the SPF-run history is cleared.
+
+Mode: daemon | Wire: `ze-clear:isis-counters`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear l2tp session all`
 
 Disconnect every L2TP session on this box.
 Sends CDN for all sessions across all tunnels. Tunnels themselves
@@ -158,24 +191,67 @@ Mode: daemon | Wire: `ze-l2tp-api:session-teardown-all`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `clear l2tp tunnel teardown`
+### `clear l2tp session id`
 
-Gracefully tear down one L2TP tunnel.
-Sends a StopCCN to the peer. All sessions on this tunnel will be
-disconnected. Pass the local tunnel ID.
+Disconnect one subscriber session.
+Sends a CDN to gracefully close the session. Pass the local session
+ID: clear l2tp session id <id> [reason <text>] [cause <code>].
 
-Mode: daemon | Wire: `ze-l2tp-api:tunnel-teardown`
+Mode: daemon | Wire: `ze-l2tp-api:session-teardown`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `clear l2tp tunnel teardown-all`
+### `clear l2tp tunnel all`
 
 Tear down every L2TP tunnel on this box.
 Sends StopCCN for all tunnels. Every subscriber session will be
 disconnected. Use with care during maintenance.
 
 Mode: daemon | Wire: `ze-l2tp-api:tunnel-teardown-all`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear l2tp tunnel id`
+
+Gracefully tear down one L2TP tunnel.
+Sends a StopCCN to the peer. All sessions on this tunnel will be
+disconnected. Pass the local tunnel ID: clear l2tp tunnel id <id>.
+
+Mode: daemon | Wire: `ze-l2tp-api:tunnel-teardown`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear ospf counters`
+
+Reset the OSPF SPF-run history.
+Usage: clear ospf counters. Monotonic Prometheus series are not reset;
+the SPF-run log is cleared.
+
+Mode: daemon | Wire: `ze-clear:ospf-counters`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear ospf neighbor`
+
+Tear down every OSPF adjacency so neighbors re-form.
+Usage: clear ospf neighbor. Adjacencies re-learn from the next Hello.
+
+Mode: daemon | Wire: `ze-clear:ospf-neighbor`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `clear ospf process`
+
+Full OSPF reset: tear down every adjacency and re-run SPF.
+Usage: clear ospf process. Adjacencies re-form from the next Hello;
+the configuration is unchanged.
+
+Mode: daemon | Wire: `ze-clear:ospf-process`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -192,131 +268,188 @@ Mode: daemon | Wire: `ze-clear:vpn-ipsec-sa`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-## command
+### `clear vrrp statistics`
+
+Reset every VRRP virtual router's counters to zero.
+Protocol state is untouched: clearing counters never triggers a failover.
+
+Mode: daemon | Wire: `ze-clear:vrrp-statistics`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+## create
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `command complete` | read-only | Get tab-completion candidates for a partial command. |
-| `command help` | read-only | Show usage and arguments for a specific command. |
-| `command list` | read-only | List every command the daemon knows about. |
+| `create interface address` | daemon | Add an IP address to an interface. |
+| `create interface bridge name` | daemon | Create a Linux bridge for L2 forwarding. |
+| `create interface bridge name address` | daemon | Add an IP address to the bridge. |
+| `create interface bridge name unit` | daemon | Add a VLAN sub-interface to the bridge. |
+| `create interface dummy name` | daemon | Create a dummy (loopback-style) interface. |
+| `create interface dummy name address` | daemon | Add an IP address to the dummy. |
+| `create interface dummy name unit` | daemon | Add a VLAN sub-interface to the dummy. |
+| `create interface unit` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
+| `create interface veth name` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
 
-### `command complete`
+### `create interface address`
 
-Get tab-completion candidates for a partial command.
-Returns possible completions for the given input. Used internally
-by the CLI editor, but also callable for scripting.
+Add an IP address to an interface.
+Usage: create interface address <name> <prefix>. Interface must already exist.
 
-Mode: read-only | Wire: `ze-bgp:command-complete`
+Mode: daemon | Wire: `ze-iface:interface-addr-add`
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+**Arguments:**
 
-### `command help`
-
-Show usage and arguments for a specific command.
-Gives you the full description, expected arguments, and usage
-pattern for one command.
-
-Mode: read-only | Wire: `ze-bgp:command-help`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `command list`
-
-List every command the daemon knows about.
-Returns dispatch key and description for each. Useful for scripting
-or discovering commands not shown in the top-level help.
-
-Mode: read-only | Wire: `ze-bgp:command-list`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-## commit
+### `create interface bridge name`
 
-| Command | Mode | Description |
-|---------|------|-------------|
-| `commit` | daemon | Group route changes into named atomic commits. |
+Create a Linux bridge for L2 forwarding.
+Usage: create interface bridge name <name>.
 
-### `commit`
+Mode: daemon | Wire: `ze-iface:interface-create-bridge`
 
-Group route changes into named atomic commits.
-Actions: start (begin a commit), end (finalize), eor (signal end of
-RIB), rollback (undo), show (inspect), withdraw (remove all routes
-in a commit), list (show all commits). Grammar: commit <action>
-<name> [args].
+**Requires backend:** `netlink`
 
-Mode: daemon | Wire: `ze-bgp:commit`
+**Arguments:**
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## config
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `config archive` | daemon | Save a snapshot of the current running configuration. |
-
-### `config archive`
-
-Save a snapshot of the current running configuration.
-Captures the config into the store for later rollback or comparison.
-Optional name labels the snapshot; defaults to a timestamp.
-
-Mode: daemon | Wire: `ze-config-archive:trigger`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-## crashes
+**Subcommands:** `address`, `unit`
 
-| Command | Mode | Description |
-|---------|------|-------------|
-| `crashes` | offline | View saved crash reports from panics (offline) |
-| `crashes show` | offline | Show a crash report. Use 'latest' for the most recent, or pass a filename. Contains the goroutine stack trace at the time of panic. |
+### `create interface bridge name address`
 
-## daemon
+Add an IP address to the bridge.
+Usage: create interface bridge name <name> address <prefix>.
 
-| Command | Mode | Description |
-|---------|------|-------------|
-| `daemon quit` | daemon | Dump goroutine stacks and shutdown |
-| `daemon reboot` | daemon | Gracefully shutdown then reboot the system |
-| `daemon reload` | daemon | Reload the configuration |
-| `daemon shutdown` | daemon | Gracefully shutdown the daemon |
-| `daemon status` | read-only | Show daemon status |
+Mode: daemon | Wire: `ze-iface:interface-addr-add`
 
-### `daemon quit`
+**Requires backend:** `netlink`
 
-Mode: daemon | Wire: `ze-system:daemon-quit`
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `daemon reboot`
+### `create interface bridge name unit`
 
-Mode: daemon | Wire: `ze-system:daemon-reboot`
+Add a VLAN sub-interface to the bridge.
+Usage: create interface bridge name <name> unit <vid>.
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+Mode: daemon | Wire: `ze-iface:interface-unit-add`
 
-### `daemon reload`
+**Requires backend:** `netlink`
 
-Mode: daemon | Wire: `ze-system:daemon-reload`
+**Arguments:**
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `daemon shutdown`
-
-Mode: daemon | Wire: `ze-system:daemon-shutdown`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `daemon status`
+### `create interface dummy name`
 
-Mode: read-only | Wire: `ze-system:daemon-status`
+Create a dummy (loopback-style) interface.
+Usage: create interface dummy name <name>.
+
+Mode: daemon | Wire: `ze-iface:interface-create-dummy`
+
+**Requires backend:** `netlink`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `address`, `unit`
+
+### `create interface dummy name address`
+
+Add an IP address to the dummy.
+Usage: create interface dummy name <name> address <prefix>.
+
+Mode: daemon | Wire: `ze-iface:interface-addr-add`
+
+**Requires backend:** `netlink`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `create interface dummy name unit`
+
+Add a VLAN sub-interface to the dummy.
+Usage: create interface dummy name <name> unit <vid>.
+
+Mode: daemon | Wire: `ze-iface:interface-unit-add`
+
+**Requires backend:** `netlink`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `create interface unit`
+
+Add a VLAN sub-interface (802.1Q tagged).
+Usage: create interface unit <parent> <vid>. Parent must already exist.
+
+Mode: daemon | Wire: `ze-iface:interface-unit-add`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `create interface veth name`
+
+Create a veth pair (two linked virtual Ethernet interfaces).
+Usage: create interface veth name <name> <peer>.
+
+Mode: daemon | Wire: `ze-iface:interface-create-veth`
+
+**Requires backend:** `netlink`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -325,24 +458,128 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `debug disable` | offline | Turn off a debug flag and remove it from ZeFS. |
-| `debug enable` | offline | Turn on a debug flag. Persisted in ZeFS so it survives restarts. |
-| `debug show` | offline | List all debug flags currently enabled. |
+| `debug ip ospf inject opaque` | daemon | Inject a crafted IPv4 opaque LSA into the local LSDB (RFC 5250). |
+| `debug ipv6 ospf inject lsa` | daemon | Inject a crafted OSPFv3 LSA into the local LSDB (RFC 5340). |
+| `debug ospf inject disable` | daemon | Disable OSPF debug LSA injection. Usage: debug ospf inject disable. |
+| `debug ospf inject enable` | daemon | Enable OSPF debug LSA injection (shared across both address |
 
-## del
+### `debug ip ospf inject opaque`
+
+Inject a crafted IPv4 opaque LSA into the local LSDB (RFC 5250).
+Usage: debug ip ospf inject opaque scope <link|area|as> id <opaque-id>
+[type <128-255>] [hex <body> | tlv <type> <value-hex> ...] [withdraw].
+The default Opaque Type is Private-Use so a test LSA never collides with a
+standards-track consumer. Requires `debug ospf inject enable`.
+
+Mode: daemon | Wire: `ze-debug:ospf-inject`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `debug ipv6 ospf inject lsa`
+
+Inject a crafted OSPFv3 LSA into the local LSDB (RFC 5340).
+Usage: debug ipv6 ospf inject lsa scope <link|area|as> type <ls-type>
+id <link-state-id> [hex <body>] [withdraw]. The flooding scope is derived from
+the LS Type S2/S1 bits (a reserved scope is rejected). Requires
+`debug ospf inject enable`.
+
+Mode: daemon | Wire: `ze-debug:ospfv3-inject`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `debug ospf inject disable`
+
+Mode: daemon | Wire: `ze-debug:ospf-inject-disable`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `debug ospf inject enable`
+
+Enable OSPF debug LSA injection (shared across both address
+families). Off by default. Usage: debug ospf inject enable.
+
+Mode: daemon | Wire: `ze-debug:ospf-inject-enable`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+## delete
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `del bgp peer` | daemon | Remove a peer from the running config. |
+| `delete bgp peer` | daemon | Remove a peer from the running config. |
+| `delete debug module` | offline | Disable debug for a subsystem, or remove one of its flags/scopes. |
+| `delete debug profile name` | offline | Delete a named debug profile. |
+| `delete interface name` | daemon | Delete an interface from the kernel. |
+| `delete interface name address` | daemon | Remove an IP address from an interface. |
+| `delete interface name unit` | daemon | Remove a VLAN sub-interface. |
 
-### `del bgp peer`
+### `delete bgp peer`
 
 Remove a peer from the running config.
 Tears down the TCP session and deletes the peer from the running
-configuration. Does not modify the config file on disk. Use 'set
-bgp peer save' afterward if you want the removal to survive a restart.
+configuration. Does not modify the config file on disk.
 
-Mode: daemon | Wire: `ze-del:bgp-peer`
+Mode: daemon | Wire: `ze-delete:bgp-peer`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `delete interface name`
+
+Delete an interface from the kernel.
+Usage: delete interface name <name>.
+
+Mode: daemon | Wire: `ze-iface:interface-delete`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `address`, `unit`
+
+### `delete interface name address`
+
+Remove an IP address from an interface.
+Usage: delete interface name <name> address <prefix>.
+
+Mode: daemon | Wire: `ze-iface:interface-addr-del`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `delete interface name unit`
+
+Remove a VLAN sub-interface.
+Usage: delete interface name <name> unit.
+
+Mode: daemon | Wire: `ze-iface:interface-unit-del`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -353,28 +590,32 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 |---------|------|-------------|
 | `doctor` | offline | Verify kernel features, file descriptor limits, sockets, and required dependencies. Run this before first start or after platform changes. |
 
-## event
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `event list` | read-only | List every event type you can subscribe to. |
-
-### `event list`
-
-List every event type you can subscribe to.
-Shows event name, category, and payload structure. Use this to
-discover what events are available before subscribing.
-
-Mode: read-only | Wire: `ze-bgp:event-list`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
 ## explain
 
 | Command | Mode | Description |
 |---------|------|-------------|
 | `explain` | offline | Print the meaning, likely cause, and recommended fix for a Ze diagnostic code. Pass the code you saw in a log or error message. |
+
+## fakeas112
+
+| Command | Mode | Description |
+|---------|------|-------------|
+| `fakeas112 emit` | daemon | Emit the AS112 covering prefixes as route-change batches |
+| `fakeas112 help` | daemon | Print the fakeas112 command surface |
+
+### `fakeas112 emit`
+
+Mode: daemon | Wire: `ze-fakeas112-api:fakeas112-emit`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `fakeas112 help`
+
+Mode: daemon | Wire: `ze-fakeas112-api:fakeas112-help`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ## fakel2tp
 
@@ -437,6 +678,7 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | Command | Mode | Description |
 |---------|------|-------------|
 | `help` | read-only | Show available commands at this level. |
+| `help ai` | offline | AI reference generated from the binary. Sections: cli, api, mcp, dispatch, all (add --json). |
 | `help command` | offline | List every command with its description. Use a filter to narrow the list. |
 
 ### `help`
@@ -445,277 +687,6 @@ Show available commands at this level.
 Lists every registered command verb with a brief description.
 
 Mode: read-only | Wire: `ze-bgp:help`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## host
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `host` | offline | Show hardware inventory for this box (offline) |
-| `host show` | offline | Show hardware details by section (cpu, nic, dmi, memory, thermal, storage, kernel). JSON by default, --text for human-readable. |
-
-## interface
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `interface addr-add` | daemon | Add an IP address to an interface. |
-| `interface addr-del` | daemon | Remove an IP address from an interface. |
-| `interface create-bridge` | daemon | Create a Linux bridge for L2 forwarding. |
-| `interface create-dummy` | daemon | Create a dummy (loopback-style) interface. |
-| `interface create-veth` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
-| `interface delete` | daemon | Delete an interface from the kernel. |
-| `interface down` | daemon | Shut down an interface. |
-| `interface mac` | daemon | Set the MAC address on an interface. |
-| `interface migrate` | daemon | Move IP addresses between interfaces with minimal downtime. |
-| `interface mtu` | daemon | Set the MTU on an interface. |
-| `interface unit-add` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
-| `interface unit-del` | daemon | Remove a VLAN sub-interface. |
-| `interface up` | daemon | Bring an interface up. |
-
-### `interface addr-add`
-
-Add an IP address to an interface.
-Usage: interface addr-add <name> <prefix>. Use CIDR notation
-(e.g. 10.0.0.1/24). Multiple addresses on one interface are fine.
-
-Mode: daemon | Wire: `ze-iface:interface-addr-add`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface addr-del`
-
-Remove an IP address from an interface.
-Usage: interface addr-del <name> <prefix>. The prefix must match
-an assigned address exactly (including mask length).
-
-Mode: daemon | Wire: `ze-iface:interface-addr-del`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface create-bridge`
-
-Create a Linux bridge for L2 forwarding.
-Usage: interface create-bridge <name>. Add ports to it with
-standard bridge configuration.
-
-Mode: daemon | Wire: `ze-iface:interface-create-bridge`
-
-**Requires backend:** `netlink`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface create-dummy`
-
-Create a dummy (loopback-style) interface.
-Usage: interface create-dummy <name>. Good for hosting service
-IPs that are not tied to a physical link.
-
-Mode: daemon | Wire: `ze-iface:interface-create-dummy`
-
-**Requires backend:** `netlink`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface create-veth`
-
-Create a veth pair (two linked virtual Ethernet interfaces).
-Usage: interface create-veth <name>. Commonly used for connecting
-namespaces or testing.
-
-Mode: daemon | Wire: `ze-iface:interface-create-veth`
-
-**Requires backend:** `netlink`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface delete`
-
-Delete an interface from the kernel.
-Usage: interface delete <name>. The interface and all its addresses
-are removed immediately.
-
-Mode: daemon | Wire: `ze-iface:interface-delete`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface down`
-
-Shut down an interface.
-Usage: interface down <name>. All traffic stops immediately.
-
-Mode: daemon | Wire: `ze-iface:interface-down`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface mac`
-
-Set the MAC address on an interface.
-Usage: interface mac <name> <aa:bb:cc:dd:ee:ff>. Some backends
-require the interface to be down first.
-
-Mode: daemon | Wire: `ze-iface:interface-mac`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface migrate`
-
-Move IP addresses between interfaces with minimal downtime.
-Adds addresses to the target before removing them from the source
-(make-before-break). Useful during NIC replacements or interface
-consolidation.
-
-Mode: daemon | Wire: `ze-iface:interface-migrate`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface mtu`
-
-Set the MTU on an interface.
-Usage: interface mtu <name> <bytes>. Range: 68 to 65535. Standard
-Ethernet is 1500; jumbo frames typically 9000.
-
-Mode: daemon | Wire: `ze-iface:interface-mtu`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface unit-add`
-
-Add a VLAN sub-interface (802.1Q tagged).
-Usage: interface unit-add <parent> <vlan-id>. Creates a new
-sub-interface on the parent with the given VLAN tag.
-
-Mode: daemon | Wire: `ze-iface:interface-unit-add`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface unit-del`
-
-Remove a VLAN sub-interface.
-Usage: interface unit-del <parent> <vlan-id>.
-
-Mode: daemon | Wire: `ze-iface:interface-unit-del`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `interface up`
-
-Bring an interface up.
-Usage: interface up <name>. Traffic starts flowing once the link
-is also physically up.
-
-Mode: daemon | Wire: `ze-iface:interface-up`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## log
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `log levels` | daemon | Show what log level each subsystem is using. |
-| `log recent` | daemon | Show recent log entries from the in-memory ring. |
-| `log set` | daemon | Change a subsystem's log level without restarting. |
-
-### `log levels`
-
-Show what log level each subsystem is using.
-Lists every registered logger with its current level. Use 'log set'
-to change a level at runtime without restarting.
-
-Mode: daemon | Wire: `ze-bgp:log-levels`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `log recent`
-
-Show recent log entries from the in-memory ring.
-Filters (all optional): level <lvl>, component <name>, count <N>.
-Newest entries first. Useful when you cannot access the log file
-directly.
-
-Mode: daemon | Wire: `ze-bgp:log-recent`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `component` | string |  |  |
-| `count` | uint |  |  |
-| `level` | enum |  | debug, disabled, err, info, warn |
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `log set`
-
-Change a subsystem's log level without restarting.
-Usage: log set <logger> <level>. Takes effect immediately. Set to
-debug when troubleshooting, then back to info when you are done.
-
-Mode: daemon | Wire: `ze-bgp:log-set`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `level` | enum |  | debug, disabled, err, info, warn |
-| `logger` | string |  |  |
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## metrics
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `metrics list` | read-only | List all registered metric names (no values). |
-| `metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency. |
-| `metrics values` | read-only | Dump all metrics in Prometheus text format. |
-
-### `metrics list`
-
-List all registered metric names (no values).
-Useful for discovering what metrics exist before querying them.
-
-Mode: read-only | Wire: `ze-bgp:metrics-list`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `metrics pool`
-
-Show attribute pool memory usage and dedup efficiency.
-Returns allocated entries, reference counts, and deduplication hit
-rates per attribute type. Watch the dedup rate to gauge how much
-memory pooling is saving you.
-
-Mode: read-only | Wire: `ze-bgp:pool-stats`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `metrics values`
-
-Dump all metrics in Prometheus text format.
-Outputs every registered metric with labels and values. Suitable
-for feeding into Prometheus, Grafana, or curl-based monitoring.
-
-Mode: read-only | Wire: `ze-bgp:metrics-values`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -730,6 +701,7 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | `monitor ping` | read-only | Continuous ping with live loss and RTT statistics. |
 | `monitor system netlink` | read-only | Watch kernel networking changes in real time. |
 | `monitor traceroute` | read-only | Live mtr-style traceroute that updates continuously. |
+| `monitor traffic stat` | read-only | Start streaming traffic monitor (per-second snapshots). |
 | `monitor vpn ipsec` | read-only | Watch IPsec SA events as they happen. |
 
 ### `monitor bgp`
@@ -805,6 +777,22 @@ Mode: read-only | Wire: `ze-monitor:traceroute`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `monitor traffic stat`
+
+Start streaming traffic monitor (per-second snapshots).
+Without arguments, shows all interfaces. With 'name <interface>', filters to one interface.
+
+Mode: read-only | Wire: `ze-monitor:traffic-stat`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `monitor vpn ipsec`
 
 Watch IPsec SA events as they happen.
@@ -821,121 +809,8 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `peer borr` | read-only | Start an Enhanced Route Refresh cycle (RFC 7313). |
-| `peer capabilities` | read-only | Show what capabilities were negotiated with a peer. |
-| `peer clear soft` | read-only | Soft-clear a peer without dropping the session. |
-| `peer detail` | read-only | Show full detail for one or more peers. |
-| `peer eorr` | read-only | Finish an Enhanced Route Refresh cycle (RFC 7313). |
-| `peer flush` | read-only | Wait until all queued updates for a peer are sent. |
-| `peer list` | read-only | List your peers, one line each. |
-| `peer pause` | read-only | Pause reading from a peer's TCP socket. |
-| `peer plugin session ready` | read-only | Signal that per-peer plugin setup is complete. |
-| `peer raw` | read-only | Send raw bytes into a peer's TCP stream (dangerous). |
-| `peer refresh` | read-only | Ask a peer to re-send all routes (RFC 2918). |
-| `peer resume` | read-only | Resume reading from a previously paused peer. |
-| `peer statistics` | read-only | Show UPDATE throughput and message counters. |
-| `peer teardown` | read-only | Tear down a peer session. |
-| `peer update` | read-only | Send a pre-built BGP UPDATE to a peer. |
-
-### `peer borr`
-
-Start an Enhanced Route Refresh cycle (RFC 7313).
-Tells the peer to mark existing routes as stale. After re-sending,
-send EORR to purge anything not refreshed.
-
-Mode: read-only | Wire: `ze-bgp:peer-borr`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer capabilities`
-
-Show what capabilities were negotiated with a peer.
-Compares the OPEN you sent vs the OPEN you received.
-
-Mode: read-only | Wire: `ze-bgp:peer-capabilities`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer clear soft`
-
-Soft-clear a peer without dropping the session.
-Sends ROUTE-REFRESH for every negotiated AFI/SAFI, causing the peer
-to re-send all routes. No session bounce, no traffic impact.
-Selector: IP, name, AS pattern, glob, or *.
-
-Mode: read-only | Wire: `ze-bgp:peer-clear-soft`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer detail`
-
-Show full detail for one or more peers.
-Returns config, state, timers, message counters, and notification
-history. Selector: IP, name, AS pattern (as65001), glob, or *.
-
-Mode: read-only | Wire: `ze-bgp:peer-detail`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer eorr`
-
-Finish an Enhanced Route Refresh cycle (RFC 7313).
-The peer purges any routes not re-advertised since the matching
-BORR. Only send this after the peer has finished re-advertising.
-
-Mode: read-only | Wire: `ze-bgp:peer-eorr`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer flush`
-
-Wait until all queued updates for a peer are sent.
-Blocks until the forward pool drains. Use this before teardown or
-maintenance to ensure nothing is left unsent.
-
-Mode: read-only | Wire: `ze-bgp:peer-flush`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer list`
-
-List your peers, one line each.
-Shows name, address, ASN, state, and uptime. Quick overview without
-the detail of 'peer detail'.
-
-Mode: read-only | Wire: `ze-bgp:peer-list`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer pause`
-
-Pause reading from a peer's TCP socket.
-Stops processing incoming messages until you 'peer resume'. Useful
-for debugging or applying backpressure. The peer's hold timer may
-fire if you pause too long.
-
-Mode: read-only | Wire: `ze-bgp:peer-pause`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer plugin session ready`
-
-Signal that per-peer plugin setup is complete.
-Call this after your plugin finishes per-peer initialization so
-Ze knows you are ready to process events for this peer.
-
-Mode: read-only | Wire: `ze-plugin:session-peer-ready`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+| `peer raw` | daemon | Send raw bytes into a peer's TCP stream (dangerous). |
+| `peer update` | daemon | Send a pre-built BGP UPDATE to a peer. |
 
 ### `peer raw`
 
@@ -944,52 +819,13 @@ Injects arbitrary bytes with no BGP framing or validation. Intended
 for conformance testing and fuzzing only. Will likely break the
 session if used carelessly.
 
-Mode: read-only | Wire: `ze-bgp:peer-raw`
+Mode: daemon | Wire: `ze-bgp:peer-raw`
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+**Arguments:**
 
-### `peer refresh`
-
-Ask a peer to re-send all routes (RFC 2918).
-Sends a ROUTE-REFRESH message for the specified AFI/SAFI. The
-peer will re-advertise its entire Adj-RIB-Out. Selector: IP,
-name, AS pattern, glob, or *.
-
-Mode: read-only | Wire: `ze-bgp:peer-refresh`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer resume`
-
-Resume reading from a previously paused peer.
-Picks up message processing where you left off.
-
-Mode: read-only | Wire: `ze-bgp:peer-resume`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer statistics`
-
-Show UPDATE throughput and message counters.
-Returns message counts, prefix counts, and per-second rates.
-
-Mode: read-only | Wire: `ze-bgp:peer-statistics`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `peer teardown`
-
-Tear down a peer session.
-Sends a CEASE notification with an optional shutdown message (RFC 8203)
-so the remote side knows why you disconnected. Selector: IP, name,
-AS pattern, glob, or *. The session will not come back until you
-bring it up again.
-
-Mode: read-only | Wire: `ze-bgp:peer-teardown`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1000,16 +836,16 @@ Send a pre-built BGP UPDATE to a peer.
 Payload can be text (human-readable route syntax), hex, or base64.
 Use 'show bgp encode' to build the payload, then send it here.
 
-Mode: read-only | Wire: `ze-bgp:peer-update`
+Mode: daemon | Wire: `ze-bgp:peer-update`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## ping
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `ping` | offline | Ping a target using the OS ping command. Use --count N and --interface IF to control the test. |
 
 ## plugin
 
@@ -1114,8 +950,59 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 | Command | Mode | Description |
 |---------|------|-------------|
+| `request as112 healthcheck` | daemon | One-shot authoritative query against an anycast service |
 | `request bgp rib inject` | daemon | Inject a synthetic route into the Adj-RIB-In. |
 | `request bgp rib withdraw` | daemon | Withdraw a route from the Adj-RIB-In. |
+| `request cache expire` | daemon | Remove a cached message immediately. |
+| `request cache forward` | daemon | Forward a cached UPDATE to peers matching a selector. |
+| `request cache release` | daemon | Ack without forwarding (cache consumer) or undo retain (API). |
+| `request cache retain` | daemon | Prevent eviction of a cached message. |
+| `request commit` | daemon | Group route changes into named atomic commits. |
+| `request config archive` | daemon | Save a snapshot of the current running configuration. |
+| `request halt` | daemon | Dump goroutine stacks to stderr and terminate immediately. |
+| `request interface down` | daemon | Shut down an interface. |
+| `request interface mac` | daemon | Set the MAC address on an interface. |
+| `request interface migrate` | daemon | Move IP addresses between interfaces with minimal downtime. |
+| `request interface mtu` | daemon | Set the MTU on an interface. |
+| `request interface up` | daemon | Bring an interface up. |
+| `request l2tp outgoing-call remote called` | daemon | Place an LNS-side outgoing call (RFC 2661 S10.4). |
+| `request log level` | daemon | Change a subsystem's log level without restarting. |
+| `request ospf graceful-restart` | daemon | Trigger a planned OSPFv2 graceful restart (RFC 3623 section 2.1). |
+| `request peer borr` | daemon | Start an Enhanced Route Refresh cycle (RFC 7313). |
+| `request peer clear soft` | daemon | Soft-clear a peer without dropping the session. |
+| `request peer eorr` | daemon | Finish an Enhanced Route Refresh cycle (RFC 7313). |
+| `request peer flush` | daemon | Wait until all queued updates for a peer are sent. |
+| `request peer pause` | daemon | Pause reading from a peer's TCP socket. |
+| `request peer plugin session ready` | daemon | Signal that per-peer plugin setup is complete. |
+| `request peer refresh` | daemon | Ask a peer to re-send all routes (RFC 2918). |
+| `request peer resume` | daemon | Resume reading from a previously paused peer. |
+| `request peer teardown` | daemon | Tear down a peer session. |
+| `request quiesce` | daemon | Block until every subsystem has drained pending async work, then reply. A test/operator barrier that replaces a fixed sleep. |
+| `request reboot` | daemon | Gracefully shutdown then reboot the system. |
+| `request reload` | daemon | Reload the configuration without restarting. |
+| `request shutdown` | daemon | Gracefully shutdown: drain connections, close peers, exit. |
+| `request subscribe` | daemon | Start receiving events of one or more types. |
+| `request unsubscribe` | daemon | Stop receiving events you previously subscribed to. |
+
+### `request as112 healthcheck`
+
+One-shot authoritative query against an anycast service
+address (or the given target), exit 0 iff the expected
+AS112 answer comes back. Finding M4: the tool a
+healthcheck probe calls, since dig is not on the gokrazy
+appliance and 'ze resolve dns' cannot target a specific
+server. Usage: request as112 healthcheck [target <ip>].
+
+Mode: daemon | Wire: `ze-as112:health`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `target` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ### `request bgp rib inject`
 
@@ -1137,6 +1024,428 @@ Adj-RIB-In, triggering best-path recomputation.
 
 Mode: daemon | Wire: `ze-rib-api:withdraw`
 **Task support:** forbidden
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request cache expire`
+
+Remove a cached message immediately.
+Usage: request cache expire <id>.
+
+Mode: daemon | Wire: `ze-bgp:cache-expire`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request cache forward`
+
+Forward a cached UPDATE to peers matching a selector.
+Usage: request cache forward <id> <selector>.
+
+Mode: daemon | Wire: `ze-bgp:cache-forward`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request cache release`
+
+Ack without forwarding (cache consumer) or undo retain (API).
+Usage: request cache release <id>.
+
+Mode: daemon | Wire: `ze-bgp:cache-release`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request cache retain`
+
+Prevent eviction of a cached message.
+Usage: request cache retain <id>.
+
+Mode: daemon | Wire: `ze-bgp:cache-retain`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request commit`
+
+Group route changes into named atomic commits.
+Actions: start (begin a commit), end (finalize), eor (signal end of
+RIB), rollback (undo), show (inspect), withdraw (remove all routes
+in a commit), list (show all commits). Grammar: request commit <action>
+<name> [args].
+
+Mode: daemon | Wire: `ze-bgp:commit`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request config archive`
+
+Save a snapshot of the current running configuration.
+Captures the config into the store for later rollback or comparison.
+Optional name labels the snapshot; defaults to a timestamp.
+
+Mode: daemon | Wire: `ze-config-archive:trigger`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request halt`
+
+Mode: daemon | Wire: `ze-system:daemon-quit`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request interface down`
+
+Shut down an interface.
+Usage: request interface <name> down.
+
+Mode: daemon | Wire: `ze-iface:interface-down`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request interface mac`
+
+Set the MAC address on an interface.
+Usage: request interface <name> mac <aa:bb:cc:dd:ee:ff>.
+
+Mode: daemon | Wire: `ze-iface:interface-mac`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request interface migrate`
+
+Move IP addresses between interfaces with minimal downtime.
+Takes a source interface, a target interface, and the address to move.
+Adds addresses to the target before removing them from the source
+(make-before-break).
+
+Mode: daemon | Wire: `ze-iface:interface-migrate`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request interface mtu`
+
+Set the MTU on an interface.
+Usage: request interface <name> mtu <bytes>. Range: 68 to 65535.
+
+Mode: daemon | Wire: `ze-iface:interface-mtu`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request interface up`
+
+Bring an interface up.
+Usage: request interface <name> up.
+
+Mode: daemon | Wire: `ze-iface:interface-up`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request l2tp outgoing-call remote called`
+
+Place an LNS-side outgoing call (RFC 2661 S10.4).
+Usage: request l2tp outgoing-call remote <name> called <number>. Dials the
+named remote (which must have outgoing-calls enabled), sends OCRQ, and blocks
+until the call establishes or fails. On failure the cause and RFC 2661 Result
+Code are reported (auth reject, tie-breaker loss, peer CDN, or timeout).
+
+Mode: daemon | Wire: `ze-l2tp-api:outgoing-call`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `called` | string | yes |  |
+| `remote` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request log level`
+
+Change a subsystem's log level without restarting.
+Usage: request log level <logger> <level>. Takes effect immediately.
+Set to debug when troubleshooting, then back to info when you are done.
+
+Mode: daemon | Wire: `ze-bgp:log-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `logger` | string |  |  |
+| `target` | enum |  | debug, disabled, err, info, warn |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request ospf graceful-restart`
+
+Trigger a planned OSPFv2 graceful restart (RFC 3623 section 2.1).
+Usage: request ospf graceful-restart. The engine originates one Grace-LSA per
+interface, persists the non-volatile restart fact, and suppresses route churn
+so the FIB is retained across the ensuing control-plane restart. Refused when
+graceful-restart is not configured.
+
+Mode: daemon | Wire: `ze-ospf:graceful-restart-prepare`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer borr`
+
+Start an Enhanced Route Refresh cycle (RFC 7313).
+Tells the peer to mark existing routes as stale. After re-sending,
+send EORR to purge anything not refreshed.
+
+Mode: daemon | Wire: `ze-bgp:peer-borr`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer clear soft`
+
+Soft-clear a peer without dropping the session.
+Sends ROUTE-REFRESH for every negotiated AFI/SAFI, causing the peer
+to re-send all routes. No session bounce, no traffic impact.
+
+Mode: daemon | Wire: `ze-bgp:peer-clear-soft`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer eorr`
+
+Finish an Enhanced Route Refresh cycle (RFC 7313).
+The peer purges any routes not re-advertised since the matching
+BORR. Only send this after the peer has finished re-advertising.
+
+Mode: daemon | Wire: `ze-bgp:peer-eorr`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer flush`
+
+Wait until all queued updates for a peer are sent.
+Usage: request peer <selector> flush.
+
+Mode: daemon | Wire: `ze-bgp:peer-flush`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer pause`
+
+Pause reading from a peer's TCP socket.
+Usage: request peer <selector> pause.
+
+Mode: daemon | Wire: `ze-bgp:peer-pause`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer plugin session ready`
+
+Signal that per-peer plugin setup is complete.
+Usage: request peer <selector> plugin session ready.
+
+Mode: daemon | Wire: `ze-plugin:session-peer-ready`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer refresh`
+
+Ask a peer to re-send all routes (RFC 2918).
+Sends a ROUTE-REFRESH message for the specified AFI/SAFI. The
+peer will re-advertise its entire Adj-RIB-Out.
+
+Mode: daemon | Wire: `ze-bgp:peer-refresh`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer resume`
+
+Resume reading from a previously paused peer.
+Usage: request peer <selector> resume.
+
+Mode: daemon | Wire: `ze-bgp:peer-resume`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request peer teardown`
+
+Tear down a peer session.
+Usage: request peer <selector> teardown [cease-subcode].
+
+Mode: daemon | Wire: `ze-bgp:peer-teardown`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request quiesce`
+
+Mode: daemon | Wire: `ze-system:quiesce`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request reboot`
+
+Mode: daemon | Wire: `ze-system:daemon-reboot`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request reload`
+
+Mode: daemon | Wire: `ze-system:daemon-reload`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request shutdown`
+
+Mode: daemon | Wire: `ze-system:daemon-shutdown`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request subscribe`
+
+Start receiving events of one or more types.
+Events are delivered asynchronously to your plugin session until
+you unsubscribe. Use 'show event list' to see available event types.
+
+Mode: daemon | Wire: `ze-bgp:subscribe`
+**Task support:** required
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `request unsubscribe`
+
+Stop receiving events you previously subscribed to.
+Removes the subscription for the specified event type from your
+current plugin session.
+
+Mode: daemon | Wire: `ze-bgp:unsubscribe`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1244,8 +1553,7 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 ### `resolve peeringdb max-prefix`
 
 Get max-prefix limits for an ASN from PeeringDB.
-Returns IPv4 and IPv6 prefix limits. Use 'update bgp peer prefix'
-to apply them automatically. Usage: resolve peeringdb max-prefix <asn>.
+Returns IPv4 and IPv6 prefix limits. Apply via the config editor. Usage: resolve peeringdb max-prefix <asn>.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-max-prefix`
 
@@ -1265,7 +1573,7 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 ### `resolve traceroute`
 
 Traceroute from the router with optional source binding.
-Usage: resolve traceroute <target> [source <ip>].
+Usage: resolve traceroute <target> [source <ip>] [max-hops N] [timeout D] [probes N].
 
 Mode: read-only | Wire: `ze-resolve:traceroute`
 
@@ -1276,33 +1584,11 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `set bgp peer save` | daemon | Persist peer configuration to the config file. |
-| `set bgp peer with` | daemon | Change a running peer's parameters on the fly. |
+| `set debug active name` | offline | Load a named debug profile and apply it to the running daemon. |
+| `set debug module` | offline | Enable debug for a subsystem; optionally set level/flag/scope. E.g. 'set debug module bgp.reactor level debug'. |
+| `set debug profile name` | offline | Save the current debug state as a named profile. |
+| `set debug timeout` | offline | Set the debug auto-disable timer (e.g. 30m, 1h, 90s; 0 disables). |
 | `set system file-descriptors` | daemon | Raise the file descriptor limit for the daemon process. |
-
-### `set bgp peer save`
-
-Persist peer configuration to the config file.
-Writes the current runtime peer config for matched peers back to
-disk so changes survive a restart. Selector: IP, name, AS pattern,
-glob, or *.
-
-Mode: daemon | Wire: `ze-set:bgp-peer-save`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `set bgp peer with`
-
-Change a running peer's parameters on the fly.
-Modifies ASN, local-as, timers, and other settings without tearing
-down the session where possible. Usage: set bgp peer <selector>
-with <key> <value>.
-
-Mode: daemon | Wire: `ze-set:bgp-peer-with`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ### `set system file-descriptors`
 
@@ -1326,27 +1612,45 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | Command | Mode | Description |
 |---------|------|-------------|
 | `show aaa accounting` | read-only | Show AAA accounting counters and any dropped records. |
+| `show announcements` | read-only | List active on-demand announcements. |
+| `show anomaly detect` | read-only | Show recent behavioral anomaly incidents (report-only): source entity, cohort, |
+| `show anomaly shape` | read-only | Show the shadow-first anomaly responder status: mode (shadow/armed), action, |
+| `show arp` | read-only | Show the IPv4 ARP table (shortcut for 'show neighbor ipv4'). |
+| `show as112` | read-only | AS112 node status: enabled, address-family, hostname/ |
 | `show audit` | read-only | Show who did what and when on this box. |
 | `show bfd profile` | read-only | Show BFD timer profiles with effective values. |
-| `show bfd session` | read-only | Show full detail for one BFD session. |
+| `show bfd profile name` | read-only | Show one BFD profile by name. |
+| `show bfd session address` | read-only | Show full detail for one BFD session. |
 | `show bfd sessions` | read-only | List all active BFD sessions. |
 | `show bgp decode` | read-only | Decode a hex-encoded BGP message into readable JSON. |
 | `show bgp encode` | read-only | Turn a route announcement into wire-format hex. |
-| `show bgp peer` | read-only | Show detailed state for one or more BGP peers. |
-| `show bgp peer-history` | read-only | Show why a peer has been bouncing. |
+| `show bgp health` | read-only | Quick health check for all your BGP peers. |
+| `show bgp irr` | read-only | Show IRR filter status per ASN. |
+| `show bgp irr check` | read-only | Check if a prefix is accepted by the IRR filter. |
+| `show bgp irr prefix` | read-only | Show IRR-resolved prefixes for a peer. |
+| `show bgp peer capabilities` | read-only | Show what capabilities were negotiated with a peer. |
+| `show bgp peer detail` | read-only | Show full detail for one or more peers. |
+| `show bgp peer history` | read-only | Show FSM state transitions for a peer over time. |
+| `show bgp peer list` | read-only | List your peers, one line each. |
+| `show bgp peer rib` | read-only | Show RIB data scoped to one peer. |
+| `show bgp peer statistics` | read-only | Show UPDATE throughput for your peers. |
 | `show bgp rib` | read-only | Query routes in the BGP RIB. |
 | `show bgp rib best` | read-only | Show the winning route for each prefix. |
 | `show bgp rib best status` | read-only | Check whether best-path computation is still running. |
 | `show bgp rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show bgp rib status` | read-only | Get a quick RIB overview without dumping routes. |
-| `show bgp-health` | read-only | Quick health check for all your BGP peers. |
+| `show bgp summary` | read-only | Show a one-line-per-peer BGP summary. |
 | `show bmp collectors` | read-only | Show BMP collector connection status. |
 | `show bmp peers` | read-only | Show BGP peers as seen through BMP monitoring. |
 | `show bmp rib` | read-only | Show routes received via BMP monitoring sessions. |
 | `show bmp sessions` | read-only | Show active BMP receiver sessions. |
+| `show cache` | read-only | List cached BGP UPDATE message IDs with their |
 | `show capture` | read-only | Show captured control-plane messages. |
 | `show capture interface` | read-only | Capture live packets on an interface (like tcpdump). |
 | `show capture raw` | read-only | Control raw byte capture for protocol debugging. |
+| `show command complete` | read-only | Get tab-completion candidates for a partial command. |
+| `show command help` | read-only | Show usage and arguments for a specific command. |
+| `show command list` | read-only | List every command the daemon knows about. |
 | `show config cat` | read-only | Print the full text of a stored configuration snapshot. |
 | `show config diff` | read-only | Compare two configuration versions side by side. |
 | `show config dump` | read-only | Show the fully resolved configuration tree. |
@@ -1358,20 +1662,35 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | `show data cat` | read-only | Print the raw content of a blob store entry. |
 | `show data ls` | read-only | List everything stored in the ZeFS blob store. |
 | `show data registered` | read-only | List the key patterns registered by all subsystems. |
-| `show dns cache` | read-only | Inspect the DNS cache. |
+| `show ddos flowspec` | read-only | Show the upstream FlowSpec/RTBH DDoS mitigation status: whether a rule is |
+| `show ddos incidents` | read-only | Show the recent DDoS incident ring (newest first): per incident the |
+| `show ddos local` | read-only | Show the on-host DDoS mitigation status: whether an nft drop rule is |
+| `show ddos status` | read-only | Show DDoS observation status: whether the incident store is running, the |
+| `show debug` | read-only | Show live debug state from the running daemon. |
+| `show debug profile` | offline | Show stored debug profiles (list, 'name <name>' for one, add 'module <prefix>' to filter). |
+| `show dns cache list` | read-only | List all non-expired DNS cache entries, sorted by shortest TTL first. |
+| `show dns cache record` | read-only | Show DNS cache entries for one record name. |
+| `show dns cache stats` | read-only | Show DNS cache hit, miss, eviction, expiry, and hit-rate counters without changing cache contents. |
 | `show dns lookup` | read-only | Look up a DNS name from the router. |
 | `show doctor` | read-only | Check if this box is ready to run Ze. |
 | `show env get` | read-only | Show one environment variable in detail. |
 | `show env list` | read-only | List all Ze environment variables with their current values. |
 | `show env registered` | read-only | List every registered environment variable with metadata. |
 | `show errors` | read-only | Show recent errors across all subsystems, newest first. |
+| `show event delivery` | read-only | Show which peers feed which attached processes. |
+| `show event list` | read-only | List every event type you can subscribe to. |
 | `show event namespaces` | read-only | List all event namespaces and how many events each has logged. |
 | `show event recent` | read-only | Show recent events, newest first. |
 | `show firewall group` | read-only | Show members of a firewall address/port group. |
-| `show firewall ruleset` | read-only | Show firewall rules in a named table with hit counters. |
-| `show flow-export` | read-only | Show flow export (NetFlow/IPFIX) collector status. |
+| `show firewall irr` | read-only | Show IRR filter status for all cached ASN/AS-SET entries. |
+| `show firewall irr prefix` | read-only | Show IRR-resolved prefixes for a cached entry. |
+| `show firewall ruleset` | read-only | Show the live firewall ruleset with per-term counters. |
+| `show flow export` | read-only | Show flow export (NetFlow/IPFIX) collector status. |
+| `show flow recent` | read-only | Show recent conntrack flow records from the bounded recent-flow ring. |
+| `show geodns` | read-only | GeoDNS server status: enabled, bind addresses/port, client-IP |
 | `show gnmi` | read-only | Show whether the gNMI server is running and how it is configured. |
 | `show health` | read-only | Is this box healthy? One command to find out. |
+| `show host` | read-only | Hardware inventory for this box. |
 | `show host all` | read-only | Show the full hardware inventory in one shot. |
 | `show host cpu` | read-only | Show what CPUs are in this box. |
 | `show host dmi` | read-only | Show the box's identity from SMBIOS/DMI. |
@@ -1384,75 +1703,134 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | `show interface` | read-only | Show network interfaces on this box. |
 | `show interface brief` | read-only | One-line summary per interface: name, state, IP, and MTU. |
 | `show interface errors` | read-only | Show interfaces that have errors or drops. |
+| `show interface name counters` | read-only | Show counters for one interface. |
+| `show interface name detail` | read-only | Show full detail for one interface. |
 | `show interface rate` | read-only | Show per-second traffic rates on your interfaces. |
 | `show interface scan` | read-only | Discover and classify all OS interfaces. |
 | `show interface type` | read-only | Show only interfaces of a given type. |
-| `show ip arp` | read-only | Show the ARP and neighbor discovery table. |
-| `show ip route` | read-only | Show the kernel routing table. |
-| `show ip route lookup` | read-only | Look up which route the kernel would use for a given IP. |
-| `show kernel-routes` | read-only | Show kernel routes (shortcut for 'show ip route'). |
+| `show isis database` | read-only | Show the IS-IS link-state database. |
+| `show isis database detail` | read-only | Show the IS-IS link-state database with TLV detail. |
+| `show isis hostname` | read-only | Show the IS-IS dynamic-hostname mapping (RFC 5301). |
+| `show isis interface` | read-only | Show IS-IS-enabled circuits. |
+| `show isis neighbor` | read-only | Show IS-IS adjacencies. |
+| `show isis route` | read-only | Show IS-IS-computed routes. |
+| `show isis route ipv6` | read-only | Show IS-IS-computed IPv6 routes (RFC 5308). |
+| `show isis spf-log` | read-only | Show recent IS-IS SPF runs. |
 | `show l2tp` | read-only | L2TP tunnel, session, and subscriber state. |
 | `show l2tp config` | read-only | Show the resolved L2TP configuration. |
 | `show l2tp cqm` | read-only | Show subscriber line quality (CQM latency buckets). |
 | `show l2tp echo` | read-only | Show LCP echo health for a subscriber session. |
+| `show l2tp health` | read-only | Find your worst L2TP sessions at a glance. |
 | `show l2tp listeners` | read-only | Show which UDP sockets are listening for L2TP. |
 | `show l2tp observer` | read-only | Show recent events for a session (debug aid). |
 | `show l2tp reliable` | read-only | Show the reliable transport window for a tunnel. |
-| `show l2tp session` | read-only | Show full detail for one L2TP session. |
-| `show l2tp session-history` | read-only | Show state transitions for a session over time. |
-| `show l2tp session-traffic` | read-only | Show traffic counters for a subscriber's PPP interface. |
+| `show l2tp session history` | read-only | Show state transitions for a session over time. |
+| `show l2tp session id` | read-only | Show full detail for one L2TP session. |
+| `show l2tp session traffic` | read-only | Show traffic counters for a subscriber's PPP interface. |
 | `show l2tp sessions` | read-only | List all active L2TP sessions. |
 | `show l2tp statistics` | read-only | Show aggregate L2TP protocol counters. |
-| `show l2tp tunnel` | read-only | Show full detail for one L2TP tunnel. |
-| `show l2tp tunnel-history` | read-only | Show state transitions for a tunnel over time. |
+| `show l2tp tunnel history` | read-only | Show state transitions for a tunnel over time. |
+| `show l2tp tunnel id` | read-only | Show full detail for one L2TP tunnel. |
 | `show l2tp tunnels` | read-only | List all active L2TP tunnels. |
-| `show l2tp-health` | read-only | Find your worst L2TP sessions at a glance. |
 | `show ldp binding` | read-only | Show LDP FEC-to-label bindings. |
 | `show ldp neighbor` | read-only | Show LDP neighbors and their session state. |
-| `show metrics-query` | read-only | Query a specific Prometheus metric by name. |
+| `show log levels` | read-only | Show what log level each subsystem is using. |
+| `show log recent` | read-only | Show recent log entries from the in-memory ring. |
+| `show metrics list` | read-only | List all registered metric names (no values). |
+| `show metrics name` | read-only | Show one Prometheus metric by name. |
+| `show metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency. |
+| `show metrics values` | read-only | Dump all metrics in Prometheus text format. |
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the kernel. |
-| `show neighbors` | read-only | Show the ARP/ND neighbor table (shortcut for 'show ip arp'). |
-| `show peer capabilities` | read-only | Show what capabilities were negotiated with a peer. |
-| `show peer detail` | read-only | Show full detail for one or more peers. |
-| `show peer history` | read-only | Show FSM state transitions for a peer over time. |
-| `show peer list` | read-only | List your peers, one line each. |
-| `show peer statistics` | read-only | Show UPDATE throughput for your peers. |
+| `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
+| `show ospf` | read-only | OSPFv2 process summary: router-id, areas, ABR/ASBR status, and stub-router (max-metric) state (RFC 2328). |
+| `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
+| `show ospf database` | read-only | Show the OSPF link-state database. |
+| `show ospf database asbr-summary` | read-only | Show only ASBR-Summary-LSAs (Type 4). |
+| `show ospf database external` | read-only | Show only AS-external-LSAs (Type 5). |
+| `show ospf database network` | read-only | Show only Network-LSAs (Type 2). |
+| `show ospf database nssa-external` | read-only | Show only NSSA-external-LSAs (Type 7, RFC 3101). |
+| `show ospf database opaque-area` | read-only | Show only area-scope opaque-LSAs (Type 10, RFC 5250). |
+| `show ospf database opaque-area detail` | read-only | Decode each area-scope opaque LSA body into its typed TLVs (TE / Router-Information / Extended / Segment-Routing) or a generic type/length/hex view (spec-ospf-ext-14, RFC 5250). |
+| `show ospf database opaque-as` | read-only | Show only AS-scope opaque-LSAs (Type 11, RFC 5250). |
+| `show ospf database opaque-as detail` | read-only | Decode each AS-scope opaque LSA body into its typed TLVs (TE / Router-Information / Extended / Segment-Routing) or a generic type/length/hex view (spec-ospf-ext-14, RFC 5250). |
+| `show ospf database opaque-link` | read-only | Show only link-local opaque-LSAs (Type 9, RFC 5250). |
+| `show ospf database opaque-link detail` | read-only | Decode each link-local opaque LSA body into its typed TLVs (TE / Router-Information / Extended / Segment-Routing) or a generic type/length/hex view (spec-ospf-ext-14, RFC 5250). |
+| `show ospf database router` | read-only | Show only Router-LSAs (Type 1). |
+| `show ospf database router-information` | read-only | Show the Router Information LSAs (RFC 7770) for both address |
+| `show ospf database summary` | read-only | Show only Summary-LSAs (Type 3, inter-area network). |
+| `show ospf graceful-restart` | read-only | Show OSPFv2 (IPv4) Graceful Restart state (RFC 3623): the restarter |
+| `show ospf instance` | read-only | Show the configured OSPFv2 instances (RFC 6549 Multi-Instance). |
+| `show ospf interface` | read-only | Show OSPF-enabled interfaces. |
+| `show ospf interface detail` | read-only | Show full per-interface state (spec-ospf-ext-14): ISM, DR/BDR election detail, all three timers, and the opaque-capable neighbour count. |
+| `show ospf ipv6` | read-only | Show the OSPFv3 (IPv6) address-family instances (RFC 5838). |
+| `show ospf ipv6 database` | read-only | Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340). Base types decode into named fields; unknown function codes fall back to a scope-aware header + body-hex view (spec-ospf-ext-14). |
+| `show ospf ipv6 database detail` | read-only | Decode every OSPFv3 LSA body with its scope-aware header (RFC 5340 section A.4.2.1). |
+| `show ospf ipv6 database extended` | read-only | Show the RFC 8362 extended OSPFv3 LSAs (E-Router / E-Network / E-Inter-Area / E-AS-External / E-Link / E-Intra-Area-Prefix) decoded into named TLVs. |
+| `show ospf ipv6 database router detail` | read-only | Decode each OSPFv3 Router-LSA body. |
+| `show ospf ipv6 database router-information` | read-only | Show the OSPFv3 Router Information LSAs (RFC 7770, function code 12) decoded into capability bits and TLVs. |
+| `show ospf ipv6 database scope area` | read-only | Show only area-scope (S2/S1 = 01) LSAs. |
+| `show ospf ipv6 database scope as` | read-only | Show only AS-scope (S2/S1 = 10) LSAs. |
+| `show ospf ipv6 database scope link` | read-only | Show only link-local (S2/S1 = 00) LSAs, including the per-interface Link-LSA store. |
+| `show ospf ipv6 database segment-routing` | read-only | Summarise the OSPFv3 Segment Routing content (RFC 8666) carried in the RI and extended LSAs. |
+| `show ospf ipv6 graceful-restart` | read-only | Show OSPFv3 (IPv6) Graceful Restart state (RFC 5187): the restarter |
+| `show ospf ipv6 instance` | read-only | Enumerate the active OSPFv3 address-family instances (RFC 5838 section 2): each with its address family, Instance ID, area count, and neighbor count. |
+| `show ospf ipv6 interface` | read-only | Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status. |
+| `show ospf ipv6 interface detail` | read-only | Show full per-interface OSPFv3 state (spec-ospf-ext-14): ISM, DR/BDR by Router ID, timers, the local Interface ID and Instance ID. |
+| `show ospf ipv6 neighbor` | read-only | Show OSPFv3 (IPv6) neighbors: the link-local address as identity, adjacency state, DR/BDR by Router ID, and dead time. |
+| `show ospf ipv6 neighbor detail` | read-only | Show full per-neighbor OSPFv3 state (spec-ospf-ext-14): the advertised Interface ID, DD sequence, decoded Options (R/V6/E/N/AF), list sizes, last NSM event, and timers. |
+| `show ospf ipv6 segment-routing` | read-only | Show OSPFv3 (IPv6) Segment Routing state (RFC 8666): the configured |
+| `show ospf ipv6 spf` | read-only | Show the OSPFv3 (IPv6) per-area SPF run history. |
+| `show ospf ipv6 spf detail` | read-only | Explain why each OSPFv3 route won (spec-ospf-ext-14), AF/Instance-ID tagged; read-only. |
+| `show ospf ldp-sync` | read-only | Show OSPF LDP-IGP synchronization state (RFC 5443, RFC 6138). |
+| `show ospf neighbor` | read-only | Show OSPF neighbors. |
+| `show ospf neighbor detail` | read-only | Show full per-neighbor state (spec-ospf-ext-14): DD sequence, decoded Options (incl. the RFC 5250 O-bit), request/summary list sizes, last NSM event, and timers. |
+| `show ospf route` | read-only | Show OSPF-computed routes. |
+| `show ospf route fast-reroute` | read-only | Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286). |
+| `show ospf segment-routing` | read-only | Show OSPFv2 (IPv4) Segment Routing state (RFC 8665): the configured |
+| `show ospf spf` | read-only | Show recent OSPF SPF runs. |
+| `show ospf spf detail` | read-only | Explain why each route won (spec-ospf-ext-14): the candidate paths considered per prefix, the winning cost, and the RFC 2328 section 16.4 path-preference tie-break. Read-only; the route table and SPF run count are unchanged. |
+| `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392): |
+| `show ospf virtual-links` | read-only | Show OSPF virtual links (RFC 2328 section 15). |
 | `show ping` | read-only | Ping a target from the router itself. |
-| `show pki certificate` | read-only | Inspect a specific certificate in detail. |
+| `show pki certificate name` | read-only | Inspect a specific certificate in detail. |
 | `show pki certificates` | read-only | List all loaded certificates with expiry dates. |
 | `show policy chain peer` | read-only | Show the import/export filter chain applied to a peer. |
 | `show policy list` | read-only | List all available filter types and named instances. |
+| `show policy routes` | read-only | Show policy-based routing rules. |
 | `show policy test peer` | read-only | Test what your policy does to a specific UPDATE. |
-| `show policy-routes` | read-only | Show policy-based routing rules. |
 | `show pppoe` | read-only | PPPoE session and protocol state. |
 | `show pppoe interfaces` | read-only | Show which interfaces are accepting PPPoE sessions. |
-| `show pppoe session` | read-only | Show full detail for one PPPoE session. |
+| `show pppoe session id` | read-only | Show full detail for one PPPoE session. |
 | `show pppoe sessions` | read-only | List all active PPPoE sessions. |
 | `show pppoe statistics` | read-only | Show PPPoE protocol message counters. |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
+| `show reload-status` | read-only | Show how many config reloads the daemon has processed. |
+| `show route` | read-only | Show the kernel routing table. |
+| `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
 | `show rr peers` | read-only | Show route reflector client peers. |
 | `show rr status` | read-only | Show whether the route reflector is active. |
+| `show rsvp-te fast-reroute` | read-only | Show RSVP-TE Fast Reroute (RFC 4090) protection state. |
 | `show rsvp-te interface` | read-only | Show RSVP-TE bandwidth allocation per interface. |
 | `show rsvp-te lsp` | read-only | Show RSVP-TE label-switched paths. |
 | `show rsvp-te tunnel` | read-only | Show configured RSVP-TE tunnels and their current state. |
+| `show runtime memory` | read-only | Show the Go runtime allocator memory stats. |
 | `show schema events` | read-only | List all notification types defined in YANG API modules. |
 | `show schema handlers` | read-only | Show which handler serves each YANG module. |
 | `show schema list` | read-only | List all YANG schemas loaded by the daemon. |
 | `show schema methods` | read-only | List all RPC methods defined in YANG API modules. |
 | `show schema protocol` | read-only | Show the wire protocol version and format details. |
 | `show static` | read-only | Show static routes defined in the configuration. |
+| `show status` | read-only | Show process status, uptime, and resource usage. |
 | `show storage smart` | read-only | Show disk health via SMART data. |
 | `show subscriber` | read-only | Show a summary of all subscriber sessions. |
-| `show subscriber detail` | read-only | Show everything about one subscriber session. |
-| `show summary` | read-only | Show a one-line-per-peer BGP summary. |
+| `show subscriber id detail` | read-only | Show everything about one subscriber session. |
 | `show system conntrack` | read-only | Show the kernel connection tracking table. |
 | `show system cpu` | read-only | Show CPU utilization context for the daemon. |
 | `show system date` | read-only | Show the daemon's current wall-clock time and timezone. |
 | `show system file-descriptors` | read-only | Show how many file descriptors the daemon has open. |
 | `show system goroutines` | read-only | Dump goroutine stacks for debugging hangs or deadlocks. |
 | `show system kernel-log` | read-only | Show kernel log messages (dmesg-style). |
-| `show system memory` | read-only | Show how much memory the daemon is using. |
-| `show system memory-map` | read-only | Show the process memory footprint from the kernel's view. |
+| `show system memory` | read-only | Show how much memory the daemon is using, from the OS's view. |
 | `show system ntp` | read-only | NTP clock synchronization status |
 | `show system ntp peers` | read-only | Show NTP peers with offset, RTT, stratum, and reachability. |
 | `show system platform` | read-only | Show what kind of platform the daemon is running on. |
@@ -1463,16 +1841,25 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | `show system update history` | read-only | Show recent firmware update activity. |
 | `show tcp-check` | read-only | Test TCP connectivity to a remote host and port. |
 | `show traceroute` | read-only | Trace the network path from this router to a target. |
-| `show traffic` | read-only | Show traffic control (QoS) configuration per interface. |
+| `show traffic control` | read-only | Show traffic control (QoS) configuration per interface. |
+| `show traffic feature` | read-only | Show neutral per-source traffic feature signals: fan-out (distinct destinations), |
+| `show traffic stat` | read-only | Show aggregated traffic snapshot (interface rates, top talkers, top ports, severity). |
+| `show traffic usage` | read-only | Show per-interface traffic byte counters captured by eBPF TCX. |
 | `show uptime` | read-only | Show how long the daemon has been running. |
 | `show version` | read-only | Show the running Ze version and build date. |
-| `show vpn ipsec peer` | read-only | Show full detail for one IPsec peer. |
+| `show vpn ipsec dataplane drift` | read-only | Compare what the IKE engine believes against what the kernel holds. |
+| `show vpn ipsec dataplane policy` | read-only | Show the Security Policy Database the kernel holds. |
+| `show vpn ipsec dataplane sa` | read-only | Show the Security Association Database the kernel holds. |
+| `show vpn ipsec peer name` | read-only | Show full detail for one IPsec peer. |
 | `show vpn ipsec sa` | read-only | Show all IKE and Child Security Associations. |
 | `show vpn ipsec status` | read-only | Quick IPsec health check. |
 | `show vpp runtime` | read-only | Show VPP graph node processing statistics. |
 | `show vpp trace clear` | read-only | Discard the captured VPP trace buffer. |
 | `show vpp trace show` | read-only | Retrieve packets captured since the last trace start. |
 | `show vpp trace start` | read-only | Start capturing packets in the VPP dataplane. |
+| `show vrrp` | read-only | Show every VRRP virtual router: its group name, VRID, address |
+| `show vrrp interface name` | read-only | Show the VRRP virtual routers on one parent interface. |
+| `show vrrp statistics` | read-only | Show per-virtual-router counters: advertisements sent and |
 | `show warnings` | read-only | Show active warnings across all subsystems. |
 | `show yang completion` | read-only | Show YANG paths available for tab completion. |
 | `show yang doc` | read-only | Generate command reference docs from YANG schemas. |
@@ -1485,6 +1872,60 @@ Tells you whether TACACS+ accounting is working or if records are
 being lost due to server unreachability.
 
 Mode: read-only | Wire: `ze-show:aaa-accounting`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show announcements`
+
+List active on-demand announcements.
+Usage: show announcements [tag <key>] [selector <pattern>] [family <fam>]
+
+Mode: read-only | Wire: `ze-bgp:show-announcements`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show anomaly detect`
+
+Show recent behavioral anomaly incidents (report-only): source entity, cohort,
+fired features with their deviation z-scores, combined score, and severity. The detector reports;
+the anomaly/shape responder (Spec 2b) acts.
+
+Mode: read-only | Wire: `ze-show:anomaly`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show anomaly shape`
+
+Show the shadow-first anomaly responder status: mode (shadow/armed), action,
+kill-switch state, and the currently armed source entities with live firewall actions.
+
+Mode: read-only | Wire: `ze-show:anomaly-shape`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show arp`
+
+Show the IPv4 ARP table (shortcut for 'show neighbor ipv4').
+Lists IPv4 ARP entries with MAC address and state. ARP is IPv4-only;
+use 'show neighbor' for both families or 'show neighbor ipv6' for the
+IPv6 ND table.
+
+Mode: read-only | Wire: `ze-show:arp`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show as112`
+
+AS112 node status: enabled, address-family, hostname/
+facility/location, allow-from count, served zone count, and
+the current SOA serial.
+
+Mode: read-only | Wire: `ze-show:as112`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1517,20 +1958,42 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 Show BFD timer profiles with effective values.
 Returns min-tx, min-rx, and detect-multiplier after inheritance.
-Pass a profile name, or omit it to see all profiles.
+Use 'show bfd profile' for every profile or 'show bfd profile name <name>'
+for one profile.
 
 Mode: read-only | Wire: `ze-bfd-api:show-profile`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show bfd session`
+**Subcommands:** `name`
+
+### `show bfd profile name`
+
+Mode: read-only | Wire: `ze-bfd-api:show-profile`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bfd session address`
 
 Show full detail for one BFD session.
 Pass the peer address. Returns local/remote discriminators,
 negotiated timers, detection time, and packet counters.
 
 Mode: read-only | Wire: `ze-bfd-api:show-session`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `address` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1570,26 +2033,155 @@ Mode: read-only | Wire: `ze-show:bgp-encode`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show bgp peer`
+### `show bgp health`
 
-Show detailed state for one or more BGP peers.
-Returns IP, ASN, state, uptime, capabilities, message counters,
-policy, and notification history. Use a peer selector: IP address,
-name, AS pattern (as65001), glob (10.0.*), or * for all.
+Quick health check for all your BGP peers.
+Lists every peer with address, state, ASN, and uptime. Reports how
+many are not Established. Much faster than 'show bgp peer *' when
+you just need a status overview.
 
-Mode: read-only | Wire: `ze-show:bgp-peer`
+Mode: read-only | Wire: `ze-show:bgp-health`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show bgp peer-history`
+### `show bgp irr`
 
-Show why a peer has been bouncing.
-Returns timestamped FSM state transitions with reasons (hold timer
-expired, notification received, etc.). Accepts a peer selector
-(IP or name). The go-to command when diagnosing flapping.
+Show IRR filter status per ASN.
+Lists each enrolled ASN with its resolved AS-SET, prefix counts,
+last refresh time, and error status. Use this to confirm that IRR
+prefix-lists are loaded and current.
+
+Mode: read-only | Wire: `ze-show:irr-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `check`, `prefix`
+
+### `show bgp irr check`
+
+Check if a prefix is accepted by the IRR filter.
+Usage: show bgp irr check <peer> <prefix>. Reports whether the
+prefix would be accepted or rejected, and which entry matches.
+
+Mode: read-only | Wire: `ze-show:irr-check`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `peer` | string | yes |  |
+| `prefix` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp irr prefix`
+
+Show IRR-resolved prefixes for a peer.
+Usage: show bgp irr prefix <peer>. Lists all IPv4 and IPv6 prefixes
+in the IRR-resolved prefix-list for the given peer address.
+
+Mode: read-only | Wire: `ze-show:irr-prefix`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `peer` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer capabilities`
+
+Show what capabilities were negotiated with a peer.
+Usage: show bgp peer <selector> capabilities.
+
+Mode: read-only | Wire: `ze-bgp:peer-capabilities`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer detail`
+
+Show full detail for one or more peers.
+Usage: show bgp peer <selector> detail. The selector can be an IP,
+peer name, AS pattern (as65001), glob, or *.
+
+Mode: read-only | Wire: `ze-bgp:peer-detail`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer history`
+
+Show FSM state transitions for a peer over time.
+Usage: show bgp peer <selector> history.
 
 Mode: read-only | Wire: `ze-bgp:peer-history`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer list`
+
+List your peers, one line each.
+Shows name, address, ASN, state, and uptime. Quick overview without
+the detail of 'show bgp peer <selector> detail'.
+
+Mode: read-only | Wire: `ze-bgp:peer-list`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer rib`
+
+Show RIB data scoped to one peer.
+Usage: show bgp peer <selector> rib [scope|filters|terminal].
+
+Mode: read-only | Wire: `ze-bgp:peer-rib`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show bgp peer statistics`
+
+Show UPDATE throughput for your peers.
+Usage: show bgp peer <selector> statistics.
+
+Mode: read-only | Wire: `ze-bgp:peer-statistics`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1673,21 +2265,6 @@ Mode: read-only | Wire: `ze-rib-api:rpf`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-Command-specific:
-- `advertised` -- Select advertised routes
-- `community` `<value>` -- Filter by standard community
-- `count` -- Count matching routes without serializing rows
-- `family` `<value>` -- Filter by AFI/SAFI
-- `first` `<value>` -- Take first N routes
-- `graph` -- Render AS-path topology graph
-- `last` `<value>` -- Take last N routes
-- `match` `<value>` -- Cross-field structured match
-- `path` `<value>` -- Filter by AS path
-- `peer` `<value>` -- Filter by peer
-- `prefix` `<value>` -- Filter by prefix
-- `prefix-summary` -- Summarize by family and prefix length
-- `received` -- Select received routes
-
 ### `show bgp rib status`
 
 Get a quick RIB overview without dumping routes.
@@ -1700,14 +2277,13 @@ Mode: read-only | Wire: `ze-rib-api:status`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show bgp-health`
+### `show bgp summary`
 
-Quick health check for all your BGP peers.
-Lists every peer with address, state, ASN, and uptime. Reports how
-many are not Established. Much faster than 'show bgp peer *' when
-you just need a status overview.
+Show a one-line-per-peer BGP summary.
+Lists every peer with state, ASN, prefixes received, and uptime.
+Optionally scope by address family: ipv4, ipv6, or l2vpn.
 
-Mode: read-only | Wire: `ze-show:bgp-health`
+Mode: read-only | Wire: `ze-bgp:summary`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1756,6 +2332,16 @@ Mode: read-only | Wire: `ze-show:bmp-sessions`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show cache`
+
+List cached BGP UPDATE message IDs with their
+retain and consumer state.
+
+Mode: read-only | Wire: `ze-bgp:cache-list`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show capture`
 
 Show captured control-plane messages.
@@ -1773,7 +2359,7 @@ Mode: read-only | Wire: `ze-show:capture`
 | `count` | uint |  |  |
 | `peer` | string |  |  |
 | `protocol` | enum |  | bgp, l2tp |
-| `tunnel-id` | uint |  |  |
+| `tunnel-id` | string |  |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1820,6 +2406,39 @@ Mode: read-only | Wire: `ze-show:capture-raw`
 | `count` | uint |  |  |
 | `format` | enum |  | json, pcap |
 | `protocol` | enum |  | bgp, l2tp |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show command complete`
+
+Get tab-completion candidates for a partial command.
+Returns possible completions for the given input. Used internally
+by the CLI editor, but also callable for scripting.
+
+Mode: read-only | Wire: `ze-bgp:command-complete`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show command help`
+
+Show usage and arguments for a specific command.
+Gives you the full description, expected arguments, and usage
+pattern for one command.
+
+Mode: read-only | Wire: `ze-bgp:command-help`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show command list`
+
+List every command the daemon knows about.
+Returns dispatch key and description for each. Useful for scripting
+or discovering commands not shown in the top-level help.
+
+Mode: read-only | Wire: `ze-bgp:command-list`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1892,8 +2511,8 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 ### `show crashes`
 
 View saved crash reports from panics.
-Without arguments, lists available crash files. Use 'latest' or a
-specific filename to see the goroutine stack trace from that crash.
+Without arguments, lists available crash files. Use 'latest' to see
+the newest crash or 'name <filename>' to print one specific report.
 Send the output to support when reporting a crash.
 
 Mode: read-only | Wire: `ze-show:crashes`
@@ -1939,21 +2558,82 @@ Mode: read-only | Wire: `ze-show:data-registered`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show dns cache`
+### `show ddos flowspec`
 
-Inspect the DNS cache.
-'stats' shows hit/miss/eviction counters. 'list' shows all cached
-entries. 'record <name>' shows one specific entry. Requires the DNS
-component to be active.
+Show the upstream FlowSpec/RTBH DDoS mitigation status: whether a rule is
+currently announced, the target vector it covers, and whether the leak-probe is running.
 
-Mode: read-only | Wire: `ze-show:dns-cache`
+Mode: read-only | Wire: `ze-show:ddos-flowspec`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ddos incidents`
+
+Show the recent DDoS incident ring (newest first): per incident the
+target vector (prefix/proto/port), attack family, top source addresses, peak pps/bps,
+start/end time, and whether it is still active.
+
+Mode: read-only | Wire: `ze-show:ddos-incidents`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ddos local`
+
+Show the on-host DDoS mitigation status: whether an nft drop rule is
+currently installed and the target vector (prefix / proto / port) it covers.
+
+Mode: read-only | Wire: `ze-show:ddos-local`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ddos status`
+
+Show DDoS observation status: whether the incident store is running, the
+number of currently active attacks, and the number of incidents retained in the ring.
+
+Mode: read-only | Wire: `ze-show:ddos-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show debug`
+
+Show live debug state from the running daemon.
+Lists every registered subsystem with its current log level and any
+active flag or scope filters. Unlike 'debug show' (which reads the
+stored profile), this reflects actual runtime state.
+
+Mode: read-only | Wire: `ze-debug:debug-state`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show dns cache list`
+
+Mode: read-only | Wire: `ze-show:dns-cache-list`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show dns cache record`
+
+Mode: read-only | Wire: `ze-show:dns-cache-record`
 
 **Arguments:**
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `action` | enum |  | list, record, stats |
-| `name` | string |  |  |
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show dns cache stats`
+
+Mode: read-only | Wire: `ze-show:dns-cache-stats`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -1972,7 +2652,7 @@ Mode: read-only | Wire: `ze-show:dns-lookup`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `hostname` | string |  |  |
+| `hostname` | string | yes |  |
 | `type` | enum |  | A, AAAA, CNAME, MX, NS, PTR, TXT |
 
 **Pipes:**
@@ -2033,6 +2713,31 @@ Mode: read-only | Wire: `ze-show:errors`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show event delivery`
+
+Show which peers feed which attached processes.
+One block per peer, one row per `attach process` block on it: the
+event types that process is fed, and the message types it may send
+toward that peer. A token the event registry does not know is listed
+as unresolved and carries no edge. Answer to 'why does my program
+see nothing from this peer'.
+
+Mode: read-only | Wire: `ze-show:event-delivery`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show event list`
+
+List every event type you can subscribe to.
+Shows event name, category, and payload structure. Use this to
+discover what events are available before subscribing.
+
+Mode: read-only | Wire: `ze-bgp:event-list`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show event namespaces`
 
 List all event namespaces and how many events each has logged.
@@ -2069,11 +2774,42 @@ Mode: read-only | Wire: `ze-show:firewall-group`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show firewall irr`
+
+Show IRR filter status for all cached ASN/AS-SET entries.
+Lists each cached entry with prefix counts, last refresh time, and
+error status. Use this to confirm that IRR prefix-lists are loaded
+and current before committing firewall config.
+
+Mode: read-only | Wire: `ze-show:firewall-irr-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `prefix`
+
+### `show firewall irr prefix`
+
+Show IRR-resolved prefixes for a cached entry.
+Usage: show firewall irr prefix <asn-or-as-set>. Lists all IPv4 and
+IPv6 prefixes in the cached prefix-list for the given ASN or AS-SET.
+
+Mode: read-only | Wire: `ze-show:firewall-irr-prefix`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show firewall ruleset`
 
-Show firewall rules in a named table with hit counters.
-Returns each rule with packet and byte counters. Usage: show
-firewall ruleset <name>. Check counters to verify rules are matching.
+Show the live firewall ruleset with per-term counters.
+Usage: show firewall ruleset <name>. Joins applied desired state with
+kernel counters from the nft backend.
 
 Mode: read-only | Wire: `ze-show:firewall-ruleset`
 
@@ -2082,14 +2818,51 @@ Mode: read-only | Wire: `ze-show:firewall-ruleset`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show flow-export`
+### `show flow export`
 
 Show flow export (NetFlow/IPFIX) collector status.
-Without arguments, lists all configured collectors. With a name,
+Without arguments, lists all configured collectors. With 'name <name>',
 shows details for that collector including protocol stats and errors.
 Returns not-configured when no exporter is active.
 
 Mode: read-only | Wire: `ze-show:flow-export`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show flow recent`
+
+Show recent conntrack flow records from the bounded recent-flow ring.
+Without arguments, returns every ring record (oldest to newest, up to the
+configured recent-flow-ring capacity). With 'dst <prefix>', filters to flows
+whose destination is inside that prefix. The ring is fed only while conntrack
+export is enabled; the filter is by destination prefix (conntrack is host-global
+and carries no ingress interface).
+
+Mode: read-only | Wire: `ze-show:flow-recent`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `dst` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show geodns`
+
+GeoDNS server status: enabled, bind addresses/port, client-IP
+source mode, zones, nameserver/host-set/source counts, and the
+current SOA serial.
+
+Mode: read-only | Wire: `ze-show:geodns`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2116,6 +2889,20 @@ Mode: read-only | Wire: `ze-show:health`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show host`
+
+Hardware inventory for this box.
+Sections: cpu, nic, dmi, memory, thermal, storage, kernel, platform.
+Use a subcommand for one section, or 'show host all' for everything.
+The bare 'show host' is an alias of 'show host all'.
+
+Mode: read-only | Wire: `ze-show:host-all`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `all`, `cpu`, `dmi`, `kernel`, `memory`, `nic`, `platform`, `storage`, `thermal`
 
 ### `show host all`
 
@@ -2225,22 +3012,22 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 
 Show network interfaces on this box.
 Without arguments, returns all interfaces with full detail.
-Subcommands: brief, type <t>, errors, rate, detail <name>,
-counters <name>.
+Subcommands: brief, type <t>, errors, rate [<name>], name <name> detail,
+name <name> counters.
 
 Mode: read-only | Wire: `ze-show:interface`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Subcommands:** `brief`, `errors`, `rate`, `scan`, `type`
+**Subcommands:** `brief`, `errors`, `name`, `rate`, `scan`, `type`
 
 ### `show interface brief`
 
 One-line summary per interface: name, state, IP, and MTU.
 Quick way to see what is up and what addresses are assigned.
 
-Mode: read-only | Wire: `ze-show:interface`
+Mode: read-only | Wire: `ze-show:interface-brief`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2251,7 +3038,39 @@ Show interfaces that have errors or drops.
 Filters to only interfaces with non-zero Rx/Tx error or drop
 counters. Quick way to find troubled links.
 
-Mode: read-only | Wire: `ze-show:interface`
+Mode: read-only | Wire: `ze-show:interface-errors`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show interface name counters`
+
+Show counters for one interface.
+Usage: show interface name <name> counters.
+
+Mode: read-only | Wire: `ze-show:interface-counters`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show interface name detail`
+
+Show full detail for one interface.
+Usage: show interface name <name> detail.
+
+Mode: read-only | Wire: `ze-show:interface-detail`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2263,7 +3082,7 @@ Returns rx/tx bytes and packets per second. Pass an interface name
 to narrow the output. Requires the rate tracker. For continuous
 monitoring, use 'monitor interface rate' instead.
 
-Mode: read-only | Wire: `ze-show:interface`
+Mode: read-only | Wire: `ze-show:interface-rate`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2287,68 +3106,101 @@ Usage: show interface type <type>. Types include ethernet, bridge,
 vxlan, wireguard, tunnel, bond, and more. If you pick an invalid
 type, the error lists all valid ones.
 
-Mode: read-only | Wire: `ze-show:interface`
+Mode: read-only | Wire: `ze-show:interface-type`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show ip arp`
+### `show isis database`
 
-Show the ARP and neighbor discovery table.
-Lists IPv4 ARP and IPv6 ND entries with MAC addresses and states.
-Filter with --family ipv4 or ipv6. Same data as 'show neighbors',
-just a different path.
+Show the IS-IS link-state database.
+Lists each LSP with its LSP ID, sequence number, remaining lifetime,
+checksum, and overload bit, across Level-1 and Level-2. The own field
+is true on the LSPs this node originated and false on the LSPs it
+learned from a neighbor.
 
-Mode: read-only | Wire: `ze-show:ip-arp`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `family` | enum |  | all, any, ipv4, ipv6 |
+Mode: read-only | Wire: `ze-show:isis-database`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show ip route`
+**Subcommands:** `detail`
 
-Show the kernel routing table.
-Lists installed routes with next-hop, interface, protocol, and metric.
-Pass a CIDR prefix or 'default' to filter. Same data as 'show
-kernel-routes'.
+### `show isis database detail`
 
-Mode: read-only | Wire: `ze-show:ip-route`
+Show the IS-IS link-state database with TLV detail.
+Expands each LSP into its decoded TLVs (type, length, value) so you
+can read exactly what each node advertises. It carries the same fields
+as the summary view, the own field included.
 
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `limit` | uint |  |  |
-| `prefix` | string |  |  |
+Mode: read-only | Wire: `ze-show:isis-database-detail`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Subcommands:** `lookup`
+### `show isis hostname`
 
-### `show ip route lookup`
+Show the IS-IS dynamic-hostname mapping (RFC 5301).
+Maps each System ID to the hostname it advertises in TLV 137.
 
-Look up which route the kernel would use for a given IP.
-Performs a longest-prefix-match and returns the matching route with
-gateway, interface, protocol, and metric. Usage: show ip route
-lookup <ip>.
-
-Mode: read-only | Wire: `ze-show:route-lookup`
+Mode: read-only | Wire: `ze-show:isis-hostname`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show kernel-routes`
+### `show isis interface`
 
-Show kernel routes (shortcut for 'show ip route').
-Pass a CIDR prefix, 'default', or --limit N to narrow output.
+Show IS-IS-enabled circuits.
+Returns level, circuit type, metric, hello interval, hold multiplier,
+passive flag, DIS state, and the count of Up adjacencies per circuit.
 
-Mode: read-only | Wire: `ze-show:kernel-routes`
+Mode: read-only | Wire: `ze-show:isis-interface`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show isis neighbor`
+
+Show IS-IS adjacencies.
+Returns the neighbor System ID, interface, level, adjacency state,
+and hold time for each IS-IS neighbor.
+
+Mode: read-only | Wire: `ze-show:isis-neighbor`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show isis route`
+
+Show IS-IS-computed routes.
+Lists each prefix the SPF installed with its metric, level, up/down
+bit, and next-hops (address and outgoing interface).
+
+Mode: read-only | Wire: `ze-show:isis-route`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `ipv6`
+
+### `show isis route ipv6`
+
+Show IS-IS-computed IPv6 routes (RFC 5308).
+Lists each IPv6 prefix the SPF installed with its metric, level,
+and next-hops (link-local address and outgoing interface).
+
+Mode: read-only | Wire: `ze-show:isis-route-ipv6`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show isis spf-log`
+
+Show recent IS-IS SPF runs.
+Returns the most recent SPF runs with their timestamp, level, trigger,
+duration, and node count.
+
+Mode: read-only | Wire: `ze-show:isis-spf-log`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2363,7 +3215,7 @@ Mode: read-only | Wire: `ze-l2tp-api:summary`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Subcommands:** `config`, `cqm`, `echo`, `listeners`, `observer`, `reliable`, `session`, `session-history`, `session-traffic`, `sessions`, `statistics`, `tunnel`, `tunnel-history`, `tunnels`
+**Subcommands:** `config`, `cqm`, `echo`, `health`, `listeners`, `observer`, `reliable`, `session`, `sessions`, `statistics`, `tunnel`, `tunnels`
 
 ### `show l2tp config`
 
@@ -2394,6 +3246,18 @@ Returns echo request/reply counters and round-trip times. Rising
 loss or high RTT indicates a degraded line.
 
 Mode: read-only | Wire: `ze-l2tp-api:echo`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show l2tp health`
+
+Find your worst L2TP sessions at a glance.
+Sorts sessions by echo loss ratio (worst first). Shows subscriber
+login, session state, echo count, average RTT, and CQM bucket count.
+Reports how many sessions are degraded.
+
+Mode: read-only | Wire: `ze-show:l2tp-health`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2430,18 +3294,7 @@ Mode: read-only | Wire: `ze-l2tp-api:reliable`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show l2tp session`
-
-Show full detail for one L2TP session.
-Pass the local session ID. Returns PPP state, assigned addresses,
-negotiated LCP/NCP options, and traffic counters.
-
-Mode: read-only | Wire: `ze-l2tp-api:session`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `show l2tp session-history`
+### `show l2tp session history`
 
 Show state transitions for a session over time.
 Timestamped FSM entries for session establishment. Use this when a
@@ -2452,7 +3305,24 @@ Mode: read-only | Wire: `ze-l2tp-api:session-history`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show l2tp session-traffic`
+### `show l2tp session id`
+
+Show full detail for one L2TP session.
+Pass the local session ID. Returns PPP state, assigned addresses,
+negotiated LCP/NCP options, and traffic counters.
+
+Mode: read-only | Wire: `ze-l2tp-api:session`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show l2tp session traffic`
 
 Show traffic counters for a subscriber's PPP interface.
 Returns byte and packet counts, error counters, and current rates.
@@ -2485,7 +3355,18 @@ Mode: read-only | Wire: `ze-l2tp-api:statistics`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show l2tp tunnel`
+### `show l2tp tunnel history`
+
+Show state transitions for a tunnel over time.
+Timestamped FSM entries showing how the tunnel reached its current
+state. Use this to diagnose tunnel establishment failures.
+
+Mode: read-only | Wire: `ze-l2tp-api:tunnel-history`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show l2tp tunnel id`
 
 Show full detail for one L2TP tunnel.
 Pass the local tunnel ID. Returns control channel state, peer
@@ -2493,16 +3374,11 @@ endpoint, hello interval, and all assigned sessions.
 
 Mode: read-only | Wire: `ze-l2tp-api:tunnel`
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+**Arguments:**
 
-### `show l2tp tunnel-history`
-
-Show state transitions for a tunnel over time.
-Timestamped FSM entries showing how the tunnel reached its current
-state. Use this to diagnose tunnel establishment failures.
-
-Mode: read-only | Wire: `ze-l2tp-api:tunnel-history`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2514,18 +3390,6 @@ One line per tunnel: local/remote ID, peer address, session count,
 and uptime.
 
 Mode: read-only | Wire: `ze-l2tp-api:tunnels`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `show l2tp-health`
-
-Find your worst L2TP sessions at a glance.
-Sorts sessions by echo loss ratio (worst first). Shows subscriber
-login, session state, echo count, average RTT, and CQM bucket count.
-Reports how many sessions are degraded.
-
-Mode: read-only | Wire: `ze-show:l2tp-health`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2552,10 +3416,51 @@ Mode: read-only | Wire: `ze-show:ldp-neighbor`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show metrics-query`
+### `show log levels`
 
-Query a specific Prometheus metric by name.
-Usage: show metrics-query <name> [label=value ...]. Returns matching
+Show what log level each subsystem is using.
+Lists every registered logger with its current level. Use
+'request log level' to change a level at runtime without restarting.
+
+Mode: read-only | Wire: `ze-bgp:log-levels`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show log recent`
+
+Show recent log entries from the in-memory ring.
+Filters (all optional): level <lvl>, component <name>, count <N>.
+Newest entries first. Useful when you cannot access the log file
+directly.
+
+Mode: read-only | Wire: `ze-bgp:log-recent`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `component` | string |  |  |
+| `count` | uint |  |  |
+| `level` | enum |  | debug, disabled, err, info, warn |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show metrics list`
+
+List all registered metric names (no values).
+Useful for discovering what metrics exist before querying them.
+
+Mode: read-only | Wire: `ze-bgp:metrics-list`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show metrics name`
+
+Show one Prometheus metric by name.
+Usage: show metrics name <name> [label=value ...]. Returns matching
 time series from the internal registry. Multiple label filters are
 ANDed. More targeted than the full metrics dump.
 
@@ -2564,24 +3469,54 @@ Mode: read-only | Wire: `ze-show:metrics-query`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show mpls forwarding`
+### `show metrics pool`
 
-Show MPLS forwarding entries installed in the kernel.
-Each entry shows the incoming label, swap/push/pop operation, and
-outgoing next-hop. Use --limit N for large tables. Linux only.
+Show attribute pool memory usage and dedup efficiency.
+Returns allocated entries, reference counts, and deduplication hit
+rates per attribute type. Watch the dedup rate to gauge how much
+memory pooling is saving you.
 
-Mode: read-only | Wire: `ze-show:mpls-forwarding`
+Mode: read-only | Wire: `ze-bgp:pool-stats`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show neighbors`
+### `show metrics values`
 
-Show the ARP/ND neighbor table (shortcut for 'show ip arp').
-Lists neighbor entries with MAC address and state. Filter with
-ipv4, ipv6, or any as a positional argument.
+Dump all metrics in Prometheus text format.
+Outputs every registered metric with labels and values. Suitable
+for feeding into Prometheus, Grafana, or curl-based monitoring.
 
-Mode: read-only | Wire: `ze-show:neighbors`
+Mode: read-only | Wire: `ze-bgp:metrics-values`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show mpls forwarding`
+
+Show MPLS forwarding entries installed in the kernel.
+Each entry shows the incoming label, swap/push/pop operation, and
+outgoing next-hop. Pass 'limit N' to cap large tables. Linux only.
+
+Mode: read-only | Wire: `ze-show:mpls-forwarding`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `limit` | uint |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show neighbor`
+
+Show the ARP and neighbor discovery table.
+Lists IPv4 ARP and IPv6 ND entries with MAC addresses and states.
+Pass ipv4 or ipv6 to filter by address family; no argument shows both.
+For the IPv4-only view, 'show arp' is a shortcut.
+
+Mode: read-only | Wire: `ze-show:neighbor`
 
 **Arguments:**
 
@@ -2592,84 +3527,450 @@ Mode: read-only | Wire: `ze-show:neighbors`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show peer capabilities`
+### `show ospf`
 
-Show what capabilities were negotiated with a peer.
-Compares the OPEN you sent vs the OPEN you received, so you can
-see which address families, add-path, or graceful-restart are active.
-Selector: IP, name, AS pattern, glob, or *.
-
-Mode: read-only | Wire: `ze-bgp:peer-capabilities`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `selector` | string |  |  |
+Mode: read-only | Wire: `ze-show:ospf`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show peer detail`
+**Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `route`, `segment-routing`, `spf`, `te-database`, `virtual-links`
 
-Show full detail for one or more peers.
-Returns config, state, timers, message counters, and notification
-history. Selector: IP, name, AS pattern (as65001), glob, or *.
+### `show ospf border-routers`
 
-Mode: read-only | Wire: `ze-bgp:peer-detail`
+Show routes to OSPF area-border and AS-boundary routers.
+Lists each reachable ABR/ASBR with its router-id, cost, next-hops, and
+area.
 
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `selector` | string |  |  |
+Mode: read-only | Wire: `ze-show:ospf-border-routers`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show peer history`
+### `show ospf database`
 
-Show FSM state transitions for a peer over time.
-Timestamped entries show each state change (Idle, Connect, Active,
-OpenSent, OpenConfirm, Established) with the trigger. Check here
-when diagnosing flapping. Selector: IP, name, AS pattern, glob, or *.
+Show the OSPF link-state database.
+Lists each LSA with its LS Type, Link State ID, Advertising Router,
+sequence number, age, and checksum.
 
-Mode: read-only | Wire: `ze-bgp:peer-history`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `selector` | string |  |  |
+Mode: read-only | Wire: `ze-show:ospf-database`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show peer list`
+**Subcommands:** `asbr-summary`, `external`, `network`, `nssa-external`, `opaque-area`, `opaque-as`, `opaque-link`, `router`, `router-information`, `summary`
 
-List your peers, one line each.
-Shows name, address, ASN, state, and uptime. Quick overview without
-the detail of 'peer detail'.
+### `show ospf database asbr-summary`
 
-Mode: read-only | Wire: `ze-bgp:peer-list`
+Mode: read-only | Wire: `ze-show:ospf-database-asbr-summary`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show peer statistics`
+### `show ospf database external`
 
-Show UPDATE throughput for your peers.
-Returns message counts, prefix counts, and per-second receive/send
-rates. Useful for spotting slow or overloaded peers. Selector: IP,
-name, AS pattern, glob, or *.
+Mode: read-only | Wire: `ze-show:ospf-database-external`
 
-Mode: read-only | Wire: `ze-bgp:peer-statistics`
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Arguments:**
+### `show ospf database network`
 
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `selector` | string |  |  |
+Mode: read-only | Wire: `ze-show:ospf-database-network`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database nssa-external`
+
+Mode: read-only | Wire: `ze-show:ospf-database-nssa-external`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database opaque-area`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-area`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf database opaque-area detail`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-area-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database opaque-as`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-as`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf database opaque-as detail`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-as-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database opaque-link`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-link`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf database opaque-link detail`
+
+Mode: read-only | Wire: `ze-show:ospf-database-opaque-link-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database router`
+
+Mode: read-only | Wire: `ze-show:ospf-database-router`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database router-information`
+
+Show the Router Information LSAs (RFC 7770) for both address
+families -- OSPFv2 opaque type 4 and OSPFv3 function code 12 -- decoded into the
+advertised informational capability bits and the TLV list.
+
+Mode: read-only | Wire: `ze-show:ospf-database-router-information`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf database summary`
+
+Mode: read-only | Wire: `ze-show:ospf-database-summary`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf graceful-restart`
+
+Show OSPFv2 (IPv4) Graceful Restart state (RFC 3623): the restarter
+state (in-restart or not, grace end, reason) and the per-neighbor helper
+sessions (which neighbors are being helped and their remaining grace).
+
+Mode: read-only | Wire: `ze-show:ospf-graceful-restart`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf instance`
+
+Show the configured OSPFv2 instances (RFC 6549 Multi-Instance).
+Lists each Instance ID with its router-id and the size of its isolated
+area, interface, neighbor, and link-state database state.
+
+Mode: read-only | Wire: `ze-show:ospf-instance`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf interface`
+
+Show OSPF-enabled interfaces.
+Returns area, network-type, cost, ISM state, DR/BDR, hello/dead
+intervals, priority, and passive flag per interface.
+
+Mode: read-only | Wire: `ze-show:ospf-interface`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf interface detail`
+
+Mode: read-only | Wire: `ze-show:ospf-interface-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6`
+
+Show the OSPFv3 (IPv6) address-family instances (RFC 5838).
+Lists each configured address family (ipv6-unicast, ipv6-multicast,
+ipv4-unicast, ipv4-multicast) with its Instance ID, router-id, and
+neighbor/interface counts, so multiple AF instances on a link are
+distinguishable.
+
+Mode: read-only | Wire: `ze-show:ospf-ipv6`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `segment-routing`, `spf`
+
+### `show ospf ipv6 database`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`, `extended`, `router`, `router-information`, `scope`, `segment-routing`
+
+### `show ospf ipv6 database detail`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database extended`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-extended`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database router detail`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-router-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database router-information`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-router-information`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database scope area`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-scope-area`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database scope as`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-scope-as`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database scope link`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-scope-link`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 database segment-routing`
+
+Mode: read-only | Wire: `ze-show:ospfv3-database-segment-routing`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 graceful-restart`
+
+Show OSPFv3 (IPv6) Graceful Restart state (RFC 5187): the restarter
+state (in-restart or not, grace end, reason) and the per-neighbor helper
+sessions (which neighbors are being helped and their remaining grace).
+
+Mode: read-only | Wire: `ze-show:ospf-ipv6-graceful-restart`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 instance`
+
+Mode: read-only | Wire: `ze-show:ospfv3-instance`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 interface`
+
+Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status.
+Returns per interface whether IPsec is configured, the protocol (ah/esp) and
+SPI, and whether the kernel SA is installed. The key is never shown.
+
+Mode: read-only | Wire: `ze-show:ospf-ipv6-interface`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf ipv6 interface detail`
+
+Mode: read-only | Wire: `ze-show:ospfv3-interface-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 neighbor`
+
+Mode: read-only | Wire: `ze-show:ospfv3-neighbor`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf ipv6 neighbor detail`
+
+Mode: read-only | Wire: `ze-show:ospfv3-neighbor-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 segment-routing`
+
+Show OSPFv3 (IPv6) Segment Routing state (RFC 8666): the configured
+SRGB/SRLB label ranges, the advertised SR-Algorithm, this node's node
+Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.
+
+Mode: read-only | Wire: `ze-show:ospf-ipv6-segment-routing`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ipv6 spf`
+
+Mode: read-only | Wire: `ze-show:ospfv3-spf`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf ipv6 spf detail`
+
+Mode: read-only | Wire: `ze-show:ospfv3-spf-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf ldp-sync`
+
+Show OSPF LDP-IGP synchronization state (RFC 5443, RFC 6138).
+Lists each ldp-sync interface with its state (not-synchronized /
+hold-down / synchronized), remaining hold-down, effective metric, and
+whether it is stuck not-synchronized after having been synchronized.
+
+Mode: read-only | Wire: `ze-show:ospf-ldp-sync`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf neighbor`
+
+Show OSPF neighbors.
+Returns each neighbor's router-id, interface, adjacency state, DR/BDR,
+priority, dead time, and address.
+
+Mode: read-only | Wire: `ze-show:ospf-neighbor`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf neighbor detail`
+
+Mode: read-only | Wire: `ze-show:ospf-neighbor-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf route`
+
+Show OSPF-computed routes.
+Lists each prefix with its path type (intra/inter/external-1/2), cost,
+next-hops, and area.
+
+Mode: read-only | Wire: `ze-show:ospf-route`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `fast-reroute`
+
+### `show ospf route fast-reroute`
+
+Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286).
+Lists each prefix's primary next-hops with their pre-computed loop-free
+backup, protection class (node/link/downstream), and TI-LFA repair label
+stack. Unprotected primaries are shown as unprotected.
+
+Mode: read-only | Wire: `ze-show:ospf-route-fast-reroute`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf segment-routing`
+
+Show OSPFv2 (IPv4) Segment Routing state (RFC 8665): the configured
+SRGB/SRLB label ranges, the advertised SR-Algorithm, this node's node
+Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.
+
+Mode: read-only | Wire: `ze-show:ospf-segment-routing`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf spf`
+
+Show recent OSPF SPF runs.
+Returns the most recent per-area SPF runs with their timestamp,
+duration, node count, and pending state.
+
+Mode: read-only | Wire: `ze-show:ospf-spf`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `detail`
+
+### `show ospf spf detail`
+
+Mode: read-only | Wire: `ze-show:ospf-spf-detail`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf te-database`
+
+Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392):
+router addresses plus TE links with their Link ID, local/remote address, link
+type, TE metric, bandwidths, admin group, and (for inter-AS links) remote AS and
+remote ASBR.
+
+Mode: read-only | Wire: `ze-show:ospf-te-database`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show ospf virtual-links`
+
+Show OSPF virtual links (RFC 2328 section 15).
+Lists each configured virtual link with its transit area, remote
+router-id, adjacency state, computed cost, and transit next hop.
+
+Mode: read-only | Wire: `ze-show:ospf-virtual-links`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2689,19 +3990,26 @@ Mode: read-only | Wire: `ze-show:ping`
 |------|------|----------|--------|
 | `count` | uint |  |  |
 | `dest` | string |  |  |
+| `size` | uint |  |  |
 | `timeout` | string |  |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show pki certificate`
+### `show pki certificate name`
 
 Inspect a specific certificate in detail.
-Usage: show pki certificate <name> [pem | bundle pem | fingerprint
+Usage: show pki certificate name <name> [pem | bundle pem | fingerprint
 [sha256|sha384|sha512]]. Use 'pem' to export for another system,
 'fingerprint' to verify identity.
 
 Mode: read-only | Wire: `ze-show:pki-certificate`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2721,17 +4029,12 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 ### `show policy chain peer`
 
 Show the import/export filter chain applied to a peer.
-Accepts a peer selector (IP, name, as<N>). Shows the effective chain
-after group inheritance is resolved. Without a direction keyword,
-shows both import and export.
+Usage: show policy chain peer <selector> [import|export]. The selector
+(IP, name, as<N>) and the optional direction are parsed by the handler.
+Shows the effective chain after group inheritance is resolved. Without
+a direction keyword, shows both import and export.
 
 Mode: read-only | Wire: `ze-show:policy-chain`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `direction` | enum |  | export, import |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2747,6 +4050,16 @@ Mode: read-only | Wire: `ze-show:policy-list`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show policy routes`
+
+Show policy-based routing rules.
+Lists PBR rules with match criteria and routing actions.
+
+Mode: read-only | Wire: `ze-show:policy-routes`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show policy test peer`
 
 Test what your policy does to a specific UPDATE.
@@ -2754,27 +4067,12 @@ Feed a hex-encoded BGP UPDATE through a peer's filter chain and see
 the accept/reject result plus attribute modifications at each stage.
 Read-only: no routes are actually forwarded. Great for validating
 policy changes before you commit.
+Usage: show policy test peer <selector> import|export [filter <name>]
+update <hex> [source-asn4 true|false]. The selector and the
+import/export/filter/update/source-asn4 tokens are parsed by the
+handler so the peer selector can be a free-form name or address.
 
 Mode: read-only | Wire: `ze-show:policy-test`
-
-**Arguments:**
-
-| Name | Type | Required | Values |
-|------|------|----------|--------|
-| `direction` | enum |  | export, import |
-| `filter` | string |  |  |
-| `source-asn4` | enum |  | false, true |
-| `update` | string |  |  |
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `show policy-routes`
-
-Show policy-based routing rules.
-Lists PBR rules with match criteria and routing actions.
-
-Mode: read-only | Wire: `ze-show:policy-routes`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2802,13 +4100,19 @@ Mode: read-only | Wire: `ze-pppoe-api:interfaces`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show pppoe session`
+### `show pppoe session id`
 
 Show full detail for one PPPoE session.
 Pass the session ID. Returns discovery tags, LCP/NCP state,
 assigned addresses, and traffic counters.
 
 Mode: read-only | Wire: `ze-pppoe-api:session`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2857,6 +4161,53 @@ Mode: read-only | Wire: `ze-show:probe-round`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show reload-status`
+
+Show how many config reloads the daemon has processed.
+Returns a generation counter, the outcome of the most recent reload
+(applied or failed), and when it finished. The counter advances on every
+processed reload, including one that rejected or changed nothing, so you
+can confirm a SIGHUP was acted on even when it deliberately left the
+running config alone.
+
+Mode: read-only | Wire: `ze-show:reload-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show route`
+
+Show the kernel routing table.
+Lists installed routes with next-hop, interface, protocol, and metric.
+Pass a CIDR prefix or 'default' to filter, or a route limit to cap the
+output.
+
+Mode: read-only | Wire: `ze-show:route`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `limit` | uint |  |  |
+| `prefix` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `lookup`
+
+### `show route lookup`
+
+Look up which route the kernel would use for a given IP.
+Performs a longest-prefix-match and returns the matching route with
+gateway, interface, protocol, and metric. Usage: show route lookup
+<ip>.
+
+Mode: read-only | Wire: `ze-show:route-lookup`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show rr peers`
 
 Show route reflector client peers.
@@ -2874,6 +4225,18 @@ Returns cluster ID, running state, and summary statistics
 (reflected routes, client count).
 
 Mode: read-only | Wire: `ze-show:rr-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show rsvp-te fast-reroute`
+
+Show RSVP-TE Fast Reroute (RFC 4090) protection state.
+Returns each configured facility-backup bypass LSP and each protected
+LSP with its armed bypass, mode, and whether local protection is
+available and in use.
+
+Mode: read-only | Wire: `ze-show:rsvp-te-fast-reroute`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2906,6 +4269,18 @@ Show configured RSVP-TE tunnels and their current state.
 Returns tunnel name, endpoints, signaling state, and active LSP.
 
 Mode: read-only | Wire: `ze-show:rsvp-te-tunnel`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show runtime memory`
+
+Show the Go runtime allocator memory stats.
+Returns allocated bytes, heap in-use, total allocations, GC cycles, and
+last GC pause duration. Compare over time to spot leaks. For the OS-level
+process memory (RSS/VSZ) use 'show system memory'.
+
+Mode: read-only | Wire: `ze-show:system-memory`
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -2970,6 +4345,13 @@ Mode: read-only | Wire: `ze-show:static`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show status`
+
+Mode: read-only | Wire: `ze-system:daemon-status`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show storage smart`
 
 Show disk health via SMART data.
@@ -2993,9 +4375,9 @@ Mode: read-only | Wire: `ze-subscriber-api:summary`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-**Subcommands:** `detail`
+**Subcommands:** `id`
 
-### `show subscriber detail`
+### `show subscriber id detail`
 
 Show everything about one subscriber session.
 Pass the session ID. Returns access type, assigned addresses,
@@ -3003,16 +4385,11 @@ authentication state, uptime, and traffic counters.
 
 Mode: read-only | Wire: `ze-subscriber-api:detail`
 
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+**Arguments:**
 
-### `show summary`
-
-Show a one-line-per-peer BGP summary.
-Lists every peer with state, ASN, prefixes received, and uptime.
-Optionally scope by address family: ipv4, ipv6, or l2vpn.
-
-Mode: read-only | Wire: `ze-bgp:summary`
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -3104,27 +4481,18 @@ Mode: read-only | Wire: `ze-show:system-kernel-log`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `count` | uint |  |  |
-| `level` | enum |  | alert, crit, debug, emerg, err, info, notice, warn |
+| `level` | enum |  | alert, crit, debug, emerg, err, info, notice, warning |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ### `show system memory`
 
-Show how much memory the daemon is using.
-Returns allocated bytes, heap in-use, total allocations, GC cycles,
-and last GC pause duration. Compare over time to spot leaks.
-
-Mode: read-only | Wire: `ze-show:system-memory`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-### `show system memory-map`
-
-Show the process memory footprint from the kernel's view.
-Returns VmRSS, VmSize, VmSwap, and thread count from /proc/self/status.
-Complements 'show system memory' (Go runtime) with the OS-level picture.
+Show how much memory the daemon is using, from the OS's view.
+Returns VmRSS, VmSize, VmSwap, and thread count from /proc/self/status
+(Linux only). This is what the operating system reports the process is
+using. For the Go runtime allocator view (heap, GC), use
+'show runtime memory'.
 
 Mode: read-only | Wire: `ze-show:system-memory-map`
 
@@ -3279,7 +4647,7 @@ Mode: read-only | Wire: `ze-show:traceroute`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show traffic`
+### `show traffic control`
 
 Show traffic control (QoS) configuration per interface.
 Without arguments, lists every interface with its qdisc type and
@@ -3287,6 +4655,57 @@ class/filter counts. With an interface name, shows the full qdisc
 and class breakdown. Use this to verify your shaping is applied.
 
 Mode: read-only | Wire: `ze-show:traffic`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show traffic feature`
+
+Show neutral per-source traffic feature signals: fan-out (distinct destinations),
+out/in byte ratio (exfiltration), destination-port entropy, new-peer, rare-port/proto, and coarse beaconing.
+Without arguments, shows the top source entities. With 'name <address>', filters to one source.
+
+Mode: read-only | Wire: `ze-show:traffic-feature`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show traffic stat`
+
+Show aggregated traffic snapshot (interface rates, top talkers, top ports, severity).
+Without arguments, shows all interfaces. With 'name <interface>', filters to one interface.
+
+Mode: read-only | Wire: `ze-show:traffic-stat`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show traffic usage`
+
+Show per-interface traffic byte counters captured by eBPF TCX.
+Per destination/source port and protocol counters are always present; per-IP
+top-talker counters appear when track-ip is enabled. Without arguments, lists
+all monitored interfaces. With 'name <interface>', shows that one interface.
+
+Mode: read-only | Wire: `ze-show:traffic-usage`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string |  |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -3312,13 +4731,64 @@ Mode: read-only | Wire: `ze-show:version`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-### `show vpn ipsec peer`
+### `show vpn ipsec dataplane drift`
+
+Compare what the IKE engine believes against what the kernel holds.
+Reports each Child SA the engine counts as installed whose SPI the kernel
+SAD does not hold. The command exits non-zero when it finds drift, so a
+script CAN test it. A rekey window holds two SPIs and is not drift.
+
+Mode: read-only | Wire: `ze-show:vpn-ipsec-dataplane-drift`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show vpn ipsec dataplane policy`
+
+Show the Security Policy Database the kernel holds.
+Lists each policy with its selector prefixes and ports, direction, priority,
+upper-layer protocol, if_id, tunnel endpoints, and the peer that installed
+it. A policy with no matching SA is the failure this command exists to show.
+RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this
+tree.
+
+Mode: read-only | Wire: `ze-show:vpn-ipsec-dataplane-policy`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show vpn ipsec dataplane sa`
+
+Show the Security Association Database the kernel holds.
+Lists each installed ESP SA with its SPI, addresses, mode, algorithms,
+replay window, byte and packet counters, and timestamps. Give 'spi <spi>'
+to show one SA. Without a selector the command dumps every SA, which on a
+device with many tunnels is one row per SA.
+
+Mode: read-only | Wire: `ze-show:vpn-ipsec-dataplane-sa`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `spi` | uint |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show vpn ipsec peer name`
 
 Show full detail for one IPsec peer.
 Returns IKE SA state, all child SAs with traffic selectors, and
-byte counts. Usage: show vpn ipsec peer <name>.
+byte counts. Usage: show vpn ipsec peer name <name>.
 
 Mode: read-only | Wire: `ze-show:vpn-ipsec-peer`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -3391,6 +4861,47 @@ Mode: read-only | Wire: `ze-show:vpp-trace-start`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
+### `show vrrp`
+
+Show every VRRP virtual router: its group name, VRID, address
+family, state (initialize, backup, master), configured and effective priority,
+virtual addresses, and the macvlan device that carries the virtual MAC.
+
+Mode: read-only | Wire: `ze-show:vrrp`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+**Subcommands:** `interface`, `statistics`
+
+### `show vrrp interface name`
+
+Show the VRRP virtual routers on one parent interface.
+Pass the interface name: show vrrp interface name <interface>.
+
+Mode: read-only | Wire: `ze-show:vrrp-interface`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `value` | string |  |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `show vrrp statistics`
+
+Show per-virtual-router counters: advertisements sent and
+received, priority-zero advertisements, gratuitous ARP and unsolicited neighbor
+advertisement bursts, receive-validation errors by reason, and the derived skew
+and master-down timers in microseconds (a VRRPv3 skew is sub-millisecond).
+
+Mode: read-only | Wire: `ze-show:vrrp-statistics`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `show warnings`
 
 Show active warnings across all subsystems.
@@ -3441,41 +4952,6 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 | Command | Mode | Description |
 |---------|------|-------------|
 | `skills` | offline | List or retrieve agent skill definitions matching this Ze version. Use 'get <name>' to fetch a specific skill. |
-
-## subscribe
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `subscribe` | read-only | Start receiving events of one or more types. |
-
-### `subscribe`
-
-Start receiving events of one or more types.
-Events are delivered asynchronously to your plugin session until
-you unsubscribe. Use 'event list' to see available event types.
-
-Mode: read-only | Wire: `ze-bgp:subscribe`
-**Task support:** required
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
-## summary
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `summary` | read-only | Show a one-line-per-peer BGP summary. |
-
-### `summary`
-
-Show a one-line-per-peer BGP summary.
-Lists every peer with state, ASN, prefixes received, and uptime.
-Optionally scope by address family: ipv4, ipv6, or l2vpn.
-
-Mode: read-only | Wire: `ze-bgp:summary`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
 ## support
 
@@ -3552,42 +5028,131 @@ Mode: read-only | Wire: `ze-system:version-software`
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
 
-## unsubscribe
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `unsubscribe` | read-only | Stop receiving events you previously subscribed to. |
-
-### `unsubscribe`
-
-Stop receiving events you previously subscribed to.
-Removes the subscription for the specified event type from your
-current plugin session.
-
-Mode: read-only | Wire: `ze-bgp:unsubscribe`
-
-**Pipes:**
-Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
-
 ## update
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `update bgp peer prefix` | daemon | Pull max-prefix limits from PeeringDB for your peers. |
+| `update bgp irr all` | daemon | Refresh all IRR prefix-lists immediately. |
+| `update bgp irr as-set` | daemon | Refresh IRR prefix-list for a specific AS-SET. |
+| `update bgp irr asn` | daemon | Refresh IRR prefix-list for a specific ASN. |
+| `update bgp peer prefix` | daemon | Refresh max-prefix limits from PeeringDB. |
+| `update firewall irr all` | daemon | Refresh all cached IRR prefix-lists. |
+| `update firewall irr as-set` | daemon | Fetch or refresh IRR prefix-list for an AS-SET. |
+| `update firewall irr asn` | daemon | Fetch or refresh IRR prefix-list for an ASN. |
+| `update serve` | offline | Run a local update server for firmware checks |
 | `update system firmware apply` | daemon | Full upgrade: download, verify, stage, and restart. |
 | `update system firmware check` | daemon | Check for a new firmware version right now. |
 | `update system firmware download` | daemon | Download the latest firmware image right now. |
 | `update system firmware restart` | daemon | Reboot into the already-staged firmware. |
 | `update system firmware rollback` | daemon | Roll back to the previous firmware and restart. |
 
+### `update bgp irr all`
+
+Refresh all IRR prefix-lists immediately.
+Re-queries the IRR server for every enrolled ASN and atomically
+swaps prefix-lists on success. Failed refreshes preserve the
+existing prefix-list and report an error.
+
+Mode: daemon | Wire: `ze-update:irr-all`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `update bgp irr as-set`
+
+Refresh IRR prefix-list for a specific AS-SET.
+Usage: update bgp irr as-set <as-set>. Re-queries the IRR server
+for all peers using the given AS-SET name.
+
+Mode: daemon | Wire: `ze-update:irr-as-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `as-set` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `update bgp irr asn`
+
+Refresh IRR prefix-list for a specific ASN.
+Usage: update bgp irr asn <asn>. Re-queries the IRR server for
+the given ASN only.
+
+Mode: daemon | Wire: `ze-update:irr-asn`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `asn` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ### `update bgp peer prefix`
 
-Pull max-prefix limits from PeeringDB for your peers.
-Queries PeeringDB by ASN and updates the configured max-prefix
-values so you do not have to look them up manually. Selector: IP,
-name, AS pattern, glob, or *.
+Refresh max-prefix limits from PeeringDB.
+Usage: update bgp peer <selector> prefix. Queries PeeringDB for each
+matched peer's ASN, applies the configured margin, and writes the
+result to the config draft. Run 'config commit' to apply.
 
 Mode: daemon | Wire: `ze-update:bgp-peer-prefix`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `update firewall irr all`
+
+Refresh all cached IRR prefix-lists.
+Re-queries the IRR server for every cached ASN/AS-SET entry and
+updates the zefs cache on success. Failed refreshes preserve the
+existing cache and report an error.
+
+Mode: daemon | Wire: `ze-update:firewall-irr-all`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `update firewall irr as-set`
+
+Fetch or refresh IRR prefix-list for an AS-SET.
+Usage: update firewall irr as-set <as-set>. Queries the IRR server
+and saves resolved prefixes to the zefs cache.
+
+Mode: daemon | Wire: `ze-update:firewall-irr-as-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `as-set` | string | yes |  |
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
+### `update firewall irr asn`
+
+Fetch or refresh IRR prefix-list for an ASN.
+Usage: update firewall irr asn <asn>. Queries the IRR server and
+saves resolved prefixes to the zefs cache. Creates the cache entry
+if it does not exist.
+
+Mode: daemon | Wire: `ze-update:firewall-irr-asn`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `asn` | string | yes |  |
 
 **Pipes:**
 Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
@@ -3655,6 +5220,22 @@ Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, 
 |---------|------|-------------|
 | `validate config` | offline | Check your config for errors without applying anything. Reports syntax and semantic issues. |
 
+## withdraw
+
+| Command | Mode | Description |
+|---------|------|-------------|
+| `withdraw` | daemon | Withdraw on-demand announcements. |
+
+### `withdraw`
+
+Withdraw on-demand announcements.
+Usage: withdraw tag <key> <value|*> | withdraw tag * | withdraw id <N> | withdraw all
+
+Mode: daemon | Wire: `ze-bgp:withdraw`
+
+**Pipes:**
+Global: `json`, `table`, `text`, `yaml`, `ndjson`, `match`, `count`, `resolve`, `origin`, `no-more`
+
 ---
 
-*280 commands total.*
+*399 commands total.*
