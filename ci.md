@@ -95,7 +95,7 @@ make ze-ci-verify            # Quick local check: lint, unit tests, build
 
 `ze-precommit-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check and census targets, so a large set was in neither and was run by nobody. `make ze-cadence-daily-run`, `make ze-cadence-weekly-run`, and `make ze-cadence-monthly-run` collect that set, and they are deliberately not stages of `ze-precommit-verify`: the merge gate must be fast and decisive, while most of what a cadence run surfaces is a census with no verdict to give. See [Building](building#cadence-targets).
 
-One check belongs to neither list for a different reason. `make ze-tracked-build-check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `ze-precommit-verify` in both modes and a structural gate on the commit path.
+One check belongs to neither list for a different reason. `make ze-repository-tracked-build-check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `ze-precommit-verify` in both modes and a structural gate on the commit path.
 
 ## Doc drift
 

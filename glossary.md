@@ -302,7 +302,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
 
-**Tracked-build gate.** `make ze-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
+**Tracked-build gate.** `make ze-repository-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
 
 **ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 

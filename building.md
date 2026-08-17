@@ -29,7 +29,7 @@ That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test dr
 If you only want the daemon, the per-binary target is faster.
 
 ```bash
-make ze        # bin/ze only
+make ze-build        # bin/ze only
 make ze-chaos-build     # bin/ze-chaos only
 make ze-test-build      # bin/ze-test only
 make analyse   # bin/ze-analyse only
@@ -74,14 +74,14 @@ Additional tags layer features on top:
 | `maprib` | Swaps the BART trie RIB for a Go map (benchmarking). |
 
 ```bash
-ZE_TAGS=maprib make ze
+ZE_TAGS=maprib make ze-build
 ```
 
 ## Feature gates
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance-build` build with every default-on feature; `make ze-stripped-build` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze-build` and `make ze-appliance-build` build with every default-on feature; `make ze-stripped-build` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
 
 Thirty-six subsystems gate today.
 
@@ -169,7 +169,7 @@ The Makefile splits tests into a few targets so you can run only what you need.
 | `make ze-precommit-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
 | `make ze-ci-verify` | Lint, unit tests, and build. |
 | `make ze-precommit-verify-changed` | Run `ze-precommit-verify` only on packages touched in your branch. |
-| `make ze-tracked-build-check` | Compile what git holds, not the working tree. |
+| `make ze-repository-tracked-build-check` | Compile what git holds, not the working tree. |
 
 `ze-precommit-verify` is the one that must pass before you submit a patch. `ze-ci-verify` is a lighter target (lint, unit tests, and build) used in CI.
 
@@ -178,8 +178,8 @@ The Makefile splits tests into a few targets so you can run only what you need.
 Every other build and test target here compiles the WORKING TREE. A commit that lands a consumer while its producer stays uncommitted therefore passes every gate and breaks `main` for everyone else. On one day in August 2026 four commits did exactly that, each green at the moment it landed.
 
 ```bash
-make ze-tracked-build-check              # judge HEAD
-make ze-tracked-build-check REV=<sha>    # judge any past commit
+make ze-repository-tracked-build-check              # judge HEAD
+make ze-repository-tracked-build-check REV=<sha>    # judge any past commit
 ```
 
 It extracts the commit with `git archive` and compiles the extracted tree over six build-tag flavors. Each flavor names a tag-gated file its own tags must select, and the run counts the selected packages against a floor, because `go build ./...` exits 0 over a pattern that matched nothing buildable. A warm run is about 45 seconds.

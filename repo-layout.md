@@ -36,7 +36,7 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `ze-analyse` | MRT and RIB analysis. |
 | `ze-test` | Functional test driver. |
 
-`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze` produces just the daemon.
+`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze-build` produces just the daemon.
 
 ## internal
 

@@ -310,7 +310,7 @@ bin/ze-setup appliance initrd                           # installer initrd
 bin/ze-setup appliance iso prod
 ```
 
-Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-full-build CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-build-full CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
 
 The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 

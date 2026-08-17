@@ -23,7 +23,7 @@ make ze-functional-plugin-test             # Plugin behavior functional tests
 make ze-functional-reload-test             # Reload-path functional tests
 make ze-functional-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
-make ze-fuzz-one-test FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
+make ze-fuzz-test-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
 make ze-chaos-test              # Unit + functional chaos, and chaos web tests
 make ze-mutation-test            # Mutation testing, all non-excluded packages (advisory)
 make ze-mutation-test-changed        # Mutation testing, changed files only (advisory)
@@ -35,13 +35,13 @@ make ze-precommit-verify-changed          # Same as ze-precommit-verify, only on
 make ze-interop-test            # Docker interop against FRR, BIRD, GoBGP
 make ze-live-test               # Live BGP tests
 make ze-stress-test             # Stress suite
-make ze-tracked-build-check     # Compile what git holds, not the working tree
+make ze-repository-tracked-build-check     # Compile what git holds, not the working tree
 make ze-cadence-daily-run                   # The unrun checks worth a daily look
 make ze-cadence-weekly-run                  # The unrun checks worth a weekly look
 make ze-cadence-monthly-run                 # The unrun checks that need Docker, QEMU, or root
 ```
 
-The last four are described on the [building](building) page. `ze-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
+The last four are described on the [building](building) page. `ze-repository-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
 
 `make ze-precommit-verify-changed` is the one you want to run on every save. It is fast enough that it does not break flow, and it catches most problems before you push.
 
@@ -106,7 +106,7 @@ Two directives matter when a test touches the kernel:
 
 | Directive | Effect |
 |---|---|
-| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU VM under `make ze-qemu-all-test` or `make ze-qemu-needs-linux-test`. |
+| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU VM under `make ze-qemu-test-all` or `make ze-qemu-needs-linux-test`. |
 | `option=needs-linux:caps=net-admin` | Also needs privileged network configuration (creating interfaces, bringing links up, netlink). Without the capability the test skips rather than hanging. |
 | `option=netns-link:name=<if>[:address=<cidr>]` | Provisions an interface inside the per-test network namespace before Ze launches: a dummy link, assigned the CIDR when given, then brought up. Only consumed under netns mode; inert and host-safe otherwise. |
 

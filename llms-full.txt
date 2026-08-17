@@ -743,7 +743,7 @@ The `build` target runs the code generator (to wire up plugin imports) and then 
 - `bin/ze-chaos`. The deterministic chaos orchestrator. Not needed for a first peer, but shipped so the chaos dashboard works out of the box.
 - `bin/ze-analyse`. Offline analysis tools.
 
-If you only want the daemon, `make ze` builds `bin/ze` alone and skips the rest.
+If you only want the daemon, `make ze-build` builds `bin/ze` alone and skips the rest.
 
 ## Verify
 
@@ -844,7 +844,7 @@ This produces `ze:<YY.MM.DD>` and `ze:latest`. Override the image name or tag:
 make ze-docker-build ZE_DOCKER_IMAGE=myregistry/ze ZE_DOCKER_TAG=v1
 ```
 
-Both recipes derive their build tags from `feature-gates.txt`, the same list `make ze` uses, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
+Both recipes derive their build tags from `feature-gates.txt`, the same list `make ze-build` uses, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
 
 ```bash
 make ze-docker-build ZE_TAGS=maprib
@@ -1396,7 +1396,7 @@ bin/ze-setup appliance initrd                           # installer initrd
 bin/ze-setup appliance iso prod
 ```
 
-Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-full-build CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-build-full CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
 
 The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 
@@ -13566,7 +13566,7 @@ The `ze-chaos` orchestrator can also produce MRT files with the `--mrt-file` fla
 make ze-analyze-build
 ```
 
-This produces `bin/ze-analyze`. The target is independent from `make ze`, so you can build it without building the daemon.
+This produces `bin/ze-analyze`. The target is independent from `make ze-build`, so you can build it without building the daemon.
 
 ### Fetching data
 
@@ -14496,7 +14496,7 @@ Contributors editing a template run `make generate`, which regenerates every `*_
 | Target | What it does |
 |---|---|
 | `make generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
-| `make ze-templ-generate-check` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
+| `make ze-templ-output-check` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
 | `make ze-templ-orphan-check` | Report a `*_templ.go` whose source is gone. |
 | `make ze-vendor-web-check` | Refuse a vendored asset copy that differs from its source. |
 | `make ze-htmx-upgrade-check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
@@ -23827,7 +23827,7 @@ That builds `bin/ze` (the daemon and CLI), `bin/ze-test` (the functional test dr
 If you only want the daemon, the per-binary target is faster.
 
 ```bash
-make ze        # bin/ze only
+make ze-build        # bin/ze only
 make ze-chaos-build     # bin/ze-chaos only
 make ze-test-build      # bin/ze-test only
 make analyse   # bin/ze-analyse only
@@ -23872,14 +23872,14 @@ Additional tags layer features on top:
 | `maprib` | Swaps the BART trie RIB for a Go map (benchmarking). |
 
 ```bash
-ZE_TAGS=maprib make ze
+ZE_TAGS=maprib make ze-build
 ```
 
 ## Feature gates
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze` and `make ze-appliance-build` build with every default-on feature; `make ze-stripped-build` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: the Makefile's `ZE_FEATURES`, the functional-test build tags, the plugin-import generator, the dependency audit, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json` and the quickstart `go install` line. Adding a gate is a one-line edit to that file plus `make generate`. `make ze-build` and `make ze-appliance-build` build with every default-on feature; `make ze-stripped-build` keeps only the SSH management plane and drops the rest; a bare `go build -tags ze_core` drops all of them.
 
 Thirty-six subsystems gate today.
 
@@ -23967,7 +23967,7 @@ The Makefile splits tests into a few targets so you can run only what you need.
 | `make ze-precommit-verify` | The full pre-commit check: lint, unit, functional, and ExaBGP. |
 | `make ze-ci-verify` | Lint, unit tests, and build. |
 | `make ze-precommit-verify-changed` | Run `ze-precommit-verify` only on packages touched in your branch. |
-| `make ze-tracked-build-check` | Compile what git holds, not the working tree. |
+| `make ze-repository-tracked-build-check` | Compile what git holds, not the working tree. |
 
 `ze-precommit-verify` is the one that must pass before you submit a patch. `ze-ci-verify` is a lighter target (lint, unit tests, and build) used in CI.
 
@@ -23976,8 +23976,8 @@ The Makefile splits tests into a few targets so you can run only what you need.
 Every other build and test target here compiles the WORKING TREE. A commit that lands a consumer while its producer stays uncommitted therefore passes every gate and breaks `main` for everyone else. On one day in August 2026 four commits did exactly that, each green at the moment it landed.
 
 ```bash
-make ze-tracked-build-check              # judge HEAD
-make ze-tracked-build-check REV=<sha>    # judge any past commit
+make ze-repository-tracked-build-check              # judge HEAD
+make ze-repository-tracked-build-check REV=<sha>    # judge any past commit
 ```
 
 It extracts the commit with `git archive` and compiles the extracted tree over six build-tag flavors. Each flavor names a tag-gated file its own tags must select, and the run counts the selected packages against a floor, because `go build ./...` exits 0 over a pattern that matched nothing buildable. A warm run is about 45 seconds.
@@ -24086,7 +24086,7 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `ze-analyse` | MRT and RIB analysis. |
 | `ze-test` | Functional test driver. |
 
-`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze` produces just the daemon.
+`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze-build` produces just the daemon.
 
 ## internal
 
@@ -24356,7 +24356,7 @@ make ze-functional-plugin-test             # Plugin behavior functional tests
 make ze-functional-reload-test             # Reload-path functional tests
 make ze-functional-parse-test              # Config parsing tests
 make ze-fuzz-test               # All fuzz targets, one-shot
-make ze-fuzz-one-test FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
+make ze-fuzz-test-one FUZZ=<name> PKG=<path> TIME=<duration>  # A single fuzz target, longer run
 make ze-chaos-test              # Unit + functional chaos, and chaos web tests
 make ze-mutation-test            # Mutation testing, all non-excluded packages (advisory)
 make ze-mutation-test-changed        # Mutation testing, changed files only (advisory)
@@ -24368,13 +24368,13 @@ make ze-precommit-verify-changed          # Same as ze-precommit-verify, only on
 make ze-interop-test            # Docker interop against FRR, BIRD, GoBGP
 make ze-live-test               # Live BGP tests
 make ze-stress-test             # Stress suite
-make ze-tracked-build-check     # Compile what git holds, not the working tree
+make ze-repository-tracked-build-check     # Compile what git holds, not the working tree
 make ze-cadence-daily-run                   # The unrun checks worth a daily look
 make ze-cadence-weekly-run                  # The unrun checks worth a weekly look
 make ze-cadence-monthly-run                 # The unrun checks that need Docker, QEMU, or root
 ```
 
-The last four are described on the [building](building) page. `ze-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
+The last four are described on the [building](building) page. `ze-repository-tracked-build-check` is the only target that compiles the committed population; everything else on this page builds your working tree.
 
 `make ze-precommit-verify-changed` is the one you want to run on every save. It is fast enough that it does not break flow, and it catches most problems before you push.
 
@@ -24439,7 +24439,7 @@ Two directives matter when a test touches the kernel:
 
 | Directive | Effect |
 |---|---|
-| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU VM under `make ze-qemu-all-test` or `make ze-qemu-needs-linux-test`. |
+| `option=needs-linux` | The test boots a daemon that exercises real kernel features. It skips on non-Linux hosts and runs automatically in the QEMU VM under `make ze-qemu-test-all` or `make ze-qemu-needs-linux-test`. |
 | `option=needs-linux:caps=net-admin` | Also needs privileged network configuration (creating interfaces, bringing links up, netlink). Without the capability the test skips rather than hanging. |
 | `option=netns-link:name=<if>[:address=<cidr>]` | Provisions an interface inside the per-test network namespace before Ze launches: a dummy link, assigned the CIDR when given, then brought up. Only consumed under netns mode; inert and host-safe otherwise. |
 
@@ -24823,7 +24823,7 @@ make ze-ci-verify            # Quick local check: lint, unit tests, build
 
 `ze-precommit-verify` runs 28 stages and the nightly workflows run about a dozen more. The repository has more than forty check and census targets, so a large set was in neither and was run by nobody. `make ze-cadence-daily-run`, `make ze-cadence-weekly-run`, and `make ze-cadence-monthly-run` collect that set, and they are deliberately not stages of `ze-precommit-verify`: the merge gate must be fast and decisive, while most of what a cadence run surfaces is a census with no verdict to give. See [Building](building#cadence-targets).
 
-One check belongs to neither list for a different reason. `make ze-tracked-build-check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `ze-precommit-verify` in both modes and a structural gate on the commit path.
+One check belongs to neither list for a different reason. `make ze-repository-tracked-build-check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `ze-precommit-verify` in both modes and a structural gate on the commit path.
 
 ## Doc drift
 
@@ -26574,7 +26574,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Fuzz testing | Every external-input parser has a fuzz harness. |
 | Interop testing | 30+ Docker-based scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Cadence targets | `make ze-cadence-daily-run`, `ze-cadence-weekly-run`, `ze-cadence-monthly-run` run the checks that are in neither `ze-precommit-verify` nor a nightly workflow. Each member is a gate (fails the run) or a note (reports only). |
-| Tracked-build gate | `make ze-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
+| Tracked-build gate | `make ze-repository-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
 
 ## Testing surface
 
@@ -27301,7 +27301,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
 
-**Tracked-build gate.** `make ze-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
+**Tracked-build gate.** `make ze-repository-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
 
 **ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 

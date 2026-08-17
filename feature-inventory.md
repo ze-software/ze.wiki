@@ -408,7 +408,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Fuzz testing | Every external-input parser has a fuzz harness. |
 | Interop testing | 30+ Docker-based scenarios against FRR, BIRD, GoBGP, OpenBGPD, FreeRtr, and Rust implementations. |
 | Cadence targets | `make ze-cadence-daily-run`, `ze-cadence-weekly-run`, `ze-cadence-monthly-run` run the checks that are in neither `ze-precommit-verify` nor a nightly workflow. Each member is a gate (fails the run) or a note (reports only). |
-| Tracked-build gate | `make ze-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
+| Tracked-build gate | `make ze-repository-tracked-build-check` compiles the tree git holds over six build-tag flavors, catching a commit that lands a consumer while its producer stays uncommitted. |
 
 ## Testing surface
 

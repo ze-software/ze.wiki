@@ -26,7 +26,7 @@ The `ze-chaos` orchestrator can also produce MRT files with the `--mrt-file` fla
 make ze-analyze-build
 ```
 
-This produces `bin/ze-analyze`. The target is independent from `make ze`, so you can build it without building the daemon.
+This produces `bin/ze-analyze`. The target is independent from `make ze-build`, so you can build it without building the daemon.
 
 ### Fetching data
 

@@ -30,7 +30,7 @@ The `build` target runs the code generator (to wire up plugin imports) and then 
 - `bin/ze-chaos`. The deterministic chaos orchestrator. Not needed for a first peer, but shipped so the chaos dashboard works out of the box.
 - `bin/ze-analyse`. Offline analysis tools.
 
-If you only want the daemon, `make ze` builds `bin/ze` alone and skips the rest.
+If you only want the daemon, `make ze-build` builds `bin/ze` alone and skips the rest.
 
 ## Verify
 
