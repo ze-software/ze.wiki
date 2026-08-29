@@ -44,6 +44,8 @@ After inheritance has been resolved, every peer must have these set somewhere in
 
 If any required field is missing after inheritance, validators reject the commit with a message naming the field.
 
+`session/asn/local` is also where Ze reads the daemon-wide local AS for `show bgp` and the monitor dashboard. A loader defect once looked for it at a path the schema does not declare, so both surfaces printed AS 0 for every deployment regardless of the configured value; RFC 7607 reserves AS 0 and no speaker originates it, which is what made the misread visible rather than merely cosmetic.
+
 ## Peer types
 
 The same `peer` block works for eBGP, iBGP, route reflector clients, and route server clients. The difference is in the values, not in the syntax. eBGP is `session/asn/local` and `session/asn/remote` set to different ASNs. iBGP is the same ASN on both sides. A route reflector client adds `session/route-reflector-client true;` plus the `cluster-id` configuration described under [Session policy](#session-policy).
@@ -194,13 +196,30 @@ session {
 
 IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `ze --plugins` to see which families are registered.
 
+### A peer that declares no family
+
+The `family { }` block can be omitted entirely. Ze then negotiates `ipv4/unicast`, which RFC 4271 carries natively with no Multiprotocol capability at all, on both sides independently, before computing which families the two sides have in common. A side that negotiates only `ipv6/unicast` against a silent peer still intersects to nothing, because the two truly share no family.
+
+A loaded `nlri` plugin changes what an unconfigured peer advertises: with no `family` block, Ze advertises every family a loaded plugin can decode. Declaring the block replaces that implicit set, so a peer that still needs IPv4 unicast alongside another family must name it explicitly:
+
+```text
+peer transit-a {
+    family {
+        ipv4/unicast { prefix { maximum 1000000; } }
+        ipv6/unicast { prefix { maximum  200000; } }
+    }
+}
+```
+
+When both sides omit `family { }`, each is treated as having advertised `ipv4/unicast`, so the pair still negotiates that family and Ze sends its RFC 4724 Section 4 End-of-RIB marker for it once the initial routing update completes. Before this was fixed, the intersection of two implicit sets computed as empty, so the session established, routes flowed over the implicit IPv4 unicast exchange, and the peer waited forever for an End-of-RIB marker that never arrived.
+
 ## Prefix limits
 
 Prefix limits are mandatory. Every leaf in the `prefix` container belongs to the family that holds it, and the family that exceeded its maximum is the one that decides what happens next. Another family's value never applies.
 
 | Setting | Default | Behaviour |
 |---|---|---|
-| `maximum` | required | Hard cap. Exceeded means the session is torn down with NOTIFICATION Cease / MaxPrefixes (subcode 1). |
+| `maximum` | required | Hard cap. Exceeded means the session is torn down with NOTIFICATION Cease / MaxPrefixes (subcode 1). RFC 4486 Section 4 puts a "prefix upper bound" in the optional Data field; that field carries the CONFIGURED `maximum`, not the count of prefixes in the UPDATE that tripped the teardown. |
 | `warning` | 90 % of `maximum` | Warning threshold. Logged and exported as a metric. |
 | `count` | `offered` | `offered` counts every announcement on the wire, so a re-announcement raises the count again. `installed` counts the prefix set the family currently holds. |
 | `teardown` | `true` | Tear down on exceed. Set `false` to warn-only and drop further NLRIs in the family. |
@@ -444,6 +463,8 @@ ze# peer upstream capabilities
 ```
 
 `ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
+
+Every command that answers a row per peer (`show bgp`, `show bgp health`, `show bgp peer` in both its list and per-peer forms) answers them sorted by address and port, on every call. Peers are held in a map internally, so an unsorted answer had a different row order on each run of the same command against the same configuration, which broke `| first`, `| last`, and any script comparing two runs. `clear bgp <peer> soft` sorts the `families-refreshed` list in its answer for the same reason.
 
 ## Dynamic peer groups
 

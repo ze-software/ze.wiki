@@ -25,6 +25,8 @@ A reply on a datagram transport is bounded and gets TC when it is shortened. The
 
 A query that panics mid-answer is recovered by the harness, logged, and dropped with no reply written. One bad query cannot crash the listener.
 
+A reply the transport refuses to write increments `ze_dns_reply_write_failure_total{transport}` and logs one line at Debug. Both plugins share the counter. Debug is the level because the failure is the transport refusing one reply with nothing to retry: a host that stopped reading would otherwise put a line in the log for every query it sends. The counter is what an operator alerts on instead.
+
 ## Answer policy
 
 Both plugins pick from three answers, and the same rule decides which.

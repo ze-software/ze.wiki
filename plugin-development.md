@@ -42,6 +42,10 @@ Whichever path you pick, the capabilities are the same.
 - Validate incoming OPEN messages.
 - Emit events that other plugins consume.
 - Dispatch commands through the engine to other plugins.
+- Declare what a command's answer holds (one document, or rows), so the engine
+  publishes the pipe operators it supports and refuses the rest by name.
+- Answer a command with a row-by-row record sequence instead of one document,
+  so a large walk is never held twice.
 
 ## The 5-stage startup protocol
 

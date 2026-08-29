@@ -14,7 +14,7 @@ ze show bgp peer upstream detail         # Read-only query, safe in scripts
 
 The interactive shell (`ze cli`) is what you use day to day. `ze show` is the read-only path you put in monitoring scripts and dashboards because it cannot mutate state.
 
-**Every command starts with its verb.** `show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six, and the words after the verb are the YANG path. The bare forms that used to work without a verb (`bgp summary`, `system memory`, `daemon reload`) were removed from the command tree: the dispatcher answers `unknown command` for them. Write `show bgp summary`, `show system memory`, and `request reload`.
+**Every command starts with its verb.** `show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six, and the words after the verb are the YANG path. The bare forms that used to work without a verb (`bgp summary`, `system memory`, `daemon reload`) were removed from the command tree: the dispatcher answers `unknown command` for them. Write `show bgp`, `show system memory`, and `request reload`.
 
 ## A first session
 
@@ -71,13 +71,14 @@ ze# commit confirm
 The shell has a small set of pipe operators borrowed from network OS shells, not from Unix.
 
 ```text
-ze# show bgp summary | json
+ze# show bgp | json
+ze# show bgp | summary
 ze# show bgp peer list | match upstream
 ze# show bgp peer list | count
 ze# show bgp rib | received | peer upstream
 ```
 
-`| json` is the one you will use most often, both interactively (to inspect a structure) and from scripts (to parse the output cleanly). `| no-more` disables paging when you want to dump a long table into a file.
+`| json` is the one you will use most often, both interactively (to inspect a structure) and from scripts (to parse the output cleanly). `| summary` and `| peers` are pipe aliases on `show bgp`: fixed names for the aggregate fields and the peer rows, so you do not type the field list out. `| no-more` disables paging when you want to dump a long table into a file. `| display <field>...` and `| fill` narrow or restore a table's columns; `| save <path>` writes the answer to a file and still shows it on screen.
 
 For automation, the one-shot form is what you want. `ze cli -c` runs a single command and exits, and `ze show` does the same for read-only queries. The exit code is non-zero on error, so you can chain it into shell pipelines without surprises.
 

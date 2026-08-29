@@ -201,6 +201,13 @@ ze mis-decodes reads as a healthy validating router on `running` alone.
 carries its own `synced`. `state` is the RTR connection state, which returns to `idle` between
 polls even after a successful sync, so it is not a sync indicator either.
 
+`show bgp rpki roa` and `show bgp rpki aspa` answer a sorted, stable row order on every call. ROAs
+sort by prefix address, then prefix length, then by VRP max-length and origin AS. This matters past
+the row count `show bgp rpki roa` truncates at: an unsorted walk can drop a different subset of a
+large ROA table on each call and nothing would say so, so a `truncated: true` answer used to be a
+different, incomplete VRP set every time an operator re-ran the command. `show bgp rpki aspa`
+answers the same row shape, under `entries`, with or without a customer ASN argument.
+
 ## RTR poll timing
 
 RFC 8210 Section 6 splits two intervals, and ze uses each for its own event.

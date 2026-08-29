@@ -55,7 +55,7 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `daemon status` | `show status` |
 | `daemon quit` | `request halt` |
 | `daemon shutdown` | `request shutdown` |
-| `bgp summary` | `show bgp summary` |
+| `bgp summary` | `show bgp` |
 | `bgp health` | `show bgp health` |
 | `bgp monitor` | `monitor bgp` |
 | `bgp metrics values` / `bgp metrics list` | `show metrics values` / `show metrics list` |
@@ -84,6 +84,8 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `set bgp peer <name> with <config>` / `set bgp peer <name> save` | Removed with no replacement. Peer config goes through the editor. |
 
 Two notes on that table. `cache` stays in the verb vocabulary above while no operator command registers a path under it: the cache commands moved under `show` and `request`, and the command tree carries no top-level `cache` node. The `commit` row is about the BGP commit windows below, which live under `request commit`. It says nothing about the config editor's own `commit`, which is unchanged.
+
+`show bgp summary` itself was removed in turn (2026-08): it was a second spelling of `show bgp`, not a distinct command, and the dispatcher now answers `unknown command` for it too. `show bgp` gives the ordered peer table and the aggregate fields as siblings; `show bgp | summary` gives the aggregate fields alone, and `show bgp | peers` gives the peer rows alone, through two built-in pipe aliases. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
 
 **Hyphen names one thing; a space opens a namespace.** A hyphen inside a token joins words that name a single indivisible thing, so `graceful-restart`, `as-set`, `max-prefix`, and `show class-of-service` keep their hyphens. When the left part is an object with members, it becomes its own token so completion can enumerate the members and the command tree keeps mirroring the plugin tree. Several commands moved to this namespace form: `show traffic stat` (was `show traffic-stat`), `show traffic feature`, `monitor traffic stat`, `show bgp health` (was `show bgp-health`), `show flow export` / `show flow recent`, `show policy routes`, `show runtime memory` (Go allocator) and `show system memory` (OS process, was `show system memory-map`), `ze pipe` (was `ze format`), and `ze isis decode` (was `ze isis-decode`). If you have muscle memory for the old hyphenated spellings, retype them with a space.
 
@@ -125,6 +127,8 @@ Two modifiers layer on top of a role rather than acting as roles: **bold** for e
 
 SSH sessions render the same TUI as local sessions. The Wish middleware detects terminal capabilities per connection and the 256-color codes degrade automatically, so no separate palette is needed.
 
+The interactive prompt is the one place a color names STATE rather than a fixed category. The next command's destination outranks structure there: the prompt is context blue in operational mode (the next command reaches the daemon), value green in configuration mode (the next edit stages, and reaches nothing until commit), and structure magenta whenever the last command failed, whichever mode you are in. Failure clears on the next command that succeeds. The breadcrumb keeps its context color throughout, because it says where you are and a failure does not change that.
+
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
 ## Connecting
@@ -152,7 +156,9 @@ show bgp peer <selector> capabilities
 show bgp peer <selector> statistics
 show bgp peer <selector> history
 show bgp peer <selector> rib
-show bgp summary [<afi>/<safi>]
+show bgp [<afi>/<safi>]
+show bgp | summary          # aggregate fields alone (router-id, local-as, uptime, peer counts)
+show bgp | peers            # peer rows alone, as a table
 show bgp health
 request peer <selector> teardown <code> [message]
 request peer <selector> pause
@@ -309,17 +315,34 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte, for a program that parses the answer. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported by the command. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
 | `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through unchanged. |
 
 `| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
+
+A command declares whether its answer holds one document or rows, and which fields hold an address. The CLI refuses an operator that declaration cannot support, by name, before the command runs: `show bgp rib status | count` answers "count cannot apply here: this command answers one document, and count acts on rows." `ze help command "<path>" --json` lists exactly the operators a command supports, read from the same declaration.
+
+`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest alphabetically instead. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
+
+Some commands name a pipe alias: a fixed, argument-free name for a `| display` chain you would otherwise type in full. `show bgp` answers `| summary` and `| peers` (see Peer commands above). `command help "<path>"` lists the aliases a command answers to.
+
+`| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
+
+`ze pipe help --json` (or `ze help command --json`) is the machine-readable statement of the whole operator language: every entry's class (`global` acts on any answer, `data` acts on rows or fields), the answer shapes it applies to, and whether it takes an argument.
 
 ### Default output format
 
@@ -349,7 +372,7 @@ Operational command arguments are YANG-typed. The schema that drives completion 
 
 ### Show convention
 
-Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp summary`, and `show bgp summary <afi>/<safi>` for a per-family summary. The family argument on `show bgp summary` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp`, and `show bgp <afi>/<safi>` for a per-family view. The family argument on `show bgp` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
 
 ## Session transcript
 

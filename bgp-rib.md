@@ -54,6 +54,8 @@ The plugin also handles the RIB half of Graceful Restart: holding stale routes d
 
 The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `MsgID` (8 B), an attribute pool handle (4 B), a stale level (1 B), and padding. The wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles instead of N full attribute blobs. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh) by parsing the wire bytes back out of the pool. Source-peer tracking uses a separate refcounted map with one entry per unique route, not per destination peer. See [performance](performance#ribout-compact-storage) for the measured per-route numbers.
 
+The bytes packed into that entry are guarded on what actually parsed, not on the length of the event slice that arrived. COMMUNITIES, EXT_COMMUNITIES, and LARGE_COMMUNITIES each drop a string they cannot read; a slice whose members all fail to parse used to still get a well-formed attribute header with a zero-length value packed into the interned ribOut bytes, which RFC 4271 Section 4.3 makes malformed and RFC 7606 has a conforming peer treat as a withdrawal, or reject with a NOTIFICATION, when that route replays on reconnect. Each attribute is now packed only when at least one member of it parsed.
+
 ### Route replay on reconnect
 
 The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
@@ -61,6 +63,20 @@ The plugin replays stored routes when a peer reconnects. A batch of fixes landed
 A peer's **first** session is not replayed. Its Adj-RIB-Out is empty by definition (RFC 4271 Section 3.2), so anything recorded there when the peer-up event is processed is this session's own send, arriving early because the forward's sent event is processed before the state event. Replaying it produced a duplicate that also lacked `ORIGINATOR_ID`, `CLUSTER_LIST`, and the LLGR depreference. Re-established sessions, the case the replay exists to serve, are unaffected.
 
 Known residual: a re-established session cannot yet make that distinction. Neither the state event nor the sent event carries session identity, and a message id does not discriminate, because an old UPDATE may legitimately be forwarded on the new session.
+
+### `show bgp rib` answers flat rows
+
+`show bgp rib` answers one envelope holding a flat `routes` array: one row per route, and each row carries `peer` and `direction` (`received` or `sent`) as fields. It used to answer an object keyed first by direction and then by peer, which meant a caller had to know the shape to find a route rather than reading a row.
+
+Row order is deterministic and the same whether or not a terminal such as `| json` is on the command: the peer list is sorted once when the pipeline is built, and each peer's own routes come out in the RIB's own sorted order. Earlier, the plain command streamed rows in source order while `| json` re-sorted them by peer, direction, family, and prefix, so the two forms of the same command could answer the same routes in a different order.
+
+For a table too large to hold as one JSON document, the daemon never builds the whole answer in memory first: it walks the RIB and hands rows to the encoder one at a time, which decides from the row count whether to collapse a short answer into one document or keep it a stream. Building the whole document under one lock, the previous approach, both held that lock for as long as the drain took and reached the size ceiling of a single wire message on a full table.
+
+### The best-path walk streams under no lock
+
+`show bgp rib best` walks the RIB the same way: the peer-keyed maps are read once to build the row list, and the lock covering them (`peerMu`) is given back before any row is encoded or written. Each row's attributes are covered by a reference taken from the storage lock, not by holding a lock across the walk, so a route being received on another peer never waits behind an operator draining a full table.
+
+`last N` (`show bgp rib best last N`) buffers its final N rows before emitting any of them, which puts it outside the guarantee above: it now takes its own reference to each row it holds until it emits it. Without that, every buffered row but the last could be encoded from a pool slot the RIB had already freed and possibly reused for a different route's attributes.
 
 ## Metrics
 

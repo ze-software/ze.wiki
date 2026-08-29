@@ -373,7 +373,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Flow export | sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011) over UDP. tc/psample packet sampling, conntrack per-flow records, optional BGP next-hop enrichment. `show flow-export [<collector>]`, `ze_flowexport_*` metrics. See [Flow Export](flow-export). |
 | Structured logging | JSON output, hierarchical per-subsystem levels, runtime-configurable. Slog ring buffer query. |
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
-| Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
+| Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing once a second, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
 | Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. Internal ICMP engine for ping and traceroute (no OS shell-out). `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
 | Live monitoring | `monitor ping` (continuous ICMP with live stats), `monitor traceroute` (mtr-style continuous trace with `\| log \| origin` and `\| log \| resolve` enrichment), `monitor system netlink` (kernel route/link/address change stream), `monitor interface rate` (per-interface rate tracking). |
@@ -452,7 +452,9 @@ Behavioral anomaly detection, a separate domain from volumetric DDoS. See [Anoma
 | Poisoning guards | Freeze-learn (a sustained attack cannot train the baseline) and no first-sight false positive for a never-seen source. |
 | Responder | Shadow-first per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, a kill switch, and an allowlist. `show anomaly shape`. |
 | Facts layer | The neutral traffic-feature facts layer that both DDoS and anomaly read, surfaced via `show traffic-feature`. |
-| Plugins | `anomaly-detect-feature-source`, `anomaly-shape-firewall`. |
+| Incident store | The incident lifecycle store behind `show anomaly observe`, kept by the `anomaly-observe` plugin. |
+| Plugins | `anomaly-detect`, `anomaly-observe`, `anomaly-shape`. |
+| Doctor checks | `anomaly-detect-feature-source` and `anomaly-shape-firewall`, registered by the detector and the responder. |
 
 ## DNS
 

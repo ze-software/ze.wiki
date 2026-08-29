@@ -154,6 +154,7 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
 | `copp` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
 | `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
+| `anomaly-observe` | Incident lifecycle store for the detector's findings, and the `show anomaly observe` command that reads it. |
 | `anomaly-shape` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
 
 ## Provisioning

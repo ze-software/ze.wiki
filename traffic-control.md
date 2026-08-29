@@ -66,7 +66,8 @@ The VPP backend rejects qdisc and filter types that cannot be represented faithf
 
 ## Operational notes
 
-- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit.
+- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit with `vpp not connected after 5s`.
+- **Every VPP binary-API round-trip is bounded once connected.** The `ze.traffic.vpp.reply-timeout` environment variable sets the reply deadline for each call the backend makes into VPP, separate from the 5-second initial connect wait above. It defaults to 10s and clamps to 1s..60s; a wedged VPP fails the apply instead of blocking the backend for the life of the process.
 - **Rates round up.** Ze uses bps internally; VPP uses kbps.
 - **Interface must exist in VPP.** Unknown interface names fail the apply.
 

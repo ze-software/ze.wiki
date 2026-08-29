@@ -142,6 +142,43 @@ endpoint backup {
 }
 ```
 
+## Leaf-lists
+
+A `leaf-list` is an unkeyed list of a single scalar type: a list of prefixes, of AS numbers, of interface names.
+
+```yang
+leaf-list allow-source {
+    type string;
+    description "Prefixes allowed to source this feature";
+}
+```
+
+In the config file, repeat the leaf:
+
+```text
+allow-source 10.0.0.0/8;
+allow-source 192.168.0.0/16;
+```
+
+The delivered JSON shape depends on how many values the operator wrote: the key is absent when the leaf-list is empty, a bare string at exactly one value, and a JSON array at two or more. A reader that always asserts an array reads a one-value leaf-list as absent and silently drops it, which is a common enough mistake to call out explicitly. An internal plugin reads a leaf-list with `internal/core/configvalue.LeafList`, which accepts all three shapes rather than asserting one. An external plugin parsing the JSON directly needs to handle the same three shapes itself.
+
+## List entry order
+
+Declare `ordered-by user` on a list whose evaluation depends on the order the operator wrote it: a first-match-wins filter, a chain of rules, a failover list.
+
+```yang
+list rule {
+    ordered-by user;
+    key "name";
+    leaf name   { type string; }
+    leaf action { type enumeration { enum accept; enum deny; } }
+}
+```
+
+Ze delivers a list to your plugin as a JSON object keyed by the list's key leaf, and a JSON object has no order. The entry order rides beside the list under a sidecar key: the list name with an `@` prefix (`@rule`), holding the entry keys as a JSON array, in the order the operator wrote them. A list of one entry carries no sidecar, because one entry needs no order.
+
+An internal plugin reads the order with `internal/core/configorder.Entries`, which refuses a list of two or more entries delivered with no sidecar rather than substituting an alphabetical order. An external plugin implements the same contract: read the sidecar key when it is present, and treat a list of two or more entries with no sidecar as an error rather than guessing an order. See the [YANG model page](yang-model#list-entry-order) for the operator-facing side of this, and the in-tree [process protocol reference](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md) for the full wire format.
+
 ## Mandatory, default, required
 
 YANG has a `mandatory true` flag for leaves that must be present. Ze also has a custom extension, `ze:required`, for leaves that must be present after inheritance resolves (the BGP subtree uses it for the remote IP, remote AS, and local AS of every peer). Use `mandatory` for leaves that must be in the literal config; use `ze:required` for leaves that must exist somewhere in the inheritance chain.

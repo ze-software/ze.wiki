@@ -82,6 +82,16 @@ The plugin registers Prometheus metrics for prefix list sizes and refresh timing
 
 IRR expansion and the on-disk prefix cache live in a shared store (the `resolve` IRR client plus its cache file). The firewall's `firewall-irr` plugin reuses the same store, so a prefix list fetched for BGP import filtering is also available to firewall rules and vice versa. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
 
+### Forced refresh reaches the server
+
+`update bgp irr all`, `update bgp irr asn <asn>`, and `update bgp irr as-set <as-set>` now issue the IRR query. The client also holds a short in-memory cache in front of the two read-only lookup commands, and a forced refresh used to be answered from that cache without touching the server at all, so a refresh reported as done had changed nothing. The refresh path bypasses that cache and writes what it learns back into it, so the read-only commands see the refreshed data immediately.
+
+### An empty answer keeps the last known good data, per family
+
+The IRR store distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply used to all reduce to an empty prefix list with no error, which then overwrote a populated cache entry on the next refresh. A query failure now keeps the entry's last known good data instead of emptying it, and the entry records its own staleness and data age.
+
+The keep-last-known-good decision is per address family, not per whole entry. An AS-SET that announces IPv4 space and no IPv6 space is the ordinary case, and its IPv6 query legitimately answers "nothing here," which is not an error. Keeping last-known-good only when BOTH families came back empty meant a refresh that got fresh IPv4 data and an honest empty IPv6 answer replaced the entry wholesale, discarding whatever IPv6 prefixes were cached before. Each family's data is now kept or replaced independently.
+
 ## See also
 
 - [Firewall](firewall) for IRR-based packet filtering and per-interface source validation using the same prefix store.

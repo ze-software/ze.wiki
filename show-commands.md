@@ -8,7 +8,7 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 
 ```bash
 ze show bgp peer list                  # Brief peer list with state
-ze show bgp summary                    # The BGP summary table
+ze show bgp                            # The BGP peer table, plus router-id, uptime, and peer counts
 ze show bgp peer <name> detail         # Everything about one peer
 ze show bgp peer <name> capabilities   # Negotiated capabilities for one peer
 ze show bgp rib received [filters...]
@@ -24,7 +24,7 @@ ze show version                        # Version, build, plugin list
 ze show debug                          # Live debug module state
 ```
 
-Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each.
+Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each. `show bgp summary` itself was removed in 2026-08: it was a second spelling of `show bgp`, not a distinct command.
 
 ## show bgp peer list
 
@@ -38,23 +38,31 @@ ixp        192.0.2.42      65010    ESTABLISHED
 backup     10.0.0.2        65001    CONNECT
 ```
 
-## show bgp summary
+## show bgp
 
-The same shape network operators have been reading for thirty years. Add a family (`show bgp summary ipv4/unicast`) for a per-family table.
+`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer: what network operators have read as "the BGP summary" for thirty years, plus the detail rows, in one command. Add a family (`show bgp ipv4/unicast`) for a per-family view.
 
-```text
-$ ze show bgp summary
-NEIGHBOR        AS       UP        STATE          PFXRCVD
-10.0.0.1     65001    2h13m     ESTABLISHED      947213
-192.0.2.42   65010    18d4h     ESTABLISHED       12047
-10.0.0.2     65001    -         CONNECT               -
+```json
+{"router-id": "10.0.0.1", "local-as": 65000, "uptime": "4h",
+ "peers-configured": 3, "peers-established": 2, "peers": [ … ]}
 ```
+
+Two built-in pipe aliases pick one half without typing the fields out:
+
+```bash
+ze show bgp | summary   # router-id, local-as, uptime, peers-configured, peers-established
+ze show bgp | peers     # the peer rows alone, as a table
+```
+
+`show bgp | peers` renders as a table in the command's own declared column order: address, name, description, remote-as, peer-type, state, uptime, then the session counters, rather than alphabetically.
+
+`show bgp summary` was a second spelling of this command until 2026-08. It is removed, not aliased: the dispatcher answers `unknown command` for it. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
 
 ## uptime
 
 `ze show uptime` reports when the daemon started and how long it has been running. Two fields: `start-time` (RFC 3339) and `uptime` (duration string). Useful after a graceful restart or reload to confirm the process came up when you expected.
 
-For per-peer uptime, use `show bgp peer list` or `show bgp summary`, which both show the per-session uptime in their tables.
+For per-peer uptime, use `show bgp peer list` or `show bgp`, which both show the per-session uptime in their tables.
 
 ## show bgp peer <name> detail
 
@@ -247,15 +255,24 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
 | `\| log` | Scrollback output for streaming commands. |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through. |
+
+A command declares whether its answer is one document or rows; the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports.
 
 ## See also
 

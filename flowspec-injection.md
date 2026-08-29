@@ -127,6 +127,8 @@ ze cli -c "peer upstream-flowspec update text \
 
 `copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep. An unknown keyword is refused with an error naming the keywords Ze accepts.
 
+`mark 0` and `rate-limit 0` are both meaningful values, not omissions: DSCP 0 is CS0, and RFC 8955 Section 7.1 gives a traffic-rate of 0 the meaning "discard all traffic for this flow." Both are encoded onto the wire rather than silently dropped. A `mark` value outside 0-63 is refused with the bound in the error, matching RFC 8955 Section 7.5's 6-bit DSCP field, and a rate that parses as NaN or infinity is refused rather than being written as a 0-byte-per-second discard the operator did not ask for.
+
 **Upstream policy.** Most transit providers apply their own policy to FlowSpec rules they receive from customers. A well-constructed rule may still be rejected because the provider does not trust customer FlowSpec in general. Check with your upstream before building anything on top of this.
 
 ## See also

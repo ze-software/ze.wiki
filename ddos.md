@@ -28,9 +28,13 @@ threshold = max(baseline_p99 * threshold-multiplier, absolute-floor)
 
 The baseline is a rolling window of the last `baseline-window` non-attack samples. The p99 is recalculated every 10 samples. `absolute-floor` (default 5000 PPS) sets a minimum so a very quiet baseline cannot make the detector fire on trivial spikes.
 
+That exclusion has one damped exception. Without it the detector latches: a permanent rise in offered load (a new customer, a migrated service) would hold the threshold below the new level forever, because every above-threshold sample keeps getting excluded from the baseline. One sample in every 3600 consecutive above-threshold samples enters the window anyway, which is one admission per hour at the default `check-interval`. A 300-sample window then follows a sustained new level after 4 to 13 hours, and any flood shorter than that leaves the threshold where it was.
+
 ### Bandwidth (BPS) trigger
 
 Amplification floods (NTP, memcached, CLDAP) are low-packet-rate but very high bandwidth, so a packet-rate threshold alone misses them. A parallel bandwidth baseline (same rolling window and poisoning guard, in bytes per second) fires when observed bandwidth exceeds `max(bps_p99 * bps-threshold-multiplier, bps-floor)`.
+
+The bandwidth trigger is evaluated before `startup-grace` decides whether to discard the tick, so an armed bandwidth trigger escapes the grace period on its own. This matters most right after a restart, where a restored bandwidth baseline can already be warm while the packet-rate baseline is still cold: amplification is low packet-rate and high bandwidth, so a packet-rate-only escape would miss exactly the attack shape the bandwidth trigger exists to catch.
 
 The BPS trigger only engages once its baseline has warmed, and `bps-floor` (default 50 Mbps, expressed in bits per second for convenience) keeps it inert below that bandwidth so legitimate high-throughput bursts are not flagged. Set `bps-trigger-enable false` to disable just the bandwidth path.
 
@@ -161,6 +165,14 @@ The probe reads the detector's attack-ongoing events, which carry the bandwidth 
 | Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
 
 The last two follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
+
+## Receiving a FlowSpec route from a peer
+
+`flowspec-firewall` is the receiving direction of FlowSpec: a peer announces a route, and the plugin installs a local nftables drop or rate-limit for it, the shape an upstream mitigation controller uses to push a rule onto this router. See [Firewall: FlowSpec-to-firewall bridge](firewall#flowspec-to-firewall-bridge) for its config. (`ddos-flowspec`, described above, is the opposite direction: it announces upstream.)
+
+The bridge parsed the daemon's own event envelope incorrectly and dropped every announced route in silence, with no error, log, or counter: it had never enforced a route end to end. It now shares the same parser the rest of the daemon uses for its BGP event stream.
+
+A route is enforced exactly as announced, or refused; it is never widened. A component listing several values (several protocols, an ICMP-type list) used to enforce only the first and silently drop the constraint on the rest, and a destination port of `0` lost its match entirely, both turning a narrow rule into a drop of everything on that protocol. Each listed value now becomes its own term, and a rule the bridge cannot translate is refused rather than installed loosely: the refusal is counted by reason and logged with the peer and the route, so a route enforcing nothing is visible rather than invisible.
 
 ### FlowSpec origination
 

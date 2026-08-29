@@ -118,6 +118,7 @@ l2tp {
 RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
+- **Failover order**: the `server` list is `ordered-by user`, so the first server you write is the first one tried. Write the primary first. Until 2026-08-23 the list was sorted by server name, which made the primary whichever name sorted first and said nothing about it.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 

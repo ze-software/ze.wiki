@@ -30,7 +30,7 @@ The `--insecure-web` flag turns off authentication and forces the listener back 
 
 ## Authentication
 
-The web server uses the same user database as the SSH CLI. You can log in two ways.
+The web server uses the same operator user database as the [REST/gRPC API](rest-api) and the SSH CLI: one accepted generation of users and authorization policy, published at boot and republished atomically on a successful config reload. SSH is an optional component (build tag `ze_ssh`), and the shared user database does not depend on it: a build with SSH compiled out, or a running config with no `environment { ssh { ... } }` block, still authenticates web logins against the same users. You can log in two ways.
 
 Browser sessions go through `/login`. On success, Ze sets a `ze-session` cookie that is `Secure`, `HttpOnly`, and `SameSite=Strict`. Each user has at most one active session: logging in from a second browser invalidates the first.
 

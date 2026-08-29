@@ -45,6 +45,8 @@ Polling follows RFC 8210 Section 6: the Refresh Interval from the End Of Data PD
 
 `show bgp rpki status` separates two states that used to look like one. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set. `sessions-synced` counts them, and each cache server entry carries its own `synced`.
 
+`show bgp rpki roa` and `show bgp rpki aspa`, plus the ASPA customer lookup, answer a sorted, stable row order rather than the order a Go map happened to hand back, which used to differ on every call. Past the row limit `show bgp rpki roa` truncates at, this was not only an ordering problem: a map-ranging walk can break out at the limit anywhere in iteration order, so an operator diagnosing an RPKI problem could see a different VRP set on successive calls to the same command with nothing telling them so. ROAs now sort by prefix address, then prefix length, then by VRP max-length and origin AS, so the rows a limit keeps are the same on every call. `show bgp rpki aspa` also answers the same shape, a row set under `entries`, whether or not it is given a customer ASN, so a caller does not need to know the argument to read the answer.
+
 ### Blackhole exemption
 
 `peer / rpki / blackhole-exempt` (boolean, default false) keeps a route carrying a blackhole community when its only origin-validation fault is that the prefix is longer than a covering VRP allows. It is narrow by construction: the covering VRP must name the route's own origin AS, so a wrong origin AS stays Invalid. It reads the communities the SAME session agreed in its `blackhole` container, so a peer running RTBH on its own community gets the exemption for that community. See [RPKI](rpki#keeping-a-blackhole-route-that-is-invalid-on-length-alone).

@@ -74,6 +74,24 @@ vpn {
 
 Traffic selectors are not listed per tunnel: route-based IPsec sends whatever the routing table forwards through the bound VTI (see [Interfaces: XFRM](configuration-interfaces#xfrm-interfaces)).
 
+## Which edits restart a tunnel
+
+Committing a change to any leaf inside a `peer` block restarts that peer, and so does a change to the `ike-group` or `esp-group` that peer names. The tunnel drops, Ze renegotiates it, and the new IKE SA and its Child SA carry the new configuration. There is no list of leaves that count and leaves that do not: the whole peer configuration and both resolved groups are compared, so a leaf Ze gains in a later release restarts the tunnel from the day it exists.
+
+Rotating a cipher is the case worth naming, because it edits no peer block at all. A peer holds the name of its groups and none of the crypto, so an edit to `ike-group IKE-1 { proposal 1 { encryption ...` restarts every peer that names `IKE-1` and no other.
+
+A commit that leaves a peer's block and its two groups unchanged does not touch that peer, whatever else in the configuration moved.
+
+Three consequences are worth planning around:
+
+- **A tunnel bounce is how a narrowing takes effect.** Narrowing a peer's `traffic-selector` list works, and it costs the tunnel a re-negotiation. RFC 7296 Section 2.9.2 leaves no other route: a Child SA cannot be narrowed in place.
+- **Batch peer edits into one commit.** Three commits touching one peer bounce it three times. One commit carrying all three edits bounces it once.
+- **A group is shared, so an edit to it bounces every peer that names it.** Give a peer its own group when you want to rotate its crypto without touching the others.
+
+A commit is REFUSED when `interface` cannot supply an address and some peer has no `local-address` of its own. The transaction rolls back and every running tunnel keeps carrying traffic, because applying that configuration would restart each of those peers into a state that cannot bind. The error names the interface and how many peers depend on it. Give those peers a `local-address`, or bring the interface up, then commit again.
+
+At daemon start the same configuration is applied and the condition is logged instead of refused: there is no running tunnel to protect, and every peer that carries its own `local-address` still comes up.
+
 ## IKE features
 
 | Feature | Detail |
@@ -83,7 +101,7 @@ Traffic selectors are not listed per tunnel: route-based IPsec sends whatever th
 | Proposals | AES-CBC, AES-GCM (128/256), ChaCha20-Poly1305. DH groups: MODP 2048/3072/4096/8192, ECP 256/384/521. PRF: SHA-256/384/512. |
 | Authentication | Pre-shared key, X.509 certificates, EAP-MSCHAPv2, EAP-TLS. As responder, Ze is the EAP authenticator (EAP-MSCHAPv2 / EAP-TLS server). |
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
-| DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. |
+| DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. Ze declares a peer dead only after a repeated probe goes unanswered (RFC 7296 Section 2.4), never on a single unanswered attempt. |
 | Rekeying | Real CREATE_CHILD_SA rekeying of both the IKE SA and the Child SAs, make-before-break. Collision handling. See Rekeying below. |
 | Identity checks | `remote-id` is enforced against the asserted identity and against the peer certificate. `remote-id-type` pins one identity type. See Remote identity below. |
 | Certificates | Chain bounded by `certificate-count` (default 4), intermediates sent in order, and an optional bounded Hash-and-URL fetch. |
@@ -159,6 +177,20 @@ RFC 9190 Section 2.5 requires an EAP-TLS 1.3 server to send an encrypted TLS rec
 
 Ze issues no TLS session ticket, so EAP-TLS session resumption is not available. Each EAP session builds its own TLS configuration, and a ticket minted under one could never be redeemed under another.
 
+### EAP-TLS with TLS 1.2 needs RFC 7627
+
+RFC 5216 Section 2.3 derives the EAP-TLS MSK from a TLS key material export, and Go refuses that export on a TLS 1.2 session that did not negotiate the RFC 7627 extended master secret. Ze cannot authenticate such a peer. It reports the refusal instead of failing silently: the log line names the peer, the negotiated TLS version, RFC 7627, and the answers below.
+
+strongSwan 5.9.14 is such a peer by default, not by limitation. charon ships `version_max = 1.2` and negotiates no extended master secret. Setting `charon.tls.version_max = 1.3` on the same build reaches an established SA.
+
+| Answer | What to change |
+|---|---|
+| Move the peer to TLS 1.3 | RFC 9190 covers EAP-TLS over TLS 1.3, where the export is unconditional. On strongSwan this is `charon.tls.version_max = 1.3`. |
+| Add RFC 7627 to the peer's TLS 1.2 stack | The export then works, and Ze needs no change. |
+| Configure another EAP method | EAP-MSCHAPv2 derives its key without a TLS export. |
+
+Ze offers no setting that lifts the refusal. An earlier release accepted `GODEBUG=tlsunsafeekm=1` as a workaround. Go 1.27 removed that setting, and a removed setting carrying its old value is a fatal error the Go runtime raises before the daemon starts. Setting it now stops Ze rather than reaching the peer.
+
 ### Remote identity
 
 `remote-id` is the identity Ze expects the remote endpoint to assert. When it is set, Ze enforces it twice: once against the IDi or IDr payload the peer sent, and once against the remote certificate in the certificate modes. The second check is what matters when one authority issues to several clients. The chain proves the authority issued the certificate. It does not prove the certificate speaks for this peer.
@@ -233,7 +265,7 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 | Traffic selectors | IPv4 and IPv6 CIDR prefixes, an optional IP protocol, and an optional single port. |
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode (RFC 7296 Section 1.3.1). |
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
-| Replay protection | Anti-replay window (default 32). |
+| Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
 | Lifetime | Time-based and byte-based rekeying thresholds. |
 
 ## Traffic selectors and narrowing
@@ -259,6 +291,12 @@ When the list is absent the peer accepts whatever the remote endpoint proposes. 
 As responder, Ze narrows the initiator's proposed TSi and TSr to a subset the list allows, and leads the answer with the initiator's first choices. A proposal it cannot narrow to a non-empty subset draws `TS_UNACCEPTABLE`. As initiator, Ze proposes the list in order, because RFC 7296 reads the order as the preference order.
 
 The selectors Ze puts on the wire are the selectors it programs. A proposal it cannot program exactly is narrowed FURTHER, never rounded outward: an address range that is not a prefix becomes the largest prefix inside it, and a port range that is neither all ports nor one port becomes its first port. A rekey is never narrowed below the scope in use.
+
+Editing a peer's `traffic-selector` list and committing restarts that peer (see Which edits restart a tunnel above). The tunnel drops and comes back carrying the new selectors, and the kernel policy follows. This is what RFC 7296 Section 2.9.2 asks for: a rekey that would need a narrower scope means the policy changed, and the SA should have been deleted when the change took effect.
+
+A remote peer whose selectors narrow while a tunnel is up proposes exactly that at its next rekey. Ze refuses such a rekey with `TS_UNACCEPTABLE` instead of replacing the SA with a narrower one, and the log line names both selector sets. A repeating refusal means the other end narrowed its policy and left its tunnel up. Narrow the selectors on the Ze end too, or clear the peer.
+
+The same floor applies to a rekey Ze starts. Ze installs the selectors the peer answered with, never the retired SA's, so both ends program the same traffic. An answer narrower than the scope in use is refused: Ze keeps the SA that is carrying traffic, sends no error notification (RFC 7296 Section 2.21.3), and logs both selector sets. A repeating "narrows the scope in use" line means the peer's policy shrank and the tunnel will hard-expire unless one end is corrected.
 
 | Port value | Meaning | RFC 7296 Section 3.13.1 encoding |
 |---|---|---|

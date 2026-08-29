@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `completion`); the rest go through the SSH server built into the daemon.
+Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, registered), `config` (dump, history, ls), `completion`); the rest go through the SSH server built into the daemon. A local answer runs through the same pipe layer a daemon answer does, so `show env list | json` and `show schema list | count` work with no daemon running.
 
 This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
@@ -113,6 +113,8 @@ Options go before the positional arguments, so `--reload` follows the verb, not 
 
 This is the opposite of the older behaviour, where these three notified by default and `--no-reload` opted out. `--no-reload` no longer exists and is rejected as an unknown flag (exit 2). `ze config edit` is unchanged: it still reloads when a daemon is reachable.
 
+`ze config dump`, `ze config history`, and `ze config ls` answer with structured data and run through the pipe layer, so `ze config dump router.conf | json` and `ze config history router.conf | count` work with no daemon. `ze config cat`, `ze config fmt`, and `ze config diff` do not: their answer is the configuration text itself, or a diff, not a set of rows a pipe operator can act on.
+
 ## ze signal
 
 Send commands to the running daemon over SSH.
@@ -166,7 +168,7 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 
 | Group | Command examples |
 |---|---|
-| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp summary [<afi>/<safi>]`, `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix` |
+| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp [<afi>/<safi>]`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix` |
 | Interfaces | `show interface`, `show interface brief`, `show interface scan`, `show interface type <type>`, `show interface errors`, `show interface rate [<name>]`, `show interface name <name> detail`, `show interface name <name> counters`, `clear interface counters [<name>]` |
 | Connectivity tests | `resolve ping <target>`, `resolve ping --source <addr> --count <N> --size <bytes> <target>`, `resolve traceroute <target>`, `resolve traceroute --source <addr> <target>` |
 | Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `show bgp rib [received\|sent\|in\|out] [filters...]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>` |
@@ -207,15 +209,24 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a pre
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands. |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through. |
+
+A command declares whether it answers one document or rows, and the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports. Some commands also declare a pipe alias, a fixed name for a `| display` chain: `show bgp | summary` and `show bgp | peers` are the two built into Ze itself. `| save` works only where your own process runs the chain (an interactive session, the monitors, `ze pipe`); it is refused by name over `ze cli -c`, SSH, and the web, where the daemon expands the chain.
 
 ## ze bgp
 
@@ -291,7 +302,11 @@ ze schema list                   # List registered schemas
 ze schema show <module>          # Show a YANG module
 ze schema handlers               # Handler-to-module mapping
 ze schema methods [module]       # RPCs from YANG
+ze schema events [module]        # List notifications from YANG
+ze schema protocol               # Show protocol version and format info
 ```
+
+`list`, `handlers`, `methods`, and `events` answer with structured data and pipe (`ze schema list | count`, `ze schema methods | match bgp | json`). `protocol` answers one document, so a row operator such as `| count` is refused on it by name.
 
 ## ze data
 
@@ -308,6 +323,8 @@ ze data [--path <store>] registered [key]   # List registered key patterns (or s
 | Flag | Purpose |
 |---|---|
 | `--path <store>` | Path to the blob store (default: `{configDir}/database.zefs`). |
+
+`ze data ls` and `ze data registered` answer with structured data and run through the pipe layer (`ze data ls | json`, `ze data registered | count`). `ze data cat` answers the raw bytes of one stored entry, which may not be JSON at all, so it keeps its plain handler and reaches no pipe layer.
 
 ## ze resolve
 
@@ -377,6 +394,8 @@ ze yang doc "<command>"                          # Show documentation for a comm
 | `--min-prefix N` | `completion` | Minimum disambiguation depth to report (1--10). |
 | `--list` | `doc` | List all commands. |
 
+`ze yang tree` and `ze yang completion` answer with structured data too, from the same writer `--json` uses, and pipe (`ze yang tree | count`, `ze yang completion | match bgp | count`). `ze yang doc` renders documentation prose for a reader and reaches no pipe layer; the same facts are available machine-readably through `ze help command --json`.
+
 ## ze plugin
 
 Plugin execution and testing.
@@ -429,8 +448,15 @@ Offline pipe formatting. Reads JSON from stdin and applies the same pipe operato
 <command> | ze pipe count              # Count items (JSON-aware)
 <command> | ze pipe first <n>          # Take first N items
 <command> | ze pipe last <n>           # Take last N items
+<command> | ze pipe display <field>... # Answer with these fields, in this order
+<command> | ze pipe fill [alpha] [reverse]  # Bring the remaining columns back
 <command> | ze pipe resolve            # Add reverse DNS for IP values
+<command> | ze pipe origin             # Add ASN and network for IP values
+<command> | ze pipe raw                # The dispatcher's JSON, byte for byte
+<command> | ze pipe save <path>        # Write the answer to a file (0600), and pass it through
 ```
+
+`ze pipe help` lists the full set from the same catalog the parser reads; `ze pipe help --json` publishes it machine-readably.
 
 ## ze validate
 

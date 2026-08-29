@@ -8,7 +8,11 @@ Ze gives you three different ways to watch a running daemon: an auto-refreshing 
 ze cli monitor bgp
 ```
 
-Auto-refreshing every two seconds. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
+Auto-refreshing once a second. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
+
+The selected row is marked with a `>` prefix and bold text, not a background color. A peer keeps its own state color (green for established, yellow for a negotiating state, red for down) on the selected row too. Column widths are computed from what the terminal actually shows, not from the raw text length, so a colored State value still lines up under its header instead of drifting right.
+
+If the CLI loses its connection to the daemon, `monitor bgp` prints the fault below the table in red. The header above the table never reports connection status: it states BGP facts only (AS, router ID, uptime, and the peer count). While the connection is healthy, no fault line is printed.
 
 This is the screen you leave open on a side monitor when you are about to touch something risky. It is also the fastest way to confirm at a glance that a session you just brought up is actually moving messages.
 

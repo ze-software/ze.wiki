@@ -47,12 +47,14 @@ Three modes, in precedence order:
 | Single token | Set `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `Authorization: Bearer <secret>` |
 | No auth | Leave both unset. | No header required. |
 
-Per-user mode uses the same user list as SSH and the Web UI, so a user created with `ze init` can log in to all three surfaces. Each request authenticates as a specific user, and the dispatcher enforces per-user authorization.
+Per-user mode uses the same user list as the SSH CLI, the [Web UI](web-ui), and [gRPC](grpc-api): one accepted generation of users, published at boot and republished atomically on a successful config reload. A user created with `ze init` can log in to all four surfaces. Each request authenticates as a specific user, and the dispatcher enforces per-user authorization.
+
+API authentication does not depend on SSH. An `environment { ssh { ... } }` block is not required to run REST or gRPC with per-user or single-token auth, and this holds even in a build with SSH compiled out entirely (SSH is an optional component, build tag `ze_ssh`).
 
 On startup, Ze prints the active auth mode:
 
 ```text
-API auth mode: per-user (1 users from zefs)
+API auth mode: per-user (1 users)
 ```
 
 If neither per-user nor token is configured, Ze warns loudly:

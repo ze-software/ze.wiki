@@ -17,7 +17,7 @@ p.OnShareRegistry(func(commands []sdk.RegistryCommand) { ... })
 
 // Runtime
 p.OnEvent(func(event string) error { ... })
-p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, string, error) { ... })
+p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, any, error) { ... })
 p.OnConfigVerify(func(sections []sdk.ConfigSection) error { ... })
 p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error { ... })
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
@@ -98,10 +98,10 @@ Event delivery is synchronous. The handler must return quickly. If you need to d
 The CLI and API dispatch path. When a user runs a command that your plugin declared in its `Registration`, the engine delivers it through `execute-command`.
 
 ```go
-p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, string, error) {
+p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, any, error) {
     switch command {
     case "my-plugin status":
-        return "done", `{"status":"running","uptime":3600}`, nil
+        return "done", map[string]any{"status": "running", "uptime": 3600}, nil
 
     case "my-plugin check":
         if len(args) < 1 {
@@ -116,7 +116,9 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string) (str
 })
 ```
 
-The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is the structured result, typically JSON. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
+The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is `any`: a Go value the SDK marshals once, or an `sdk.Records` for a command that walks a large collection. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
+
+A command that answers `sdk.Records` hands the SDK the walk itself rather than a built collection: the SDK writes one line per row, so neither the plugin nor the engine holds the whole answer in memory. `Rows` is walked once, before the handler's call returns, so the handler must keep whatever it reads alive until then and must not store the sequence for later. See [Commands](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md#success-with-rows) for the field list and the wire shape.
 
 A command that stops the daemon still gets its answer. The reply to a request already running is written on a context whose cancellation is removed, so stopping the server does not swallow the response. Two lifetimes are kept apart: reading the NEXT request stops when the server stops, while answering one already dispatched does not. The reply stays bounded by the write deadline and by the socket error if the plugin is gone.
 

@@ -16,6 +16,10 @@ Every message between the engine and the plugin is a single newline-terminated l
 - `<method>` uses YANG-style `<module>:<rpc-name>` naming (`ze-plugin-engine:declare-registration`, `ze-plugin-callback:configure`).
 - JSON payloads are optional, omitted when empty or null.
 - Responses use `ok` or `error` as the verb. Requests use the method name.
+- Two methods are the exception: `ze-plugin-callback:execute-command` (engine to
+  plugin) and `ze-plugin-engine:dispatch-command` (plugin to engine) answer with
+  a head, zero or more records, and a terminator, never a single `ok` line. See
+  "The record-answer sequence" below.
 
 A single connection carries every RPC in both directions. `MuxConn` multiplexes the connection so plugin requests to the engine and engine requests to the plugin do not block each other. A background reader routes incoming lines by verb: `ok` and `error` go to the waiting `CallRPC` caller by id, method-name requests go to the plugin's request handler.
 
@@ -63,6 +67,48 @@ Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 ```
 
 The correlation id is reset per direction: the engine and the plugin each allocate their own id space, and `MuxConn` routes by verb.
+
+## The record-answer sequence
+
+`execute-command` and `dispatch-command` answer with a sequence instead of one
+`ok` line, on every connection, whether the answer is a built value or a walk
+over a large collection. The field after the id is a three-byte word saying
+what the line is:
+
+| Word | The line is |
+|---|---|
+| `top` | the head, which opens the answer |
+| `row` | one record the command produced |
+| `bad` | one record it rejected; the walk goes on |
+| `end` | the terminator, which ends the answer |
+
+The head carries a second three-byte word saying how the records read: `doc`
+for one document (the whole answer is that one value), `map` for one map of
+names to values per record, or `tab` for one positional row per record, read
+against declared column names.
+
+Every field after those is positional: a NUMBER is decimal digits closed by a
+space or the line end, and a TEXT is decimal digits, a colon, then that many
+BYTES (a byte count, never a character count, so an empty text is `0:`).
+
+```text
+#17 top doc 0: 0:
+#17 row 34:{"status":"running","uptime":3600}
+#17 end 1 0 0:
+```
+
+The head's two trailing fields are the envelope name and the column names
+(both empty here, so the document carries its own shape). The `row` line
+states its payload's byte count, then those bytes. The terminator states the
+record count, the rejected-record count, and an operational message (empty
+here).
+
+A plugin that reads `execute-command` or `dispatch-command` with a
+single-line RPC helper reads only the head's tail and misses the rest. Read
+the full sequence: wait for `top`, collect `row`/`bad` lines until `end`, and
+take the terminator's counts and message as the answer's outcome.
+<!-- source: pkg/plugin/rpc/answer_write.go -- WriteRecordAnswer, WriteDocumentAnswer -->
+<!-- source: pkg/plugin/rpc/collapse.go -- CollapseAnswer, CollapseRecords -->
 
 ## What an external plugin can do
 

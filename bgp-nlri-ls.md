@@ -29,6 +29,8 @@ The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link,
 
 **Unknown NLRI types are skipped, not fatal.** An unrecognized type is preserved and propagated, and the decoder moves on to the next NLRI in the same UPDATE. The 4-octet header carries a Total NLRI Length, so the next NLRI can be located without understanding the type. This matters for densely packed UPDATEs: previously one unknown type early in the message erased the structured view of every NLRI after it, across the looking glass, the API, and the CLI. RFC 9552 section 5.1 requires preserve-and-propagate here, using RFC 7606 section 5.4's own "unless the relevant specification specifies otherwise" clause. For this family, meeting an unrecognized type is the expected case rather than an exceptional one.
 
+**A malformed BGP-LS Attribute is discarded, not the route.** RFC 9552 Section 8.2.2 requires Ze to check the BGP-LS Attribute's TLV lengths against the attribute's own length. When a TLV's declared length runs past the attribute, or the attribute ends inside a TLV header, Ze discards the whole BGP-LS Attribute and keeps processing the rest of the UPDATE: the route stays in the RIB without the BGP-LS Attribute. Ze does not read TLV contents for this check, only the TLV framing, because RFC 9552 Section 8.2.2 bars semantic validation on the session path. This is the general RFC 7606 "Attribute Discard" action, applied at attribute code 29.
+
 **Encoding is not implemented.** Ze cannot send BGP-LS routes. If you need to originate BGP-LS updates, Ze is not the answer.
 
 ## Interactions

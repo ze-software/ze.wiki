@@ -271,8 +271,17 @@ The `ze appliance` command (in the `ze-setup` binary) provides a structured work
 | `bin/ze-setup appliance show <name>` | Show config summary, cert expiry, managed status. |
 | `bin/ze-setup appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
 | `bin/ze-setup appliance import <archive>` | Restore appliance from encrypted archive. |
+| `bin/ze-setup appliance replace-cert <name>` | Replace the web UI TLS certificate: regenerate self-signed, or supply a CA-issued pair with `--cert`/`--key`. |
 
 Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set. For fleet operations, `ze appliance unlock` starts a passphrase agent (like ssh-agent) holding the derived key in memory.
+
+### Certificate replacement is validate-then-write
+
+`replace-cert` validates the supplied material before it touches disk. It refuses a certificate and key that are not a matching pair, a file with no PEM data, and a certificate already past its not-after date (the refusal names both validity dates). A certificate whose validity starts in the future is accepted, because the material can be staged ahead of an image that boots later. `--cert` and `--key` must be given together; `--cert` alone used to fall through to self-signed regeneration and silently discard the operator's material.
+
+Both files are written through a temp file and a rename, so an interrupted run leaves neither `cert.pem` nor `key.pem` truncated. A refusal leaves both files byte-identical to what the appliance already held, and if the key write fails after the certificate write, the command restores the previous certificate and reports it. `ze appliance init` validates and writes its generated pair the same way.
+
+An appliance built by a `ze` older than this validation can already carry a certificate and key that do not load as a pair, and its web listener does not start. Run [`ze doctor`](health-checks): a mismatched stored pair is reported as `doctor-tls-invalid`, "certificate and key in storage are not a usable pair". `replace-cert` fixes it.
 
 ### Device-side config behavior
 

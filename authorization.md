@@ -100,11 +100,15 @@ The daemon log names the rule that decided, so a denial by profile reads differe
 journalctl -u ze.service -n 100 --no-pager | grep -i authorize
 ```
 
+An authorizer is installed on the command dispatcher unconditionally, on every startup path, including a daemon whose AAA bundle failed to build at boot. Without one, the dispatcher's fallback answer to "is this authorized" is yes, so a boot that produced no authorizer used to authorize every command until AAA came up. The always-installed authorizer denies while no bundle is in place, and delegates to the configured profiles once one is.
+
 ### Break-glass recovery
 
 A strict default must not be able to lock an operator out of a box whose authorization config is wrong or half-finished. The `ze init` bootstrap admin is therefore carried by a reserved recovery profile that the authorizer honours regardless of the profiles the config defines.
 
 That profile is delivered by login resolution only. It can never be named in configuration, so it cannot quietly flip an operator's RBAC posture. Reserved names live outside the config namespace entirely: they carry a prefix containing a NUL byte, and config lines are tokenized on whitespace, so an operator cannot type one and the validator rejects one defensively.
+
+The bootstrap admin's session is pinned to the local credential set that authenticated it, and is revoked only when that credential set actually changes: an added or removed local user, or a changed password or key. A commit that touches unrelated configuration, or a bare SIGHUP reload with no credential change, does not revoke it. Earlier builds advanced the revocation counter on every accepted config generation, so an operator editing an unrelated setting in the web UI could lose edit rights inside the same request that committed it.
 
 The same namespace protects two other cases:
 

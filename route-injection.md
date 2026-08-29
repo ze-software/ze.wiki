@@ -29,7 +29,7 @@ Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on
 | `as-path` | `as-path [ 65000 65001 ]` |
 | `community` | `community [ 65000:100 no-export ]` |
 | `large-community` | `large-community [ 65000:1:1 ]` |
-| `extended-community` | `extended-community [ rt:65000:100 ]` |
+| `extended-community` | `extended-community [ target:65000:100 ]` |
 
 ### AS_PATH and the local AS
 
@@ -40,6 +40,18 @@ Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and 
 ### Well-known communities
 
 `no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
+
+### Four-byte ASN in `target:`
+
+`target:ASN:NN` picks its wire form from the size of ASN. An ASN of 65535 or below writes the two-octet AS form (RFC 4360 Section 3.1), where NN is a four-octet number. An ASN above 65535 writes the four-octet AS form (RFC 5668 Section 2), where NN is only two octets wide. An NN above 65535 in that second case is refused with an error naming the limit, rather than truncated onto the wire.
+
+```bash
+ze cli -c "peer upstream update text origin igp nhop self \
+    extended-community [ target:65536:100 ] \
+    nlri ipv4/unicast add 10.0.0.0/24"
+```
+
+`origin:ASN:IP` and `origin:IP:ASN` take a two-octet ASN only; the four-octet AS form does not apply to `origin:` through `update text`.
 
 ### Colon-less FlowSpec actions
 

@@ -207,6 +207,8 @@ bin/ze-analyze mrt-dump test/internet/ripe-updates.*.gz | head -5
 bin/ze-analyze mrt-dump test/internet/latest-bview.gz | bin/ze bgp decode -
 ```
 
+`ze bgp decode` names every community attribute a message carries: `community` (RFC 1997, code 8), `extended-community` (RFC 4360, code 16), `ipv6-extended-community` (RFC 5701, code 25), and `large-community` (RFC 8092, code 32). Each gets its own key, in the default text output and in `--json`. An `extended-community` entry shows the named form, for example `target:65000:1` or `traffic-action:sample-terminal`, not raw hex.
+
 ### HTTP URL support
 
 HTTP and HTTPS URLs are accepted anywhere a file path is expected. Compression is auto-detected from the URL suffix.

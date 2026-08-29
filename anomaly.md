@@ -43,6 +43,12 @@ A source is anomalous this tick only when at least `min-features-to-correlate` f
 
 An incident is confirmed only after `confirm-duration` consecutive anomalous ticks, and cleared only after `clear-consecutive` consecutive normal ticks. This drives an `AnomalyDetected` / `AnomalyOngoing` / `AnomalyCleared` event stream and a bounded recent-incident ring.
 
+### Entity axes: source, destination, port
+
+Every tick, the detector scores three independent entity axes, each with its own baselines and its own cardinality cap: a **source** (a sending address, the axis described above), a **destination** (a receiving address), and a **port** (a destination service port, cohort-free, scored on self-deviation alone). The same address can be an anomalous sender on one axis and an ordinary receiver on the other at once; each axis evicts idle entities independently, so one axis filling up never crowds out another.
+
+The destination and port axes reuse the source axis's features (fan-out, out-in-ratio, port-entropy, beaconing) read in the receiving direction, with one deliberate exclusion: `rare-port` never fires on the destination or the port axis. On those axes the port an entity was addressed on, or the port itself, is a property of its whole life rather than something that changed, so firing it there would hand every ordinary receiver half of the correlation gate for free.
+
 ## Two guards against poisoning and false positives
 
 **Freeze-learn.** The per-source baseline is updated with the current tick only when the source is not anomalous this tick (or while it is still warming up). A sustained attack therefore cannot drift the source's own baseline upward until it looks normal again, so an attacker cannot slowly train the baseline to accept the attack.
@@ -55,7 +61,34 @@ An incident is confirmed only after `confirm-duration` consecutive anomalous tic
 show anomaly detect
 ```
 
-Reports whether the detector is enabled and lists the recent-incident ring: per incident the entity, its cohort, the fused score and severity, the timestamp, and the fired features with their z-scores.
+Reports whether the detector is enabled and lists the recent-incident ring: per incident the entity, its cohort, the fused score and severity, the timestamp, and the fired features with their z-scores. An incident's entity carries a kind: a source or a destination renders as an address, a port entity renders as `<proto>/<port>` and carries no cohort.
+
+## Incident lifecycle store
+
+The `anomaly-observe` plugin keeps the other half of an incident's life: it opens a record when an incident is confirmed and closes it with an end time when the incident clears, so a finished incident has a readable duration.
+
+```text
+anomaly {
+    observe {
+        incident-ring-size 1000;        // incidents retained in memory
+        stale-incident-timeout 3600;    // seconds before an open incident is closed anyway
+    }
+}
+```
+
+The store is always on when the plugin is loaded, and an empty `observe {}` block takes both defaults.
+
+- **A finished incident stays visible.** Finalized records remain in the ring with their end time until the ring evicts them, which is what makes a duration readable at all.
+- **The ring is bounded.** At most `incident-ring-size` records are held; when full, the oldest finalized record is dropped first, so the incident still in progress is never the one lost.
+- **An incident that never clears is still closed.** A source that goes silent is evicted by the detector without a clear event. Any record left open longer than `stale-incident-timeout` is finalized by a periodic sweep, so the active count cannot climb forever.
+
+Read the lifecycle with:
+
+```text
+show anomaly observe
+```
+
+The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.
 
 ## Shadow-first responder
 
@@ -81,7 +114,7 @@ When armed, it installs a surgical per-source firewall rule (a rate-limit by def
 - **Timed auto-revert.** Every armed rule carries an `auto-revert-ttl`. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.
 - **Blast-radius cap.** At most `blast-radius-cap` sources are armed at once; beyond the cap, arming is refused and logged rather than expanding without bound.
 - **Kill switch.** Engaging the kill switch reverts every armed rule and forces the responder back to shadow.
-- **Allowlist.** Sources in the allowlist are never armed.
+- **Allowlist.** Sources in the allowlist are never armed. A one-prefix allowlist is honored the same as a longer one.
 
 Inspect the responder state:
 
@@ -107,6 +140,13 @@ It reports the mode, the configured action, whether the kill switch is engaged, 
 | `baseline-window` | `300` | 10-86400 | Baseline horizon in ticks (derives the EWMA alpha) |
 | `cohort-prefix-len-v4` | `24` | 8-32 | Source-prefix bucket length for v4 cohorts |
 | `cohort-prefix-len-v6` | `48` | 16-64 | Source-prefix bucket length for v6 cohorts |
+
+### anomaly observe
+
+| Parameter | Default | Range | Description |
+|-----------|---------|-------|-------------|
+| `incident-ring-size` | `1000` | 1-100000 | Incidents retained in memory; the oldest finalized one is evicted first |
+| `stale-incident-timeout` | `3600` | 1-86400 s | An incident open longer than this is finalized without a clear event |
 
 ### anomaly shape
 

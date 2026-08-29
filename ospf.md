@@ -284,6 +284,24 @@ ospf {
 
 When enabled, the RI LSA advertises SR-Algorithm 0 plus the SRGB/SRLB, the Extended Prefix LSA carries a Prefix-SID for each configured node prefix, and the Extended Link LSA carries an Adjacency-SID (and a LAN-Adjacency-SID on broadcast/NBMA) for each adjacency in 2-Way or higher. On reception Ze computes the outgoing MPLS label for a reachable Prefix-SID and applies the next-hop's NP/E/M push/swap/PHP flags. Forwarding is programmed through the `mpls-fib` bus (source tags OSPF-SR for IPv4, OSPFv3-SR for IPv6). `show ospf segment-routing` and `show ospf ipv6 segment-routing` render the configured ranges, advertised algorithm, this node's Prefix-SIDs, and the allocated Adjacency-SIDs. The `doctor-ospf-segment-routing-overlap` check reports an SRGB/SRLB overlap before install. Metrics are the `ze_ospf_sr_*` series, each carrying an `af` label.
 
+## Router Information LSA (RFC 7770)
+
+The `router-information` container carries an `enabled` flag, off by default, and a `scope` leaf-list holding `link`, `area`, or `as`. The scope decides where the RI LSA floods.
+
+```
+ospf {
+    opaque true
+    router-information {
+        enabled true
+        scope area
+    }
+}
+```
+
+When `enabled` is true and no scope is written, the scope defaults to area plus AS, which is what a Segment Routing deployment needs (RFC 7770 Section 2.7).
+
+A configuration naming exactly ONE scope advertised at both scopes until 2026-08-23. One scope is now honored as written. Read the flooding scope of a one-scope router before you upgrade: an RI LSA it used to flood AS-wide will stop at the area boundary.
+
 ## Traffic Engineering (RFC 3630, RFC 5392)
 
 Ze implements the OSPFv2 Traffic Engineering LSA as a consumer of the opaque-LSA carrier (Opaque type 1 for intra-area TE, Opaque type 6 for inter-AS TE). TE is not a routing change: the LSAs flood by scope and feed a passive Traffic Engineering Database (TED) that never triggers SPF. It requires `opaque true` and a stable TE `router-address`.

@@ -64,6 +64,12 @@ This is the hot-reload path. It re-parses the config, hands the new tree to the 
 
 The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged via the structured logger at Warn level. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
 
+### A second Ctrl+C stops the wait
+
+A graceful shutdown stops the plugins, gNMI, the API servers and the reactor, each with its own grace period, so one wedged component CAN hold the process longer than an operator wants to wait. The daemon prints `Shutting down (Ctrl+C again to force)...` and a second SIGINT or SIGTERM exits immediately with status 1.
+
+The watchdog listens on its own channel, and only for SIGINT and SIGTERM. It shared the main signal channel for a short period in August 2026, which carries SIGHUP as well, and `request shutdown` injects a SIGTERM of its own. A config-reload SIGHUP arriving during a shutdown therefore killed the daemon with exit 1, and so did a repeated `request shutdown`. Only a signal an operator means as "stop waiting" reaches the watchdog now.
+
 ### Every participant is applied
 
 A reload can be carried out two ways: as a set of decomposed operations (add this peer, remove that one), or as a plain apply of each participant's config diff. The operation path is now taken only when it covers *every* participant that would otherwise be applied, using the same predicate that selects participants for verification, so a participant cannot be verified by one path and skipped by the other.

@@ -430,6 +430,8 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | RFC 7999 BLACKHOLE honoring and send-side agreement | Working. Per session, off by default. FRR interop asserts the kernel discard route. |
 | RFC 7911 Path Identifier regeneration | Working. Both forward rails generate Ze's own identifier; proven against a foreign RIB. |
 | RFC 7606 Section 5.4 typed-NLRI discard | Working for EVPN, MCAST-VPN and MUP. BGP-LS is exempt by RFC 9552 Section 5.2. |
+| RFC 9552 Section 8.2.2 BGP-LS Attribute syntactic validation | Working on the session path. A malformed TLV length inside the BGP-LS Attribute draws RFC 7606 Attribute Discard, so the attribute is dropped and the route continues without it. The validator had no entry for attribute code 29 until 2026-08-25, so a live session validated nothing. |
+| RFC 5668 four-byte-AS route target | Working. `target:ASN:NN` with an ASN above 65535 encodes type 0x02, whose local administrator is two octets (RFC 4360 Section 3.1, RFC 5668 Section 2), so an NN above 65535 is refused rather than truncated. |
 | Prefix-limit `count installed` mode | Working. |
 | Protocol event capture and replay | Working. `ze doctor` reports directory readiness (`doctor-bgp-capture-directory`). |
 
@@ -1357,8 +1359,17 @@ The `ze appliance` command (in the `ze-setup` binary) provides a structured work
 | `bin/ze-setup appliance show <name>` | Show config summary, cert expiry, managed status. |
 | `bin/ze-setup appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
 | `bin/ze-setup appliance import <archive>` | Restore appliance from encrypted archive. |
+| `bin/ze-setup appliance replace-cert <name>` | Replace the web UI TLS certificate: regenerate self-signed, or supply a CA-issued pair with `--cert`/`--key`. |
 
 Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set. For fleet operations, `ze appliance unlock` starts a passphrase agent (like ssh-agent) holding the derived key in memory.
+
+### Certificate replacement is validate-then-write
+
+`replace-cert` validates the supplied material before it touches disk. It refuses a certificate and key that are not a matching pair, a file with no PEM data, and a certificate already past its not-after date (the refusal names both validity dates). A certificate whose validity starts in the future is accepted, because the material can be staged ahead of an image that boots later. `--cert` and `--key` must be given together; `--cert` alone used to fall through to self-signed regeneration and silently discard the operator's material.
+
+Both files are written through a temp file and a rename, so an interrupted run leaves neither `cert.pem` nor `key.pem` truncated. A refusal leaves both files byte-identical to what the appliance already held, and if the key write fails after the certificate write, the command restores the previous certificate and reports it. `ze appliance init` validates and writes its generated pair the same way.
+
+An appliance built by a `ze` older than this validation can already carry a certificate and key that do not load as a pair, and its web listener does not start. Run [`ze doctor`](health-checks): a mismatched stored pair is reported as `doctor-tls-invalid`, "certificate and key in storage are not a usable pair". `replace-cert` fixes it.
 
 ### Device-side config behavior
 
@@ -1722,7 +1733,7 @@ ze show bgp peer upstream detail         # Read-only query, safe in scripts
 
 The interactive shell (`ze cli`) is what you use day to day. `ze show` is the read-only path you put in monitoring scripts and dashboards because it cannot mutate state.
 
-**Every command starts with its verb.** `show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six, and the words after the verb are the YANG path. The bare forms that used to work without a verb (`bgp summary`, `system memory`, `daemon reload`) were removed from the command tree: the dispatcher answers `unknown command` for them. Write `show bgp summary`, `show system memory`, and `request reload`.
+**Every command starts with its verb.** `show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six, and the words after the verb are the YANG path. The bare forms that used to work without a verb (`bgp summary`, `system memory`, `daemon reload`) were removed from the command tree: the dispatcher answers `unknown command` for them. Write `show bgp`, `show system memory`, and `request reload`.
 
 ## A first session
 
@@ -1779,13 +1790,14 @@ ze# commit confirm
 The shell has a small set of pipe operators borrowed from network OS shells, not from Unix.
 
 ```text
-ze# show bgp summary | json
+ze# show bgp | json
+ze# show bgp | summary
 ze# show bgp peer list | match upstream
 ze# show bgp peer list | count
 ze# show bgp rib | received | peer upstream
 ```
 
-`| json` is the one you will use most often, both interactively (to inspect a structure) and from scripts (to parse the output cleanly). `| no-more` disables paging when you want to dump a long table into a file.
+`| json` is the one you will use most often, both interactively (to inspect a structure) and from scripts (to parse the output cleanly). `| summary` and `| peers` are pipe aliases on `show bgp`: fixed names for the aggregate fields and the peer rows, so you do not type the field list out. `| no-more` disables paging when you want to dump a long table into a file. `| display <field>...` and `| fill` narrow or restore a table's columns; `| save <path>` writes the answer to a file and still shows it on screen.
 
 For automation, the one-shot form is what you want. `ze cli -c` runs a single command and exits, and `ze show` does the same for read-only queries. The exit code is non-zero on error, so you can chain it into shell pipelines without surprises.
 
@@ -1985,6 +1997,12 @@ The file format is hierarchical with curly-brace containers. The CLI flattens th
 
 When `ze schema show` shows you a `container`, a file-format block is the way to write it: `foo { ... }`. A `list` is the same but keyed, so every entry takes a key: `list peer { key name; }` becomes `peer <name> { ... }` in the file. A `leaf` is a single value: `leaf receive-hold-time { type uint16; }` becomes `receive-hold-time <value>;`.
 
+## List entry order
+
+A `list` reaches a plugin as a JSON object keyed by its key leaf, and that object carries no order. For a list whose evaluation depends on the order the operator wrote it (a first-match-wins filter, a firewall chain, a failover server list), the schema declares `ordered-by user`, and Ze carries the operator's order across to the plugin as a sidecar key beside the list: the list name with an `@` prefix, holding the entry keys in order. A list with one entry carries no sidecar, because one entry needs no order.
+
+A plugin that reads such a list without going through the order-aware reader gets no guaranteed order at all. A list of two or more entries delivered with no sidecar is refused rather than sorted, because sorting a keyed list by name is deterministic but silently replaces the operator's order with the alphabet. See [Plugin development: YANG schema](yang-schema) for how to declare and read an ordered list.
+
 ## The ze extensions
 
 Ze adds a small set of YANG extensions on top of the standard types. The ones you will see most are `ze:required`, `ze:suggest`, and `ze:decorate`.
@@ -2011,7 +2029,7 @@ A refusal never rewrites the config file on disk. Rollback recovery is declined 
 
 A missing mandatory field is graded a warning rather than a refusal, on both surfaces, so a config an operator checked before an upgrade and a daemon that loads it after agree.
 
-Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
+Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix, kernel device name) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
 
 Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
 
@@ -3361,7 +3379,7 @@ interface {
 }
 ```
 
-Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name.
+Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name. A bridge with exactly one member enslaves it correctly; an earlier release silently enslaved nothing, with no error, when `member` held a single entry.
 
 ## Per-interface tuning
 
@@ -3373,8 +3391,8 @@ A handful of per-interface sysctls are exposed as config leaves inside the per-f
 | `ipv4 { arp-filter }`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
 | `ipv4 { proxy-arp }` | Proxy ARP. |
 | `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. |
-| `ipv6 { autoconf }` | SLAAC on the interface. |
-| `ipv6 { accept-ra }` | 0, 1, or 2. |
+| `ipv6 { autoconf }` | SLAAC on the interface. Netlink backend only: the kernel learns an address only when a Router Advertisement reaches the device it owns, and no advertisement reaches the Linux Control Plane tap on the VPP backend. A `backend vpp` tree with this leaf set is rejected at config verify. |
+| `ipv6 { accept-ra }` | 0, 1, or 2. Netlink backend only, for the same reason as `autoconf`. |
 | `ipv6 { forwarding }` | IPv6 forwarding. |
 | `ipv6 { rpf-check }` | Reverse path filtering (VPP data plane only on IPv6). |
 
@@ -3420,9 +3438,21 @@ Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `m
 asks for against the mirrors the previous config installed, and removes every one
 that was dropped or changed before it installs the new set. A changed destination
 is a remove followed by an install, because tc filters are additive: installing
-the new destination alone would leave the old one duplicating traffic. A daemon
-restart starts from no previous config, so a mirror deleted from the config file
-while Ze was down is not reconciled away.
+the new destination alone would leave the old one duplicating traffic.
+
+**A second pass reads the dataplane, so a restart retires a stranded mirror too.**
+This pass compares the mirrors the dataplane actually carries against the mirrors
+the current configuration asks for, so it needs no previous config to work from. A
+mirror the operator deleted from the config file while ze was down is removed on
+the next boot, and so is a mirror an earlier apply failed to remove. A backend
+that cannot read its live mirrors removes nothing, because "the read failed" is
+not "no mirror is installed". The pass acts only on an interface the current or
+previous configuration names: a priority-1 matchall mirred filter is a shape, not
+a mark of ownership, and another tool can install the same one. One case stays out
+of reach: an interface whose whole stanza was deleted while ze was down keeps its
+mirror, because nothing then tells it apart from a filter ze never installed. To
+retire that mirror, delete the interface from the configuration while ze runs, or
+clear the mirror leaves first.
 
 **The mirror owns its filters, not the qdisc it shares.** Mirroring attaches a tc
 mirred filter at priority 1 to the qdisc at handle `ffff:` on the source
@@ -4025,7 +4055,11 @@ Each group gets its own macvlan device carrying the RFC virtual MAC:
 
 This is why failover works without the hosts noticing. The virtual MAC moves with the virtual IP, so a host's ARP or neighbour entry for the gateway stays valid: the address it points at simply arrives from a different router. Ze additionally sends gratuitous ARP (IPv4) or unsolicited Neighbor Advertisements (IPv6) on promotion so switches relearn the port immediately.
 
-The macvlan is created and destroyed with the group. It belongs to the plugin, not to your config, and you do not declare it. On Linux, ze arranges for the macvlan to be the sole ARP responder for the virtual IP automatically: the device is created in macvlan *private* mode, the virtual IP is installed with the parent's subnet prefix, and a small set of `arp_ignore`, `arp_filter`, and `rp_filter` sysctls stop the parent answering for the virtual IP while letting the macvlan answer with the virtual MAC. This mirrors what keepalived's `use_vmac` does, and ze restores the sysctls it changed when the last group on an interface goes away.
+The macvlan is created and destroyed with the group. It belongs to the plugin, not to your config, and you do not declare it. It hangs off the device the interface's hardware selector names: if you pin an interface to a NIC with `mac { match }`, or alias it with `os-name`, the virtual router lives on that NIC, whatever kernel name it currently wears. Move the card to another slot, let the kernel rename it, and the group follows on the next commit. The `device` label on VRRP's metrics and state-change events names that same resolved device, so on a selected interface the label carries the NIC's kernel name rather than the name you chose.
+
+A selector that names no present device, or that more than one device answers, runs no virtual router at all: ze does not fall back to a device that merely shares the interface's name. A group that is already running is never stopped by a transient resolution failure (a busy backend, a listing that could not be read this instant); it keeps the device it is on and stands down only if the NIC genuinely goes away, coming back by itself when it returns.
+
+On Linux, ze arranges for the macvlan to be the sole ARP responder for the virtual IP automatically: the device is created in macvlan *private* mode, the virtual IP is installed with the parent's subnet prefix, and a small set of `arp_ignore`, `arp_filter`, and `rp_filter` sysctls stop the parent answering for the virtual IP while letting the macvlan answer with the virtual MAC. This mirrors what keepalived's `use_vmac` does, and ze restores the sysctls it changed when the last group on an interface goes away.
 
 A few consequences of this mechanism are worth knowing:
 
@@ -4768,6 +4802,24 @@ ospf {
 ```
 
 When enabled, the RI LSA advertises SR-Algorithm 0 plus the SRGB/SRLB, the Extended Prefix LSA carries a Prefix-SID for each configured node prefix, and the Extended Link LSA carries an Adjacency-SID (and a LAN-Adjacency-SID on broadcast/NBMA) for each adjacency in 2-Way or higher. On reception Ze computes the outgoing MPLS label for a reachable Prefix-SID and applies the next-hop's NP/E/M push/swap/PHP flags. Forwarding is programmed through the `mpls-fib` bus (source tags OSPF-SR for IPv4, OSPFv3-SR for IPv6). `show ospf segment-routing` and `show ospf ipv6 segment-routing` render the configured ranges, advertised algorithm, this node's Prefix-SIDs, and the allocated Adjacency-SIDs. The `doctor-ospf-segment-routing-overlap` check reports an SRGB/SRLB overlap before install. Metrics are the `ze_ospf_sr_*` series, each carrying an `af` label.
+
+## Router Information LSA (RFC 7770)
+
+The `router-information` container carries an `enabled` flag, off by default, and a `scope` leaf-list holding `link`, `area`, or `as`. The scope decides where the RI LSA floods.
+
+```
+ospf {
+    opaque true
+    router-information {
+        enabled true
+        scope area
+    }
+}
+```
+
+When `enabled` is true and no scope is written, the scope defaults to area plus AS, which is what a Segment Routing deployment needs (RFC 7770 Section 2.7).
+
+A configuration naming exactly ONE scope advertised at both scopes until 2026-08-23. One scope is now honored as written. Read the flooding scope of a one-scope router before you upgrade: an RI LSA it used to flood AS-wide will stop at the area boundary.
 
 ## Traffic Engineering (RFC 3630, RFC 5392)
 
@@ -5833,6 +5885,8 @@ Shows all configured static routes with their prefixes, next-hops, weights, and 
 
 Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifier used by the FIB kernel plugin. On config reload, the plugin computes the diff between old and new routes and applies only the changes.
 
+A pending change is scoped to the transaction that produced it. If another plugin fails verification and the coordinator aborts the reload, a deletion the static plugin had staged does not carry over: the next reload that touches only `interface { }`, and not `static { }`, applies nothing and does not withdraw routes the running configuration still declares.
+
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
 ### One bad route does not take down the section
@@ -6060,7 +6114,11 @@ The `ze:backend` YANG extension provides commit-time rejection of unsupported fe
 
 ## Tables and chains
 
-Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy.
+Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy. Within a chain, terms are evaluated first-match-wins, in the order the operator wrote them; a chain with two or more terms is rejected at load if that order cannot be delivered to the backend, rather than silently applied in a different order.
+
+`show firewall` reports every applied table under that ownership, not only the tables this `firewall { }` block defines. Tables registered by other plugins (`copp`, `ddos-local`, `policy-routes`, and the `firewall-irr` per-interface tables) are included in the same readback.
+
+Four table owners (`copp`, `ddos-local`, the FlowSpec bridge, and `anomaly-shape`) once wrote their tables under a bare name, before every owner carried the `ze_` prefix. A box upgraded from a build that predates the prefix could keep the old, unprefixed table in the kernel, still filtering, because a newer build reconciles only the tables it owns. On the first reconcile after startup, the nft backend sweeps those legacy names: it checks the table's name, family, and that its chains match exactly what the old producer wrote, so a foreign table sharing the same name is left alone.
 
 ```text
 firewall {
@@ -6097,6 +6155,14 @@ firewall {
 ### Table families
 
 `inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
+
+An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few lowerings write directly into the packet at a fixed header offset. Each of those is now guarded to the family it was written for:
+
+- An address match (`source-address`, `destination-address`) on an `inet` table carries a family guard, so an IPv4 prefix no longer also matches an IPv6 packet whose header happens to hold the same bytes at that offset.
+- `dscp-set` writes the IPv4 TOS byte and its checksum fixup, and is scoped to IPv4 traffic inside an `inet` table. Without the guard it could write those bytes into an IPv6 packet's traffic class and flow label instead, and the packet's ECN bits would read as congested even though nothing was.
+- `icmp-type` and `icmpv6-type` now check the transport protocol before comparing the type number, since the same number means a different ICMP type in each protocol.
+
+`ip` and `ip6` tables need no guard: a config referencing one of those families is already split by family before it reaches the backend.
 
 ### Chain types
 
@@ -6311,6 +6377,12 @@ Config commit is rejected if a referenced ASN or AS-SET has no cached prefix dat
 
 Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
 
+Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
+
+A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
+
+A table naming a set no owner has registered yet is held back on its own; every other table, from every owner, still applies. Earlier builds held back the entire firewall ruleset behind one unresolved set.
+
 ### Per-interface source validation
 
 Bind an AS-SET to a customer-facing interface to enforce ingress source validation (BCP 38). Packets arriving on that interface whose source address is not in the AS-SET's IRR-resolved prefixes are dropped.
@@ -6439,7 +6511,8 @@ The VPP backend rejects qdisc and filter types that cannot be represented faithf
 
 ## Operational notes
 
-- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit.
+- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit with `vpp not connected after 5s`.
+- **Every VPP binary-API round-trip is bounded once connected.** The `ze.traffic.vpp.reply-timeout` environment variable sets the reply deadline for each call the backend makes into VPP, separate from the 5-second initial connect wait above. It defaults to 10s and clamps to 1s..60s; a wedged VPP fails the apply instead of blocking the backend for the life of the process.
 - **Rates round up.** Ze uses bps internally; VPP uses kbps.
 - **Interface must exist in VPP.** Unknown interface names fail the apply.
 
@@ -6676,6 +6749,7 @@ l2tp {
 RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
+- **Failover order**: the `server` list is `ordered-by user`, so the first server you write is the first one tried. Write the primary first. Until 2026-08-23 the list was sorted by server name, which made the primary whichever name sorted first and said nothing about it.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
@@ -7131,7 +7205,8 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
-- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX.
+- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -7183,10 +7258,13 @@ Two knobs tune VPP's host footprint:
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
 error that names the failing message rather than the missing plugin. The check
 reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
-is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
-answer degrades to a warning and never claims the plugin is missing, because
-`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
-wedged VPP, and none of those says anything about the plugin set.
+is what the loaded VPP has, not whether a copy exists on disk. Severity follows
+what the probe proved: a probe that answered and did not list `linux_cp_plugin.so`
+is an ERROR, because the first LCP pair creation then fails the whole apply. A
+probe that gave no usable answer stays a WARNING and never claims the plugin is
+missing: `vppctl` exits non-zero the same way for an absent binary, an absent
+socket, and a wedged VPP, and it can also exit zero with empty or truncated
+output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 
@@ -7412,6 +7490,13 @@ ze mis-decodes reads as a healthy validating router on `running` alone.
 `sessions-synced` counts the cache servers that delivered data, and each entry in `cache-servers`
 carries its own `synced`. `state` is the RTR connection state, which returns to `idle` between
 polls even after a successful sync, so it is not a sync indicator either.
+
+`show bgp rpki roa` and `show bgp rpki aspa` answer a sorted, stable row order on every call. ROAs
+sort by prefix address, then prefix length, then by VRP max-length and origin AS. This matters past
+the row count `show bgp rpki roa` truncates at: an unsorted walk can drop a different subset of a
+large ROA table on each call and nothing would say so, so a `truncated: true` answer used to be a
+different, incomplete VRP set every time an operator re-ran the command. `show bgp rpki aspa`
+answers the same row shape, under `entries`, with or without a customer ASN argument.
 
 ## RTR poll timing
 
@@ -7686,6 +7771,24 @@ vpn {
 
 Traffic selectors are not listed per tunnel: route-based IPsec sends whatever the routing table forwards through the bound VTI (see [Interfaces: XFRM](configuration-interfaces#xfrm-interfaces)).
 
+## Which edits restart a tunnel
+
+Committing a change to any leaf inside a `peer` block restarts that peer, and so does a change to the `ike-group` or `esp-group` that peer names. The tunnel drops, Ze renegotiates it, and the new IKE SA and its Child SA carry the new configuration. There is no list of leaves that count and leaves that do not: the whole peer configuration and both resolved groups are compared, so a leaf Ze gains in a later release restarts the tunnel from the day it exists.
+
+Rotating a cipher is the case worth naming, because it edits no peer block at all. A peer holds the name of its groups and none of the crypto, so an edit to `ike-group IKE-1 { proposal 1 { encryption ...` restarts every peer that names `IKE-1` and no other.
+
+A commit that leaves a peer's block and its two groups unchanged does not touch that peer, whatever else in the configuration moved.
+
+Three consequences are worth planning around:
+
+- **A tunnel bounce is how a narrowing takes effect.** Narrowing a peer's `traffic-selector` list works, and it costs the tunnel a re-negotiation. RFC 7296 Section 2.9.2 leaves no other route: a Child SA cannot be narrowed in place.
+- **Batch peer edits into one commit.** Three commits touching one peer bounce it three times. One commit carrying all three edits bounces it once.
+- **A group is shared, so an edit to it bounces every peer that names it.** Give a peer its own group when you want to rotate its crypto without touching the others.
+
+A commit is REFUSED when `interface` cannot supply an address and some peer has no `local-address` of its own. The transaction rolls back and every running tunnel keeps carrying traffic, because applying that configuration would restart each of those peers into a state that cannot bind. The error names the interface and how many peers depend on it. Give those peers a `local-address`, or bring the interface up, then commit again.
+
+At daemon start the same configuration is applied and the condition is logged instead of refused: there is no running tunnel to protect, and every peer that carries its own `local-address` still comes up.
+
 ## IKE features
 
 | Feature | Detail |
@@ -7695,7 +7798,7 @@ Traffic selectors are not listed per tunnel: route-based IPsec sends whatever th
 | Proposals | AES-CBC, AES-GCM (128/256), ChaCha20-Poly1305. DH groups: MODP 2048/3072/4096/8192, ECP 256/384/521. PRF: SHA-256/384/512. |
 | Authentication | Pre-shared key, X.509 certificates, EAP-MSCHAPv2, EAP-TLS. As responder, Ze is the EAP authenticator (EAP-MSCHAPv2 / EAP-TLS server). |
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
-| DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. |
+| DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. Ze declares a peer dead only after a repeated probe goes unanswered (RFC 7296 Section 2.4), never on a single unanswered attempt. |
 | Rekeying | Real CREATE_CHILD_SA rekeying of both the IKE SA and the Child SAs, make-before-break. Collision handling. See Rekeying below. |
 | Identity checks | `remote-id` is enforced against the asserted identity and against the peer certificate. `remote-id-type` pins one identity type. See Remote identity below. |
 | Certificates | Chain bounded by `certificate-count` (default 4), intermediates sent in order, and an optional bounded Hash-and-URL fetch. |
@@ -7771,6 +7874,20 @@ RFC 9190 Section 2.5 requires an EAP-TLS 1.3 server to send an encrypted TLS rec
 
 Ze issues no TLS session ticket, so EAP-TLS session resumption is not available. Each EAP session builds its own TLS configuration, and a ticket minted under one could never be redeemed under another.
 
+### EAP-TLS with TLS 1.2 needs RFC 7627
+
+RFC 5216 Section 2.3 derives the EAP-TLS MSK from a TLS key material export, and Go refuses that export on a TLS 1.2 session that did not negotiate the RFC 7627 extended master secret. Ze cannot authenticate such a peer. It reports the refusal instead of failing silently: the log line names the peer, the negotiated TLS version, RFC 7627, and the answers below.
+
+strongSwan 5.9.14 is such a peer by default, not by limitation. charon ships `version_max = 1.2` and negotiates no extended master secret. Setting `charon.tls.version_max = 1.3` on the same build reaches an established SA.
+
+| Answer | What to change |
+|---|---|
+| Move the peer to TLS 1.3 | RFC 9190 covers EAP-TLS over TLS 1.3, where the export is unconditional. On strongSwan this is `charon.tls.version_max = 1.3`. |
+| Add RFC 7627 to the peer's TLS 1.2 stack | The export then works, and Ze needs no change. |
+| Configure another EAP method | EAP-MSCHAPv2 derives its key without a TLS export. |
+
+Ze offers no setting that lifts the refusal. An earlier release accepted `GODEBUG=tlsunsafeekm=1` as a workaround. Go 1.27 removed that setting, and a removed setting carrying its old value is a fatal error the Go runtime raises before the daemon starts. Setting it now stops Ze rather than reaching the peer.
+
 ### Remote identity
 
 `remote-id` is the identity Ze expects the remote endpoint to assert. When it is set, Ze enforces it twice: once against the IDi or IDr payload the peer sent, and once against the remote certificate in the certificate modes. The second check is what matters when one authority issues to several clients. The chain proves the authority issued the certificate. It does not prove the certificate speaks for this peer.
@@ -7845,7 +7962,7 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 | Traffic selectors | IPv4 and IPv6 CIDR prefixes, an optional IP protocol, and an optional single port. |
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode (RFC 7296 Section 1.3.1). |
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
-| Replay protection | Anti-replay window (default 32). |
+| Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
 | Lifetime | Time-based and byte-based rekeying thresholds. |
 
 ## Traffic selectors and narrowing
@@ -7871,6 +7988,12 @@ When the list is absent the peer accepts whatever the remote endpoint proposes. 
 As responder, Ze narrows the initiator's proposed TSi and TSr to a subset the list allows, and leads the answer with the initiator's first choices. A proposal it cannot narrow to a non-empty subset draws `TS_UNACCEPTABLE`. As initiator, Ze proposes the list in order, because RFC 7296 reads the order as the preference order.
 
 The selectors Ze puts on the wire are the selectors it programs. A proposal it cannot program exactly is narrowed FURTHER, never rounded outward: an address range that is not a prefix becomes the largest prefix inside it, and a port range that is neither all ports nor one port becomes its first port. A rekey is never narrowed below the scope in use.
+
+Editing a peer's `traffic-selector` list and committing restarts that peer (see Which edits restart a tunnel above). The tunnel drops and comes back carrying the new selectors, and the kernel policy follows. This is what RFC 7296 Section 2.9.2 asks for: a rekey that would need a narrower scope means the policy changed, and the SA should have been deleted when the change took effect.
+
+A remote peer whose selectors narrow while a tunnel is up proposes exactly that at its next rekey. Ze refuses such a rekey with `TS_UNACCEPTABLE` instead of replacing the SA with a narrower one, and the log line names both selector sets. A repeating refusal means the other end narrowed its policy and left its tunnel up. Narrow the selectors on the Ze end too, or clear the peer.
+
+The same floor applies to a rekey Ze starts. Ze installs the selectors the peer answered with, never the retired SA's, so both ends program the same traffic. An answer narrower than the scope in use is refused: Ze keeps the SA that is carrying traffic, sends no error notification (RFC 7296 Section 2.21.3), and logs both selector sets. A repeating "narrows the scope in use" line means the peer's policy shrank and the tunnel will hard-expire unless one end is corrected.
 
 | Port value | Meaning | RFC 7296 Section 3.13.1 encoding |
 |---|---|---|
@@ -8083,6 +8206,7 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 - Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext.
 - VRF context is inherited from the SSH server.
 - Single-connect mode (RFC 8907 S4.4) is not negotiated; each exchange opens its own TCP connection.
+- A changed server address, port, shared secret, or timeout takes effect on the next config reload. The daemon does not restart, and every surface that authenticates or authorizes through TACACS+ reads the rebuilt client rather than the one built at boot.
 
 ## See also
 
@@ -8367,6 +8491,8 @@ A reply on a datagram transport is bounded and gets TC when it is shortened. The
 
 A query that panics mid-answer is recovered by the harness, logged, and dropped with no reply written. One bad query cannot crash the listener.
 
+A reply the transport refuses to write increments `ze_dns_reply_write_failure_total{transport}` and logs one line at Debug. Both plugins share the counter. Debug is the level because the failure is the transport refusing one reply with nothing to retry: a host that stopped reading would otherwise put a line in the log for every query it sends. The counter is what an operator alerts on instead.
+
 ## Answer policy
 
 Both plugins pick from three answers, and the same rule decides which.
@@ -8597,11 +8723,15 @@ The daemon log names the rule that decided, so a denial by profile reads differe
 journalctl -u ze.service -n 100 --no-pager | grep -i authorize
 ```
 
+An authorizer is installed on the command dispatcher unconditionally, on every startup path, including a daemon whose AAA bundle failed to build at boot. Without one, the dispatcher's fallback answer to "is this authorized" is yes, so a boot that produced no authorizer used to authorize every command until AAA came up. The always-installed authorizer denies while no bundle is in place, and delegates to the configured profiles once one is.
+
 ### Break-glass recovery
 
 A strict default must not be able to lock an operator out of a box whose authorization config is wrong or half-finished. The `ze init` bootstrap admin is therefore carried by a reserved recovery profile that the authorizer honours regardless of the profiles the config defines.
 
 That profile is delivered by login resolution only. It can never be named in configuration, so it cannot quietly flip an operator's RBAC posture. Reserved names live outside the config namespace entirely: they carry a prefix containing a NUL byte, and config lines are tokenized on whitespace, so an operator cannot type one and the validator rejects one defensively.
+
+The bootstrap admin's session is pinned to the local credential set that authenticated it, and is revoked only when that credential set actually changes: an added or removed local user, or a changed password or key. A commit that touches unrelated configuration, or a bare SIGHUP reload with no credential change, does not revoke it. Earlier builds advanced the revocation counter on every accepted config generation, so an operator editing an unrelated setting in the web UI could lose edit rights inside the same request that committed it.
 
 The same namespace protects two other cases:
 
@@ -8949,6 +9079,8 @@ After inheritance has been resolved, every peer must have these set somewhere in
 
 If any required field is missing after inheritance, validators reject the commit with a message naming the field.
 
+`session/asn/local` is also where Ze reads the daemon-wide local AS for `show bgp` and the monitor dashboard. A loader defect once looked for it at a path the schema does not declare, so both surfaces printed AS 0 for every deployment regardless of the configured value; RFC 7607 reserves AS 0 and no speaker originates it, which is what made the misread visible rather than merely cosmetic.
+
 ## Peer types
 
 The same `peer` block works for eBGP, iBGP, route reflector clients, and route server clients. The difference is in the values, not in the syntax. eBGP is `session/asn/local` and `session/asn/remote` set to different ASNs. iBGP is the same ASN on both sides. A route reflector client adds `session/route-reflector-client true;` plus the `cluster-id` configuration described under [Session policy](#session-policy).
@@ -9099,13 +9231,30 @@ session {
 
 IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `ze --plugins` to see which families are registered.
 
+### A peer that declares no family
+
+The `family { }` block can be omitted entirely. Ze then negotiates `ipv4/unicast`, which RFC 4271 carries natively with no Multiprotocol capability at all, on both sides independently, before computing which families the two sides have in common. A side that negotiates only `ipv6/unicast` against a silent peer still intersects to nothing, because the two truly share no family.
+
+A loaded `nlri` plugin changes what an unconfigured peer advertises: with no `family` block, Ze advertises every family a loaded plugin can decode. Declaring the block replaces that implicit set, so a peer that still needs IPv4 unicast alongside another family must name it explicitly:
+
+```text
+peer transit-a {
+    family {
+        ipv4/unicast { prefix { maximum 1000000; } }
+        ipv6/unicast { prefix { maximum  200000; } }
+    }
+}
+```
+
+When both sides omit `family { }`, each is treated as having advertised `ipv4/unicast`, so the pair still negotiates that family and Ze sends its RFC 4724 Section 4 End-of-RIB marker for it once the initial routing update completes. Before this was fixed, the intersection of two implicit sets computed as empty, so the session established, routes flowed over the implicit IPv4 unicast exchange, and the peer waited forever for an End-of-RIB marker that never arrived.
+
 ## Prefix limits
 
 Prefix limits are mandatory. Every leaf in the `prefix` container belongs to the family that holds it, and the family that exceeded its maximum is the one that decides what happens next. Another family's value never applies.
 
 | Setting | Default | Behaviour |
 |---|---|---|
-| `maximum` | required | Hard cap. Exceeded means the session is torn down with NOTIFICATION Cease / MaxPrefixes (subcode 1). |
+| `maximum` | required | Hard cap. Exceeded means the session is torn down with NOTIFICATION Cease / MaxPrefixes (subcode 1). RFC 4486 Section 4 puts a "prefix upper bound" in the optional Data field; that field carries the CONFIGURED `maximum`, not the count of prefixes in the UPDATE that tripped the teardown. |
 | `warning` | 90 % of `maximum` | Warning threshold. Logged and exported as a metric. |
 | `count` | `offered` | `offered` counts every announcement on the wire, so a re-announcement raises the count again. `installed` counts the prefix set the family currently holds. |
 | `teardown` | `true` | Tear down on exceed. Set `false` to warn-only and drop further NLRIs in the family. |
@@ -9350,6 +9499,8 @@ ze# peer upstream capabilities
 
 `ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
 
+Every command that answers a row per peer (`show bgp`, `show bgp health`, `show bgp peer` in both its list and per-peer forms) answers them sorted by address and port, on every call. Peers are held in a map internally, so an unsorted answer had a different row order on each run of the same command against the same configuration, which broke `| first`, `| last`, and any script comparing two runs. `clear bgp <peer> soft` sorts the `families-refreshed` list in its answer for the same reason.
+
 ## Dynamic peer groups
 
 A group whose `connection/remote/ip` is `dynamic` accepts a session from any address inside its ranges. Ze builds one peer per accepted connection. Use it for an IXP route server, or for any fabric whose members are not known when you write the configuration.
@@ -9541,7 +9692,7 @@ bgp {
 }
 ```
 
-For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
+For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). Entries are evaluated in the order written, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter, rather than evaluated in a different order. The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
 
 ### Conditioning a modifier without dropping the rest
 
@@ -9587,11 +9738,7 @@ Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modi
 
 ## Prefix list and AS-path regex matching
 
-Two things people reach for on other daemons are not in Ze: prefix list matching with `ge`/`le` modifiers, and AS-path regular expression matching. Neither is implemented.
-
-If you need prefix list matching, the workaround is a custom plugin. The plugin receives UPDATE events, keeps its own prefix table, and calls `UpdateRoute` with a rewritten attribute set when the prefix matches. This is more code than a filter expression, but it works with what the engine provides.
-
-If you need AS-path regex matching, the same workaround applies.
+Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under `bgp { policy { } }`, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.
 
 ## The shape of a policy chain
 
@@ -9637,9 +9784,9 @@ The full table is on the [bgp page](bgp#attribute-rules-on-egress).
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), prefix-list filtering with `ge`/`le` (`bgp-filter-prefix`), AS-path regex filtering (`bgp-filter-aspath`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
 
-**What does not.** Prefix list matching with `ge`/`le`, AS-path regex, a named-policy DSL. If any of these are load-bearing for your deployment, Ze is the wrong answer today.
+**What does not.** A named-policy DSL in the style of a route-map or a filter language. If that is load-bearing for your deployment, Ze is the wrong answer today.
 
 ## See also
 
@@ -10692,7 +10839,7 @@ Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on
 | `as-path` | `as-path [ 65000 65001 ]` |
 | `community` | `community [ 65000:100 no-export ]` |
 | `large-community` | `large-community [ 65000:1:1 ]` |
-| `extended-community` | `extended-community [ rt:65000:100 ]` |
+| `extended-community` | `extended-community [ target:65000:100 ]` |
 
 ### AS_PATH and the local AS
 
@@ -10703,6 +10850,18 @@ Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and 
 ### Well-known communities
 
 `no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
+
+### Four-byte ASN in `target:`
+
+`target:ASN:NN` picks its wire form from the size of ASN. An ASN of 65535 or below writes the two-octet AS form (RFC 4360 Section 3.1), where NN is a four-octet number. An ASN above 65535 writes the four-octet AS form (RFC 5668 Section 2), where NN is only two octets wide. An NN above 65535 in that second case is refused with an error naming the limit, rather than truncated onto the wire.
+
+```bash
+ze cli -c "peer upstream update text origin igp nhop self \
+    extended-community [ target:65536:100 ] \
+    nlri ipv4/unicast add 10.0.0.0/24"
+```
+
+`origin:ASN:IP` and `origin:IP:ASN` take a two-octet ASN only; the four-octet AS form does not apply to `origin:` through `update text`.
 
 ### Colon-less FlowSpec actions
 
@@ -11165,6 +11324,12 @@ This is the hot-reload path. It re-parses the config, hands the new tree to the 
 
 The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged via the structured logger at Warn level. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
 
+### A second Ctrl+C stops the wait
+
+A graceful shutdown stops the plugins, gNMI, the API servers and the reactor, each with its own grace period, so one wedged component CAN hold the process longer than an operator wants to wait. The daemon prints `Shutting down (Ctrl+C again to force)...` and a second SIGINT or SIGTERM exits immediately with status 1.
+
+The watchdog listens on its own channel, and only for SIGINT and SIGTERM. It shared the main signal channel for a short period in August 2026, which carries SIGHUP as well, and `request shutdown` injects a SIGTERM of its own. A config-reload SIGHUP arriving during a shutdown therefore killed the daemon with exit 1, and so did a repeated `request shutdown`. Only a signal an operator means as "stop waiting" reaches the watchdog now.
+
 ### Every participant is applied
 
 A reload can be carried out two ways: as a set of decomposed operations (add this peer, remove that one), or as a plain apply of each participant's config diff. The operation path is now taken only when it covers *every* participant that would otherwise be applied, using the same predicate that selects participants for verification, so a participant cannot be verified by one path and skipped by the other.
@@ -11242,7 +11407,7 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 
 ```bash
 ze show bgp peer list                  # Brief peer list with state
-ze show bgp summary                    # The BGP summary table
+ze show bgp                            # The BGP peer table, plus router-id, uptime, and peer counts
 ze show bgp peer <name> detail         # Everything about one peer
 ze show bgp peer <name> capabilities   # Negotiated capabilities for one peer
 ze show bgp rib received [filters...]
@@ -11258,7 +11423,7 @@ ze show version                        # Version, build, plugin list
 ze show debug                          # Live debug module state
 ```
 
-Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each.
+Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each. `show bgp summary` itself was removed in 2026-08: it was a second spelling of `show bgp`, not a distinct command.
 
 ## show bgp peer list
 
@@ -11272,23 +11437,31 @@ ixp        192.0.2.42      65010    ESTABLISHED
 backup     10.0.0.2        65001    CONNECT
 ```
 
-## show bgp summary
+## show bgp
 
-The same shape network operators have been reading for thirty years. Add a family (`show bgp summary ipv4/unicast`) for a per-family table.
+`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer: what network operators have read as "the BGP summary" for thirty years, plus the detail rows, in one command. Add a family (`show bgp ipv4/unicast`) for a per-family view.
 
-```text
-$ ze show bgp summary
-NEIGHBOR        AS       UP        STATE          PFXRCVD
-10.0.0.1     65001    2h13m     ESTABLISHED      947213
-192.0.2.42   65010    18d4h     ESTABLISHED       12047
-10.0.0.2     65001    -         CONNECT               -
+```json
+{"router-id": "10.0.0.1", "local-as": 65000, "uptime": "4h",
+ "peers-configured": 3, "peers-established": 2, "peers": [ … ]}
 ```
+
+Two built-in pipe aliases pick one half without typing the fields out:
+
+```bash
+ze show bgp | summary   # router-id, local-as, uptime, peers-configured, peers-established
+ze show bgp | peers     # the peer rows alone, as a table
+```
+
+`show bgp | peers` renders as a table in the command's own declared column order: address, name, description, remote-as, peer-type, state, uptime, then the session counters, rather than alphabetically.
+
+`show bgp summary` was a second spelling of this command until 2026-08. It is removed, not aliased: the dispatcher answers `unknown command` for it. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
 
 ## uptime
 
 `ze show uptime` reports when the daemon started and how long it has been running. Two fields: `start-time` (RFC 3339) and `uptime` (duration string). Useful after a graceful restart or reload to confirm the process came up when you expected.
 
-For per-peer uptime, use `show bgp peer list` or `show bgp summary`, which both show the per-session uptime in their tables.
+For per-peer uptime, use `show bgp peer list` or `show bgp`, which both show the per-session uptime in their tables.
 
 ## show bgp peer <name> detail
 
@@ -11481,15 +11654,24 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
 | `\| log` | Scrollback output for streaming commands. |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through. |
+
+A command declares whether its answer is one document or rows; the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports.
 
 ## See also
 
@@ -11513,7 +11695,11 @@ Ze gives you three different ways to watch a running daemon: an auto-refreshing 
 ze cli monitor bgp
 ```
 
-Auto-refreshing every two seconds. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
+Auto-refreshing once a second. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
+
+The selected row is marked with a `>` prefix and bold text, not a background color. A peer keeps its own state color (green for established, yellow for a negotiating state, red for down) on the selected row too. Column widths are computed from what the terminal actually shows, not from the raw text length, so a colored State value still lines up under its header instead of drifting right.
+
+If the CLI loses its connection to the daemon, `monitor bgp` prints the fault below the table in red. The header above the table never reports connection status: it states BGP facts only (AS, router ID, uptime, and the peer count). While the connection is healthy, no fault line is printed.
 
 This is the screen you leave open on a side monitor when you are about to touch something risky. It is also the fastest way to confirm at a glance that a session you just brought up is actually moving messages.
 
@@ -11831,7 +12017,9 @@ flow-export {
 
 ### Enrichment
 
-Flow records can be enriched from the BGP RIB. With `bgp true`, the exporter consumes the RIB best-change event and attaches the next-hop for each flow's destination prefix.
+Flow records can be enriched from the BGP RIB. With `bgp true`, the exporter consumes the RIB best-change event and attaches the next-hop for each flow's destination prefix, and the origin AS for each flow's source prefix.
+
+The resolved origin AS also rides the internal observation feed as `Observation.SrcAS`, so another component (for example the traffic feature layer) reads it off the feed instead of querying the BGP RIB itself. `SrcAS` is `0`, which RFC 7607 reserves, when enrichment is off or the RIB holds no matching prefix for the source address.
 
 | Field | Default | Description |
 |-------|---------|-------------|
@@ -11899,7 +12087,7 @@ The component registers the following metrics.
 ## Limitations
 
 - Packet sampling requires Linux with `CAP_NET_ADMIN` and the kernel `psample` module. On platforms without these, the sampling worker degrades and no flow samples are produced.
-- BGP enrichment currently fills the next-hop only.
+- BGP enrichment looks up the source address and the destination address separately; a flow whose source or destination has no matching RIB prefix gets a zero value for that side only.
 
 ## See also
 
@@ -11942,9 +12130,13 @@ threshold = max(baseline_p99 * threshold-multiplier, absolute-floor)
 
 The baseline is a rolling window of the last `baseline-window` non-attack samples. The p99 is recalculated every 10 samples. `absolute-floor` (default 5000 PPS) sets a minimum so a very quiet baseline cannot make the detector fire on trivial spikes.
 
+That exclusion has one damped exception. Without it the detector latches: a permanent rise in offered load (a new customer, a migrated service) would hold the threshold below the new level forever, because every above-threshold sample keeps getting excluded from the baseline. One sample in every 3600 consecutive above-threshold samples enters the window anyway, which is one admission per hour at the default `check-interval`. A 300-sample window then follows a sustained new level after 4 to 13 hours, and any flood shorter than that leaves the threshold where it was.
+
 ### Bandwidth (BPS) trigger
 
 Amplification floods (NTP, memcached, CLDAP) are low-packet-rate but very high bandwidth, so a packet-rate threshold alone misses them. A parallel bandwidth baseline (same rolling window and poisoning guard, in bytes per second) fires when observed bandwidth exceeds `max(bps_p99 * bps-threshold-multiplier, bps-floor)`.
+
+The bandwidth trigger is evaluated before `startup-grace` decides whether to discard the tick, so an armed bandwidth trigger escapes the grace period on its own. This matters most right after a restart, where a restored bandwidth baseline can already be warm while the packet-rate baseline is still cold: amplification is low packet-rate and high bandwidth, so a packet-rate-only escape would miss exactly the attack shape the bandwidth trigger exists to catch.
 
 The BPS trigger only engages once its baseline has warmed, and `bps-floor` (default 50 Mbps, expressed in bits per second for convenience) keeps it inert below that bandwidth so legitimate high-throughput bursts are not flagged. Set `bps-trigger-enable false` to disable just the bandwidth path.
 
@@ -12075,6 +12267,14 @@ The probe reads the detector's attack-ongoing events, which carry the bandwidth 
 | Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
 
 The last two follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
+
+## Receiving a FlowSpec route from a peer
+
+`flowspec-firewall` is the receiving direction of FlowSpec: a peer announces a route, and the plugin installs a local nftables drop or rate-limit for it, the shape an upstream mitigation controller uses to push a rule onto this router. See [Firewall: FlowSpec-to-firewall bridge](firewall#flowspec-to-firewall-bridge) for its config. (`ddos-flowspec`, described above, is the opposite direction: it announces upstream.)
+
+The bridge parsed the daemon's own event envelope incorrectly and dropped every announced route in silence, with no error, log, or counter: it had never enforced a route end to end. It now shares the same parser the rest of the daemon uses for its BGP event stream.
+
+A route is enforced exactly as announced, or refused; it is never widened. A component listing several values (several protocols, an ICMP-type list) used to enforce only the first and silently drop the constraint on the rest, and a destination port of `0` lost its match entirely, both turning a narrow rule into a drop of everything on that protocol. Each listed value now becomes its own term, and a rule the bridge cannot translate is refused rather than installed loosely: the refusal is counted by reason and logged with the peer and the route, so a route enforcing nothing is visible rather than invisible.
 
 ### FlowSpec origination
 
@@ -12268,6 +12468,12 @@ A source is anomalous this tick only when at least `min-features-to-correlate` f
 
 An incident is confirmed only after `confirm-duration` consecutive anomalous ticks, and cleared only after `clear-consecutive` consecutive normal ticks. This drives an `AnomalyDetected` / `AnomalyOngoing` / `AnomalyCleared` event stream and a bounded recent-incident ring.
 
+### Entity axes: source, destination, port
+
+Every tick, the detector scores three independent entity axes, each with its own baselines and its own cardinality cap: a **source** (a sending address, the axis described above), a **destination** (a receiving address), and a **port** (a destination service port, cohort-free, scored on self-deviation alone). The same address can be an anomalous sender on one axis and an ordinary receiver on the other at once; each axis evicts idle entities independently, so one axis filling up never crowds out another.
+
+The destination and port axes reuse the source axis's features (fan-out, out-in-ratio, port-entropy, beaconing) read in the receiving direction, with one deliberate exclusion: `rare-port` never fires on the destination or the port axis. On those axes the port an entity was addressed on, or the port itself, is a property of its whole life rather than something that changed, so firing it there would hand every ordinary receiver half of the correlation gate for free.
+
 ## Two guards against poisoning and false positives
 
 **Freeze-learn.** The per-source baseline is updated with the current tick only when the source is not anomalous this tick (or while it is still warming up). A sustained attack therefore cannot drift the source's own baseline upward until it looks normal again, so an attacker cannot slowly train the baseline to accept the attack.
@@ -12280,7 +12486,34 @@ An incident is confirmed only after `confirm-duration` consecutive anomalous tic
 show anomaly detect
 ```
 
-Reports whether the detector is enabled and lists the recent-incident ring: per incident the entity, its cohort, the fused score and severity, the timestamp, and the fired features with their z-scores.
+Reports whether the detector is enabled and lists the recent-incident ring: per incident the entity, its cohort, the fused score and severity, the timestamp, and the fired features with their z-scores. An incident's entity carries a kind: a source or a destination renders as an address, a port entity renders as `<proto>/<port>` and carries no cohort.
+
+## Incident lifecycle store
+
+The `anomaly-observe` plugin keeps the other half of an incident's life: it opens a record when an incident is confirmed and closes it with an end time when the incident clears, so a finished incident has a readable duration.
+
+```text
+anomaly {
+    observe {
+        incident-ring-size 1000;        // incidents retained in memory
+        stale-incident-timeout 3600;    // seconds before an open incident is closed anyway
+    }
+}
+```
+
+The store is always on when the plugin is loaded, and an empty `observe {}` block takes both defaults.
+
+- **A finished incident stays visible.** Finalized records remain in the ring with their end time until the ring evicts them, which is what makes a duration readable at all.
+- **The ring is bounded.** At most `incident-ring-size` records are held; when full, the oldest finalized record is dropped first, so the incident still in progress is never the one lost.
+- **An incident that never clears is still closed.** A source that goes silent is evicted by the detector without a clear event. Any record left open longer than `stale-incident-timeout` is finalized by a periodic sweep, so the active count cannot climb forever.
+
+Read the lifecycle with:
+
+```text
+show anomaly observe
+```
+
+The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.
 
 ## Shadow-first responder
 
@@ -12306,7 +12539,7 @@ When armed, it installs a surgical per-source firewall rule (a rate-limit by def
 - **Timed auto-revert.** Every armed rule carries an `auto-revert-ttl`. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.
 - **Blast-radius cap.** At most `blast-radius-cap` sources are armed at once; beyond the cap, arming is refused and logged rather than expanding without bound.
 - **Kill switch.** Engaging the kill switch reverts every armed rule and forces the responder back to shadow.
-- **Allowlist.** Sources in the allowlist are never armed.
+- **Allowlist.** Sources in the allowlist are never armed. A one-prefix allowlist is honored the same as a longer one.
 
 Inspect the responder state:
 
@@ -12332,6 +12565,13 @@ It reports the mode, the configured action, whether the kill switch is engaged, 
 | `baseline-window` | `300` | 10-86400 | Baseline horizon in ticks (derives the EWMA alpha) |
 | `cohort-prefix-len-v4` | `24` | 8-32 | Source-prefix bucket length for v4 cohorts |
 | `cohort-prefix-len-v6` | `48` | 16-64 | Source-prefix bucket length for v6 cohorts |
+
+### anomaly observe
+
+| Parameter | Default | Range | Description |
+|-----------|---------|-------|-------------|
+| `incident-ring-size` | `1000` | 1-100000 | Incidents retained in memory; the oldest finalized one is evicted first |
+| `stale-incident-timeout` | `3600` | 1-86400 s | An incident open longer than this is finalized without a clear event |
 
 ### anomaly shape
 
@@ -12383,17 +12623,20 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-config-missing` | Config file resolution. |
 | `doctor-config-parse` | Config syntax. |
 | `doctor-config-reference` | Dangling policy/filter references. |
-| `doctor-tls-*` | TLS cert existence, expiry, validity. |
+| `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair. |
 | `doctor-plugin-missing` | Plugin binary on PATH. |
 | `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary. |
 | `doctor-service-user` / `doctor-service-group` | User/group referenced by the installed `ze.service` exists. |
 | `doctor-ssh-hostkey-missing` | SSH host key. |
 | `doctor-listen-unavailable` | Port binding. |
 | `doctor-iface-missing` / `doctor-iface-down` | Interface existence and state. |
+| `doctor-iface-selector-unmatched` | An ethernet interface binds to hardware by `mac`/`match`, and no device on the system carries that address. |
+| `doctor-iface-selector-ambiguous` | An ethernet interface's `mac`/`match` selector matches more than one device. The config apply refuses rather than guessing which port; the count excludes stacked devices and aggregators so a bridge or VLAN built on the selected port does not make its own doctor check fire. |
 | `doctor-disk-space` | Partition free space (<5%). |
 | `doctor-dns-resolver` | Name server reachability. |
 | `doctor-clock-skew` | System clock vs NTP (>5 min). |
 | `doctor-vpp-unreachable` | VPP API socket (Linux). |
+| `doctor-mpls-unavailable` / `doctor-mpls-disabled` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table: absent, present but sized zero (the kernel default, which disables MPLS entirely), or unreadable. |
 | `doctor-vpp-version` | VPP version compatibility (Linux). |
 | `doctor-module-missing` | Kernel modules (Linux). |
 | `doctor-platform-detect` | Platform detection failure. |
@@ -13747,6 +13990,8 @@ bin/ze-analyze mrt-dump test/internet/ripe-updates.*.gz | head -5
 bin/ze-analyze mrt-dump test/internet/latest-bview.gz | bin/ze bgp decode -
 ```
 
+`ze bgp decode` names every community attribute a message carries: `community` (RFC 1997, code 8), `extended-community` (RFC 4360, code 16), `ipv6-extended-community` (RFC 5701, code 25), and `large-community` (RFC 8092, code 32). Each gets its own key, in the default text output and in `--json`. An `extended-community` entry shows the named form, for example `target:65000:1` or `traffic-action:sample-terminal`, not raw hex.
+
 ### HTTP URL support
 
 HTTP and HTTPS URLs are accepted anywhere a file path is expected. Compression is auto-detected from the URL suffix.
@@ -13969,7 +14214,7 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `daemon status` | `show status` |
 | `daemon quit` | `request halt` |
 | `daemon shutdown` | `request shutdown` |
-| `bgp summary` | `show bgp summary` |
+| `bgp summary` | `show bgp` |
 | `bgp health` | `show bgp health` |
 | `bgp monitor` | `monitor bgp` |
 | `bgp metrics values` / `bgp metrics list` | `show metrics values` / `show metrics list` |
@@ -13998,6 +14243,8 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `set bgp peer <name> with <config>` / `set bgp peer <name> save` | Removed with no replacement. Peer config goes through the editor. |
 
 Two notes on that table. `cache` stays in the verb vocabulary above while no operator command registers a path under it: the cache commands moved under `show` and `request`, and the command tree carries no top-level `cache` node. The `commit` row is about the BGP commit windows below, which live under `request commit`. It says nothing about the config editor's own `commit`, which is unchanged.
+
+`show bgp summary` itself was removed in turn (2026-08): it was a second spelling of `show bgp`, not a distinct command, and the dispatcher now answers `unknown command` for it too. `show bgp` gives the ordered peer table and the aggregate fields as siblings; `show bgp | summary` gives the aggregate fields alone, and `show bgp | peers` gives the peer rows alone, through two built-in pipe aliases. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
 
 **Hyphen names one thing; a space opens a namespace.** A hyphen inside a token joins words that name a single indivisible thing, so `graceful-restart`, `as-set`, `max-prefix`, and `show class-of-service` keep their hyphens. When the left part is an object with members, it becomes its own token so completion can enumerate the members and the command tree keeps mirroring the plugin tree. Several commands moved to this namespace form: `show traffic stat` (was `show traffic-stat`), `show traffic feature`, `monitor traffic stat`, `show bgp health` (was `show bgp-health`), `show flow export` / `show flow recent`, `show policy routes`, `show runtime memory` (Go allocator) and `show system memory` (OS process, was `show system memory-map`), `ze pipe` (was `ze format`), and `ze isis decode` (was `ze isis-decode`). If you have muscle memory for the old hyphenated spellings, retype them with a space.
 
@@ -14039,6 +14286,8 @@ Two modifiers layer on top of a role rather than acting as roles: **bold** for e
 
 SSH sessions render the same TUI as local sessions. The Wish middleware detects terminal capabilities per connection and the 256-color codes degrade automatically, so no separate palette is needed.
 
+The interactive prompt is the one place a color names STATE rather than a fixed category. The next command's destination outranks structure there: the prompt is context blue in operational mode (the next command reaches the daemon), value green in configuration mode (the next edit stages, and reaches nothing until commit), and structure magenta whenever the last command failed, whichever mode you are in. Failure clears on the next command that succeeds. The breadcrumb keeps its context color throughout, because it says where you are and a failure does not change that.
+
 A handful of `ze show` subcommands run locally without touching the daemon at all (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, cat, registered), `config` (dump, diff, history, ls, cat, fmt), `interface`). The rest go through the SSH server built into the Ze process.
 
 ## Connecting
@@ -14066,7 +14315,9 @@ show bgp peer <selector> capabilities
 show bgp peer <selector> statistics
 show bgp peer <selector> history
 show bgp peer <selector> rib
-show bgp summary [<afi>/<safi>]
+show bgp [<afi>/<safi>]
+show bgp | summary          # aggregate fields alone (router-id, local-as, uptime, peer counts)
+show bgp | peers            # peer rows alone, as a table
 show bgp health
 request peer <selector> teardown <code> [message]
 request peer <selector> pause
@@ -14223,17 +14474,34 @@ The shell understands a small set of network OS pipe operators. They are not Uni
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte, for a program that parses the answer. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported by the command. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
 | `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through unchanged. |
 
 `| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
+
+A command declares whether its answer holds one document or rows, and which fields hold an address. The CLI refuses an operator that declaration cannot support, by name, before the command runs: `show bgp rib status | count` answers "count cannot apply here: this command answers one document, and count acts on rows." `ze help command "<path>" --json` lists exactly the operators a command supports, read from the same declaration.
+
+`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest alphabetically instead. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
+
+Some commands name a pipe alias: a fixed, argument-free name for a `| display` chain you would otherwise type in full. `show bgp` answers `| summary` and `| peers` (see Peer commands above). `command help "<path>"` lists the aliases a command answers to.
+
+`| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
+
+`ze pipe help --json` (or `ze help command --json`) is the machine-readable statement of the whole operator language: every entry's class (`global` acts on any answer, `data` acts on rows or fields), the answer shapes it applies to, and whether it takes an argument.
 
 ### Default output format
 
@@ -14263,7 +14531,7 @@ Operational command arguments are YANG-typed. The schema that drives completion 
 
 ### Show convention
 
-Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp summary`, and `show bgp summary <afi>/<safi>` for a per-family summary. The family argument on `show bgp summary` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp`, and `show bgp <afi>/<safi>` for a per-family view. The family argument on `show bgp` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
 
 ## Session transcript
 
@@ -14341,7 +14609,7 @@ The `--insecure-web` flag turns off authentication and forces the listener back 
 
 ## Authentication
 
-The web server uses the same user database as the SSH CLI. You can log in two ways.
+The web server uses the same operator user database as the [REST/gRPC API](rest-api) and the SSH CLI: one accepted generation of users and authorization policy, published at boot and republished atomically on a successful config reload. SSH is an optional component (build tag `ze_ssh`), and the shared user database does not depend on it: a build with SSH compiled out, or a running config with no `environment { ssh { ... } }` block, still authenticates web logins against the same users. You can log in two ways.
 
 Browser sessions go through `/login`. On success, Ze sets a `ze-session` cookie that is `Secure`, `HttpOnly`, and `SameSite=Strict`. Each user has at most one active session: logging in from a second browser invalidates the first.
 
@@ -14711,7 +14979,7 @@ environment {
 }
 ```
 
-The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
+The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. A `server` entry that omits `port` binds the YANG default, `8080`; one that omits `ip` binds `127.0.0.1`; an `mcp` block with no `server` entry at all binds `127.0.0.1:8080`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
 
 ## The tools
 
@@ -14848,12 +15116,14 @@ Three modes, in precedence order:
 | Single token | Set `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `Authorization: Bearer <secret>` |
 | No auth | Leave both unset. | No header required. |
 
-Per-user mode uses the same user list as SSH and the Web UI, so a user created with `ze init` can log in to all three surfaces. Each request authenticates as a specific user, and the dispatcher enforces per-user authorization.
+Per-user mode uses the same user list as the SSH CLI, the [Web UI](web-ui), and [gRPC](grpc-api): one accepted generation of users, published at boot and republished atomically on a successful config reload. A user created with `ze init` can log in to all four surfaces. Each request authenticates as a specific user, and the dispatcher enforces per-user authorization.
+
+API authentication does not depend on SSH. An `environment { ssh { ... } }` block is not required to run REST or gRPC with per-user or single-token auth, and this holds even in a build with SSH compiled out entirely (SSH is an optional component, build tag `ze_ssh`).
 
 On startup, Ze prints the active auth mode:
 
 ```text
-API auth mode: per-user (1 users from zefs)
+API auth mode: per-user (1 users)
 ```
 
 If neither per-user nor token is configured, Ze warns loudly:
@@ -15568,6 +15838,7 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
 | `copp` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
 | `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
+| `anomaly-observe` | Incident lifecycle store for the detector's findings, and the `show anomaly observe` command that reads it. |
 | `anomaly-shape` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
 
 ## Provisioning
@@ -15699,6 +15970,8 @@ The plugin also handles the RIB half of Graceful Restart: holding stale routes d
 
 The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `MsgID` (8 B), an attribute pool handle (4 B), a stale level (1 B), and padding. The wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles instead of N full attribute blobs. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh) by parsing the wire bytes back out of the pool. Source-peer tracking uses a separate refcounted map with one entry per unique route, not per destination peer. See [performance](performance#ribout-compact-storage) for the measured per-route numbers.
 
+The bytes packed into that entry are guarded on what actually parsed, not on the length of the event slice that arrived. COMMUNITIES, EXT_COMMUNITIES, and LARGE_COMMUNITIES each drop a string they cannot read; a slice whose members all fail to parse used to still get a well-formed attribute header with a zero-length value packed into the interned ribOut bytes, which RFC 4271 Section 4.3 makes malformed and RFC 7606 has a conforming peer treat as a withdrawal, or reject with a NOTIFICATION, when that route replays on reconnect. Each attribute is now packed only when at least one member of it parsed.
+
 ### Route replay on reconnect
 
 The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
@@ -15706,6 +15979,20 @@ The plugin replays stored routes when a peer reconnects. A batch of fixes landed
 A peer's **first** session is not replayed. Its Adj-RIB-Out is empty by definition (RFC 4271 Section 3.2), so anything recorded there when the peer-up event is processed is this session's own send, arriving early because the forward's sent event is processed before the state event. Replaying it produced a duplicate that also lacked `ORIGINATOR_ID`, `CLUSTER_LIST`, and the LLGR depreference. Re-established sessions, the case the replay exists to serve, are unaffected.
 
 Known residual: a re-established session cannot yet make that distinction. Neither the state event nor the sent event carries session identity, and a message id does not discriminate, because an old UPDATE may legitimately be forwarded on the new session.
+
+### `show bgp rib` answers flat rows
+
+`show bgp rib` answers one envelope holding a flat `routes` array: one row per route, and each row carries `peer` and `direction` (`received` or `sent`) as fields. It used to answer an object keyed first by direction and then by peer, which meant a caller had to know the shape to find a route rather than reading a row.
+
+Row order is deterministic and the same whether or not a terminal such as `| json` is on the command: the peer list is sorted once when the pipeline is built, and each peer's own routes come out in the RIB's own sorted order. Earlier, the plain command streamed rows in source order while `| json` re-sorted them by peer, direction, family, and prefix, so the two forms of the same command could answer the same routes in a different order.
+
+For a table too large to hold as one JSON document, the daemon never builds the whole answer in memory first: it walks the RIB and hands rows to the encoder one at a time, which decides from the row count whether to collapse a short answer into one document or keep it a stream. Building the whole document under one lock, the previous approach, both held that lock for as long as the drain took and reached the size ceiling of a single wire message on a full table.
+
+### The best-path walk streams under no lock
+
+`show bgp rib best` walks the RIB the same way: the peer-keyed maps are read once to build the row list, and the lock covering them (`peerMu`) is given back before any row is encoded or written. Each row's attributes are covered by a reference taken from the storage lock, not by holding a lock across the walk, so a route being received on another peer never waits behind an operator draining a full table.
+
+`last N` (`show bgp rib best last N`) buffers its final N rows before emitting any of them, which puts it outside the guarantee above: it now takes its own reference to each row it holds until it emits it. Without that, every buffered row but the last could be encoded from a pool slot the RIB had already freed and possibly reused for a different route's attributes.
 
 ## Metrics
 
@@ -15798,6 +16085,16 @@ Replay is bounded by the route server's [peer-up cut](bgp-rs#the-peer-up-cut), c
 When the route server claims the `bgp-peer-up-replay` role, `bgp-adj-rib-in` stands its own peer-up replay down. It learns that from the Stage-2 configure callback, which completes before any peer starts. Deriving it later raced session establishment, and both plugins replaying produced byte-identical duplicate UPDATEs.
 
 Replay carries announcements only: a withdrawal deletes the entry, so nothing is left to replay. That is why a replayed announce arriving after a live withdrawal, before the cut existed, could resurrect a withdrawn route.
+
+A peer-up replay is chunked by an upper bound on the serialized bytes of one chunk, not by a route count. A route count does not bound bytes: the stored next hop and attribute block are carried as hex, which is twice their binary size, and a peer sending large communities or long AS_PATHs can make one route's share of a chunk much larger than another's. Chunking by count let one chunk cross the plugin IPC frame ceiling, which refuses an oversized frame whole and lost every route in that chunk at once.
+
+## What a stored route keeps
+
+A stored route keeps the ADD-PATH Path Identifier and the whole next hop field exactly as the source framed it, not a value re-derived from either.
+
+The stored next hop is the field's own bytes: a legacy NEXT_HOP attribute stores one 4- or 16-octet address, but a family carried in MP_REACH_NLRI stores whatever that attribute's Network Address of Next Hop held, which for RFC 2545 Section 3 form 2 is 32 octets, a global address followed by a link-local one. Reading only the first 16 octets of that field reached the store as the global address alone, so a route relayed from storage carried a shorter next hop than the same route relayed live, and a peer that took the replayed copy lost the link-local next hop it resolves on its own link.
+
+A route from an ADD-PATH source keeps its Path Identifier rather than being refused. The identifier is stored once, on the route, separately from the NLRI bytes, because zero is a legal identifier and cannot double as "no identifier stored." Earlier, a stored route from any ADD-PATH source was refused for replay entirely, so a peer-up replay from an ADD-PATH source delivered nothing to any destination, ADD-PATH or not.
 
 ## Interactions
 
@@ -16446,6 +16743,16 @@ The plugin registers Prometheus metrics for prefix list sizes and refresh timing
 
 IRR expansion and the on-disk prefix cache live in a shared store (the `resolve` IRR client plus its cache file). The firewall's `firewall-irr` plugin reuses the same store, so a prefix list fetched for BGP import filtering is also available to firewall rules and vice versa. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
 
+### Forced refresh reaches the server
+
+`update bgp irr all`, `update bgp irr asn <asn>`, and `update bgp irr as-set <as-set>` now issue the IRR query. The client also holds a short in-memory cache in front of the two read-only lookup commands, and a forced refresh used to be answered from that cache without touching the server at all, so a refresh reported as done had changed nothing. The refresh path bypasses that cache and writes what it learns back into it, so the read-only commands see the refreshed data immediately.
+
+### An empty answer keeps the last known good data, per family
+
+The IRR store distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply used to all reduce to an empty prefix list with no error, which then overwrote a populated cache entry on the next refresh. A query failure now keeps the entry's last known good data instead of emptying it, and the entry records its own staleness and data age.
+
+The keep-last-known-good decision is per address family, not per whole entry. An AS-SET that announces IPv4 space and no IPv6 space is the ordinary case, and its IPv6 query legitimately answers "nothing here," which is not an error. Keeping last-known-good only when BOTH families came back empty meant a refresh that got fresh IPv4 data and an honest empty IPv6 answer replaced the entry wholesale, discarding whatever IPv6 prefixes were cached before. Each family's data is now kept or replaced independently.
+
 ## See also
 
 - [Firewall](firewall) for IRR-based packet filtering and per-interface source validation using the same prefix store.
@@ -16636,6 +16943,8 @@ Peer startup is deferred until all higher-tier plugins have completed their hand
 
 Configuration changes use a three-phase transaction protocol (verify, apply, rollback). The apply phase reconciles the running peer set against the new config tree through a journaled operation that can be rolled back on failure.
 
+When the reactor runs embedded in the daemon it borrows the plugin process server the hub already owns, instead of starting its own. Shutdown and reload stop that server only when the reactor started it: stopping a borrowed server made the reactor's own host process wait on itself, which could deadlock a reload and, on daemon shutdown, tear down the hub's shared server while the rest of the daemon kept running.
+
 ## Attribute rules on egress
 
 Several rails write an UPDATE: the announce rails that encode a route Ze produced, the forward rail that relays another speaker's UPDATE, and the route-server rail. Each rule below is answered at one site that every rail asks, rather than re-derived per rail, because the rails that re-derived a rule disagreed about it.
@@ -16650,6 +16959,9 @@ Several rails write an UPDATE: the announce rails that encode a route Ze produce
 | A relayed withdrawal carries no path attributes | 4271 Sections 4.3 and 6.3 | An UPDATE that advertises no reachable NLRI leaves Ze with no attribute created on it. A next-hop rewrite, an RFC 4456 reflection stamp, a community tag, a policy delta and an AS_PATH prepend are all held back. An attribute the source already carries is still rewritten, so the RFC 6793 Section 4.2.2 width transcode holds. |
 | One attribute order for every builder | 4271 Section 5 | Path attributes are inserted by type code in ascending order, on every rail. MP_UNREACH_NLRI stays first, out of type-code order, so a withdrawal precedes an announcement in the same message. |
 | The next-hop wire form matches its length octet | 4760, 2545 Section 3 | The MP_REACH Next Hop length and the bytes written come from one value, so the field can no longer promise 16 octets it does not write. The IPv6 link-local address is appended after the global one only when this speaker shares a locally connected subnet with the peer and with the entity the global next hop names, which is the condition RFC 2545 Section 3 states. The `link-local` leaf supplies the address; it does not decide that the address is sent. |
+| An egress rebuild keeps the ADD-PATH source | 7911 Section 5 | A filter that modifies a route makes the forward rail rebuild its wire bytes. The rebuild carries the RFC 7911 Path Identifier of the peer that sent the route forward, so two ADD-PATH sources that both chose identifier 1 for different prefixes stay on separate keys at one ADD-PATH destination. Dropping the source id collapsed both onto one key, and the second announcement silently replaced the first. |
+| A fixed-width IP address field never overruns | 4271 Section 5.1.7, 6793 Section 6, 4456 Section 8 | AGGREGATOR, AS4_AGGREGATOR, and ORIGINATOR_ID each carry an address the RFC fixes at four octets. The write is bounded to that width: an address with no 4-octet form fills the field with zeros instead of writing past it into the next attribute, and the octet count a size query reports always matches what the write returns. |
+| A VPN MP_REACH split never exceeds its cap | 4760 Section 3, 4364 Section 4.3.2, 4659 Section 3.2.1.1 | When an UPDATE splits across several MP_REACH_NLRI attributes, the per-chunk overhead is read from the attribute's own encoded length rather than re-derived from the next hop's address family. The re-derivation used to miss the 8-octet Route Distinguisher a VPN-IPv4 or VPN-IPv6 next hop carries, so a chunk could come out larger than the cap it exists to respect. |
 
 A route whose egress modification cannot be applied is suppressed for that destination rather than forwarded unmodified, and the failure is counted by reason on `ze_bgp_update_modify_failed_total`. See [monitoring](monitoring).
 
@@ -16805,6 +17117,8 @@ On startup the plugin loads a backend (netlink on Linux by default), applies the
 - `interface/dhcp/lease-acquired`, `interface/dhcp/lease-renewed`, and `interface/dhcp/lease-expired` for DHCP events.
 
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface-rollback` event if the transaction is rolled back.
+
+Link and address events fan out to every subscriber: the BGP reactor, `iface-dhcp`, `iface-ra`, VRRP, and the routing protocol transports. A subscriber that falls behind under a burst of events never loses the interface's final state: the fan-out discards its OLDEST buffered event to make room, never the newest, so a subscriber that catches up sees the state the interface actually ended in. Each discard is counted in `ze_iface_resolver_events_dropped_total`, labelled by the logical interface name.
 
 The interface model follows a JunOS-style two-layer design: physical interface plus logical units.
 
@@ -17097,6 +17411,8 @@ When the VRP set changes, every tracked route is re-validated (RFC 6811 Section 
 Polling follows RFC 8210 Section 6: the Refresh Interval from the End Of Data PDU after a completed sync, and the Retry Interval after a failed query or before any query has ever succeeded.
 
 `show bgp rpki status` separates two states that used to look like one. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set. `sessions-synced` counts them, and each cache server entry carries its own `synced`.
+
+`show bgp rpki roa` and `show bgp rpki aspa`, plus the ASPA customer lookup, answer a sorted, stable row order rather than the order a Go map happened to hand back, which used to differ on every call. Past the row limit `show bgp rpki roa` truncates at, this was not only an ordering problem: a map-ranging walk can break out at the limit anywhere in iteration order, so an operator diagnosing an RPKI problem could see a different VRP set on successive calls to the same command with nothing telling them so. ROAs now sort by prefix address, then prefix length, then by VRP max-length and origin AS, so the rows a limit keeps are the same on every call. `show bgp rpki aspa` also answers the same shape, a row set under `entries`, whether or not it is given a customer ASN, so a caller does not need to know the argument to read the answer.
 
 ### Blackhole exemption
 
@@ -17477,6 +17793,10 @@ The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 13
 
 The traffic action rides in the EXTENDED_COMMUNITIES attribute. Three actions have no colon in their name: `discard`, `copy-to-nexthop`, and `redirect-to-nexthop-draft`. One keyword table serves both the config parser and the `update text` parser, so a rule an operator can write in config can also be expressed through the API. See [FlowSpec injection](flowspec-injection#what-could-go-wrong).
 
+The colon-carrying actions (`rate-limit`, `rate-limit-packets`, `mark`, `redirect`) went through three separate encoders, one per entry point (config, `update text`, and this plugin), and they disagreed: a DSCP over 63 silently overflowed into the RFC 8955 Section 7.5 reserved bits instead of being refused, `mark 0` and `rate-limit 0` were read as "no action" and dropped even though RFC 8955 Section 7.1 gives a traffic-rate of 0 the meaning "discard all traffic for this flow" and DSCP 0 is a real value (CS0), and a redirect naming a 4-octet AS was accepted by one entry point and refused by another. One encoder now serves all three entry points, refuses a DSCP outside 0-63 and a NaN or infinite rate instead of miscoding them, and every entry point supports the RT-redirect (type 0x81) form RFC 8955 Section 7.4 defines.
+
+Match criteria (`protocol`, `next-header`, `tcp-flags`, `fragment`) also went through separate vocabularies that had drifted: the config-side protocol name table did not know `icmpv6`, `ospf`, or `sctp`, and a name it did not recognize was silently dropped rather than refused, so `protocol =sctp` produced a rule with no protocol component that matched every protocol instead of only SCTP. One protocol, TCP-flag, and fragment-flag table now serves the config parser, the `update text` encoder, and the decoder.
+
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
 ## Plugin pipeline
@@ -17532,6 +17852,8 @@ bgp {
 The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link, and prefix types with 40 TLV decoders. Received BGP-LS routes are surfaced through the event stream as structured JSON, which is useful for building topology visualisers, traffic-engineering controllers, and route analytics.
 
 **Unknown NLRI types are skipped, not fatal.** An unrecognized type is preserved and propagated, and the decoder moves on to the next NLRI in the same UPDATE. The 4-octet header carries a Total NLRI Length, so the next NLRI can be located without understanding the type. This matters for densely packed UPDATEs: previously one unknown type early in the message erased the structured view of every NLRI after it, across the looking glass, the API, and the CLI. RFC 9552 section 5.1 requires preserve-and-propagate here, using RFC 7606 section 5.4's own "unless the relevant specification specifies otherwise" clause. For this family, meeting an unrecognized type is the expected case rather than an exceptional one.
+
+**A malformed BGP-LS Attribute is discarded, not the route.** RFC 9552 Section 8.2.2 requires Ze to check the BGP-LS Attribute's TLV lengths against the attribute's own length. When a TLV's declared length runs past the attribute, or the attribute ends inside a TLV header, Ze discards the whole BGP-LS Attribute and keeps processing the rest of the UPDATE: the route stays in the RIB without the BGP-LS Attribute. Ze does not read TLV contents for this check, only the TLV framing, because RFC 9552 Section 8.2.2 bars semantic validation on the session path. This is the general RFC 7606 "Attribute Discard" action, applied at attribute code 29.
 
 **Encoding is not implemented.** Ze cannot send BGP-LS routes. If you need to originate BGP-LS updates, Ze is not the answer.
 
@@ -18354,6 +18676,7 @@ l2tp {
 RADIUS client plugin providing:
 
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
+- **Failover order**: the `server` list is `ordered-by user`, so the first server you write is the first one tried. Write the primary first. Until 2026-08-23 the list was sorted by server name, which made the primary whichever name sorted first and said nothing about it.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
@@ -18707,7 +19030,11 @@ The `ze:backend` YANG extension provides commit-time rejection of unsupported fe
 
 ## Tables and chains
 
-Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy.
+Ze owns all tables whose kernel name starts with `ze_`. A table contains one or more chains; a base chain has a type, hook, priority, and default policy. Within a chain, terms are evaluated first-match-wins, in the order the operator wrote them; a chain with two or more terms is rejected at load if that order cannot be delivered to the backend, rather than silently applied in a different order.
+
+`show firewall` reports every applied table under that ownership, not only the tables this `firewall { }` block defines. Tables registered by other plugins (`copp`, `ddos-local`, `policy-routes`, and the `firewall-irr` per-interface tables) are included in the same readback.
+
+Four table owners (`copp`, `ddos-local`, the FlowSpec bridge, and `anomaly-shape`) once wrote their tables under a bare name, before every owner carried the `ze_` prefix. A box upgraded from a build that predates the prefix could keep the old, unprefixed table in the kernel, still filtering, because a newer build reconciles only the tables it owns. On the first reconcile after startup, the nft backend sweeps those legacy names: it checks the table's name, family, and that its chains match exactly what the old producer wrote, so a foreign table sharing the same name is left alone.
 
 ```text
 firewall {
@@ -18744,6 +19071,14 @@ firewall {
 ### Table families
 
 `inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
+
+An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few lowerings write directly into the packet at a fixed header offset. Each of those is now guarded to the family it was written for:
+
+- An address match (`source-address`, `destination-address`) on an `inet` table carries a family guard, so an IPv4 prefix no longer also matches an IPv6 packet whose header happens to hold the same bytes at that offset.
+- `dscp-set` writes the IPv4 TOS byte and its checksum fixup, and is scoped to IPv4 traffic inside an `inet` table. Without the guard it could write those bytes into an IPv6 packet's traffic class and flow label instead, and the packet's ECN bits would read as congested even though nothing was.
+- `icmp-type` and `icmpv6-type` now check the transport protocol before comparing the type number, since the same number means a different ICMP type in each protocol.
+
+`ip` and `ip6` tables need no guard: a config referencing one of those families is already split by family before it reaches the backend.
 
 ### Chain types
 
@@ -18958,6 +19293,12 @@ Config commit is rejected if a referenced ASN or AS-SET has no cached prefix dat
 
 Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
 
+Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
+
+A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
+
+A table naming a set no owner has registered yet is held back on its own; every other table, from every owner, still applies. Earlier builds held back the entire firewall ruleset behind one unresolved set.
+
 ### Per-interface source validation
 
 Bind an AS-SET to a customer-facing interface to enforce ingress source validation (BCP 38). Packets arriving on that interface whose source address is not in the AS-SET's IRR-resolved prefixes are dropped.
@@ -19086,7 +19427,8 @@ The VPP backend rejects qdisc and filter types that cannot be represented faithf
 
 ## Operational notes
 
-- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit.
+- **VPP must be running when traffic-control config applies.** If VPP is not reachable, `Apply` waits up to 5 seconds and then fails the commit with `vpp not connected after 5s`.
+- **Every VPP binary-API round-trip is bounded once connected.** The `ze.traffic.vpp.reply-timeout` environment variable sets the reply deadline for each call the backend makes into VPP, separate from the 5-second initial connect wait above. It defaults to 10s and clamps to 1s..60s; a wedged VPP fails the apply instead of blocking the backend for the life of the process.
 - **Rates round up.** Ze uses bps internally; VPP uses kbps.
 - **Interface must exist in VPP.** Unknown interface names fail the apply.
 
@@ -19274,6 +19616,7 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 - Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext.
 - VRF context is inherited from the SSH server.
 - Single-connect mode (RFC 8907 S4.4) is not negotiated; each exchange opens its own TCP connection.
+- A changed server address, port, shared secret, or timeout takes effect on the next config reload. The daemon does not restart, and every surface that authenticates or authorizes through TACACS+ reads the rebuilt client rather than the one built at boot.
 
 ## See also
 
@@ -19485,6 +19828,8 @@ Shows all configured static routes with their prefixes, next-hops, weights, and 
 ## Route programming
 
 Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifier used by the FIB kernel plugin. On config reload, the plugin computes the diff between old and new routes and applies only the changes.
+
+A pending change is scoped to the transaction that produced it. If another plugin fails verification and the coordinator aborts the reload, a deletion the static plugin had staged does not carry over: the next reload that touches only `interface { }`, and not `static { }`, applies nothing and does not withdraw routes the running configuration still declares.
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
@@ -20104,7 +20449,8 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
-- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX.
+- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -20156,10 +20502,13 @@ Two knobs tune VPP's host footprint:
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
 error that names the failing message rather than the missing plugin. The check
 reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
-is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
-answer degrades to a warning and never claims the plugin is missing, because
-`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
-wedged VPP, and none of those says anything about the plugin set.
+is what the loaded VPP has, not whether a copy exists on disk. Severity follows
+what the probe proved: a probe that answered and did not list `linux_cp_plugin.so`
+is an ERROR, because the first LCP pair creation then fails the whole apply. A
+probe that gave no usable answer stays a WARNING and never claims the plugin is
+missing: `vppctl` exits non-zero the same way for an absent binary, an absent
+socket, and a wedged VPP, and it can also exit zero with empty or truncated
+output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 
@@ -20454,7 +20803,8 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
-- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX.
+- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -20506,10 +20856,13 @@ Two knobs tune VPP's host footprint:
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
 error that names the failing message rather than the missing plugin. The check
 reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
-is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
-answer degrades to a warning and never claims the plugin is missing, because
-`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
-wedged VPP, and none of those says anything about the plugin set.
+is what the loaded VPP has, not whether a copy exists on disk. Severity follows
+what the probe proved: a probe that answered and did not list `linux_cp_plugin.so`
+is an ERROR, because the first LCP pair creation then fails the whole apply. A
+probe that gave no usable answer stays a WARNING and never claims the plugin is
+missing: `vppctl` exits non-zero the same way for an absent binary, an absent
+socket, and a wedged VPP, and it can also exit zero with empty or truncated
+output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 
@@ -20778,7 +21131,8 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
-- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX.
+- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -20830,10 +21184,13 @@ Two knobs tune VPP's host footprint:
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
 error that names the failing message rather than the missing plugin. The check
 reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
-is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
-answer degrades to a warning and never claims the plugin is missing, because
-`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
-wedged VPP, and none of those says anything about the plugin set.
+is what the loaded VPP has, not whether a copy exists on disk. Severity follows
+what the probe proved: a probe that answered and did not list `linux_cp_plugin.so`
+is an ERROR, because the first LCP pair creation then fails the whole apply. A
+probe that gave no usable answer stays a WARNING and never claims the plugin is
+missing: `vppctl` exits non-zero the same way for an absent binary, an absent
+socket, and a wedged VPP, and it can also exit zero with empty or truncated
+output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 
@@ -20904,6 +21261,10 @@ Whichever path you pick, the capabilities are the same.
 - Validate incoming OPEN messages.
 - Emit events that other plugins consume.
 - Dispatch commands through the engine to other plugins.
+- Declare what a command's answer holds (one document, or rows), so the engine
+  publishes the pipe operators it supports and refuses the rest by name.
+- Answer a command with a row-by-row record sequence instead of one document,
+  so a large walk is never held twice.
 
 ## The 5-stage startup protocol
 
@@ -21025,7 +21386,7 @@ After ready, the runtime callbacks are the ones that matter.
 | Callback | Signature | When called |
 |---|---|---|
 | `OnEvent` | `func(string) error` | A BGP event is delivered to the plugin. |
-| `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status, data string, err error)` | A command from another surface targets this plugin. |
+| `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status string, data any, err error)` | A command from another surface targets this plugin. `data` can be an `sdk.Records` for a row-by-row answer. |
 | `OnEncodeNLRI` | `func(family string, args []string) (string, error)` | NLRI encode request for a registered family. |
 | `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI decode request for a registered family. |
 | `OnConfigVerify` | `func([]ConfigSection) error` | Engine asks the plugin to validate a candidate config (reload time). |
@@ -21091,6 +21452,18 @@ yourself").
 `bgp-rs` and `bgp-adj-rib-in` use this for peer-up replay ownership. Without
 it both replayed, and a peer received a byte-identical duplicate UPDATE.
 
+A claim is daemon-wide, because Stage 2 runs before any session exists, but
+event delivery is per-peer. A peer whose `attach process` blocks do not name
+the claim holder never delivers that peer's events to it, so the engine
+retracts the claim on that peer's own events instead of leaving it standing
+with nobody driving it. Each peer-scoped event carries the claimed roles that
+no process taking delivery of *that* event holds: the `unheld-roles` array on
+a JSON event, or `rpc.StructuredEvent.UnheldRoles` on the direct bridge. A
+plugin that stood a role down in `OnConfigure` MUST still check this list on
+each event and run its own default behavior when the role it stood down for is
+named, because for that peer nothing else will. The list is absent when every
+claim holds, which is the common case and costs no bytes.
+
 ## Peer-up barrier
 
 A plugin that decides, *on the peer-up event*, whether a peer is eligible to
@@ -21129,6 +21502,43 @@ After startup, the plugin can call back into the engine through methods on the `
 | `SubscribeEvents(ctx, events, peers, format)` | Subscribe to events at runtime (`SetStartupSubscriptions` is the race-free version for stage 5). |
 | `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
 | `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
+
+Neither `SubscribeEvents` nor the operator's own `request subscribe` at a
+running daemon can widen what a peer grants: each can only add an event type
+the peer's `attach process` block already authorizes, and a config apply
+discards a runtime addition and rebuilds the subscription set from the
+document.
+
+## Declaring what a command's answer holds
+
+A `CommandDecl` can declare `Shape`, `Columns`, and `AddressFields` for what
+its answer holds. The engine then publishes the pipe operators the command
+supports (`first`, `last`, `display`, `resolve`, `origin`) and refuses the
+others by name before your handler runs, instead of guessing from the payload
+after the fact.
+
+```go
+err := p.Run(ctx, sdk.Registration{
+    Commands: []sdk.CommandDecl{{
+        Name:          "my-plugin peers",
+        Shape:         "tab",
+        Columns:       []string{"address", "state", "up"},
+        AddressFields: []string{"address"},
+    }},
+})
+```
+
+| Shape | Your handler answers |
+|---|---|
+| `doc` | one document or one value. No row operator applies. |
+| `map` | rows that carry their own keys, such as a map of name to object. |
+| `tab` | rows read positionally against the declared `Columns`. |
+
+Declaring nothing is not an error: the shape of an answer in hand is derived
+at apply time either way, so an undeclared command still refuses what it
+cannot support. It refuses later, and it is not published in advance. See
+[in-tree Commands: Declaring What Your Answer Holds](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md#declaring-what-your-answer-holds)
+for the full field rules.
 
 ## Doctor checks
 
@@ -21255,6 +21665,10 @@ Every message between the engine and the plugin is a single newline-terminated l
 - `<method>` uses YANG-style `<module>:<rpc-name>` naming (`ze-plugin-engine:declare-registration`, `ze-plugin-callback:configure`).
 - JSON payloads are optional, omitted when empty or null.
 - Responses use `ok` or `error` as the verb. Requests use the method name.
+- Two methods are the exception: `ze-plugin-callback:execute-command` (engine to
+  plugin) and `ze-plugin-engine:dispatch-command` (plugin to engine) answer with
+  a head, zero or more records, and a terminator, never a single `ok` line. See
+  "The record-answer sequence" below.
 
 A single connection carries every RPC in both directions. `MuxConn` multiplexes the connection so plugin requests to the engine and engine requests to the plugin do not block each other. A background reader routes incoming lines by verb: `ok` and `error` go to the waiting `CallRPC` caller by id, method-name requests go to the plugin's request handler.
 
@@ -21302,6 +21716,48 @@ Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 ```
 
 The correlation id is reset per direction: the engine and the plugin each allocate their own id space, and `MuxConn` routes by verb.
+
+## The record-answer sequence
+
+`execute-command` and `dispatch-command` answer with a sequence instead of one
+`ok` line, on every connection, whether the answer is a built value or a walk
+over a large collection. The field after the id is a three-byte word saying
+what the line is:
+
+| Word | The line is |
+|---|---|
+| `top` | the head, which opens the answer |
+| `row` | one record the command produced |
+| `bad` | one record it rejected; the walk goes on |
+| `end` | the terminator, which ends the answer |
+
+The head carries a second three-byte word saying how the records read: `doc`
+for one document (the whole answer is that one value), `map` for one map of
+names to values per record, or `tab` for one positional row per record, read
+against declared column names.
+
+Every field after those is positional: a NUMBER is decimal digits closed by a
+space or the line end, and a TEXT is decimal digits, a colon, then that many
+BYTES (a byte count, never a character count, so an empty text is `0:`).
+
+```text
+#17 top doc 0: 0:
+#17 row 34:{"status":"running","uptime":3600}
+#17 end 1 0 0:
+```
+
+The head's two trailing fields are the envelope name and the column names
+(both empty here, so the document carries its own shape). The `row` line
+states its payload's byte count, then those bytes. The terminator states the
+record count, the rejected-record count, and an operational message (empty
+here).
+
+A plugin that reads `execute-command` or `dispatch-command` with a
+single-line RPC helper reads only the head's tail and misses the rest. Read
+the full sequence: wait for `top`, collect `row`/`bad` lines until `end`, and
+take the terminator's counts and message as the answer's outcome.
+<!-- source: pkg/plugin/rpc/answer_write.go -- WriteRecordAnswer, WriteDocumentAnswer -->
+<!-- source: pkg/plugin/rpc/collapse.go -- CollapseAnswer, CollapseRecords -->
 
 ## What an external plugin can do
 
@@ -21489,6 +21945,43 @@ endpoint backup {
 }
 ```
 
+## Leaf-lists
+
+A `leaf-list` is an unkeyed list of a single scalar type: a list of prefixes, of AS numbers, of interface names.
+
+```yang
+leaf-list allow-source {
+    type string;
+    description "Prefixes allowed to source this feature";
+}
+```
+
+In the config file, repeat the leaf:
+
+```text
+allow-source 10.0.0.0/8;
+allow-source 192.168.0.0/16;
+```
+
+The delivered JSON shape depends on how many values the operator wrote: the key is absent when the leaf-list is empty, a bare string at exactly one value, and a JSON array at two or more. A reader that always asserts an array reads a one-value leaf-list as absent and silently drops it, which is a common enough mistake to call out explicitly. An internal plugin reads a leaf-list with `internal/core/configvalue.LeafList`, which accepts all three shapes rather than asserting one. An external plugin parsing the JSON directly needs to handle the same three shapes itself.
+
+## List entry order
+
+Declare `ordered-by user` on a list whose evaluation depends on the order the operator wrote it: a first-match-wins filter, a chain of rules, a failover list.
+
+```yang
+list rule {
+    ordered-by user;
+    key "name";
+    leaf name   { type string; }
+    leaf action { type enumeration { enum accept; enum deny; } }
+}
+```
+
+Ze delivers a list to your plugin as a JSON object keyed by the list's key leaf, and a JSON object has no order. The entry order rides beside the list under a sidecar key: the list name with an `@` prefix (`@rule`), holding the entry keys as a JSON array, in the order the operator wrote them. A list of one entry carries no sidecar, because one entry needs no order.
+
+An internal plugin reads the order with `internal/core/configorder.Entries`, which refuses a list of two or more entries delivered with no sidecar rather than substituting an alphabetical order. An external plugin implements the same contract: read the sidecar key when it is present, and treat a list of two or more entries with no sidecar as an error rather than guessing an order. See the [YANG model page](yang-model#list-entry-order) for the operator-facing side of this, and the in-tree [process protocol reference](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md) for the full wire format.
+
 ## Mandatory, default, required
 
 YANG has a `mandatory true` flag for leaves that must be present. Ze also has a custom extension, `ze:required`, for leaves that must be present after inheritance resolves (the BGP subtree uses it for the remote IP, remote AS, and local AS of every peer). Use `mandatory` for leaves that must be in the literal config; use `ze:required` for leaves that must exist somewhere in the inheritance chain.
@@ -21654,7 +22147,7 @@ p.OnShareRegistry(func(commands []sdk.RegistryCommand) { ... })
 
 // Runtime
 p.OnEvent(func(event string) error { ... })
-p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, string, error) { ... })
+p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, any, error) { ... })
 p.OnConfigVerify(func(sections []sdk.ConfigSection) error { ... })
 p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error { ... })
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
@@ -21735,10 +22228,10 @@ Event delivery is synchronous. The handler must return quickly. If you need to d
 The CLI and API dispatch path. When a user runs a command that your plugin declared in its `Registration`, the engine delivers it through `execute-command`.
 
 ```go
-p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, string, error) {
+p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, any, error) {
     switch command {
     case "my-plugin status":
-        return "done", `{"status":"running","uptime":3600}`, nil
+        return "done", map[string]any{"status": "running", "uptime": 3600}, nil
 
     case "my-plugin check":
         if len(args) < 1 {
@@ -21753,7 +22246,9 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string) (str
 })
 ```
 
-The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is the structured result, typically JSON. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
+The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is `any`: a Go value the SDK marshals once, or an `sdk.Records` for a command that walks a large collection. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
+
+A command that answers `sdk.Records` hands the SDK the walk itself rather than a built collection: the SDK writes one line per row, so neither the plugin nor the engine holds the whole answer in memory. `Rows` is walked once, before the handler's call returns, so the handler must keep whatever it reads alive until then and must not store the sequence for later. See [Commands](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md#success-with-rows) for the field list and the wire shape.
 
 A command that stops the daemon still gets its answer. The reply to a request already running is written on a context whose cancellation is removed, so stopping the server does not swallow the response. Two lifetimes are kept apart: reading the NEXT request stops when the server stops, while answering one already dispatched does not. The reply stays bounded by the write deadline and by the socket error if the plugin is gone.
 
@@ -21852,67 +22347,89 @@ err := p.Run(ctx, sdk.Registration{
 | `Description` | One line shown in `help` and `command-list`. |
 | `Args` | The expected positional arguments. Used for tab completion and help text. |
 
+`CommandDecl` also carries `Shape`, `Columns`, and `AddressFields`, which decide what the CLI's pipe operators can do with your answer (see "Declaring what your answer holds" below).
+
 ## Handling a command
 
-Register `OnExecuteCommand` before calling `Run()`. The handler receives the command serial (a correlation id for the request), the command name, the arguments, and the peer selector if one was provided.
+Register `OnExecuteCommand` before calling `Run()`. The handler receives the command serial (a correlation id for the request), the command name, the arguments, and the peer selector if one was provided, and returns the answer as a Go value rather than a pre-marshaled string.
 
 ```go
-p.OnExecuteCommand(func(serial, command string, args []string, peer string) (status, data string, err error) {
+p.OnExecuteCommand(func(serial, command string, args []string, peer string) (status string, data any, err error) {
     switch command {
     case "my-plugin status":
-        return "done", `{"status":"running","uptime":3600}`, nil
+        return "done", map[string]any{"status": "running", "uptime": 3600}, nil
 
     case "my-plugin check":
         if len(args) < 1 {
-            return "error", "usage: my-plugin check <target>", nil
+            return "error", map[string]string{"error": "usage: my-plugin check <target>"}, nil
         }
         result := performCheck(args[0])
         return "done", result, nil
 
     default:
-        return "error", "unknown command: " + command, nil
+        return "error", map[string]string{"error": "unknown command: " + command}, nil
     }
 })
 ```
 
 ## Return values
 
-`OnExecuteCommand` returns `(status, data, error)`.
+`OnExecuteCommand` returns `(status string, data any, err error)`.
 
-**Success with data.** Return a short status string (`"done"` is the usual choice) and the structured result as a JSON string.
-
-```go
-return "done", `{"count":42,"items":["a","b"]}`, nil
-```
-
-**Success without data.** Return `"done"` and an empty data string.
+**Success with data.** Return a short status string (`"done"` is the usual choice) and the structured result as a Go value: a map, a struct, or anything `encoding/json` marshals. The SDK marshals it once and sends it as the answer's one record.
 
 ```go
-return "done", "", nil
+return "done", map[string]any{
+    "count": 42,
+    "items": []string{"a", "b"},
+}, nil
 ```
+
+**Success without data.** Return `"done"` and `nil`. Nothing is not the same answer as an empty collection: a handler that reports nothing writes no record, and the terminator says so.
+
+```go
+return "done", nil, nil
+```
+
+**Success with rows.** A command that walks a large collection returns `sdk.Records` rather than a value it built whole, so the SDK writes one line per row and neither side holds the whole answer in memory:
+
+```go
+return "done", sdk.Records{Key: "sessions", Rows: sessionRows()}, nil
+```
+
+`Key` names the envelope the rows belong under, and MUST NOT be `errors`, which is reserved for rows the walk rejected. `Rows` is walked once, before your handler returns; do not store the sequence, and keep whatever it reads alive until then. A walk of 256 rows or fewer collapses to one document automatically, the same JSON the command would answer with no rows at all, so a caller sees one shape regardless of how the handler produced it.
 
 **Handler error.** Return a non-nil error. The SDK sends an error response and the status and data values are ignored.
 
 ```go
-return "", "", fmt.Errorf("operation failed: database timeout")
+return "", nil, fmt.Errorf("operation failed: database timeout")
 ```
 
 **User-facing validation failure.** Return `"error"` as the status with an explanatory message in `data`, and `nil` for the error. The engine treats the response as a successful RPC but the operator sees the error message.
 
 ```go
-return "error", "usage: my-plugin check <target>", nil
+return "error", map[string]string{"error": "usage: my-plugin check <target>"}, nil
 ```
 
 The distinction matters: a Go `error` from the handler is a plugin bug, and the engine logs it. A `"error"` status is an expected failure that the user should see.
 
 ## The wire surface
 
-Commands are delivered as `execute-command` RPCs over the plugin connection.
+Commands are delivered as `execute-command` RPCs over the plugin connection, with `#<id> <verb> [<json>]` framing.
 
 ```text
 #17 ze-plugin-callback:execute-command {"serial":"abc123","command":"my-plugin status","args":[],"peer":""}
-#17 ok {"status":"done","data":"{\"status\":\"running\"}"}
 ```
+
+The answer is a head, its records, and a terminator, on every connection: the same three-line shape whether your handler built one value or walked a table.
+
+```text
+#17 top doc 0: 0:
+#17 row 34:{"status":"running","uptime":3600}
+#17 end 1 0 0:
+```
+
+`top` opens the answer and states how the records read: `doc` for one document, `map` for rows that carry their own keys, `tab` for rows read against declared column names. `row` is one record your command produced (`bad` is one it rejected; the walk goes on). `end` is the terminator, and states how many records were produced, how many were rejected, and an optional message. The engine reads that sequence back into one status and one data value.
 
 On a handler error:
 
@@ -21930,6 +22447,57 @@ On a handler error:
 | `peer` | string | Peer selector. May be empty. |
 
 The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP). Use it to narrow your command's effect to the peers the operator targeted.
+
+## Declaring what your answer holds
+
+Declare a shape and the CLI publishes the pipe operators your command supports, and refuses the others by name before your handler runs. Declare nothing and the CLI waits for the answer, then refuses from what it has in hand.
+
+```go
+err := p.Run(ctx, sdk.Registration{
+    Commands: []sdk.CommandDecl{{
+        Name:          "my-plugin peers",
+        Description:   "Show the sessions",
+        Shape:         "tab",
+        Columns:       []string{"address", "state", "up"},
+        AddressFields: []string{"address"},
+    }},
+})
+```
+
+| Field | Type | Purpose |
+|---|---|---|
+| `Shape` | string | What the answer holds: `doc` (one document or value, no row operator applies), `map` (rows that carry their own keys), or `tab` (rows read against `Columns`) |
+| `Columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
+| `AddressFields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `Shape`; gates `\| resolve` and `\| origin` |
+
+A column name MUST be a key your handler writes, in the same spelling; the engine cannot check this, and a name that names nothing orders nothing. Declare one shape for every argument shape the command takes: a command that answers rows with no argument and one bare object with an argument declares neither branch truthfully.
+
+## Naming a pipe alias for your command
+
+A pipe alias is the word an operator types after the pipe character, standing for an operator chain they would otherwise type in full. Declare one in the `Pipes` list of the same `Registration`:
+
+```go
+err := p.Run(ctx, sdk.Registration{
+    Commands: []sdk.CommandDecl{
+        {Name: "my-plugin status", Description: "Show current status"},
+    },
+    Pipes: []sdk.PipeDecl{{
+        Command:     "my-plugin status",
+        Name:        "totals",
+        Description: "The counters, without the per-session rows",
+        Expansion:   "display sessions-total sessions-established",
+    }},
+})
+```
+
+| Field | Required | Purpose |
+|---|---|---|
+| `Command` | Yes | Command path the alias sits on. MUST be one of your own declared commands |
+| `Name` | Yes | The word typed after the pipe character (kebab-case) |
+| `Description` | No | The line completion and `command help` show beside the name |
+| `Expansion` | Yes | The operator chain the name stands for |
+
+The name MUST be free: it cannot be a built-in operator name, a pipe filter name on an overlapping command path, or an alias name the same command path already carries. It takes no argument and cannot name another alias, so expansion is one pass. `ze cli` with no command argument expands the chain in the client process, where a plugin alias is not registered, so it answers `pipe error: unknown pipe operator: <name>` there; it resolves over `ze cli -c "<command>"` and in the interactive session a plain ssh client reaches.
 
 ## How a positional token finds its argument
 
@@ -21961,7 +22529,7 @@ A plugin-proxied command is registered in both the dispatcher and the plugin com
 
 **Forward to a worker.** The handler runs on the plugin's event loop. If the command does real work, push the request onto a channel and return a status that says "accepted" or "in progress". The operator can poll for the result with a separate command.
 
-**JSON all the way.** `data` is a string, but everything else in Ze treats the contents as JSON. Return JSON even when the output is trivial. It plays better with `ze cli ... | json` and with the MCP tools.
+**JSON all the way.** `data` is `any`, and the SDK marshals it once. Return structured Go values even when the output is trivial. It plays better with `ze cli ... | json` and with the MCP tools.
 
 **Tab completion.** The `Args` field gives Ze a hint for tab completion. For dynamic completion (peer names, family names), the engine generates candidates from its own registry, so you usually do not need to do anything extra.
 
@@ -22066,6 +22634,30 @@ func TestEventHandler(t *testing.T) {
 ```
 
 `completeStartup` drives stages 1 through 5. The helper lives in `pkg/plugin/sdk/sdk_test.go` and is the one you borrow when writing new tests.
+
+## Testing a command handler
+
+`OnExecuteCommand`'s answer is a head, its records and a terminator on the
+wire, never one JSON line. `CallRPC` cannot read that sequence: it would take
+the head line's tail as the whole payload. Use `CallAnswer` and collapse the
+answer instead, which is the engine's own three steps:
+
+```go
+func executeCommand(t *testing.T, ctx context.Context, mux *rpc.MuxConn, input any) *rpc.ExecuteCommandOutput {
+    t.Helper()
+
+    answer, err := mux.CallAnswer(ctx, "ze-plugin-callback:execute-command", input)
+    require.NoError(t, err)
+
+    document, collapseErr := rpc.CollapseAnswer(answer)
+    require.NoError(t, answer.Err(), "the answer must reach its terminator")
+    require.NoError(t, collapseErr)
+    return &rpc.ExecuteCommandOutput{Status: answer.Status, Data: document}
+}
+```
+
+Read `answer.Err()` after the collapse, not before: the walk over `answer` is
+what fills it.
 
 ## What to test
 
@@ -23534,6 +24126,8 @@ ze cli -c "peer upstream-flowspec update text \
 ```
 
 `copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep. An unknown keyword is refused with an error naming the keywords Ze accepts.
+
+`mark 0` and `rate-limit 0` are both meaningful values, not omissions: DSCP 0 is CS0, and RFC 8955 Section 7.1 gives a traffic-rate of 0 the meaning "discard all traffic for this flow." Both are encoded onto the wire rather than silently dropped. A `mark` value outside 0-63 is refused with the bound in the error, matching RFC 8955 Section 7.5's 6-bit DSCP field, and a rate that parses as NaN or infinity is refused rather than being written as a 0-byte-per-second discard the operator did not ask for.
 
 **Upstream policy.** Most transit providers apply their own policy to FlowSpec rules they receive from customers. A well-constructed rule may still be rejected because the provider does not trust customer FlowSpec in general. Check with your upstream before building anything on top of this.
 
@@ -25499,7 +26093,7 @@ The reference section is where you look when you need an exact answer. Not "how 
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `completion`); the rest go through the SSH server built into the daemon.
+Ze commands fall into two categories. **Shell commands** run locally from the terminal. **Runtime commands** are sent to the running daemon over SSH. A few `ze show` subcommands run locally without touching the daemon (`version`, `bgp decode`, `bgp encode`, `env`, `schema`, `yang`, `data` (ls, registered), `config` (dump, history, ls), `completion`); the rest go through the SSH server built into the daemon. A local answer runs through the same pipe layer a daemon answer does, so `show env list | json` and `show schema list | count` work with no daemon running.
 
 This page is the wiki view of the command set. The canonical, full reference (every command, every flag, every exit code) is the in-tree [command reference](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md). When this page and that one disagree, the in-tree page wins.
 
@@ -25612,6 +26206,8 @@ Options go before the positional arguments, so `--reload` follows the verb, not 
 
 This is the opposite of the older behaviour, where these three notified by default and `--no-reload` opted out. `--no-reload` no longer exists and is rejected as an unknown flag (exit 2). `ze config edit` is unchanged: it still reloads when a daemon is reachable.
 
+`ze config dump`, `ze config history`, and `ze config ls` answer with structured data and run through the pipe layer, so `ze config dump router.conf | json` and `ze config history router.conf | count` work with no daemon. `ze config cat`, `ze config fmt`, and `ze config diff` do not: their answer is the configuration text itself, or a diff, not a set of rows a pipe operator can act on.
+
 ## ze signal
 
 Send commands to the running daemon over SSH.
@@ -25665,7 +26261,7 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 
 | Group | Command examples |
 |---|---|
-| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp summary [<afi>/<safi>]`, `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix` |
+| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp [<afi>/<safi>]`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix` |
 | Interfaces | `show interface`, `show interface brief`, `show interface scan`, `show interface type <type>`, `show interface errors`, `show interface rate [<name>]`, `show interface name <name> detail`, `show interface name <name> counters`, `clear interface counters [<name>]` |
 | Connectivity tests | `resolve ping <target>`, `resolve ping --source <addr> --count <N> --size <bytes> <target>`, `resolve traceroute <target>`, `resolve traceroute --source <addr> <target>` |
 | Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `show bgp rib [received\|sent\|in\|out] [filters...]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>` |
@@ -25706,15 +26302,24 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a pre
 | Pipe | Effect |
 |---|---|
 | `\| json` | Render the structured response as JSON. |
+| `\| ndjson` | One compact JSON object per line. |
+| `\| yaml` | Render as YAML. |
 | `\| table` | Render as a table. |
+| `\| text` | Space-aligned columns, no box-drawing. |
+| `\| raw` | The dispatcher's JSON, byte for byte. |
 | `\| match <regex>` | Drop rows that do not match. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging on long output. |
 | `\| log` | Scrollback output for streaming commands. |
 | `\| first N` | Keep only the first N items. Server-side early termination when supported. |
 | `\| last N` | Keep only the last N items (trailing window). |
+| `\| display <field>...` | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
+| `\| save <path>` | Write the answer to a file (0600) and pass it through. |
+
+A command declares whether it answers one document or rows, and the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports. Some commands also declare a pipe alias, a fixed name for a `| display` chain: `show bgp | summary` and `show bgp | peers` are the two built into Ze itself. `| save` works only where your own process runs the chain (an interactive session, the monitors, `ze pipe`); it is refused by name over `ze cli -c`, SSH, and the web, where the daemon expands the chain.
 
 ## ze bgp
 
@@ -25790,7 +26395,11 @@ ze schema list                   # List registered schemas
 ze schema show <module>          # Show a YANG module
 ze schema handlers               # Handler-to-module mapping
 ze schema methods [module]       # RPCs from YANG
+ze schema events [module]        # List notifications from YANG
+ze schema protocol               # Show protocol version and format info
 ```
+
+`list`, `handlers`, `methods`, and `events` answer with structured data and pipe (`ze schema list | count`, `ze schema methods | match bgp | json`). `protocol` answers one document, so a row operator such as `| count` is refused on it by name.
 
 ## ze data
 
@@ -25807,6 +26416,8 @@ ze data [--path <store>] registered [key]   # List registered key patterns (or s
 | Flag | Purpose |
 |---|---|
 | `--path <store>` | Path to the blob store (default: `{configDir}/database.zefs`). |
+
+`ze data ls` and `ze data registered` answer with structured data and run through the pipe layer (`ze data ls | json`, `ze data registered | count`). `ze data cat` answers the raw bytes of one stored entry, which may not be JSON at all, so it keeps its plain handler and reaches no pipe layer.
 
 ## ze resolve
 
@@ -25876,6 +26487,8 @@ ze yang doc "<command>"                          # Show documentation for a comm
 | `--min-prefix N` | `completion` | Minimum disambiguation depth to report (1--10). |
 | `--list` | `doc` | List all commands. |
 
+`ze yang tree` and `ze yang completion` answer with structured data too, from the same writer `--json` uses, and pipe (`ze yang tree | count`, `ze yang completion | match bgp | count`). `ze yang doc` renders documentation prose for a reader and reaches no pipe layer; the same facts are available machine-readably through `ze help command --json`.
+
 ## ze plugin
 
 Plugin execution and testing.
@@ -25928,8 +26541,15 @@ Offline pipe formatting. Reads JSON from stdin and applies the same pipe operato
 <command> | ze pipe count              # Count items (JSON-aware)
 <command> | ze pipe first <n>          # Take first N items
 <command> | ze pipe last <n>           # Take last N items
+<command> | ze pipe display <field>... # Answer with these fields, in this order
+<command> | ze pipe fill [alpha] [reverse]  # Bring the remaining columns back
 <command> | ze pipe resolve            # Add reverse DNS for IP values
+<command> | ze pipe origin             # Add ASN and network for IP values
+<command> | ze pipe raw                # The dispatcher's JSON, byte for byte
+<command> | ze pipe save <path>        # Write the answer to a file (0600), and pass it through
 ```
+
+`ze pipe help` lists the full set from the same catalog the parser reads; `ze pipe help --json` publishes it machine-readably.
 
 ## ze validate
 
@@ -26539,7 +27159,7 @@ Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). `isis` plugin.
 | Flow export | sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011) over UDP. tc/psample packet sampling, conntrack per-flow records, optional BGP next-hop enrichment. `show flow-export [<collector>]`, `ze_flowexport_*` metrics. See [Flow Export](flow-export). |
 | Structured logging | JSON output, hierarchical per-subsystem levels, runtime-configurable. Slog ring buffer query. |
 | Live event stream | `ze cli monitor event`, pipeable to `| json`. |
-| Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing two seconds, sortable. |
+| Live peer dashboard | `ze cli monitor bgp`. Auto-refreshing once a second, sortable. |
 | Operational report bus | `ze show warnings`, `ze show errors`. Cross-subsystem state and event surface, login banner reads the same source. |
 | Core diagnostics | 11 built-in diagnostic commands replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. Internal ICMP engine for ping and traceroute (no OS shell-out). `show system sockets`, `show system kernel-log`, `show system goroutines`, `show tcp-check`, `show traceroute`, `show system file-descriptors`, `show system profile` (cpu/heap pprof), `show system memory-map`, `show capture interface` (AF_PACKET live capture with BPF filters). |
 | Live monitoring | `monitor ping` (continuous ICMP with live stats), `monitor traceroute` (mtr-style continuous trace with `\| log \| origin` and `\| log \| resolve` enrichment), `monitor system netlink` (kernel route/link/address change stream), `monitor interface rate` (per-interface rate tracking). |
@@ -26618,7 +27238,9 @@ Behavioral anomaly detection, a separate domain from volumetric DDoS. See [Anoma
 | Poisoning guards | Freeze-learn (a sustained attack cannot train the baseline) and no first-sight false positive for a never-seen source. |
 | Responder | Shadow-first per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, a kill switch, and an allowlist. `show anomaly shape`. |
 | Facts layer | The neutral traffic-feature facts layer that both DDoS and anomaly read, surfaced via `show traffic-feature`. |
-| Plugins | `anomaly-detect-feature-source`, `anomaly-shape-firewall`. |
+| Incident store | The incident lifecycle store behind `show anomaly observe`, kept by the `anomaly-observe` plugin. |
+| Plugins | `anomaly-detect`, `anomaly-observe`, `anomaly-shape`. |
+| Doctor checks | `anomaly-detect-feature-source` and `anomaly-shape-firewall`, registered by the detector and the responder. |
 
 ## DNS
 

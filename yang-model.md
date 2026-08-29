@@ -42,6 +42,12 @@ The file format is hierarchical with curly-brace containers. The CLI flattens th
 
 When `ze schema show` shows you a `container`, a file-format block is the way to write it: `foo { ... }`. A `list` is the same but keyed, so every entry takes a key: `list peer { key name; }` becomes `peer <name> { ... }` in the file. A `leaf` is a single value: `leaf receive-hold-time { type uint16; }` becomes `receive-hold-time <value>;`.
 
+## List entry order
+
+A `list` reaches a plugin as a JSON object keyed by its key leaf, and that object carries no order. For a list whose evaluation depends on the order the operator wrote it (a first-match-wins filter, a firewall chain, a failover server list), the schema declares `ordered-by user`, and Ze carries the operator's order across to the plugin as a sidecar key beside the list: the list name with an `@` prefix, holding the entry keys in order. A list with one entry carries no sidecar, because one entry needs no order.
+
+A plugin that reads such a list without going through the order-aware reader gets no guaranteed order at all. A list of two or more entries delivered with no sidecar is refused rather than sorted, because sorting a keyed list by name is deterministic but silently replaces the operator's order with the alphabet. See [Plugin development: YANG schema](yang-schema) for how to declare and read an ordered list.
+
 ## The ze extensions
 
 Ze adds a small set of YANG extensions on top of the standard types. The ones you will see most are `ze:required`, `ze:suggest`, and `ze:decorate`.
@@ -68,7 +74,7 @@ A refusal never rewrites the config file on disk. Rollback recovery is declined 
 
 A missing mandatory field is graded a warning rather than a refusal, on both surfaces, so a config an operator checked before an upgrade and a daemon that loads it after agree.
 
-Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
+Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix, kernel device name) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
 
 Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
 

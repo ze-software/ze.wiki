@@ -200,6 +200,8 @@ Shows all configured static routes with their prefixes, next-hops, weights, and 
 
 Static routes are programmed with `RTPROT_ZE` (protocol 250), the same identifier used by the FIB kernel plugin. On config reload, the plugin computes the diff between old and new routes and applies only the changes.
 
+A pending change is scoped to the transaction that produced it. If another plugin fails verification and the coordinator aborts the reload, a deletion the static plugin had staged does not carry over: the next reload that touches only `interface { }`, and not `static { }`, applies nothing and does not withdraw routes the running configuration still declares.
+
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1).
 
 ### One bad route does not take down the section

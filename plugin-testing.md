@@ -89,6 +89,30 @@ func TestEventHandler(t *testing.T) {
 
 `completeStartup` drives stages 1 through 5. The helper lives in `pkg/plugin/sdk/sdk_test.go` and is the one you borrow when writing new tests.
 
+## Testing a command handler
+
+`OnExecuteCommand`'s answer is a head, its records and a terminator on the
+wire, never one JSON line. `CallRPC` cannot read that sequence: it would take
+the head line's tail as the whole payload. Use `CallAnswer` and collapse the
+answer instead, which is the engine's own three steps:
+
+```go
+func executeCommand(t *testing.T, ctx context.Context, mux *rpc.MuxConn, input any) *rpc.ExecuteCommandOutput {
+    t.Helper()
+
+    answer, err := mux.CallAnswer(ctx, "ze-plugin-callback:execute-command", input)
+    require.NoError(t, err)
+
+    document, collapseErr := rpc.CollapseAnswer(answer)
+    require.NoError(t, answer.Err(), "the answer must reach its terminator")
+    require.NoError(t, collapseErr)
+    return &rpc.ExecuteCommandOutput{Status: answer.Status, Data: document}
+}
+```
+
+Read `answer.Err()` after the collapse, not before: the walk over `answer` is
+what fills it.
+
 ## What to test
 
 The handful of things that pay off most.

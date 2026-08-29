@@ -43,6 +43,8 @@ On startup the plugin loads a backend (netlink on Linux by default), applies the
 
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface-rollback` event if the transaction is rolled back.
 
+Link and address events fan out to every subscriber: the BGP reactor, `iface-dhcp`, `iface-ra`, VRRP, and the routing protocol transports. A subscriber that falls behind under a burst of events never loses the interface's final state: the fan-out discards its OLDEST buffered event to make room, never the newest, so a subscriber that catches up sees the state the interface actually ended in. Each discard is counted in `ze_iface_resolver_events_dropped_total`, labelled by the logical interface name.
+
 The interface model follows a JunOS-style two-layer design: physical interface plus logical units.
 
 ## Interactions

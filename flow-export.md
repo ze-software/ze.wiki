@@ -119,7 +119,9 @@ flow-export {
 
 ### Enrichment
 
-Flow records can be enriched from the BGP RIB. With `bgp true`, the exporter consumes the RIB best-change event and attaches the next-hop for each flow's destination prefix.
+Flow records can be enriched from the BGP RIB. With `bgp true`, the exporter consumes the RIB best-change event and attaches the next-hop for each flow's destination prefix, and the origin AS for each flow's source prefix.
+
+The resolved origin AS also rides the internal observation feed as `Observation.SrcAS`, so another component (for example the traffic feature layer) reads it off the feed instead of querying the BGP RIB itself. `SrcAS` is `0`, which RFC 7607 reserves, when enrichment is off or the RIB holds no matching prefix for the source address.
 
 | Field | Default | Description |
 |-------|---------|-------------|
@@ -187,7 +189,7 @@ The component registers the following metrics.
 ## Limitations
 
 - Packet sampling requires Linux with `CAP_NET_ADMIN` and the kernel `psample` module. On platforms without these, the sampling worker degrades and no flow samples are produced.
-- BGP enrichment currently fills the next-hop only.
+- BGP enrichment looks up the source address and the destination address separately; a flow whose source or destination has no matching RIB prefix gets a zero value for that side only.
 
 ## See also
 

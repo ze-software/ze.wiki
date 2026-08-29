@@ -21,7 +21,7 @@ environment {
 }
 ```
 
-The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
+The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. A `server` entry that omits `port` binds the YANG default, `8080`; one that omits `ip` binds `127.0.0.1`; an `mcp` block with no `server` entry at all binds `127.0.0.1:8080`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
 
 ## The tools
 

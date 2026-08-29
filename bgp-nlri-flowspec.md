@@ -31,6 +31,10 @@ The plugin encodes and decodes all four FlowSpec families: IPv4 (AFI 1 / SAFI 13
 
 The traffic action rides in the EXTENDED_COMMUNITIES attribute. Three actions have no colon in their name: `discard`, `copy-to-nexthop`, and `redirect-to-nexthop-draft`. One keyword table serves both the config parser and the `update text` parser, so a rule an operator can write in config can also be expressed through the API. See [FlowSpec injection](flowspec-injection#what-could-go-wrong).
 
+The colon-carrying actions (`rate-limit`, `rate-limit-packets`, `mark`, `redirect`) went through three separate encoders, one per entry point (config, `update text`, and this plugin), and they disagreed: a DSCP over 63 silently overflowed into the RFC 8955 Section 7.5 reserved bits instead of being refused, `mark 0` and `rate-limit 0` were read as "no action" and dropped even though RFC 8955 Section 7.1 gives a traffic-rate of 0 the meaning "discard all traffic for this flow" and DSCP 0 is a real value (CS0), and a redirect naming a 4-octet AS was accepted by one entry point and refused by another. One encoder now serves all three entry points, refuses a DSCP outside 0-63 and a NaN or infinite rate instead of miscoding them, and every entry point supports the RT-redirect (type 0x81) form RFC 8955 Section 7.4 defines.
+
+Match criteria (`protocol`, `next-header`, `tcp-flags`, `fragment`) also went through separate vocabularies that had drifted: the config-side protocol name table did not know `icmpv6`, `ospf`, or `sctp`, and a name it did not recognize was silently dropped rather than refused, so `protocol =sctp` produced a rule with no protocol component that matched every protocol instead of only SCTP. One protocol, TCP-flag, and fragment-flag table now serves the config parser, the `update text` encoder, and the decoder.
+
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
 ## Plugin pipeline

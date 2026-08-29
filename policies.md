@@ -85,7 +85,7 @@ bgp {
 }
 ```
 
-For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
+For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). Entries are evaluated in the order written, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter, rather than evaluated in a different order. The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
 
 ### Conditioning a modifier without dropping the rest
 
@@ -131,11 +131,7 @@ Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modi
 
 ## Prefix list and AS-path regex matching
 
-Two things people reach for on other daemons are not in Ze: prefix list matching with `ge`/`le` modifiers, and AS-path regular expression matching. Neither is implemented.
-
-If you need prefix list matching, the workaround is a custom plugin. The plugin receives UPDATE events, keeps its own prefix table, and calls `UpdateRoute` with a rewritten attribute set when the prefix matches. This is more code than a filter expression, but it works with what the engine provides.
-
-If you need AS-path regex matching, the same workaround applies.
+Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under `bgp { policy { } }`, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.
 
 ## The shape of a policy chain
 
@@ -181,9 +177,9 @@ The full table is on the [bgp page](bgp#attribute-rules-on-egress).
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), prefix-list filtering with `ge`/`le` (`bgp-filter-prefix`), AS-path regex filtering (`bgp-filter-aspath`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
 
-**What does not.** Prefix list matching with `ge`/`le`, AS-path regex, a named-policy DSL. If any of these are load-bearing for your deployment, Ze is the wrong answer today.
+**What does not.** A named-policy DSL in the style of a route-map or a filter language. If that is load-bearing for your deployment, Ze is the wrong answer today.
 
 ## See also
 

@@ -49,6 +49,16 @@ When the route server claims the `bgp-peer-up-replay` role, `bgp-adj-rib-in` sta
 
 Replay carries announcements only: a withdrawal deletes the entry, so nothing is left to replay. That is why a replayed announce arriving after a live withdrawal, before the cut existed, could resurrect a withdrawn route.
 
+A peer-up replay is chunked by an upper bound on the serialized bytes of one chunk, not by a route count. A route count does not bound bytes: the stored next hop and attribute block are carried as hex, which is twice their binary size, and a peer sending large communities or long AS_PATHs can make one route's share of a chunk much larger than another's. Chunking by count let one chunk cross the plugin IPC frame ceiling, which refuses an oversized frame whole and lost every route in that chunk at once.
+
+## What a stored route keeps
+
+A stored route keeps the ADD-PATH Path Identifier and the whole next hop field exactly as the source framed it, not a value re-derived from either.
+
+The stored next hop is the field's own bytes: a legacy NEXT_HOP attribute stores one 4- or 16-octet address, but a family carried in MP_REACH_NLRI stores whatever that attribute's Network Address of Next Hop held, which for RFC 2545 Section 3 form 2 is 32 octets, a global address followed by a link-local one. Reading only the first 16 octets of that field reached the store as the global address alone, so a route relayed from storage carried a shorter next hop than the same route relayed live, and a peer that took the replayed copy lost the link-local next hop it resolves on its own link.
+
+A route from an ADD-PATH source keeps its Path Identifier rather than being refused. The identifier is stored once, on the route, separately from the NLRI bytes, because zero is a legal identifier and cannot double as "no identifier stored." Earlier, a stored route from any ADD-PATH source was refused for replay entirely, so a peer-up replay from an ADD-PATH source delivered nothing to any destination, ADD-PATH or not.
+
 ## Interactions
 
 - `bgp-rpki` uses the plugin's validation gate to hold pending routes.

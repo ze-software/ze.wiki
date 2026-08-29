@@ -84,7 +84,7 @@ After ready, the runtime callbacks are the ones that matter.
 | Callback | Signature | When called |
 |---|---|---|
 | `OnEvent` | `func(string) error` | A BGP event is delivered to the plugin. |
-| `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status, data string, err error)` | A command from another surface targets this plugin. |
+| `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status string, data any, err error)` | A command from another surface targets this plugin. `data` can be an `sdk.Records` for a row-by-row answer. |
 | `OnEncodeNLRI` | `func(family string, args []string) (string, error)` | NLRI encode request for a registered family. |
 | `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI decode request for a registered family. |
 | `OnConfigVerify` | `func([]ConfigSection) error` | Engine asks the plugin to validate a candidate config (reload time). |
@@ -150,6 +150,18 @@ yourself").
 `bgp-rs` and `bgp-adj-rib-in` use this for peer-up replay ownership. Without
 it both replayed, and a peer received a byte-identical duplicate UPDATE.
 
+A claim is daemon-wide, because Stage 2 runs before any session exists, but
+event delivery is per-peer. A peer whose `attach process` blocks do not name
+the claim holder never delivers that peer's events to it, so the engine
+retracts the claim on that peer's own events instead of leaving it standing
+with nobody driving it. Each peer-scoped event carries the claimed roles that
+no process taking delivery of *that* event holds: the `unheld-roles` array on
+a JSON event, or `rpc.StructuredEvent.UnheldRoles` on the direct bridge. A
+plugin that stood a role down in `OnConfigure` MUST still check this list on
+each event and run its own default behavior when the role it stood down for is
+named, because for that peer nothing else will. The list is absent when every
+claim holds, which is the common case and costs no bytes.
+
 ## Peer-up barrier
 
 A plugin that decides, *on the peer-up event*, whether a peer is eligible to
@@ -188,6 +200,43 @@ After startup, the plugin can call back into the engine through methods on the `
 | `SubscribeEvents(ctx, events, peers, format)` | Subscribe to events at runtime (`SetStartupSubscriptions` is the race-free version for stage 5). |
 | `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
 | `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
+
+Neither `SubscribeEvents` nor the operator's own `request subscribe` at a
+running daemon can widen what a peer grants: each can only add an event type
+the peer's `attach process` block already authorizes, and a config apply
+discards a runtime addition and rebuilds the subscription set from the
+document.
+
+## Declaring what a command's answer holds
+
+A `CommandDecl` can declare `Shape`, `Columns`, and `AddressFields` for what
+its answer holds. The engine then publishes the pipe operators the command
+supports (`first`, `last`, `display`, `resolve`, `origin`) and refuses the
+others by name before your handler runs, instead of guessing from the payload
+after the fact.
+
+```go
+err := p.Run(ctx, sdk.Registration{
+    Commands: []sdk.CommandDecl{{
+        Name:          "my-plugin peers",
+        Shape:         "tab",
+        Columns:       []string{"address", "state", "up"},
+        AddressFields: []string{"address"},
+    }},
+})
+```
+
+| Shape | Your handler answers |
+|---|---|
+| `doc` | one document or one value. No row operator applies. |
+| `map` | rows that carry their own keys, such as a map of name to object. |
+| `tab` | rows read positionally against the declared `Columns`. |
+
+Declaring nothing is not an error: the shape of an answer in hand is derived
+at apply time either way, so an undeclared command still refuses what it
+cannot support. It refuses later, and it is not published in advance. See
+[in-tree Commands: Declaring What Your Answer Holds](https://github.com/ze-software/ze/blob/main/docs/plugin-development/commands.md#declaring-what-your-answer-holds)
+for the full field rules.
 
 ## Doctor checks
 

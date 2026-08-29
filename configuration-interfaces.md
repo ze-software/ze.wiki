@@ -221,7 +221,7 @@ interface {
 }
 ```
 
-Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name.
+Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name. A bridge with exactly one member enslaves it correctly; an earlier release silently enslaved nothing, with no error, when `member` held a single entry.
 
 ## Per-interface tuning
 
@@ -233,8 +233,8 @@ A handful of per-interface sysctls are exposed as config leaves inside the per-f
 | `ipv4 { arp-filter }`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
 | `ipv4 { proxy-arp }` | Proxy ARP. |
 | `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. |
-| `ipv6 { autoconf }` | SLAAC on the interface. |
-| `ipv6 { accept-ra }` | 0, 1, or 2. |
+| `ipv6 { autoconf }` | SLAAC on the interface. Netlink backend only: the kernel learns an address only when a Router Advertisement reaches the device it owns, and no advertisement reaches the Linux Control Plane tap on the VPP backend. A `backend vpp` tree with this leaf set is rejected at config verify. |
+| `ipv6 { accept-ra }` | 0, 1, or 2. Netlink backend only, for the same reason as `autoconf`. |
 | `ipv6 { forwarding }` | IPv6 forwarding. |
 | `ipv6 { rpf-check }` | Reverse path filtering (VPP data plane only on IPv6). |
 
@@ -280,9 +280,21 @@ Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `m
 asks for against the mirrors the previous config installed, and removes every one
 that was dropped or changed before it installs the new set. A changed destination
 is a remove followed by an install, because tc filters are additive: installing
-the new destination alone would leave the old one duplicating traffic. A daemon
-restart starts from no previous config, so a mirror deleted from the config file
-while Ze was down is not reconciled away.
+the new destination alone would leave the old one duplicating traffic.
+
+**A second pass reads the dataplane, so a restart retires a stranded mirror too.**
+This pass compares the mirrors the dataplane actually carries against the mirrors
+the current configuration asks for, so it needs no previous config to work from. A
+mirror the operator deleted from the config file while ze was down is removed on
+the next boot, and so is a mirror an earlier apply failed to remove. A backend
+that cannot read its live mirrors removes nothing, because "the read failed" is
+not "no mirror is installed". The pass acts only on an interface the current or
+previous configuration names: a priority-1 matchall mirred filter is a shape, not
+a mark of ownership, and another tool can install the same one. One case stays out
+of reach: an interface whose whole stanza was deleted while ze was down keeps its
+mirror, because nothing then tells it apart from a filter ze never installed. To
+retire that mirror, delete the interface from the configuration while ze runs, or
+clear the mirror leaves first.
 
 **The mirror owns its filters, not the qdisc it shares.** Mirroring attaches a tc
 mirred filter at priority 1 to the qdisc at handle `ffff:` on the source

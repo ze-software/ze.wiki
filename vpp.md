@@ -121,7 +121,8 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
-- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX.
+- **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -173,10 +174,13 @@ Two knobs tune VPP's host footprint:
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
 error that names the failing message rather than the missing plugin. The check
 reads the running VPP with `vppctl show plugins`, not the filesystem: what matters
-is what the loaded VPP has, not whether a copy exists on disk. A probe that cannot
-answer degrades to a warning and never claims the plugin is missing, because
-`vppctl` exits non-zero the same way for an absent binary, an absent socket, and a
-wedged VPP, and none of those says anything about the plugin set.
+is what the loaded VPP has, not whether a copy exists on disk. Severity follows
+what the probe proved: a probe that answered and did not list `linux_cp_plugin.so`
+is an ERROR, because the first LCP pair creation then fails the whole apply. A
+probe that gave no usable answer stays a WARNING and never claims the plugin is
+missing: `vppctl` exits non-zero the same way for an absent binary, an absent
+socket, and a wedged VPP, and it can also exit zero with empty or truncated
+output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 

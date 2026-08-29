@@ -83,6 +83,7 @@ When `accounting true` is set, every CLI command emits START and STOP records to
 - Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext.
 - VRF context is inherited from the SSH server.
 - Single-connect mode (RFC 8907 S4.4) is not negotiated; each exchange opens its own TCP connection.
+- A changed server address, port, shared secret, or timeout takes effect on the next config reload. The daemon does not restart, and every surface that authenticates or authorizes through TACACS+ reads the rebuilt client rather than the one built at boot.
 
 ## See also
 

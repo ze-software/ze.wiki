@@ -28,6 +28,8 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | RFC 7999 BLACKHOLE honoring and send-side agreement | Working. Per session, off by default. FRR interop asserts the kernel discard route. |
 | RFC 7911 Path Identifier regeneration | Working. Both forward rails generate Ze's own identifier; proven against a foreign RIB. |
 | RFC 7606 Section 5.4 typed-NLRI discard | Working for EVPN, MCAST-VPN and MUP. BGP-LS is exempt by RFC 9552 Section 5.2. |
+| RFC 9552 Section 8.2.2 BGP-LS Attribute syntactic validation | Working on the session path. A malformed TLV length inside the BGP-LS Attribute draws RFC 7606 Attribute Discard, so the attribute is dropped and the route continues without it. The validator had no entry for attribute code 29 until 2026-08-25, so a live session validated nothing. |
+| RFC 5668 four-byte-AS route target | Working. `target:ASN:NN` with an ASN above 65535 encodes type 0x02, whose local administrator is two octets (RFC 4360 Section 3.1, RFC 5668 Section 2), so an NN above 65535 is refused rather than truncated. |
 | Prefix-limit `count installed` mode | Working. |
 | Protocol event capture and replay | Working. `ze doctor` reports directory readiness (`doctor-bgp-capture-directory`). |
 

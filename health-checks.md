@@ -24,17 +24,20 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-config-missing` | Config file resolution. |
 | `doctor-config-parse` | Config syntax. |
 | `doctor-config-reference` | Dangling policy/filter references. |
-| `doctor-tls-*` | TLS cert existence, expiry, validity. |
+| `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair. |
 | `doctor-plugin-missing` | Plugin binary on PATH. |
 | `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary. |
 | `doctor-service-user` / `doctor-service-group` | User/group referenced by the installed `ze.service` exists. |
 | `doctor-ssh-hostkey-missing` | SSH host key. |
 | `doctor-listen-unavailable` | Port binding. |
 | `doctor-iface-missing` / `doctor-iface-down` | Interface existence and state. |
+| `doctor-iface-selector-unmatched` | An ethernet interface binds to hardware by `mac`/`match`, and no device on the system carries that address. |
+| `doctor-iface-selector-ambiguous` | An ethernet interface's `mac`/`match` selector matches more than one device. The config apply refuses rather than guessing which port; the count excludes stacked devices and aggregators so a bridge or VLAN built on the selected port does not make its own doctor check fire. |
 | `doctor-disk-space` | Partition free space (<5%). |
 | `doctor-dns-resolver` | Name server reachability. |
 | `doctor-clock-skew` | System clock vs NTP (>5 min). |
 | `doctor-vpp-unreachable` | VPP API socket (Linux). |
+| `doctor-mpls-unavailable` / `doctor-mpls-disabled` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table: absent, present but sized zero (the kernel default, which disables MPLS entirely), or unreadable. |
 | `doctor-vpp-version` | VPP version compatibility (Linux). |
 | `doctor-module-missing` | Kernel modules (Linux). |
 | `doctor-platform-detect` | Platform detection failure. |
