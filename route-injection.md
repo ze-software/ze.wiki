@@ -2,6 +2,60 @@
 
 Route injection is one of the two things Ze was built for. You announce routes at runtime from a script, from the CLI, or from a plugin, and Ze sends them to the peers you selected. The mechanism is the same whether the source is a human typing at `ze cli` or a Python process reading events from stdin.
 
+## Announce commands
+
+The shortest path to a route on the wire is `announce`. Ze builds the UPDATE, sends it, and keeps the announcement, so you can withdraw it later by tag or by id. There are three forms, and each one is a command of its own, because the words after the form differ between them.
+
+```text
+announce unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
+announce blackhole <prefix> [tag <key> <value>] [for <duration>]
+announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+```
+
+```bash
+ze cli -c "announce unicast 10.0.0.0/24 next-hop 192.168.1.1 community 65000:100 tag customer acme"
+ze cli -c "announce blackhole 192.0.2.7/32 for 30m"
+```
+
+`next-hop` takes an address, or `self` for this router, and defaults to this router. `community` is repeated once for each community. `tag` carries a key and a value, so a later withdraw can name the announcement. `for` takes a Go duration (`30m`) or whole seconds (`1800`), and Ze withdraws the announcement when it ends.
+
+`announce blackhole` takes no community argument, because the command attaches the blackhole community itself.
+
+`announce flowspec` takes match components in front of the action. The FlowSpec plugin declares those keywords through a YANG augment, so the plugin contributes its own announce grammar and the announce module never restates it. See [FlowSpec injection](flowspec-injection) for the match vocabulary.
+
+## Withdraw commands
+
+An on-demand announcement is withdrawn by tag, by id, or all at once.
+
+```text
+withdraw tag <key> [value <value>]
+withdraw id <id>
+withdraw all
+```
+
+A key of `*` withdraws every tagged announcement. An absent `value` withdraws every value of the key. `show announcements` reports the id that `withdraw id` takes.
+
+## Peer-scoped announce and withdraw
+
+Every one of the six forms is reachable at two paths. A bare form reaches every peer. A peer-scoped form puts the selector first, before the verb, which is the ExaBGP order.
+
+```text
+peer <selector> announce unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
+peer <selector> announce blackhole <prefix> [tag <key> <value>] [for <duration>]
+peer <selector> announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+peer <selector> withdraw tag <key> [value <value>]
+peer <selector> withdraw id <id>
+peer <selector> withdraw all
+```
+
+```bash
+ze cli -c "peer upstream announce unicast 10.0.0.0/24 next-hop self tag customer acme"
+ze cli -c "peer upstream withdraw tag customer value acme"
+ze cli -c "peer as65001 withdraw all"
+```
+
+The peer prefix is the only way to scope a withdraw. `withdraw all` carries no selector of its own. The selector takes the shapes listed under [Peer selectors](#peer-selectors) below.
+
 Three wire formats are supported for UPDATE commands: text (human readable), hex (wire-level), and base64 (compact). Text is what you use day to day. Hex and base64 are for debugging, replay, and scripts that already produce wire bytes.
 
 ## Text format

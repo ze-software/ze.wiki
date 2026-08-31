@@ -123,7 +123,7 @@ ip route show proto 250             # Routes installed by fib-kernel
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Routes in `rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `ze --plugins` lists `fib-kernel`. |
+| Routes in `rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugins` lists `fib-kernel`. |
 | Routes in the kernel that should not be there | Another daemon is writing to `RTPROT_ZE`. | Check the output of `ip route show proto 250` and correlate with peer state. |
 | Route selection unexpected | An earlier best-path step eliminated the route. | `ze show rib routes` to see the per-route reason tag. |
 

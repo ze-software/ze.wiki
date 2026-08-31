@@ -64,6 +64,7 @@
 - [BGP](https://github.com/ze-software/ze/wiki/configuration-bgp): The BGP subtree of the config.
 - [Peers](https://github.com/ze-software/ze/wiki/peers): A BGP peer in Ze is a named entry under bgp { peer <name> { } }.
 - [Policies](https://github.com/ze-software/ze/wiki/policies): Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map.
+- [Community Filters](https://github.com/ze-software/ze/wiki/community-filters): Ze supports tagging and stripping BGP communities on ingress and egress through the bgp-filter-community plugin.
 - [Address Families](https://github.com/ze-software/ze/wiki/address-families): Address families in Ze fall into two groups.
 - [ADD-PATH](https://github.com/ze-software/ze/wiki/add-path): ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixing each NLRI with a 4-byte Path Identifier.
 - [Graceful Restart](https://github.com/ze-software/ze/wiki/graceful-restart): Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a BGP session preserve forwarding state across a restart of one side, instead of dropping every route and waiting for reco...
@@ -78,6 +79,7 @@
 - [Starting and Stopping](https://github.com/ze-software/ze/wiki/starting-and-stopping): Running Ze is the same as running any other Unix daemon with one small twist: SSH credentials must exist before the daemon can expose its CLI.
 - [Show Commands](https://github.com/ze-software/ze/wiki/show-commands): This is the day-2 operator's quick reference for the ze show family.
 - [Monitoring](https://github.com/ze-software/ze/wiki/monitoring): Ze gives you three different ways to watch a running daemon: an auto-refreshing peer dashboard for the operator at the keyboard, a live event stream for the engineer chasing a bug, and a Prometheus...
+- [Telemetry](https://github.com/ze-software/ze/wiki/telemetry): Ze can expose internal metrics in Prometheus format over HTTP.
 - [Flow Export](https://github.com/ze-software/ze/wiki/flow-export): Ze exports interface counters and per-flow records to external collectors over UDP.
 - [DDoS Mitigation](https://github.com/ze-software/ze/wiki/ddos): Ze can automatically detect volumetric DDoS attacks on its interfaces, mitigate them on the host or upstream, and report incidents to the Flowtriq cloud.
 - [Anomaly Detection](https://github.com/ze-software/ze/wiki/anomaly): Ze has a behavioral anomaly detector: a report-only subsystem that builds a per-source behavioral baseline, scores how far each source deviates from its own history and from its peers, and correlat...
@@ -201,7 +203,7 @@
 - [Coding Standards](https://github.com/ze-software/ze/wiki/coding-standards): Ze has a set of coding rules that apply to every contribution, whether you write the code by hand or with AI assistance.
 - [Testing](https://github.com/ze-software/ze/wiki/testing): Ze has five test suites: unit, functional, fuzz, chaos, and mutation.
 - [Debugging](https://github.com/ze-software/ze/wiki/debugging): Debugging Ze is mostly a matter of knowing which tool to reach for.
-- [CI](https://github.com/ze-software/ze/wiki/ci): Ze's CI runs the same Make targets that you run locally, so that "works locally" and "passes CI" are the same statement.
+- [CI](https://github.com/ze-software/ze/wiki/ci): Ze's CI runs the same ./le actions that you run locally, so that "works locally" and "passes CI" are the same statement.
 - [RFC Compliance](https://github.com/ze-software/ze/wiki/rfc-implementation): Ze implements a lot of standards documents.
 - [Contributing](https://github.com/ze-software/ze/wiki/contributing): Contributions to Ze are welcome.
 - [Claude Code](https://github.com/ze-software/ze/wiki/claude-code): Ze is developed with Claude Code, and the repo ships a set of project-specific slash commands under .claude/skills/.

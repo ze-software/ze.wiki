@@ -18,19 +18,24 @@ The sizes are `docker image ls` values measured on 2026-08-14. Use the deploymen
 ## Build the deployment image
 
 ```bash
-make ze-docker-build
+docker build -f docker/Dockerfile -t ze:latest .
 ```
 
-This produces `ze:<YY.MM.DD>` and `ze:latest`. Override the image name or tag:
+`docker` is the producer. The wrapper that stamped a date-derived tag is gone, so name the image and the tag yourself, and pass the version stamp as build arguments when you want one:
 
 ```bash
-make ze-docker-build ZE_DOCKER_IMAGE=myregistry/ze ZE_DOCKER_TAG=v1
+docker build -f docker/Dockerfile \
+  --build-arg ZE_VERSION="$(date +%y.%m.%d)" \
+  --build-arg ZE_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -t myregistry/ze:v1 .
 ```
 
-Both recipes derive their build tags from `feature-gates.txt`, the same list `make ze-build` uses, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
+Without those arguments the binary reports version `dev` and build date `unknown`.
+
+Both Dockerfiles derive their build tags from `feature-gates.txt`, the same list the shipped binary is built from, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
 
 ```bash
-make ze-docker-build ZE_TAGS=maprib
+docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:latest .
 ```
 
 That command builds the default feature set plus `maprib`.
@@ -38,10 +43,10 @@ That command builds the default feature set plus `maprib`.
 ## Build the lab image
 
 ```bash
-make ze-docker-lab-build
+docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
 ```
 
-This produces `netlab/ze:latest`. `ZE_LAB_IMAGE` and `ZE_LAB_TAG` override the name and the tag. The image runs `ze` under `tini`, which forwards SIGHUP and SIGTERM to the daemon. SIGHUP is the config-push contract a lab tool uses. See [netlab](netlab).
+This produces `netlab/ze:latest`. `-t` names it, and the same three build arguments apply. The image runs `ze` under `tini`, which forwards SIGHUP and SIGTERM to the daemon. SIGHUP is the config-push contract a lab tool uses. See [netlab](netlab).
 
 ## Run
 

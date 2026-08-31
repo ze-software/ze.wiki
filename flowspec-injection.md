@@ -8,7 +8,7 @@ FlowSpec (RFC 8955) is the part of BGP that distributes traffic filtering rules 
 
 The `bgp-nlri-flowspec` plugin encodes and decodes IPv4 and IPv6 FlowSpec NLRIs, including the VPN variants. It is a normal nlri plugin, so you load it like any other family plugin and enable the families under `peer { family { } }`.
 
-What ships does not include a high-level "construct a FlowSpec rule from a human-readable description" helper today. The encoding path uses the `update text` or `update hex` command with hand-constructed NLRIs. This page assumes you are comfortable at that level.
+Two paths reach the wire. `announce flowspec` builds the rule from named match components. The `update text` and `update hex` commands take a hand-constructed NLRI, and this page covers both.
 
 ## Configuration
 
@@ -47,6 +47,31 @@ The upstream must negotiate the `ipv4/flow` family. If it does not, FlowSpec rul
 
 ## Injecting a rule
 
+### With `announce flowspec`
+
+`announce flowspec` builds the rule from named match components, so you encode no NLRI by hand. Ze keeps the announcement, and a later withdraw names it by tag or by id.
+
+```text
+announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+```
+
+```bash
+ze cli -c "announce flowspec destination-ipv4 192.0.2.0/24 protocol tcp destination-port 80 discard"
+ze cli -c "announce flowspec destination-ipv4 192.0.2.0/24 rate-limit 1000000 tag incident 4711 for 1h"
+```
+
+The match components come in front of the action. The FlowSpec plugin declares those keywords itself, through a YANG augment onto the announce command, so the plugin contributes its own announce grammar and the announce module restates nothing.
+
+`rate-limit` and `discard` are two spellings of the traffic-rate extended community that RFC 8955 Section 7 defines. `community` states any other action.
+
+The same command takes a peer prefix, which puts the selector in front of the verb.
+
+```bash
+ze cli -c "peer upstream-flowspec announce flowspec destination-ipv4 192.0.2.0/24 discard"
+```
+
+### With `update text`
+
 From the CLI:
 
 ```bash
@@ -56,7 +81,7 @@ ze cli -c "peer upstream-flowspec update text \
     nlri ipv4/flow add <flowspec-nlri>"
 ```
 
-The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Ze does not provide a high-level helper for constructing it from a human description. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
+The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Use `announce flowspec` when you want Ze to build the NLRI from keywords instead. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
 
 Use `ze bgp encode` or the in-tree test fixtures to build the hex once, and have your script reuse it with parameter substitution.
 
@@ -92,6 +117,13 @@ ze cli -c "peer upstream-flowspec update text \
 
 `del` uses the same NLRI format as `add`. The rule is withdrawn from the peer and the upstream removes the filter.
 
+A rule announced with `announce flowspec` is withdrawn by tag, by id, or all at once. The peer prefix scopes the withdraw to the peers the selector matches.
+
+```bash
+ze cli -c "withdraw tag incident value 4711"
+ze cli -c "peer upstream-flowspec withdraw all"
+```
+
 ## What could go wrong
 
 **FlowSpec family not negotiated.** If the upstream does not advertise the `ipv4/flow` capability, your FlowSpec rules are silently not delivered. Check the capability negotiation:
@@ -106,7 +138,7 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 **Rule that matches too much.** FlowSpec rules affect production traffic the moment they are accepted upstream. A rule that matches more flows than you intended can black-hole legitimate traffic. Always test a rule against a small subset first, and always have a withdrawal path ready.
 
-**No high-level encoder.** Constructing FlowSpec NLRIs by hand is error-prone. Use canned rules with parameter substitution, and test every variation before using it in production.
+**Hand-built NLRIs.** Constructing a FlowSpec NLRI by hand is error-prone. Use `announce flowspec` where you can. On the `update text` path, use canned rules with parameter substitution, and test every variation before you use it in production.
 
 **Available traffic actions.** A FlowSpec traffic action rides in the EXTENDED_COMMUNITIES attribute. `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
 

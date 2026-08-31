@@ -54,7 +54,7 @@ The name under `interface { ethernet <name> { } }` is a logical, human-readable 
 
 By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the `iface` CLI ops (set MTU, add/remove address, admin up/down, bridge, mirror), the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device.
 
-No consumer resolves a kernel device on its own. A checks gate, `make ze-iface-resolution-check`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
+No consumer resolves a kernel device on its own. A checks gate, `./le iface-resolution`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
 
 ### The `os-name` selector
 

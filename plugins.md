@@ -4,11 +4,43 @@ A plugin in Ze is a unit of behaviour that registers itself with the engine and 
 
 A plugin is either an in-tree Go module compiled into the binary, or an external process started by the daemon and spoken to through a TLS-framed line protocol. The two paths use the same APIs, the same event types, and the same registration model. The trade-off is the obvious one: in-tree plugins have direct access and lower latency; external plugins can be written in any language and crash without taking the daemon down with them.
 
-`ze --plugins` prints the registered set of the binary you are running, and it is the
+`show plugins` prints the registered set of the binary you are running, and it is the
 authority for a name. A few rows below name a subsystem that registers RPC handlers or
 an interface backend rather than an entry in the plugin registry: `gnmi`, `host`,
 `iface-netlink`, `iface-vpp`, `l2tp`, `pki`, `pppoe`, `storage` and `tacacs`. They are
 listed here because an operator looks for them here.
+
+`ze --plugins` was the older spelling. It is removed with no alias, and it now answers
+`unknown command`. A flag that dispatches enters no command tree, so completion and
+`ze help command` never saw it.
+
+### What `show plugins` answers
+
+The answer is rows with declared columns, in this order:
+
+| Column | Content |
+|---|---|
+| `name` | The registered name, which is the authority for the spelling. |
+| `description` | One line from the plugin's own registration. |
+| `outcome` | What the plugin's setup recorded. See the table below. |
+| `families` | The address families the plugin serves. |
+| `rfcs` | The RFCs the plugin implements. |
+| `capabilities` | The BGP capabilities the plugin contributes. |
+| `reason` | Free text explaining a failed outcome. It is absent when no plugin recorded one. |
+
+`outcome` takes one of four values:
+
+| Outcome | Meaning |
+|---|---|
+| `succeeded` | Setup completed. |
+| `soft-failure` | Setup failed, and the daemon continues without the plugin. |
+| `hard-failure` | Setup failed, and the daemon cannot run. |
+| `unknown` | The plugin recorded no outcome. |
+
+Because the answer is structured data, every row operator applies to it. `show plugins |
+json`, `| yaml`, `| table`, `| count` and `| match <name>` all work. The command takes no
+argument: it answers the whole set, and a reader who wants one plugin narrows it with
+`| match <name>`.
 
 ## Storage
 
@@ -88,7 +120,7 @@ The IPv4 and IPv6 unicast and multicast families are part of the engine. Everyth
 | `bgp-nlri-mup` | Mobile User Plane. |
 | `bgp-nlri-srpolicy` | SR-Policy (SAFI 73) with Tunnel Encapsulation. |
 
-Run `ze --plugins` to list every plugin compiled into the binary you are running.
+Run `show plugins` to list every plugin compiled into the binary you are running.
 
 ## Protocol
 
@@ -156,6 +188,7 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
 | `anomaly-observe` | Incident lifecycle store for the detector's findings, and the `show anomaly observe` command that reads it. |
 | `anomaly-shape` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
+| `anomaly-observe` | Behavioral anomaly observability: the incident lifecycle store and the `show anomaly observe` command. See [Anomaly Detection](anomaly). |
 
 ## Provisioning
 
@@ -205,6 +238,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
+| `memlock` | Memory lock: keeps the running executable resident under memory pressure. Linux only, using `mlock2` with `MLOCK_ONFAULT`. Takes no configuration. `show plugins` reports whether the daemon took the lock. |
 
 ## Plugin health metrics
 

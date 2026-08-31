@@ -37,7 +37,7 @@ system {
 |------|------|---------|-------|
 | `radius.server <ip>` | list, ordered | - | IPv4 only; tried in declaration order on failure. |
 | `radius.server <ip>.port` | uint16 (1-65535) | 1812 | UDP authentication port. |
-| `radius.server <ip>.key` | string (`$9$`) | required | Shared secret, stored as ciphertext. |
+| `radius.server <ip>.key` | string (`$9$`), length 1..max | required | Shared secret, stored as ciphertext. An empty secret is refused at commit. |
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds. |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover. |
 | `radius.source-address` | ip-address | none | Local source IP for outbound RADIUS UDP. |
@@ -91,6 +91,7 @@ ze explain doctor-radius-admin-unreachable
 ## Operational notes
 
 - **Shared secrets** are stored as `$9$` ciphertext, never plaintext. The CLI never echoes them; `ze config dump --strip-private` replaces them with `/* SECRET-DATA */`.
+- **An empty shared secret is refused at commit.** The `key` leaf carries `length "1..max"`. RFC 2865 Section 3 states that the secret "MUST NOT be empty (length 0) since this would allow packets to be trivially forged".
 - **PAP only** in the MVP. CHAP and EAP admin auth are follow-up work; the L2TP subscriber path already handles CHAP / MS-CHAPv2 for PPP sessions.
 - **Same client** as the L2TP subscriber path (`internal/component/radius`), so retransmit, failover, and Response-Authenticator verification behave identically. That client is `udp4`, so RADIUS admin servers must be IPv4.
 

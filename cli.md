@@ -14,7 +14,7 @@ ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
 
 ```
 
-`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze pipe` (formerly `ze format`) brings the YANG pipe operators (json, table, match, count, resolve, origin, first, last) to any command's output offline: pipe through `ze pipe json` or `ze pipe match <pattern>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
+`ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze pipe` (formerly `ze format`) brings the pipe operators of the table below to any command's output offline: pipe through `ze pipe json` or `ze pipe match <text>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
 
 Every command that takes a **filename argument** treats `-` as stdin (reading) or stdout (writing), so configs stream through pipes without temp files: `generate | ze config show -`, `ze config migrate -o - old.conf`. stdin is consumed once (a second `-` in one command fails cleanly), a file literally named `-` is `./-`, and the TTY-bound editor commands (`ze config edit`, `ze config rollback`, `ze config history`) reject it.
 
@@ -310,39 +310,64 @@ On-demand route origination uses its own verbs: `announce flowspec <match> (rate
 
 ## Pipes
 
-The shell understands a small set of network OS pipe operators. They are not Unix pipes.
+The shell understands a set of network OS pipe operators. They are not Unix pipes. One catalog declares the whole set, and every surface that names an operator reads that catalog.
 
-| Pipe | Effect |
-|---|---|
-| `\| json` | Render the structured response as JSON. |
-| `\| ndjson` | One compact JSON object per line. |
-| `\| yaml` | Render as YAML. |
-| `\| table` | Render as a table. |
-| `\| text` | Space-aligned columns, no box-drawing. |
-| `\| raw` | The dispatcher's JSON, byte for byte, for a program that parses the answer. |
-| `\| match <regex>` | Drop rows that do not match. |
-| `\| count` | Just the row count. |
-| `\| no-more` | Disable paging on long output. |
-| `\| log` | Scrollback output for streaming commands (monitor ping, monitor traceroute). |
-| `\| first N` | Keep only the first N items. Server-side early termination when supported by the command. |
-| `\| last N` | Keep only the last N items (trailing window). |
-| `\| display <field>...` | Answer with these fields, in this order. |
-| `\| fill [alpha] [reverse]` | Bring the remaining columns back, in the command's own order or alphabetically. |
-| `\| origin` | Annotate IP addresses with ASN names via Team Cymru. Useful with traceroute. |
-| `\| resolve` | Annotate IP addresses with reverse DNS hostnames. |
-| `\| save <path>` | Write the answer to a file (0600) and pass it through unchanged. |
+| Operator | Class | Works on | Argument | What it does |
+|---|---|---|---|---|
+| `\| json [compact]` | rendering | any answer | optional `compact` | JSON output. |
+| `\| ndjson` | rendering | any answer | none | One JSON object per line. |
+| `\| table` | rendering | any answer | none | Render as table. |
+| `\| text` | rendering | any answer | none | Space-aligned columns. |
+| `\| yaml` | rendering | any answer | none | YAML output. |
+| `\| raw` | rendering | any answer | none | Dispatcher JSON, unformatted. |
+| `\| no-more` | global | any answer | none | Disable paging. |
+| `\| log` | stream | any answer | none | Append each update instead of replacing it, where the command keeps answering. |
+| `\| save <path>` | global, local only | any answer | a path | Write the answer to a file. |
+| `\| match <text>` | row | map and tab answers | text to keep | Keep the rows holding this text. |
+| `\| count` | row | map and tab answers | none | Count the rows. |
+| `\| first <n>` | row | map and tab answers | a count | Take the first N rows. |
+| `\| last <n>` | row | map and tab answers | a count | Take the last N rows. |
+| `\| display <field>...` | row | map and tab answers | one or more field names | Answer with these fields, in this order. |
+| `\| fill [alpha] [reverse]` | row | tab answers only | optional keywords | Bring the remaining columns back, in the command's own order, or by field name with `alpha`. |
+| `\| resolve` | row, needs an address field | map and tab answers | none | Reverse DNS for IP addresses. |
+| `\| origin` | row, needs an address field | map and tab answers | none | ASN and network for IP addresses. |
+
+A row operator acts on rows, and it is refused when the answer holds none. `match` filters rows, not lines, and it keeps the rows that match. Chains compose, and they run a record at a time, so an operator sees the answer as it arrives. `log` is a pipe operator, not a global flag.
 
 `| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
 
-A command declares whether its answer holds one document or rows, and which fields hold an address. The CLI refuses an operator that declaration cannot support, by name, before the command runs: `show bgp rib status | count` answers "count cannot apply here: this command answers one document, and count acts on rows." `ze help command "<path>" --json` lists exactly the operators a command supports, read from the same declaration.
-
-`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest alphabetically instead. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
-
-Some commands name a pipe alias: a fixed, argument-free name for a `| display` chain you would otherwise type in full. `show bgp` answers `| summary` and `| peers` (see Peer commands above). `command help "<path>"` lists the aliases a command answers to.
+`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest by field name instead, and `| fill alpha reverse` turns that order around. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
 
 `| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
 
+### Pipe aliases
+
+An alias is a name typed after `|` that stands for a fixed operator chain. It takes no argument, and it is resolved once, at registration. You type an alias exactly like an operator: `show bgp | summary`. Two aliases ship in the tree, both on `show bgp`.
+
+| Alias | Expands to |
+|---|---|
+| `\| summary` | `display router-id local-as uptime peers-configured peers-established` |
+| `\| peers` | `display peers` |
+
+A plugin declares an alias for its own command over RPC.
+
+### What a command supports
+
+`ze help command [<filter>] --json` publishes, per command, which pipe operators that command supports. It also reports the aliases the command answers to, so a tool reads the set instead of guessing it.
+
+```bash
+ze help command "show bgp" --json
+```
+
 `ze pipe help --json` (or `ze help command --json`) is the machine-readable statement of the whole operator language: every entry's class (`global` acts on any answer, `data` acts on rows or fields), the answer shapes it applies to, and whether it takes an argument.
+
+### The pipe layer replaced the rendering flags
+
+The commands below lost their `--json` flag. The pipe layer is the replacement, so write `ze show config dump | json`. No compatibility spelling stayed behind, so the flag now fails.
+
+`config dump`, `config show`, `config validate`, `config diff`, `config fix`, `config completion`, `config history`, `schema list`, `schema handlers`, `schema methods`, `schema events`, `yang tree`, `yang completion`, `tacacs show`, and `interface scan`, which also lost `--yaml`. `config migrate` lost its `format <form>` selector.
+
+The config, schema, yang and data commands answer with structured data, so every operator in the table above applies to them.
 
 ### Default output format
 
@@ -372,7 +397,7 @@ Operational command arguments are YANG-typed. The schema that drives completion 
 
 ### Show convention
 
-Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp`, and `show bgp <afi>/<safi>` for a per-family view. The family argument on `show bgp` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp`, and `show bgp <afi>/<safi>` for a per-family summary. The family argument on `show bgp` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
 
 ## Session transcript
 

@@ -8,7 +8,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 **Specs drive the work.** No code without a spec. The spec is written under `plan/` before any code is written, and it defines what "done" looks like. The maintainer reviews specs before implementation starts.
 
-**`make ze-precommit-verify` must pass before submission.** That target runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
+**`./le verify current mode full` must pass before submission.** That command runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
 
 **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
@@ -41,12 +41,12 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 ## Linting
 
 ```bash
-make ze-lint
+./le verify lint run
 ```
 
 27 linters and two formatters (`gofmt`, `goimports`) run on every commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
 
-`make ze-lint-changed` is the one to run while you work: it lints only what your branch touched.
+`./le verify lint run scope "$(./le changed packages)"` is the one to run while you work: it lints only what your branch touched.
 
 ## Testing rules
 
@@ -58,7 +58,7 @@ make ze-lint
 
 **No flaky tests.** A flake is a bug. `ze-test bgp encode --count 10 <test>` is the stress-test mode that catches flakes.
 
-**`make ze-precommit-verify-changed` first.** Runs the full verification on the packages your branch touched. Fast enough to run on every save.
+**`./le verify current mode changed` first.** Runs the full verification on the packages your branch touched. Fast enough to run on every save.
 
 ## Commit rules
 
@@ -99,7 +99,7 @@ The [Claude Code cheat sheet](claude-code) lists every command.
 | `git-safety.md` | Commit and push rules. |
 | `performance.md` | Buffer-first encoding, allocation, and string building. |
 | `writing.md` | Simplified Technical English for docs, comments, errors, and CLI output. |
-| `commands.md` | Which make target to run, and why a bare `go test` drops feature tags. |
+| `commands.md` | Which `./le` command to run, and why a bare `go test` drops feature tags. |
 | `evidence.md` | Read the producer before stating what code does. |
 
 Long rules are assembled from one-instruction files under `ai/rules/points/`, which is what lets a check bind to the exact instruction it enforces.
@@ -111,7 +111,7 @@ Recurring defects are counted rather than narrated. `plan/journal/<class>.md` ho
 ## See also
 
 - [Contributing](contributing) for the contribution workflow.
-- [Building](building) for `make ze-precommit-verify` and the rest of the make targets.
+- [Building](building) for `./le verify current mode full` and the rest of the `./le` commands.
 - [Claude Code](claude-code) for the project-specific slash commands.
 - [`ai/rules/INDEX.md`](https://github.com/ze-software/ze/blob/main/ai/rules/INDEX.md) for the rule dispatch, one line per rule.
 

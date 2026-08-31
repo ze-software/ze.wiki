@@ -161,7 +161,7 @@ func FuzzDecodeNLRI(f *testing.F) {
 }
 ```
 
-`make ze-fuzz-test` runs every fuzz target in the tree.
+`./le fuzz run` runs every fuzz target in the tree, and `./le fuzz list` prints them.
 
 ## See also
 

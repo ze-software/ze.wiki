@@ -15,22 +15,21 @@ macOS and Windows are not supported runtime targets. You can build on macOS for 
 
 ## Build
 
-Clone the repository and run the default build target:
+Clone the repository and compile the daemon:
 
 ```bash
 git clone https://github.com/ze-software/ze.git
 cd ze
-make build
+CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_mrt ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' -o bin/ze ./cmd/ze
 ```
 
-The `build` target runs the code generator (to wire up plugin imports) and then compiles four binaries into `bin/`:
+That is the whole build. `bin/ze` is the daemon and the CLI, and it is the one you will use every day. The build tags select which subsystems are compiled in; the list above turns on everything, and [Building](building) covers trimming it.
 
-- `bin/ze`. The main daemon and CLI. This is the one you will use every day.
-- `bin/ze-test`. Test helpers: a sink peer that accepts any BGP session, encoding and protocol test fixtures. Handy for trying Ze without a second real router.
-- `bin/ze-chaos`. The deterministic chaos orchestrator. Not needed for a first peer, but shipped so the chaos dashboard works out of the box.
-- `bin/ze-analyse`. Offline analysis tools.
+The development binaries are separate builds of the same `./cmd/ze` tree under other tags, and you do not need them to run a peer:
 
-If you only want the daemon, `make ze-build` builds `bin/ze` alone and skips the rest.
+- `bin/ze-test`. Test helpers: a sink peer that accepts any BGP session, encoding and protocol test fixtures. Built for you by `./le functional ...` into the running session's own directory.
+- `bin/ze-chaos`. The deterministic chaos orchestrator. Built for you when a chaos suite needs it.
+- `bin/ze-analyse`. Offline analysis tools: `go build -tags ze_analyze -o bin/ze-analyse ./cmd/ze`.
 
 ## Verify
 
@@ -44,7 +43,7 @@ You should see a version string and the build commit. If `ze version` prints not
 
 ## Install on PATH
 
-There is no `make install`. The simplest path is to copy the binary wherever you want it:
+There is no install target. The simplest path is to copy the binary wherever you want it:
 
 ```bash
 sudo install -m 0755 bin/ze /usr/local/bin/ze
@@ -98,4 +97,4 @@ Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/z
 - For bare-metal PXE provisioning of many machines, see [Zero-Touch Provisioning](ze-install).
 - For a locked-down single-purpose box, see [Appliance](appliance).
 
-> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md) and [main/Makefile](https://github.com/ze-software/ze/blob/main/Makefile).
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).

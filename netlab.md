@@ -26,12 +26,12 @@ BIRD, dnsmasq, VPP, and netscaler are daemons. Ze is a daemon too. The tier cost
 netlab daemons usually build their own image. Ze does not: `contrib/netlab/ze.yml` sets `clab.build: False` and `image: netlab/ze:latest`, so netlab starts an image you build first.
 
 ```bash
-make ze-docker-lab-build
+docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
 ```
 
 This is a **second** image, not a replacement for the deployment image. `docker/Dockerfile` stays a static binary on a scratch base. The lab image adds a shell and `iproute2`, because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares. Both images derive their feature tags from `feature-gates.txt`, so a defect cannot reproduce in a lab and disappear in production. See [Docker](docker) for the two images.
 
-`ZE_LAB_IMAGE` and `ZE_LAB_TAG` change the name and the tag. Change them and change `image:` in `ze.yml` to match. No image is published, so there is nothing to pull.
+Change the `-t` argument to give the image another name or tag, and change `image:` in `ze.yml` to match. No image is published, so there is nothing to pull.
 
 ## Give netlab the daemon definition
 
@@ -42,7 +42,7 @@ cp contrib/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
 cp -R contrib/netlab/ze   <netlab>/netsim/daemons/ze
 ```
 
-Or leave the netlab install alone and let a topology carry them. netlab reads a `topology-defaults.yml` beside the topology, with the contents of `ze.yml` under a `daemons: ze:` key, and a `templates/ze/` directory beside it. This second route is what `make ze-netlab-render-check` uses.
+Or leave the netlab install alone and let a topology carry them. netlab reads a `topology-defaults.yml` beside the topology, with the contents of `ze.yml` under a `daemons: ze:` key, and a `templates/ze/` directory beside it. This second route is what `./le netlab render-check` uses.
 
 ## Run the reference topology
 
@@ -117,10 +117,10 @@ Ze sends and receives no LLDP frame, so a netlab validation that reads an LLDP t
 ## Keeping the templates from drifting
 
 ```bash
-make ze-netlab-render-check
+./le netlab render-check
 ```
 
-It renders the templates with a real netlab, compares the result against `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `ARGS=--update` rewrites the golden files, and you review the diff.
+It renders the templates with a real netlab, compares the result against `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `./le netlab render-update` rewrites the golden files, and you review the diff.
 
 `test/plugin/netlab-lab-profile.ci` is the other half and needs no netlab. It starts a daemon from a golden file, logs in as the user the render declared, and parses the output of the show command netlab runs. The render check proves the templates emit what ze accepts. The functional test proves ze runs what they emitted.
 

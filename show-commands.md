@@ -40,18 +40,26 @@ backup     10.0.0.2        65001    CONNECT
 
 ## show bgp
 
-`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer: what network operators have read as "the BGP summary" for thirty years, plus the detail rows, in one command. Add a family (`show bgp ipv4/unicast`) for a per-family view.
+`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer: what network operators have read as "the BGP summary" for thirty years, plus the detail rows, in one command. Add a family (`show bgp ipv4/unicast`) for a per-family table.
 
-```json
-{"router-id": "10.0.0.1", "local-as": 65000, "uptime": "4h",
- "peers-configured": 3, "peers-established": 2, "peers": [ … ]}
+```text
+$ ze show bgp
+NEIGHBOR        AS       UP        STATE          PFXRCVD
+10.0.0.1     65001    2h13m     ESTABLISHED      947213
+192.0.2.42   65010    18d4h     ESTABLISHED       12047
+10.0.0.2     65001    -         CONNECT               -
 ```
 
-Two built-in pipe aliases pick one half without typing the fields out:
+Two aliases cut the answer to one half of itself. Type one after `|`, like an operator.
+
+| Alias | Expands to |
+|---|---|
+| `\| summary` | `display router-id local-as uptime peers-configured peers-established` |
+| `\| peers` | `display peers` |
 
 ```bash
-ze show bgp | summary   # router-id, local-as, uptime, peers-configured, peers-established
-ze show bgp | peers     # the peer rows alone, as a table
+ze show bgp | summary          # the aggregate fields, without the peer rows
+ze show bgp | peers            # the peer rows, without the aggregate fields
 ```
 
 `show bgp | peers` renders as a table in the command's own declared column order: address, name, description, remote-as, peer-type, state, uptime, then the session counters, rather than alphabetically.
@@ -72,7 +80,7 @@ It reports `connect-retry-counter`, the RFC 4271 Section 8.1.1 session attribute
 
 ## show bgp rib received and show bgp rib sent
 
-The Adj-RIB-In and Adj-RIB-Out, filterable by peer, family, prefix, AS path, and community. Pipe through `| match` for a regex filter, `| count` for a row count, or `| json` for structured output.
+The Adj-RIB-In and Adj-RIB-Out, filterable by peer, family, prefix, AS path, and community. Pipe through `| match <text>` to keep the rows holding that text, `| count` for a row count, or `| json` for structured output.
 
 ```bash
 ze show bgp rib received family ipv4/unicast count
@@ -80,6 +88,8 @@ ze show bgp rib received community 65000:100
 ze show bgp rib received prefix 192.0.2.0/24 | no-more
 ze show bgp rib sent count
 ```
+
+`show bgp rib` answers flat rows, one route per row, streamed. The columns, in order, are `peer`, `direction`, `family`, `prefix`, `next-hop`, `path-id`, `as-path`, `origin`, `local-pref`, `med`, and `communities`. Its address fields are `peer` and `next-hop`, which is what makes `| resolve` and `| origin` apply.
 
 ## show interface
 
@@ -250,7 +260,7 @@ monitor traffic stat              # Full-screen live traffic monitor (top talker
 
 ## Pipes
 
-The shell understands a small set of pipe operators borrowed from network OS shells.
+The shell understands a set of pipe operators borrowed from network OS shells. These are the ones an operator types most. The complete catalog, with the class and the argument of each operator, is on the [CLI](cli) page.
 
 | Pipe | Effect |
 |---|---|
@@ -260,7 +270,7 @@ The shell understands a small set of pipe operators borrowed from network OS she
 | `\| table` | Render as a table. |
 | `\| text` | Space-aligned columns, no box-drawing. |
 | `\| raw` | The dispatcher's JSON, byte for byte. |
-| `\| match <regex>` | Drop rows that do not match. |
+| `\| match <text>` | Keep the rows holding this text. |
 | `\| count` | Just the row count. |
 | `\| no-more` | Disable paging for long output. |
 | `\| log` | Scrollback output for streaming commands. |

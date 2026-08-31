@@ -22,7 +22,7 @@ ze help ai --json > ze-commands.json
 
 ## Runtime introspection commands
 
-The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `ze --plugins` and `ze help ai`.
+The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `show plugins` and `ze help ai`.
 
 | Command | What it shows |
 |---|---|
@@ -35,7 +35,7 @@ The full introspection surface is a set of `ze schema` and `ze env` subcommands,
 | `ze env list` | Every registered environment variable with its type and default. |
 | `ze env list -v` | The same, plus the current value of each. |
 | `ze env get <key>` | Full details of one environment variable. |
-| `ze --plugins` | Every plugin compiled into this binary, with its families, capabilities, and dependencies. |
+| `show plugins` | Every plugin compiled into this binary, with its families, capabilities, and dependencies. |
 | `ze help ai` | The machine-readable command reference. Add `--json` for JSON, or `api` for the daemon API endpoints. |
 
 Inside a running `ze cli`, the same information is available through `command-list` and `command-help <name>`.
@@ -44,17 +44,17 @@ One flag removes a command from all of it. A plugin command registered with `Hid
 
 ## Build-time verification
 
-The same registration machinery powers a set of Make targets that keep the documentation and the code honest.
+The same registration machinery powers a set of `./le` commands that keep the documentation and the code honest.
 
-| Target | What it does |
+| Command | What it does |
 |---|---|
-| `make ze-inventory` | Full project inventory: plugins, YANG modules, RPCs, families, tests, packages. |
-| `make ze-inventory-json` | The same, in machine-readable JSON. |
-| `make ze-command-list` | Every CLI command with its wire method, help text, read-only flag, and source location. |
-| `make ze-command-contract-check` | Cross-check the YANG command tree against the registered handlers. |
-| `make ze-doc-drift-check` | Detect documentation that has drifted from the code. |
+| `./le inventory` | Full project inventory: plugins, YANG modules, RPCs, families, tests, packages. |
+| `./le inventory \| json` | The same, in machine-readable JSON. |
+| `./le command list` | Every CLI command with its wire method, help text, read-only flag, and source location. |
+| `./le docvalid command-contract` | Cross-check the YANG command tree against the registered handlers. |
+| `./le docvalid doc-drift` | Detect documentation that has drifted from the code. |
 
-`make ze-doc-drift-check` is the one that pays for itself. It catches every case where the in-tree documentation says a flag exists that no longer exists, a command takes a parameter it no longer takes, or a plugin has a family that has moved.
+`./le docvalid doc-drift` is the one that pays for itself. It catches every case where the in-tree documentation says a flag exists that no longer exists, a command takes a parameter it no longer takes, or a plugin has a family that has moved.
 
 ## How the registration works
 

@@ -13,9 +13,9 @@ main/
 ├── rfc/                  # RFC indices and short extracts
 ├── plan/                 # Specs and design planning documents
 ├── test/                 # Functional test fixtures (.ci files)
-├── scripts/              # Code generation and inventory tooling
 ├── third_party/          # Vendored third-party code
-├── Makefile              # Every build and test target
+├── le                    # Launcher: builds and execs the le development entry point
+├── ze                    # Launcher: builds and execs the ze daemon and CLI
 ├── README.md             # Project statement
 ├── CONTRIBUTING.md       # Contribution process
 ├── CLAUDE.md             # Project-specific Claude Code rules
@@ -36,7 +36,7 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | `ze-analyse` | MRT and RIB analysis. |
 | `ze-test` | Functional test driver. |
 
-`make build` produces four of these under `bin/`: `bin/ze`, `bin/ze-test`, `bin/ze-chaos`, and `bin/ze-analyse`. `bin/ze-perf` requires a separate `make ze-perf-build` target. `make ze-build` produces just the daemon.
+There is no shared build target. The `./ze` and `./le` launchers build `bin/ze` and `bin/le` on first use, and a functional or integration run builds the binaries it needs into the invoking session's own directory (`internal/le/functional/binaries.go`), so two sessions never share one. To build a program by hand, name its tags: `go build -tags 'ze_perf ze_bgp' -o bin/ze-perf ./cmd/ze`, `go build -tags ze_analyze -o bin/ze-analyse ./cmd/ze`.
 
 ## internal
 
@@ -131,11 +131,13 @@ In-tree documentation. The wiki adapts from here but does not replace it. Subdir
 
 ## test
 
-Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`, `hub/`, `integration/`, `internet/`, `interop/`, `managed/`, `parse/`, `perf/`, `plugin/`, `reload/`, `scripts/`, `stress/`, `ui/`, `web/`, `exabgp/`, `exabgp-compat/`, `chaos-web/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner. `ze-test` consumes them.
+Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`, `integration/`, `internet/`, `interop/`, `managed/`, `parse/`, `perf/`, `plugin/`, `reload/`, `stress/`, `ui/`, `web/`, `exabgp/`, `exabgp-compat/`, `chaos-web/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner. `ze-test` consumes them.
 
-## scripts
+## le
 
-Code generation and inventory tooling. `scripts/codegen/plugin_imports.go` generates the plugin import file that pulls every in-tree plugin into the binary. `scripts/inventory/` generates `make ze-inventory` and `make ze-command-list`. `scripts/docvalid/` runs `make ze-doc-drift-check` and `make ze-command-contract-check`.
+The development entry point. `le` at the root is a `/bin/sh` launcher that builds `bin/le` from `cmd/ze` under the `ze_le` build tag and execs it; every gate, generator, suite and report is compiled Go under `internal/le/`. Run `./le` with no arguments to see the groups.
+
+`./le repository generate` writes the generated artifacts, the plugin import file that pulls every in-tree plugin into the binary among them (`internal/le/plugin/imports`). `./le inventory` and `./le command list` are the census reports. `./le docvalid doc-drift` and `./le docvalid command-contract` are the documentation gates.
 
 ## rfc
 
@@ -151,7 +153,7 @@ The project-specific Claude Code rules, patterns, and slash commands. `.claude/r
 
 ## See also
 
-- [Building](building) for the make targets.
+- [Building](building) for the build and test actions.
 - [Contributing](contributing) for the contribution workflow.
 - [Coding standards](coding-standards) for the rules that land inside files.
 - `main/CLAUDE.md` for the canonical repo map.

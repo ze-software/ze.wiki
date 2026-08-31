@@ -23,10 +23,10 @@ The `ze-chaos` orchestrator can also produce MRT files with the `--mrt-file` fla
 ### Building
 
 ```bash
-make ze-analyze-build
+CGO_ENABLED=0 go build -tags ze_analyze -o bin/ze-analyze ./cmd/ze
 ```
 
-This produces `bin/ze-analyze`. The target is independent from `make ze-build`, so you can build it without building the daemon.
+This produces `bin/ze-analyze`. It is a build of `./cmd/ze` under its own tag, so you can build it without building the daemon.
 
 ### Fetching data
 

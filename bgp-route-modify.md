@@ -46,7 +46,7 @@ bgp {
 }
 ```
 
-A `modify` definition has four blocks: `match`, `set`, `increment`, and `decrement`. At least one operation must be present or the config is rejected.
+A `modify` definition has five blocks: `match`, `set`, `del`, `increment`, and `decrement`. At least one operation must be present or the config is rejected.
 
 ### `match` block (condition)
 
@@ -86,7 +86,6 @@ bgp {
 |---|---|---|
 | `local-preference` | uint32 | Set LOCAL_PREF. |
 | `med` | uint32 | Set MULTI_EXIT_DISC. |
-| `med-remove` | boolean (default `false`) | Remove MULTI_EXIT_DISC from the route. Import chain only, see below. |
 | `origin` | igp, egp, incomplete | Set ORIGIN. |
 | `next-hop` | IP address | Set NEXT_HOP. |
 | `as-path-prepend` | uint8 (1-32) | Prepend own AS N times. |
@@ -99,14 +98,28 @@ bgp {
 
 Community values are validated at config time. Add and remove are emitted as text directives that the engine maps to wire-level add/remove operations.
 
-### `med-remove`, the RFC 4271 Section 5.1.4 mechanism
+### `del` block (removal)
 
-RFC 4271 Section 5.1.4 requires a speaker to implement a mechanism, based on local configuration, that removes MULTI_EXIT_DISC from a route. `set { med-remove true; }` is that mechanism.
+`del` removes an attribute from the route. It holds one leaf, `med`, which removes MULTI_EXIT_DISC (RFC 4271 type 4, Section 5.1.4).
+
+| Leaf | Type | Description |
+|---|---|---|
+| `med` | empty | Remove MULTI_EXIT_DISC from the route. Import chain only, see below. |
+
+`med` is a YANG `empty` leaf, so it is written bare with no value.
+
+### `del { med; }`, the RFC 4271 Section 5.1.4 mechanism
+
+RFC 4271 Section 5.1.4 requires a speaker to implement a mechanism, based on local configuration, that removes MULTI_EXIT_DISC from a route. `del { med; }` is that mechanism.
 
 ```text
 bgp {
     policy {
-        modify drop-metric { set { med-remove true; } }
+        modify drop-metric {
+            del {
+                med;
+            }
+        }
     }
     peer upstream {
         filter { import [ drop-metric ]; }
@@ -116,9 +129,9 @@ bgp {
 
 It applies on an **import** chain only, so the route enters the decision process with no metric, which is what the same section requires (removal before Decision Process phases 1 and 2). On an export chain the directive is refused and a log line says why: Section 9.1.2.2 states that comparing on MULTI_EXIT_DISC and then advertising the route without it has been proven to cause route loops. `show policy test` takes the direction, so it reports the removal on import and promises none on export.
 
-`med-remove` is mutually exclusive with `set med`, `increment med`, and `decrement med`. Within one chain the order decides: a later filter that sets the metric cancels an earlier removal.
+`del med` is mutually exclusive with `set med`, `increment med`, and `decrement med`. The parser refuses the combination with `del med conflicts with set med (mutually exclusive)` or `del med conflicts with increment/decrement med (mutually exclusive)`. Within one chain the order decides: a later filter that sets the metric cancels an earlier removal.
 
-A metric received from one neighboring AS is already kept off another one with no configuration at all (the same RFC 4271 Section 5.1.4, described in [bgp](bgp#attribute-rules-on-egress)). This leaf is for the operator who wants the metric gone from the route itself.
+A metric received from one neighboring AS is already kept off another one with no configuration at all (the same RFC 4271 Section 5.1.4, described in [bgp](bgp#attribute-rules-on-egress)). `del { med; }` is for the operator who wants the metric gone from the route itself.
 
 ### `increment` and `decrement` blocks (dynamic)
 

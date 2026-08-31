@@ -62,18 +62,20 @@ ze-perf track --check --threshold-convergence 15 history.ndjson
 | `--json` | `false` | JSON output. |
 | `--output` | | Write JSON results to file (implies `--json`). |
 
-## Make targets
+## Benchmark commands
 
 ```bash
-make ze-perf-build          # Build the ze-perf binary
-make ze-perf-bench    # Run a benchmark against the local Ze instance
-make ze-perf-report   # Generate a comparison report from result files
-make ze-perf-history-record    # Check history for regressions
+go build -tags 'ze_perf ze_bgp' -o bin/ze-perf ./cmd/ze   # Build the ze-perf binary
+./le perf-bench run                    # Build the images and run the benchmark
+./le perf-bench run dut "ze frr"       # Restrict the run to named DUTs
+ze-perf report <result>.json --md      # Generate a comparison report from result files
+./le perf-bench history-record         # Append each result to the per-DUT history
+./le perf-bench suggestion-report      # Say whether BGP data-plane changes warrant a run
 ```
 
 ## Docker test infrastructure
 
-The `test/perf/` directory contains the Docker-based benchmark infrastructure. It includes DUT configurations, run scripts (`run.py`), and a `results/` directory for storing benchmark output. The Docker setup launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
+The `test/perf/` directory holds the DUT configurations and the committed per-DUT history. A run writes one `<dut>.json` into `test/perf/results/`, which is a build output and is gitignored. The runner itself is `./le perf-bench run`, which launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
 
 The benchmark suite currently tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
 
@@ -170,4 +172,4 @@ The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, O
 ## See also
 
 - [Testing](testing) for the full test suite overview.
-- [Building](building) for the Make targets that produce the binaries.
+- [Building](building) for the commands that produce the binaries.

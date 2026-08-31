@@ -194,7 +194,7 @@ session {
 }
 ```
 
-IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `ze --plugins` to see which families are registered.
+IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `show plugins` to see which families are registered.
 
 ### A peer that declares no family
 
@@ -330,11 +330,17 @@ timer {
 | Leaf | Type | Default | Description |
 |---|---|---|---|
 | `receive-hold-time` | uint16 | `90` | Hold time proposed in OPEN (RFC 4271). `0` or `3`–`65535`. |
-| `send-hold-time` | uint16 | `0` | Send-side hold timer (RFC 9687). `0` or `480`–`65535`. `0` means auto: `max(480, 2 * receive-hold-time)`. |
+| `send-hold-time` | uint16 | `0` | Send-side hold timer (RFC 9687). `0` or `480`–`65535`. `0` means auto: `max(480, 2 * receive-hold-time)`. A non-zero value MUST be greater than `receive-hold-time`, and the parser refuses the peer otherwise (RFC 9687 Section 4.4). |
 | `keepalive` | uint16 | `0` | Keepalive interval in seconds (RFC 4271 Section 10). `0` means auto: negotiated hold-time / 3. Non-zero overrides the derivation. Validation rejects values >= hold-time. During negotiation, clamped to negotiated-hold/3 if the peer proposes a lower hold-time. |
 | `connect-retry` | uint16 | `120` | Connect retry interval in seconds (RFC 4271 Section 8). |
 
 RFC 9687 introduces a send-side hold timer: if Ze cannot write a KEEPALIVE or UPDATE to a peer within `send-hold-time` seconds, it tears the session down. This protects against a peer that accepts TCP data but never reads from the socket. With the default `receive-hold-time` of 90, the effective send hold time is 480 seconds.
+
+The timer is stopped, not armed, when the negotiated hold time is zero. RFC 4271
+Section 4.2 lets a speaker propose a hold time of zero, which stops KEEPALIVEs in
+both directions, so an idle session writes nothing at all. RFC 9687 Section 4.3
+requires the SendHoldTimer to be stopped in that case. A peer configured for a
+zero hold time therefore holds its session with Ze.
 
 ### When the hold timer expires
 

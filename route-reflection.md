@@ -50,7 +50,7 @@ bgp {
 |---|---|---|
 | Client | Any iBGP peer (client or non-client) | Yes |
 | Non-client | Client | Yes |
-| Non-client | Non-client | No (RFC 4456 — non-clients rely on the full iBGP mesh to exchange among themselves) |
+| Non-client | Non-client | No (RFC 4456: non-clients rely on the full iBGP mesh to exchange among themselves) |
 | eBGP | Any iBGP peer | Yes |
 
 A peer with `route-reflector-client false` (the default) is a non-client. Mixing clients and non-clients on the same reflector is the normal setup for a partial-mesh deployment.
@@ -58,6 +58,14 @@ A peer with `route-reflector-client false` (the default) is a non-client. Mixing
 ### Multiple reflectors in a cluster
 
 Set the same `cluster-id` on every reflector in the cluster. Ze's CLUSTER_LIST prepend uses that value, and the CLUSTER_LIST loop check on ingress uses the same value, so routes bounce between cluster members only when the cluster ID really is different.
+
+### The shorter CLUSTER_LIST wins the best path
+
+RFC 4456 Section 9 adds one step to the RFC 4271 tie-break rules: "the following rule SHOULD be inserted between Steps f) and g): a BGP Speaker SHOULD prefer a route with the shorter CLUSTER_LIST length. The CLUSTER_LIST length is zero if a route does not carry the CLUSTER_LIST attribute."
+
+Ze prefers the route with the shorter CLUSTER_LIST. It is step 8 of the selection, between the BGP Identifier comparison and the lowest peer address. A route that carries no CLUSTER_LIST attribute counts as length zero. The count saturates at 16383.
+
+The step is `BestStepClusterList` in the code, and the comparison reason an operator reads is spelled `cluster-list-length 1 vs 2`. There is no configuration option. The step is unconditional.
 
 ## Route server (RFC 7947)
 

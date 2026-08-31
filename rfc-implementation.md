@@ -2,7 +2,7 @@
 
 Ze implements a lot of standards documents. This page describes what stands behind that claim, including the parts that do not flatter it.
 
-The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `make ze-rfc-check` refuses the build the moment that stops being true, and it runs inside `make ze-precommit-verify` on every push.
+The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `./le rfc check` refuses the build the moment that stops being true, and it is a stage of `./le verify current`, which runs on every push.
 
 Figures below are from 2026-08-16. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
 
@@ -15,7 +15,7 @@ Figures below are from 2026-08-16. Each one names the file or command that produ
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
 | How many are proven that way? | 1,237. The other 1,728 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the index |
 | What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
-| What enforces it? | 23 checks in `make ze-rfc-check`, a stage of `make ze-precommit-verify` in both modes | `grep -c '^def check_' scripts/dev/rfc_requirements.py` |
+| What enforces it? | 28 checks in `./le rfc check`, a stage of `./le verify current` in both modes | `grep -h '^func check' internal/le/rfc/check*.go` |
 | Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
 
 Three files are worth opening before the rest of this page makes sense.
@@ -29,7 +29,7 @@ Three files are worth opening before the rest of this page makes sense.
 The split is recent. The ledger used to be one generated file of 1,073,168 bytes, so reading one RFC's coverage meant opening a megabyte, and moving one tagged test rewrote the whole file. Read one document without opening the index:
 
 ```bash
-python3 scripts/dev/rfc_requirements.py --show rfc7606
+cat rfc/requirements/rfc7606.md
 ```
 
 ## Requirements have identifiers, and tests bind to them
@@ -55,10 +55,10 @@ A tag is worth exactly what runs it. Ze records two things about every piece of 
 
 | Evidence | Test file | Run by | On every push? | Links today |
 |---|---|---|---|---|
-| `unit/verify` | `*_test.go` | `make ze-unit-test` | yes | 3,426 |
-| `functional/verify` | `*.ci` | `make ze-functional-test`, `make ze-functional-exabgp-test` | yes, for the suites those targets name | 80 |
-| `editor/verify` | `*.et` | `make ze-functional-editor-test` | yes | 0 |
-| `interop/nightly` | `*/check.py` | `make ze-interop-test`, `make ze-interop-ipsec-test` | no, scheduled and advisory | 33 |
+| `unit/verify` | `*_test.go` | `./le test-unit` | yes | 3,426 |
+| `functional/verify` | `*.ci` | `./le functional`, `./le functional exabgp-test` | yes, for the suites those actions name | 80 |
+| `editor/verify` | `*.et` | `./le functional editor` | yes | 0 |
+| `interop/nightly` | `*.go` under `internal/le/interoplab/` | `./le integration interop`, `./le integration interop-ipsec` | no, scheduled and advisory | 33 |
 
 A unit test proves the algorithm. A `.ci` test proves the daemon exposes the behavior to a user. An interop scenario proves a foreign implementation accepts it. These are not interchangeable, so every requirement row prints the distinction beside each test.
 
@@ -129,7 +129,7 @@ Two patterns are worth naming, because both were caught this way:
 
 The sign-off also records which register the walk could use, and that grade is derived from the source text rather than claimed: `rfc2119` when the document uses capitalised keywords, `prose` when it states obligations in indicative modals, and `manual-walk` when no mechanical inventory exists at all. An artifact claiming a stronger grade than the derivation supports is refused.
 
-The backlog here is real and stated plainly. **Six documents of the 171 carry a sign-off** (2 `rfc2119`, 3 `prose`, 1 `manual-walk`). The other 165 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `make ze-rfc-extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
+The backlog here is real and stated plainly. **Six documents of the 171 carry a sign-off** (2 `rfc2119`, 3 `prose`, 1 `manual-walk`). The other 165 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `./le rfc extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
 
 The largest of the six is RFC 7296 (IKEv2): 261 normative sites, 230 mapped to a requirement, 31 excluded with a reason, against 221 gated rows.
 
@@ -145,7 +145,7 @@ The escape is an approval recorded in the source, `rfc-test-change-approved: <da
 
 The checks prove a link exists. They cannot judge whether the link is meaningful, because a test can keep its tag while its assertions are weakened into vacuity. That is what `/ze-rfc-audit` is for: it reads the RFC text and each tagged test and asks whether the test would actually fail if the code stopped complying. A verdict is fingerprinted against both the requirement text and the tested code, so it goes stale on its own when either moves, and a stale assurance becomes a request to re-read instead of sitting there looking green. A verdict may never be deleted, and upgrading one without the tested code changing requires a written reason.
 
-The fingerprint is keyed on the tagged unit, which is the enclosing top-level test function, and not on the line number. An edit that moves a tagged test without changing a byte of it is reported as SHIFTED rather than stale, and `make ze-rfc-reseal` re-stamps that class alone. A verdict whose test body, cited producer code, or requirement text actually moved is refused by the reseal and stays stale until a human re-reads it with `/ze-rfc-audit <rfc>`.
+The fingerprint is keyed on the tagged unit, which is the enclosing top-level test function, and not on the line number. An edit that moves a tagged test without changing a byte of it is reported as SHIFTED rather than stale, and `./le rfc reseal` re-stamps that class alone. A verdict whose test body, cited producer code, or requirement text actually moved is refused by the reseal and stays stale until a human re-reads it with `/ze-rfc-audit <rfc>`.
 
 The audit is **sampled, not total**, and its coverage today is small: of 1,607 requirements it could judge, 50 have been judged, all in RFC 7606. Two further recorded verdicts are audited but not proven, and both are named in the index. The mechanical checks cover the rest.
 
@@ -185,16 +185,15 @@ Worth stating plainly, since the rest of the page is a list of things that are c
 ## Reproduce the numbers
 
 ```bash
-make ze-rfc-check              # the checks themselves, and a stage of make ze-precommit-verify
-make ze-rfc-index-update              # regenerate the index and every rfc/requirements/ file
-make ze-rfc-extraction-status  # extraction sign-off counts, as JSON
-make ze-rfc-extraction-create STEM=rfc7296   # write an unclassified extraction skeleton
-make ze-rfc-reseal             # re-stamp the audit verdicts a code move only shifted
+./le rfc check                          # the checks themselves, and a stage of ./le verify current
+./le rfc index-update                   # regenerate the index and every rfc/requirements/ file
+./le rfc extraction-status              # extraction sign-off counts
+./le rfc extraction-create stem rfc7296 # write an unclassified extraction skeleton
+./le rfc reseal                         # re-stamp the audit verdicts a code move only shifted
+./le rfc selftest                       # exercise the engine against its own fixtures
 ```
 
-Run them on a clean checkout. The check self-tests against its own fixtures before it judges the tree, and it refuses to run against a stale index, so a dirty working tree reports a failure that is about the tree rather than about compliance. Freshness covers the index, every per-RFC file, and the set of files present, so deleting one is caught the same way editing one is.
-
-`make ze-cadence-weekly-run` runs `make ze-rfc-extraction-status` as one of its members, which is how the extraction backlog gets read without anybody remembering the target name.
+Run them on a clean checkout. The check refuses to run against a stale index, so a dirty working tree reports a failure that is about the tree rather than about compliance. Freshness covers the index, every per-RFC file, and the set of files present, so deleting one is caught the same way editing one is. `./le rfc selftest` is the separate action that judges the engine rather than the tree: it runs every concern against in-process fixtures and reports one row per property.
 
 ## See also
 
@@ -202,4 +201,4 @@ Run them on a clean checkout. The check self-tests against its own fixtures befo
 - [Coding standards](coding-standards) for the test-first rule this depends on.
 - [Contributing](contributing) for the spec-first workflow.
 - [Claude Code](claude-code) for `/ze-rfc` and `/ze-rfc-audit`.
-- `ai/rules/rfc-compliance.md`, `scripts/dev/rfc_requirements.py` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.
+- `ai/rules/rfc-compliance.md`, `internal/le/rfc/` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.

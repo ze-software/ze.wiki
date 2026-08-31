@@ -124,6 +124,29 @@ show anomaly shape
 
 It reports the mode, the configured action, whether the kill switch is engaged, the armed count, and the list of armed sources.
 
+## Incident lifecycle store
+
+The `anomaly-observe` plugin retains each confirmed incident from its start to its end. `show anomaly detect` reports confirmations only, so it cannot report how long a finished incident lasted. The store keeps the finalized incident in its list, with an end time, so the duration stays readable after the incident clears.
+
+The plugin subscribes to the same lifecycle events the detector emits. `AnomalyDetected` opens an incident and `AnomalyCleared` finalizes it. A detector evicts an idle source without a clear event, so one worker sweeps open incidents and finalizes any that received no signal for `stale-incident-timeout` seconds.
+
+```text
+anomaly {
+    observe {
+        incident-ring-size 1000;
+        stale-incident-timeout 3600;
+    }
+}
+```
+
+Read the store:
+
+```text
+show anomaly observe
+```
+
+It answers `enabled`, `active-count` and `incidents`, newest first. Each incident carries the source entity, its cohort, the fired features with their z-scores, the combined score, the severity, the start time, the end time and whether it is still active. When the plugin is not running, the command answers `enabled: false` with an empty list. That is an answer, not an error.
+
 ## Configuration reference
 
 ### anomaly detect
@@ -161,6 +184,13 @@ It reports the mode, the configured action, whether the kill switch is engaged, 
 | `blast-radius-cap` | `16` | 1-1024 | Maximum concurrently-armed live actions |
 | `kill-switch` | `false` | bool | Revert all armed rules and force shadow |
 | `allowlist` | (none) | list of prefixes | Protected sources never armed |
+
+### anomaly observe
+
+| Parameter | Default | Range | Description |
+|-----------|---------|-------|-------------|
+| `incident-ring-size` | `1000` | 1-100000 | Incidents retained in memory; the oldest finalized incident is dropped first |
+| `stale-incident-timeout` | `3600` | 1-86400 s | Seconds before an open incident with no clear event is finalized |
 
 ## See also
 

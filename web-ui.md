@@ -180,15 +180,15 @@ htmx 4.0.0-beta6 is embedded. The same library serves the [Looking Glass](lookin
 
 Each page loads only the assets its component graph reaches, and the sets are generated rather than written down. Of the six pages in the web package, four load no htmx at all: the two L2TP views, the sign-in page, and the snapshot page.
 
-Contributors editing a template run `make generate`, which regenerates every `*_templ.go` from its source and syncs the vendored browser assets. It needs no network and nothing on `PATH`, because the generator runs from `vendor/`. Run `make generate` rather than a bare `templ generate`: the walk root is written into the generated Go, so a bare run rewrites every file and reds the check.
+Contributors editing a template run `./le repository generate`, which regenerates every `*_templ.go` from its source and syncs the vendored browser assets. It needs no network and nothing on `PATH`, because the generator runs from `vendor/`. Run `./le repository generate` rather than a bare `templ generate`: the walk root is written into the generated Go, so a bare run rewrites every file and reds the check.
 
-| Target | What it does |
+| Command | What it does |
 |---|---|
-| `make generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
-| `make ze-templ-output-check` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
-| `make ze-templ-orphan-check` | Report a `*_templ.go` whose source is gone. |
-| `make ze-vendor-web-check` | Refuse a vendored asset copy that differs from its source. |
-| `make ze-htmx-upgrade-check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
+| `./le repository generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
+| `./le doc check templ-output` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
+| `./le doc wiring templ-orphans` | Report a `*_templ.go` whose source is gone. |
+| `./le vendor-web check` | Refuse a vendored asset copy that differs from its source. |
+| `./le htmx-upgrade check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
 
 ## Localization and small screens
 

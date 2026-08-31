@@ -28,6 +28,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | RFC 7999 BLACKHOLE honoring and send-side agreement | Working. Per session, off by default. FRR interop asserts the kernel discard route. |
 | RFC 7911 Path Identifier regeneration | Working. Both forward rails generate Ze's own identifier; proven against a foreign RIB. |
 | RFC 7606 Section 5.4 typed-NLRI discard | Working for EVPN, MCAST-VPN and MUP. BGP-LS is exempt by RFC 9552 Section 5.2. |
+| CLUSTER_LIST tie-break (RFC 4456 Section 9) | Working. The shorter CLUSTER_LIST wins at step 8 of best-path selection, between Router ID and lowest peer address. A missing CLUSTER_LIST counts as zero. There is no configuration option. |
 | RFC 9552 Section 8.2.2 BGP-LS Attribute syntactic validation | Working on the session path. A malformed TLV length inside the BGP-LS Attribute draws RFC 7606 Attribute Discard, so the attribute is dropped and the route continues without it. The validator had no entry for attribute code 29 until 2026-08-25, so a live session validated nothing. |
 | RFC 5668 four-byte-AS route target | Working. `target:ASN:NN` with an ASN above 65535 encodes type 0x02, whose local administrator is two octets (RFC 4360 Section 3.1, RFC 5668 Section 2), so an NN above 65535 is refused rather than truncated. |
 | Prefix-limit `count installed` mode | Working. |
@@ -35,7 +36,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 
 ### Address families
 
-All families decode. Most encode. Run `ze --plugins` to see the current state on your build.
+All families decode. Most encode. Run `show plugins` to see the current state on your build.
 
 | Family | Decode | Encode | Config routes |
 |--------|--------|--------|---------------|
@@ -54,7 +55,7 @@ All families decode. Most encode. Run `ze --plugins` to see the current state on
 
 ### Plugins
 
-The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze --plugins` for the current list.
+The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze show plugins` for the current list.
 
 | Plugin | Status |
 |--------|--------|
@@ -81,7 +82,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-filter-aspath (AS-path regex), bgp-filter-aspath-length | Working |
 | bgp-filter-modify (set/inc/dec local-pref/MED/AIGP, community add/remove) | Working |
 | Conditional route modification (`modify` with `match`) | Working |
-| Configured MULTI_EXIT_DISC removal (`set med-remove`) | Working on import chains. Refused on export chains with a log line. |
+| Configured MULTI_EXIT_DISC removal (`del { med; }`) | Working on import chains. Mutually exclusive with `set med`, `increment med` and `decrement med`. Refused on export chains with a log line. |
 | bgp-filter-remove-private-as (private ASN stripping) | Working |
 | bgp-redistribute (cross-protocol route advertising) | Working |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
@@ -116,7 +117,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
 | Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
-| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE is not implemented. strongSwan interop tested over sixteen scenarios. |
+| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE is not implemented. `remote-id` accepts four set forms for PAD sub-tree matching (RFC 4301 Section 4.4.3.1), and `policy-priority` orders SPD entries (RFC 4301 Section 4.4.1). strongSwan interop tested over sixteen scenarios. |
 | PKI certificate store | Working. X.509 certs, CA chains, health monitoring, Prometheus metrics. |
 | DHCP server | Working. Multiple named ranges, PXE extensions, static mappings. |
 | FlowSpec-to-firewall bridge | Working. BGP FlowSpec to nftables conversion. |
@@ -128,6 +129,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 |-----------|--------|
 | DDoS auto-mitigation | Working. Volumetric detection from live traffic stats with packet-rate and bandwidth (BPS) p99 baselines, attack characterization, incident confidence scoring, and direction-aware mitigation (local INPUT drop, transit FORWARD drop, or FlowSpec upstream) governed by an allow/deny traffic policy. `show ddos incidents`. A FlowSpec announce is withdrawn by the leak probe, by `max-mitigation-duration`, by a characterized exemption, or by a victim reclassifying as local. |
 | Behavioral anomaly detection | Working. Report-only per-source pattern-of-life detector (deviation and cohort-rarity scoring, incident correlation, freeze-learn) plus a shadow-first responder with surgical per-source firewall rate-limits, arming, timed auto-revert, blast-radius cap, and kill switch. `show anomaly detect`, `show anomaly shape`. |
+| Anomaly incident observability | Working. The `anomaly-observe` plugin holds the incident lifecycle store and answers `show anomaly observe`. Configured under `anomaly { observe { incident-ring-size 1000; stale-incident-timeout 3600; } }`. |
 | AS112 anycast DNS | Working. RFC 7534/7535 sink for misdirected reverse-DNS with watchdog-gated BGP origination of the covering prefixes. FRR and BIRD interop tested. Answer policy is REFUSED / NXDOMAIN / NODATA per RFC 1035 Section 4.1.1, with the zone SOA for negative caching. |
 | GeoDNS | Working. Authoritative per-source-IP DNS server on the shared DNS harness. Answer policy is REFUSED / NXDOMAIN / NODATA per RFC 1035 Section 4.1.1, with the zone SOA for negative caching. |
 | Encrypted and validated DNS | Working. DoT (RFC 7858) and DoH (RFC 8484) listeners for AS112 and GeoDNS; DNSSEC stub validation (off/permissive/strict) in the resolver. |
@@ -152,6 +154,12 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
 | gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
 | gNMI | Working. Capabilities, Get, Set, Subscribe ONCE and STREAM. Bearer token, optional TLS. Env-gated, default port 9339. |
+| Structured answers and the pipe layer | Working. Every command answers with structured data rather than formatted text, and a pipe chain renders or filters it a record at a time. The catalog holds 17 operators. A row operator refuses an answer that holds no rows. `ze help command --json` publishes which operators each command supports. |
+| Pipe aliases | Working. An alias is a name typed after `\|` standing for a fixed operator chain, resolved at registration. Two ship in-tree, both on `show bgp`: `summary` and `peers`. A plugin can declare an alias for its own command. |
+| `show bgp` and `show bgp rib` | Working. `show bgp` answers what `show bgp summary` used to answer, and `show bgp summary` is deleted. `show bgp rib` streams flat rows, one route per row, with columns `peer, direction, family, prefix, next-hop, path-id, as-path, origin, local-pref, med, communities`. |
+| `show plugins` | Working. Replaces the removed `ze --plugins` flag, with columns `name, description, outcome, families, rfcs, capabilities, reason`. `outcome` is `succeeded`, `soft-failure`, `hard-failure` or `unknown`. |
+| `announce` and `withdraw` | Working. `announce unicast`, `announce blackhole` and `announce flowspec`; `withdraw tag <key> [value <value>]`, `withdraw id <id>` and `withdraw all`. All six also exist peer-scoped, with the selector first. `announce flowspec` takes seventeen match components, declared by the flowspec plugin itself. |
+| Executable memory lock | Working. The `memlock` plugin locks the running executable into RAM, so memory pressure cannot swap it out. Linux only, `mlock2` with `MLOCK_ONFAULT`. No configuration. Two `ze doctor` codes: `doctor-memlock-rlimit-low` and `doctor-memlock-rlimit-unknown`. |
 | CLI default output format | Working. Configurable default (text/table/json/yaml/ndjson) via config or `set cli format`; explicit pipe wins. |
 | CLI session transcript | Working. Records `ze cli` and `ze config edit` sessions to `$XDG_DATA_HOME/ze/transcripts/`. |
 | Hierarchical logging | Working. Per-subsystem levels, runtime changes. Structured log query via slog ring buffer. |
@@ -173,13 +181,13 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
 | System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
 | Doctor config-delivery check | Working. `doctor-config-root-unclaimed` names a config subtree that commits and reaches no plugin. |
-| RFC requirement ledger | Working. One file per RFC under `rfc/requirements/`, an index at `ai/RFC-REQUIREMENTS.md`, regenerated by `make ze-rfc-index-update` and gated for freshness. |
+| RFC requirement ledger | Working. One file per RFC under `rfc/requirements/`, an index at `ai/RFC-REQUIREMENTS.md`, regenerated by `./le rfc index-update` and gated for freshness. |
 | Appliance runtime kernel | Working. 59 kernel symbols pinned across two manifests and checked `=y` after every build. Covers L2TP/PPP, nftables `inet`, nine tunnel kinds, policy routing, and traffic control. |
 | QEMU functional evidence | Working. Every QEMU target boots Ze's own 7.1.4 runtime kernel, never stock Alpine, and `qemu-nightly.yml` runs three jobs on a schedule. |
 | Tech-support bundle (ze support) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
 | Debug flags | Working. Granular debug with toggle semantics, per-module flag/direction/scope filtering, named profiles, `show debug` live state query. Stored in `debug.zefs`. |
 | Config nop keyword | Working. `nop` replaces `set` + `inactive:` in set format. |
-| ze format | Working. Offline pipe formatting for any command output (json, table, match, count, resolve). |
+| ze pipe | Working. Applies the pipe operators to stdin without a running daemon. |
 | Show enricher registry | Working. Plugins contribute data to show commands via `show.MustRegister()`. External plugins use callback protocol. |
 | Env-key autocomplete | Working. Tab completion for env var keys in operational CLI and shell. |
 | Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. |
@@ -268,7 +276,7 @@ Nothing is stable. The configuration syntax, the JSON event format, the plugin I
 
 If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](why-ze) page has a fuller discussion of the trade-offs.
 
-If you do use Ze, pin to a commit (there are no releases), run `make ze-precommit-verify` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
+If you do use Ze, pin to a commit (there are no releases), run `./le verify current mode full` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
 
 ## See also
 

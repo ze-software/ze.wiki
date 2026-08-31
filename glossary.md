@@ -212,11 +212,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 ## Ze-specific terms
 
+**asciicast.** The terminal recording format Ze publishes its demos in. It replaced VHS, which is dropped from the tree.
+
 **bgp-\*.** Plugin name prefix for BGP plugins. `bgp-rib`, `bgp-gr`, `bgp-rpki`, `bgp-nlri-evpn`, and so on.
 
 **Bus.** The content-agnostic pub/sub backbone (`internal/component/bus/`). Topics are hierarchical, subscriptions match on prefixes, payloads are opaque. Not the hot path for BGP data: that goes through direct calls.
 
-**Cadence target.** `make ze-cadence-daily-run`, `ze-cadence-weekly-run`, or `ze-cadence-monthly-run`. Each collects the checks that neither `ze-precommit-verify` nor a nightly workflow runs. A member is a *gate* (its non-zero exit fails the run) or a *note* (a census that reports and never fails).
+**Cadence target.** Retired with the Make tooling. `make ze-cadence-daily-run`, `ze-cadence-weekly-run` and `ze-cadence-monthly-run` each collected the checks that neither the pre-commit gate nor a nightly workflow ran. Every member is now a command of its own, and is a *gate* (its non-zero exit fails the run) or a *note* (a census that reports and never fails).
+
+**Column schema.** The list of column names a `tab` answer declares in its head. Rows are read against that list, so `display` and `fill` each name a column from it.
 
 **CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
 
@@ -248,11 +252,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **In-process vs external plugin.** In-process plugins are Go code compiled into the binary. External plugins are separate processes started by Ze. Same APIs; different transport.
 
+**le.** Ze's development command, run as `./le`. It replaced `make` and the `scripts/` tree, and it builds as a personality of `cmd/ze` behind the `ze_le` build tag.
+
 **Leak probe.** The FlowSpec responder's own attack-end test. It narrows the announced rule to `probe-rate` and reads the detector's attack-ongoing bandwidth to see whether the flood still arrives. It exists because an upstream drop blinds the box's own sensors.
 
 **Management listener guard.** The boot-time, fail-closed check that refuses to start any management service (web in insecure mode, MCP, gNMI, REST, gRPC) on a non-loopback address without authentication. It runs once, after every address and credential is resolved, and before anything binds.
 
 **MCP revision 2026-07-28.** The one Model Context Protocol revision Ze speaks. Stateless: no `initialize` handshake, no session id, no GET stream, no server-initiated request. Every POST carries its own version, capabilities and credential.
+
+**memlock.** The plugin that locks the running executable into RAM, so memory pressure cannot swap it out. Linux only, through `mlock2` with `MLOCK_ONFAULT`. It takes no configuration. It adds two `ze doctor` codes, `doctor-memlock-rlimit-low` and `doctor-memlock-rlimit-unknown`.
 
 **ModAccumulator.** The lazy data structure an egress filter writes into when it needs to modify an outgoing UPDATE. If nothing writes to it, no copy happens.
 
@@ -261,6 +269,10 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Peer-up barrier.** A plugin declaration (`PeerUpBarrier`) saying the plugin does work on the peer-up event that a peer's initial-sync End-of-RIB must not overtake, such as registering the peer as a forward target. The engine holds the End-of-RIB until every barrier plugin has taken delivery of the event, so "End-of-RIB sent" means "every barrier plugin has registered this peer". Bounded; a plugin that never acknowledges only delays the marker to the timeout. See [Go plugins](go-plugins#peer-up-barrier).
 
 **Peer-up cut.** The reactor MessageID captured when a peer becomes a live forward target, used to partition the route server's peer-up replay from its live forwarding. At or below the cut belongs to the replay, above it to the live rail. Carried as presence plus value, because zero is an ordinary cut value rather than a sentinel. See [bgp-rs](bgp-rs#the-peer-up-cut).
+
+**Pipe alias.** A name typed after `|` that stands for a fixed operator chain, resolved at registration. Two ship in-tree, both on `show bgp`: `summary` and `peers`. A plugin can declare an alias for its own command.
+
+**Pipe operator.** One word in the chain after `|` that renders or filters a command's answer. The catalog holds 17: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `log`, `save <path>`, `match <text>`, `count`, `first <n>`, `last <n>`, `display <field>...`, `fill [name]`, `resolve` and `origin`. A row operator (`match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`) acts on rows and refuses when the answer holds none. `match` keeps the rows it matches.
 
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
@@ -274,9 +286,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Reactor.** The BGP event loop and message cache. Holds the per-peer FSMs and the cached WireUpdates.
 
+**Record answer.** The structured data a Ze command answers with, in place of formatted text. The pipe chain reads it a record at a time, so the operator sees the answer as it arrives.
+
 **Register.** Every plugin calls `registry.Register()` in its `init()`. This is how the plugin, its families, its commands, and its schema become visible to the rest of the binary.
 
 **Report bus.** The cross-subsystem operator-visible issue bus. Producers push warnings and errors, `ze show warnings` and `ze show errors` read, the CLI login banner reads the BGP subset.
+
+**Setup outcome.** The value `show plugins` reports in its `outcome` column for one plugin. It is `succeeded`, `soft-failure`, `hard-failure` or `unknown`.
 
 **Structural operation.** An editor change recorded in the per-user change file rather than in the value tree: a list-entry, container, or list delete, a rename, a positioned insert, and deactivate or activate. Included in `diff` and `show | changes`.
 
@@ -290,7 +306,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state), and the words after it are the YANG path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
 
-**ze format.** Offline pipe formatting tool. Applies the same pipe operators (json, table, match, count, resolve, origin, first, last) to any command's stdout without a running daemon.
+**ze pipe.** The offline pipe command. It applies the pipe operators to stdin without a running daemon.
 
 **Ze.** The project. Pronounced like the letter `Z` in French. Thomas is French.
 
@@ -298,11 +314,11 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
 
-**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `make generate`.
+**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `./le repository generate`.
 
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
 
-**Tracked-build gate.** `make ze-repository-tracked-build-check`. The only check that compiles what git holds rather than the working tree.
+**Tracked-build gate.** `./le repository tracked-build check`. The only check that compiles what git holds rather than the working tree.
 
 **ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
 

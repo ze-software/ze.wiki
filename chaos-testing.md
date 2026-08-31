@@ -112,20 +112,23 @@ The honest list is shorter than you might expect.
 - When debugging an intermittent failure, to reproduce it with a fixed seed.
 - When benchmarking, to measure convergence under fault.
 
-The make targets give you both the unit and functional chaos suites at once.
+There is no single chaos command. Each suite runs on its own, and the orchestrator is built for you when a suite needs it.
 
 ```bash
-make ze-chaos-test       # Unit, functional, integration, and web chaos suites
-make ze-chaos-build               # Build the orchestrator (bin/ze-chaos)
-make ze-chaos-verify     # The chaos gate, with a summary and an exit code
+./le test-chaos lint       # Lint the chaos packages
+./le test-chaos unit       # The chaos unit suite
+./le test-chaos cli-unit   # The reduced-tag CLI chaos suite
+./le job run label chaos-functional command ze-chaos --in-process --duration 30s --peers 4 --routes 1000 --seed 1 --quiet
+./le job run label chaos-integration command ze-test bgp chaos --all -t 40s
+./le job run label chaos-web command ze-test bgp chaos-web --all
 ```
 
-`ze-chaos-verify` takes the same repository-wide lock as `make ze-precommit-verify`, so do not start it beside a verify: it blocks rather than fails, which looks like a hang. It runs as a gate member of `make ze-cadence-weekly-run`, which is how it gets run without anybody remembering the target name. In CI it is not a merge gate; the merge gate is `make ze-precommit-verify` alone.
+`./le job run` is what admits a heavy suite on a machine several sessions share, which is why the last three read that way. A suite started raw reaches the box unadmitted. In CI chaos is not a merge gate; the merge gate is `./le verify current mode full` alone.
 
 ## See also
 
 - [In-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) for the long version.
 - [Chaos web dashboard architecture](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md) for how the dashboard is built.
-- [Development: building](building) for the make targets that wire chaos into the test suite.
+- [Development: building](building) for the commands that wire chaos into the test suite.
 
 > Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) and [main/docs/architecture/chaos-web-dashboard.md](https://github.com/ze-software/ze/blob/main/docs/architecture/chaos-web-dashboard.md).

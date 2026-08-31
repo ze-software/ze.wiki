@@ -39,23 +39,24 @@ For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and
 
 ### Where the build finds e2fsprogs
 
-The two build paths resolve the tools differently, and both fail closed rather than get part-way and stop.
+`ze appliance build` needs `mkfs.ext4` and `debugfs`: it formats `/perm` with the first and injects the seed database with the second. It fails closed rather than get part-way and stop, and its error names the tool that is missing rather than the package.
 
-`make ze-gokrazy-build` needs `mkfs.ext4` and `debugfs` in one directory: it formats `/perm` with the first and injects the seed database with the second. It searches `/usr/sbin`, `/sbin`, `/usr/local/sbin`, then the Homebrew Cellar, and takes the first directory that holds BOTH. A one-tool probe would accept a half-installed package and die later. Name the directory instead with `make ze-gokrazy-build E2FS=/path/to/sbin`. An empty `E2FS=` is not an override and does not resume the search: it leaves the variable empty and the guard refuses, naming the missing tools and the package to install.
+It resolves each tool on its own, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so no single directory holds all three. `e2fsck` is optional and the structural check is skipped when it is absent.
 
-`ze appliance build` resolves each tool on its own, with `PATH` consulted last. Distributions that split the package are therefore supported: Alpine ships `debugfs` in `e2fsprogs-extra`, so no single directory holds all three. `e2fsck` is optional on this path and the structural check is skipped when it is absent.
-
-The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and built automatically by Make. A vendored gokrazy updater handles OTA pushes. No separate install is needed.
+The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gokrazy/` and runs in process inside `ze appliance build` (`runGokInProcess`, `internal/appliance/cmd_build.go`), so there is no separate binary to build or install. A vendored gokrazy updater handles OTA pushes.
 
 ## First-time setup
 
 After cloning the repo, download gokrazy system packages (Linux kernel, init, serial console) into the Go module cache. This is a one-time ~42 MB download. The exact versions are pinned in `gokrazy/ze/builddir/*/go.mod` (tracked in git, verified by `go.sum`):
 
 ```bash
-make ze-gokrazy-deps-download
+root=$PWD
+for d in $(find gokrazy/ze/builddir -name go.mod -exec dirname {} \;); do
+  (cd "$d" && GOMODCACHE="$root/gokrazy/modcache" GOFLAGS=-modcacherw go mod download all) || break
+done
 ```
 
-After this, subsequent builds work offline.
+The cache lands in `gokrazy/modcache`, which is where `ze appliance build` points `GOMODCACHE` and where it refuses to start when the directory is absent. After this, subsequent builds work offline.
 
 ### The pinned kernel does not carry every module
 
@@ -65,44 +66,42 @@ If you are building an L2TP appliance you need an L2TP-capable kernel, not the d
 
 ## Build an image
 
-The first build creates SSH credentials and a TLS certificate for the web UI:
+`init` creates the SSH credentials and the TLS certificate for the web UI, and `build` bakes them into an image:
 
 ```bash
-make ze-gokrazy-build USER=admin PASS=secret
+ze appliance init lab      # prompts for the credentials and the target address
+ze appliance build lab
 ```
 
-Subsequent rebuilds reuse the existing database (same credentials, same TLS cert):
+`init` writes the appliance directory `~/.config/ze/appliances/lab/`, holding `appliance.json`, the encrypted secrets, and the TLS certificate. `ze appliance init --config input.json lab` fills the same directory from a file instead of prompting.
+
+Subsequent rebuilds read that directory again, so the credentials and the TLS certificate stay the same:
 
 ```bash
-make ze-gokrazy-build
+ze appliance build lab
 ```
 
-To use a database from a running instance or from another machine:
+`ze appliance build --all` builds every appliance in the directory. To move an appliance to another machine, use `ze appliance export` and `ze appliance import` rather than copying a database file.
 
-```bash
-make ze-gokrazy-build ZEFS=/path/to/database.zefs
-```
+A build does these things:
 
-The first build does these things:
-
-1. Builds `bin/ze` for the host.
-2. Runs `ze init` with the supplied credentials and generates a self-signed TLS certificate.
-3. Cross-compiles Ze for the target arch (`linux/amd64` by default, `linux/arm64` with `GOKRAZY_ARCH=arm64` or `image.arch` in `appliance.json`).
-4. Builds a 2 GB disk image.
-5. Formats the persistent `/perm` partition.
-6. Injects `database.zefs` (credentials plus TLS cert) into `/perm/ze/`.
-7. Bakes a build manifest (appliance, timestamp, arch, image name) into `/perm/ze/build.json` so `ze version` on the installed box can report which build it runs.
+1. Assembles `database.zefs` from the appliance directory: the credential hash, the TLS certificate and key, and the seed config.
+2. Cross-compiles Ze for the target arch (`linux/amd64` by default, `linux/arm64` with `image.arch` in `appliance.json`).
+3. Builds a disk image of `image.size-bytes`, 2 GiB by default.
+4. Formats the persistent `/perm` partition.
+5. Injects `database.zefs` (credentials plus TLS cert) into `/perm/ze/`.
+6. Bakes a build manifest (appliance, timestamp, arch, image name) into `/perm/ze/build.json` so `ze version` on the installed box can report which build it runs.
 
 ### Build verification
 
 After injecting the database, the builder verifies the write rather than trusting the tool's exit code. It reads the `/perm` image back and confirms the source database bytes are present (catching silent `debugfs` failures, which can exit 0 on internal errors), runs `e2fsck -fn` for ext4 structural integrity, and on a Linux root also loop-mounts the partition. The build fails loudly on the first error.
 
-The database is kept at `tmp/gokrazy/init/database.zefs` between builds, so browsers that trust the certificate on first use will not prompt again after image rebuilds. The final image lands at `tmp/gokrazy/ze.img`.
+The TLS certificate lives in the appliance directory and every build reads it again, so browsers that trust it on first use will not prompt again after an image rebuild. `database.zefs` itself is assembled per build and deleted afterwards, because it carries plaintext secrets; `ze appliance assemble --keep` retains it when you need to inspect one. The image lands at `~/.config/ze/appliances/<name>/ze-<timestamp>.img`.
 
 ## Test in QEMU
 
 ```bash
-make ze-gokrazy-run
+ze appliance run lab
 ```
 
 This boots the image with the ports you care about forwarded to localhost:
@@ -192,7 +191,7 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 Gokrazy supports atomic A/B partition updates over the network. Push the most recent image to the running instance:
 
 ```bash
-bin/ze-setup appliance push <name>
+./ze-host appliance push <name>
 ```
 
 This pushes the new root filesystem without touching `/perm`. The machine reboots into the new version. If the update fails mid-flight, the previous root partition is still intact, so you cannot brick the box with a bad update.
@@ -239,39 +238,41 @@ gokrazy/
         cmd/heartbeat/    # watchdog heartbeat
         cmd/randomd/      # entropy seeder
 cmd/ze-serial-shell/      # serial console login gate (replaces serial-busybox)
-cmd/ze-gok/               # gok wrapper (built by make bin/gok)
+cmd/ze-gok/               # gok wrapper (built on demand; `ze appliance build` runs gok in process)
 ```
 
-The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in the Go module cache after `make ze-gokrazy-deps-download`.
+The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in `gokrazy/modcache` after the module download above.
 
-## ze-setup binary
+## The build-host binary
 
-Appliance build commands (`ze appliance`) and PXE provisioning (`ze install remote`) live in the build-host `ze-setup` binary, which keeps build-host tooling out of the on-device `ze` binary. Build it from the repo root:
+Appliance build commands (`ze appliance`) and PXE provisioning (`ze install remote`) live in a build-host binary, which keeps build-host tooling out of the on-device `ze` binary. Build it from the repo root:
 
 ```bash
-make ze-dev-setup              # produces bin/ze-setup
+./le build-artifacts host      # produces ./ze-host
 ```
+
+`ze-host` carries the `ze_core` and `ze_setup` build tags and is always compiled for the machine that runs it. Never cross-compile it: a target-arch binary cannot exec on the build host.
 
 ## Appliance management CLI
 
-The `ze appliance` command (in the `ze-setup` binary) provides a structured workflow for managing appliance fleets from a bastion host. Each appliance has its own directory under `~/.config/ze/appliances/<name>/` with a JSON config, encrypted secrets, and a TLS certificate (override the location with `--dir` or `ZE_APPLIANCE_DIR`).
+The `ze appliance` command (in the `ze-host` binary) provides a structured workflow for managing appliance fleets from a bastion host. Each appliance has its own directory under `~/.config/ze/appliances/<name>/` with a JSON config, encrypted secrets, and a TLS certificate (override the location with `--dir` or `ZE_APPLIANCE_DIR`).
 
 | Command | Purpose |
 |---|---|
-| `bin/ze-setup appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates the encrypted appliance directory. |
-| `bin/ze-setup appliance build <name>` | Build a full disk image (assemble ZeFS + gok + ext4 inject + checksum + manifest). `--all` builds every appliance. |
-| `bin/ze-setup appliance kernel <name>` | Download or build the installer kernel (reads arch/profile from config). |
-| `bin/ze-setup appliance initrd` | Download or build the installer initrd. |
-| `bin/ze-setup appliance iso <name>` | Build a bootable installer ISO from an existing image. |
-| `bin/ze-setup appliance run <name>` | Boot the image in QEMU for local testing. |
-| `bin/ze-setup appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
-| `bin/ze-setup appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
-| `bin/ze-setup appliance config-push --all --parallel 4` | Push config to all addressed appliances in parallel. |
-| `bin/ze-setup appliance list` | List all configured appliances. |
-| `bin/ze-setup appliance show <name>` | Show config summary, cert expiry, managed status. |
-| `bin/ze-setup appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
-| `bin/ze-setup appliance import <archive>` | Restore appliance from encrypted archive. |
-| `bin/ze-setup appliance replace-cert <name>` | Replace the web UI TLS certificate: regenerate self-signed, or supply a CA-issued pair with `--cert`/`--key`. |
+| `./ze-host appliance init <name>` | Interactive wizard: set target IP, SSH user, passphrase. Creates the encrypted appliance directory. |
+| `./ze-host appliance build <name>` | Build a full disk image (assemble ZeFS + gok + ext4 inject + checksum + manifest). `--all` builds every appliance. |
+| `./ze-host appliance kernel <name>` | Download or build the installer kernel (reads arch/profile from config). |
+| `./ze-host appliance initrd` | Download or build the installer initrd. |
+| `./ze-host appliance iso <name>` | Build a bootable installer ISO from an existing image. |
+| `./ze-host appliance run <name>` | Boot the image in QEMU for local testing. |
+| `./ze-host appliance push <name>` | OTA update to the running appliance (A/B partition swap). |
+| `./ze-host appliance config-push <name>` | Push config to a running device. The device auto-reverts after 30s if BGP does not stabilize. |
+| `./ze-host appliance config-push --all --parallel 4` | Push config to all addressed appliances in parallel. |
+| `./ze-host appliance list` | List all configured appliances. |
+| `./ze-host appliance show <name>` | Show config summary, cert expiry, managed status. |
+| `./ze-host appliance export <name>` | Export encrypted archive for disaster recovery (`--all` for everything). |
+| `./ze-host appliance import <archive>` | Restore appliance from encrypted archive. |
+| `./ze-host appliance replace-cert <name>` | Replace the web UI TLS certificate: regenerate self-signed, or supply a CA-issued pair with `--cert`/`--key`. |
 
 Appliance secrets are encrypted at rest using Argon2id + XChaCha20-Poly1305 when a passphrase is set. For fleet operations, `ze appliance unlock` starts a passphrase agent (like ssh-agent) holding the derived key in memory.
 
@@ -313,20 +314,20 @@ When the appliance runs the VPP data plane, reserve hugepages at boot so VPP sta
 `ze appliance iso` builds a bootable UEFI installer ISO around an existing appliance image. The image is gzip-compressed inside the ISO (a 2 GiB image with ~100 MiB of content compresses to roughly 100 MiB), and a minimal initrd decompresses and writes it to the target disk on boot. The architecture comes from the appliance config (`image.arch`); amd64 produces `BOOTX64.EFI`, arm64 produces `BOOTAA64.EFI`.
 
 ```bash
-bin/ze-setup appliance build prod
-bin/ze-setup appliance kernel --profile hardware prod   # installer kernel (reads arch from config)
-bin/ze-setup appliance initrd                           # installer initrd
-bin/ze-setup appliance iso prod
+./ze-host appliance build prod
+./ze-host appliance kernel --profile hardware prod   # installer kernel (reads arch from config)
+./ze-host appliance initrd                           # installer initrd
+./ze-host appliance iso prod
 ```
 
-Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The Makefile shortcut `make ze-iso-build-full CONFIG=prod.json SSH_PASSWORD='...'` runs the whole pipeline (init, kernel, initrd, image, ISO).
+Use `ze appliance iso --check` to verify prerequisites (kernel, initrd, grub, xorriso) before building. The shortcut that ran the whole pipeline in one command is gone: run `ze appliance init --config prod.json prod` first, then the four commands above.
 
 The ISO verifies the embedded image checksum before writing and matches the booted media by a builder-generated `ze.media-id` token. It does not regenerate credentials or fetch a separate ZeFS database; the installed disk receives the selected image bytes, including the `/perm/ze/database.zefs` and `/perm/ze/build.json` that `build` already injected. After installation, the system powers off so removable media can be removed before the next boot.
 
 With more than one fixed disk, pass an explicit whole-disk target at ISO creation time:
 
 ```bash
-bin/ze-setup appliance iso --target /dev/vda prod
+./ze-host appliance iso --target /dev/vda prod
 ```
 
 The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
@@ -364,16 +365,15 @@ Installer artifacts land under a single `build/` tree: the installer kernel at `
 
 Kernel rebuilds are incremental. The QEMU kernel builder keeps a compiler cache (ccache) across runs, so a second kernel build after a small config change is much faster than the first.
 
-`make -C tools/installer-kernel` and `make -C gokrazy/kernel` are incremental as well. Each rebuilds when a config fragment, a builder file, the Makefile, or `internal/appliance/kernel.version` is newer than the built image. Each also rebuilds when the requested architecture, profile, or builder differs from the last build, which it records in `build/kernel/.request` (the installer) or `tmp/kernel/build/.request` (the runtime). A variable change cannot be expressed as a file prerequisite: an amd64 image and an arm64 one live at one path. A repeated build with the same request does no work at all.
+`ze appliance kernel` caches as well. The durable cache under `~/.cache/ze/` is keyed on the target, the architecture, and the resolved config, so a repeated build with the same request copies the cached image and does no work at all, while a different architecture or profile is a different entry rather than an overwrite. `--print-cache-dir` names the entry for a request without downloading or building it, and `--evict-cache` bounds that namespace to the most recent entries.
 
-Two records exist and they answer different questions.
+One record survives a build, and it answers one question.
 
 | Record | Written by | Says |
 |---|---|---|
-| `.request` | both Makefiles | what was ASKED for: architecture, profile, builder. Only the Makefile reads it |
-| `.variant` | the installer Makefile | what was BUILT: architecture, profile, kernel version, builder. `ze appliance iso` reads it |
+| `.variant` | `ze appliance kernel` | what was BUILT: architecture, profile, kernel version, backend. `ze appliance iso` reads it before accepting `build/kernel/Image` as an input |
 
-`ze appliance kernel` writes the image without running either Makefile, so it deletes the records of the target it just built. The next `make` then rebuilds rather than trust a record it did not write, and `ze appliance iso` cannot read a replaced image as the profile the old record named.
+`ze appliance kernel` deletes `.variant` before any path replaces the image, so an old architecture or profile record can never sit beside new bytes, and `ze appliance iso` cannot read a replaced image as the profile the old record named.
 
 ## Runtime kernel (L2TP / PPP / tunnels)
 
@@ -382,13 +382,13 @@ The on-device runtime kernel is built separately from the installer kernel. Ze's
 Build the runtime kernel before building an appliance that terminates L2TP subscribers:
 
 ```bash
-make ze-kernel-build                                   # default: docker, amd64
-make ze-kernel-build KERNEL_BUILDER=qemu               # force the shared QEMU backend
-make ze-kernel-build KERNEL_ARCH=arm64                 # runtime arm64 kernel
-make ze-gokrazy-build USER=admin PASS=secret
+./ze-host appliance kernel --target runtime                   # default: docker, amd64
+./ze-host appliance kernel --target runtime --builder qemu    # force the shared QEMU backend
+./ze-host appliance kernel --target runtime --arch arm64      # runtime arm64 kernel
+./ze-host appliance build lab
 ```
 
-`make ze-kernel-build` emits `vmlinuz`, `lib/modules/`, and DTBs and overlays them into the module-cache copy used by `make ze-gokrazy-build`. The first overlay backs up the pinned cache; `make ze-kernel-clean` restores it. `make ze-kernel-vmlinuz-stage` is the shorter half: it stages `tmp/kernel/vmlinuz` and stops, which is what the QEMU test targets need and what the nightly workflow runs.
+The build emits `vmlinuz`, `lib/modules/`, and DTBs into the durable cache that `--print-cache-dir` names. A proof that needs an appliance image assembles a kernel package from that cache into the untracked `tmp/kernel/pkg` (`assembleKernelPackage`, `internal/le/deployment/gokrazyimage.go`) and hands its path to gok, so nothing overlays the pinned module cache and there is no clean step to undo afterwards. `KERNEL_PKG` names a package explicitly and skips the assembly.
 
 ### What the runtime kernel is required to carry
 

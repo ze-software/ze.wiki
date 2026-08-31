@@ -32,7 +32,7 @@ Every enabled family requires a `prefix { maximum }`. That is RFC 4486 and Ze re
 
 ## Plugin-provided families
 
-The rest ship as `bgp-nlri-*` plugins. Run `ze --plugins` to list the ones compiled into your binary.
+The rest ship as `bgp-nlri-*` plugins. Run `show plugins` to list the ones compiled into your binary.
 
 | Family | Config name | Plugin | Encode | Decode |
 |---|---|---|---|---|

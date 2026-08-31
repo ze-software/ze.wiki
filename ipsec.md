@@ -111,6 +111,7 @@ At daemon start the same configuration is applied and the condition is logged in
 | Dataplane read-back | `show vpn ipsec dataplane` reads the kernel SAD and SPD, and a drift check compares them against what the engine believes. |
 | MOBIKE (RFC 4555) | Not implemented; an endpoint address change requires the SA to be re-established. |
 | Virtual IP pool | Not wired. The `remote-access` container parses, and no session reads it, so a `pool` assigns no address and an `eap-user` list authenticates nobody. |
+| Byte-based rekeying | Not implemented. An SA is rekeyed on the time-based `lifetime` alone, and the kernel state carries no byte limit. |
 
 ## IKEv2 responder role
 
@@ -201,6 +202,19 @@ Ze compares six identity types: `ID_IPV4_ADDR`, `ID_IPV6_ADDR`, `ID_FQDN`, `ID_R
 
 **An unset `remote-id` runs neither check.** Every certificate the configured authority issued then authenticates as this peer. Ze logs a warning naming the peer and the identity it accepted. Set `remote-id` whenever the authority issues to more than one client.
 
+### Matching a set of peers with `remote-id`
+
+`remote-id` can name a SET of peers, not only one exact identity. RFC 4301 Section 4.4.3.1 defines these sub-tree matches for a Peer Authorization Database entry. Ze accepts four set forms:
+
+| Form | Example | Matches |
+|---|---|---|
+| DNS suffix | `.example.com` | any FQDN identity ending in that suffix |
+| Email suffix | `@example.com` | any RFC 822 identity ending in that suffix |
+| Distinguished-name suffix | `,ST=MA,C=US` | any DN identity ending in those RDNs, in RFC 4514 order |
+| Address range | `10.0.0.0/24` | any address identity inside the prefix |
+
+`ID_KEY_ID` stays an exact match and takes no set form. `local-id` refuses a set-form value, because a local identity names one identity and never a set.
+
 ### Certificate chains and Hash-and-URL
 
 `certificate-count` bounds the X.509 chain in both directions: the most certificates Ze sends, and the most it accepts. RFC 7296 Section 3.6 sets that figure at four, and so does the default. A peer that sends more is REFUSED rather than truncated, because a silent trim hides that the limit was reached.
@@ -267,6 +281,18 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
 | Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
 | Lifetime | Time-based and byte-based rekeying thresholds. |
+
+### Policy priority
+
+The Security Policy Database is an ordered database, and RFC 4301 Section 4.4.1 states that "a user or administrator MUST be able to order the entries". `policy-priority` is that control for a peer's Child SA policies.
+
+```text
+vpn { ipsec { site-to-site { peer branch-1 {
+    policy-priority 500
+} } } }
+```
+
+The value is a `uint32` in the range 101 to 2147483647, and it defaults to 2000. A LOWER value is searched first. Ze maps the value onto the kernel XFRM policy order. A rekeyed Child SA inherits the value of the Child SA it replaces.
 
 ## Traffic selectors and narrowing
 

@@ -6,7 +6,7 @@ Ze implements [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html) (VRRPv3, I
 
 > **Status: Experimental.** The implementation is complete, its wire format is asserted against golden frames under QEMU, and it interoperates with keepalived 2.3.1 across election, node-death failover, and graceful-stop scenarios (including virtual-MAC ownership of the virtual IP), but it has not yet been proven in production.
 
-The Docker interop lab runs `vrrp-mastership-keepalived` (`make ze-interop-test`).
+The Docker interop lab runs `vrrp-mastership-keepalived` (`./le integration interop`).
 Ze at priority 200 and keepalived 2.3.1 at 100 contend for one virtual IP on a
 shared segment, VRID 10, VRRPv3 pinned on both sides. Every assertion reads which
 container owns the address with `ip -o -f inet addr` inside that container, never

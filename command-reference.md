@@ -100,7 +100,7 @@ ze config migrate --dry-run <file>
 ze config migrate --list
 ```
 
-`ze config validate` exits 0 for valid, 1 for invalid, 2 for file not found. The `-q` flag prints nothing (exit code only). The `--json` flag returns structured output. `ze config fmt --check` exits 1 if reformatting is needed and is the right thing for CI.
+`ze config validate` exits 0 for valid, 1 for invalid, 2 for file not found. The `-q` flag prints nothing (exit code only), and it is the only flag the command takes. `ze config fmt --check` exits 1 if reformatting is needed and is the right thing for CI.
 
 `ze config set`, `ze config activate`, and `ze config deactivate` edit a stored config without contacting the daemon. Pass `--reload` when you also want a running daemon told to re-read it:
 
@@ -188,7 +188,7 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | DNS cache | `show dns cache list/stats/record`, `clear dns cache` |
 | Firmware | `update system firmware {check,download,apply,restart,rollback}` |
 | Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
-| Announcements | `announce flowspec <match> (rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]` (also `announce unicast`, `announce blackhole`), `withdraw tag <k> <v>`, `withdraw id <N>`, `withdraw all`, `show announcements` |
+| Announcements | `announce unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]`, `announce blackhole <prefix> [tag <k> <v>] [for <dur>]`, `announce flowspec <components...> (community <val> \| rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]`, `withdraw tag <k> [value <v>]`, `withdraw id <id>`, `withdraw all`, `show announcements` |
 | Static routes | `show static` |
 | Policy routes | `show policy routes` |
 | OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process`, `clear ospf neighbor`, `clear ospf counters` |
@@ -199,6 +199,21 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
 | Daemon | `request reload`, `request shutdown`, `request halt`, `request quiesce`, `request reboot`, `show status`, `show reload-status`, `show uptime`, `show version`, `who`, `help`, `show command list`, `show command help <name>` |
+
+Each announce form is a command of its own, because the words after the form differ between them. `announce flowspec` takes its match components from the FlowSpec plugin, which contributes its own announce grammar through a YANG augment.
+
+Every announce form and every withdraw form is reachable at two paths. A bare form reaches every peer. A peer-scoped form puts the selector first, before the verb, which is the order an ExaBGP operator already types.
+
+```text
+peer <sel> announce unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]
+peer <sel> announce blackhole <prefix> [tag <k> <v>] [for <dur>]
+peer <sel> announce flowspec <components...> (community <val> | rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]
+peer <sel> withdraw tag <k> [value <v>]
+peer <sel> withdraw id <id>
+peer <sel> withdraw all
+```
+
+The peer prefix is the only way to scope a withdraw. `withdraw all` carries no selector of its own.
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a prefix, an exclusion (`!edge1`), or a comma-separated list.
 
@@ -380,15 +395,21 @@ ze completion fish > ~/.config/fish/completions/ze.fish
 YANG tree visualization and documentation.
 
 ```bash
-ze yang tree [--json] [--commands] [--config]    # Print unified config + command tree
-ze yang completion [--json] [--min-prefix N]     # Detect prefix collisions in trees
-ze yang doc --list                               # List all commands
-ze yang doc "<command>"                          # Show documentation for a command
+ze yang tree [--commands] [--config]     # Print unified config + command tree
+ze yang completion [--min-prefix N]      # Detect prefix collisions in trees
+ze yang doc --list                       # List all commands
+ze yang doc "<command>"                  # Show documentation for a command
+```
+
+Neither `tree` nor `completion` takes a rendering flag. Read either tree as JSON through the pipe layer inside the CLI:
+
+```bash
+ze cli -c "show yang tree --config | json"
+ze cli -c "show yang completion | json"
 ```
 
 | Flag | Subcommand | Purpose |
 |---|---|---|
-| `--json` | `tree`, `completion` | Output as JSON. |
 | `--commands` | `tree` | Show command nodes only (mutually exclusive with `--config`). |
 | `--config` | `tree` | Show config nodes only (mutually exclusive with `--commands`). |
 | `--min-prefix N` | `completion` | Minimum disambiguation depth to report (1--10). |
@@ -463,7 +484,7 @@ Offline pipe formatting. Reads JSON from stdin and applies the same pipe operato
 Post-verify configuration validation check.
 
 ```bash
-make ze-repository-check                          # Run after ze-precommit-verify
+./le repository check                             # Run after ./le verify current mode full
 ```
 
 ## show host
