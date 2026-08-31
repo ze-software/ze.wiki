@@ -59,6 +59,27 @@ bgp {
 
 The sender reconnects automatically with exponential backoff (30s to 720s).
 
+### What a configuration change does
+
+A change to the monitoring configuration bounces each affected PEER, not the
+transport. RFC 8671 Section 7.2 requires the session to be "bounced with a Peer
+Down/Peer Up sequence" when the monitoring configuration changes. The BMP
+session stays up, so the collector keeps its connection and re-learns each peer
+under the new configuration.
+
+The Peer Down carries reason 5, PeerDownDeconfigured. RFC 7854 Section 4.9
+defines it as "Information for this peer will no longer be sent to the
+monitoring station for configuration reasons", and adds that it "does not,
+strictly speaking, indicate that the peer has gone down". That is correct here,
+because the BGP session is untouched. Reason 2, which reports that the local
+system closed the session, would tell the collector something false about the
+peer.
+
+A change is compared against the configuration in force, so it reaches only the
+collectors it affects. Adding one neighbor no longer ends the session of a
+collector the operator never touched. A Peer Down implicitly withdraws every
+route the collector holds for that peer.
+
 ## CLI commands
 
 | Command | Description |
@@ -90,8 +111,8 @@ The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-polic
 
 Setting `loc-rib true` on the sender streams the router's own best paths (post best-path selection) to collectors, in addition to the Adj-RIB-In/Adj-RIB-Out feeds. Ze subscribes to the RIB's best-change events and reconstructs a Route Monitoring UPDATE for each change, carrying a Loc-RIB per-peer header (Peer Type 3):
 
-- The Peer Address and Peer AS are 0 (not applicable to a Loc-RIB), and the Peer BGP ID is the local router-id.
-- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring, with zero-length sent/received OPENs.
+- The Peer Address is 0 (not applicable to a Loc-RIB). RFC 9069 Section 5.1 requires the Peer AS to be "set to the primary router BGP autonomous system number", so Ze sends the local AS there, and the Peer BGP ID is the local router-id.
+- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring. RFC 9069 Section 5.2 requires a fabricated sent OPEN whose capabilities "MUST include the 4-octet ASN", so Ze builds one carrying the 4-octet ASN capability and one Multiprotocol capability per family the dump covers. The OPEN advertises the same family list the dump closes with an End-of-RIB marker.
 - Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
 - A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
 
