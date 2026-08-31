@@ -37,6 +37,12 @@ The answer is rows with declared columns, in this order:
 | `hard-failure` | Setup failed, and the daemon cannot run. |
 | `unknown` | The plugin recorded no outcome. |
 
+`unknown` is what most rows show in this build. A plugin reports an outcome only
+when it records one, and `memlock` is the only plugin that records one today.
+
+`hard-failure` is a mechanism rather than a value an operator sees in this build.
+No current plugin produces it, and the daemon refuses to start if one did.
+
 Because the answer is structured data, every row operator applies to it. `show plugins |
 json`, `| yaml`, `| table`, `| count` and `| match <name>` all work. The command takes no
 argument: it answers the whole set, and a reader who wants one plugin narrows it with

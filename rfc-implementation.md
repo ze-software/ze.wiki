@@ -4,26 +4,26 @@ Ze implements a lot of standards documents. This page describes what stands behi
 
 The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `./le rfc check` refuses the build the moment that stops being true, and it is a stage of `./le verify current`, which runs on every push.
 
-Figures below are from 2026-08-16. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
+Figures below are from 2026-08-31. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
 
 ## The shape of it
 
 | Question | Answer | Where to check |
 |---|---|---|
-| Which documents are held to this? | 171 enrolled: 167 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
-| Held to what? | 2,965 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
+| Which documents are held to this? | 172 enrolled: 168 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
+| Held to what? | 3,132 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
-| How many are proven that way? | 1,237. The other 1,728 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the index |
+| How many are proven that way? | 2,239. The other 893 each carry a written reason, and 563 of those are proven in the one direction that exists | `Both` column of the index |
 | What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
-| What enforces it? | 28 checks in `./le rfc check`, a stage of `./le verify current` in both modes | `grep -h '^func check' internal/le/rfc/check*.go` |
+| What enforces it? | 29 checks in `./le rfc check`, a stage of `./le verify current` in both modes | `grep -h '^func check' internal/le/rfc/check*.go` |
 | Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
 
 Three files are worth opening before the rest of this page makes sense.
 
 | File | What it holds |
 |---|---|
-| [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) | The index. Coverage per RFC, the audit and extraction rollups, and the declared remainder. 44 KB. |
-| `rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. 177 files. |
+| [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) | The index. Coverage per RFC, the audit and extraction rollups, and the declared remainder. 56 KB. |
+| `rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. 179 files. |
 | [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) | The plain-English view: one row per RFC, with the named gaps written out in prose. |
 
 The split is recent. The ledger used to be one generated file of 1,073,168 bytes, so reading one RFC's coverage meant opening a megabyte, and moving one tagged test rewrote the whole file. Read one document without opening the index:
@@ -129,7 +129,7 @@ Two patterns are worth naming, because both were caught this way:
 
 The sign-off also records which register the walk could use, and that grade is derived from the source text rather than claimed: `rfc2119` when the document uses capitalised keywords, `prose` when it states obligations in indicative modals, and `manual-walk` when no mechanical inventory exists at all. An artifact claiming a stronger grade than the derivation supports is refused.
 
-The backlog here is real and stated plainly. **Six documents of the 171 carry a sign-off** (2 `rfc2119`, 3 `prose`, 1 `manual-walk`). The other 165 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `./le rfc extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
+The backlog here is real and stated plainly. **Forty-one documents of the 172 carry a sign-off** (19 `rfc2119`, 20 `prose`, 2 `manual-walk`). The other 131 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `./le rfc extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
 
 The largest of the six is RFC 7296 (IKEv2): 261 normative sites, 230 mapped to a requirement, 31 excluded with a reason, against 221 gated rows.
 

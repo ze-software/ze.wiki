@@ -4179,7 +4179,9 @@ All interval fields are in **microseconds** (RFC 5880 convention).
 
 ### Authentication
 
-Profiles may carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Four types are supported: `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`. Simple Password is refused at config parse time.
+Profiles can carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Five types are supported: `simple-password`, `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`.
+
+For `simple-password`, RFC 5880 Section 6.7.2 bounds the password at 1 to 16 bytes, and Ze enforces that bound. The Auth Len field is the password length plus 3.
 
 ```
 bfd {
@@ -6765,6 +6767,8 @@ RADIUS client plugin providing:
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
+The `require-message-authenticator` leaf sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set the leaf to `true` to discard a request that carries no Message-Authenticator.
+
 ```text
 l2tp {
     auth {
@@ -6785,9 +6789,11 @@ l2tp {
 }
 ```
 
+The interim-update cadence follows RFC 2869 Section 2.1. A configured `acct-interval` leaf wins. Without it, the server's `Acct-Interim-Interval` attribute from the Access-Accept applies, clamped to 60 to 3600 seconds. Without both, the cadence is 300 seconds. The YANG leaf carries no default, so an unset leaf is distinguishable from a configured 300.
+
 #### Accounting attributes
 
-Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. NAS-IP-Address, NAS-Identifier and NAS-Port-Id are added when they are configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
+Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. Ze sends a NAS identity in every request, which RFC 2865 Section 4.1 and RFC 2866 Section 4.1 require. It sends NAS-IP-Address when an IPv4 `source-address` is set. It sends NAS-Identifier when the `nas-identifier` leaf is set. When neither leaf is set, it sends NAS-Identifier carrying the OS hostname, so the identity is never empty. NAS-Port-Id is added when it is configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
 
 **Framed-IP-Address** carries the address the session was actually given, which RFC 2866 Section 4.1 requires of the attribute. The value is the IPCP-negotiated peer address the reactor put on `pppN`, so a RADIUS server can join an accounting record to a subscriber. RFC 2865 Section 5.8 makes the attribute four octets, so a session with no address yet, or one whose only assignment is IPv6, sends no attribute rather than a wrong one.
 
@@ -15101,6 +15107,13 @@ A plugin declares an alias for its own command over RPC.
 
 `ze help command [<filter>] --json` publishes, per command, which pipe operators that command supports. It also reports the aliases the command answers to, so a tool reads the set instead of guessing it.
 
+Help comes in two forms. `description` carries the one-line summary a listing
+renders. `long-help` carries the fuller text, and it is absent when a command
+declares none. A command declares the summary with the YANG `description`
+statement and the long form with the `ze:help` extension, so both halves come
+from the model rather than from prose held somewhere else. The key is spelled
+`long-help` because `help` already names the summary on the plugin boundary.
+
 ```bash
 ze help command "show bgp" --json
 ```
@@ -16332,6 +16345,12 @@ The answer is rows with declared columns, in this order:
 | `soft-failure` | Setup failed, and the daemon continues without the plugin. |
 | `hard-failure` | Setup failed, and the daemon cannot run. |
 | `unknown` | The plugin recorded no outcome. |
+
+`unknown` is what most rows show in this build. A plugin reports an outcome only
+when it records one, and `memlock` is the only plugin that records one today.
+
+`hard-failure` is a mechanism rather than a value an operator sees in this build.
+No current plugin produces it, and the daemon refuses to start if one did.
 
 Because the answer is structured data, every row operator applies to it. `show plugins |
 json`, `| yaml`, `| table`, `| count` and `| match <name>` all work. The command takes no
@@ -18923,7 +18942,9 @@ All interval fields are in **microseconds** (RFC 5880 convention).
 
 ### Authentication
 
-Profiles may carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Four types are supported: `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`. Simple Password is refused at config parse time.
+Profiles can carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Five types are supported: `simple-password`, `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`.
+
+For `simple-password`, RFC 5880 Section 6.7.2 bounds the password at 1 to 16 bytes, and Ze enforces that bound. The Auth Len field is the password length plus 3.
 
 ```
 bfd {
@@ -19126,8 +19147,8 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 A change to the monitoring configuration bounces each affected PEER, not the
 transport. RFC 8671 Section 7.2 requires the session to be "bounced with a Peer
 Down/Peer Up sequence" when the monitoring configuration changes. The BMP
-session stays up, so the collector keeps its connection and re-learns each peer
-under the new configuration.
+session stays up, so the collector keeps its connection, and the peer's
+monitoring state is reset.
 
 The Peer Down carries reason 5, PeerDownDeconfigured. RFC 7854 Section 4.9
 defines it as "Information for this peer will no longer be sent to the
@@ -19141,6 +19162,16 @@ A change is compared against the configuration in force, so it reaches only the
 collectors it affects. Adding one neighbor no longer ends the session of a
 collector the operator never touched. A Peer Down implicitly withdraws every
 route the collector holds for that peer.
+
+#### What the bounce cannot do
+
+The bounce sends the Peer Down and Peer Up header pair and nothing else. No
+route is replayed. The live UPDATE path is the only producer of Route
+Monitoring for an Adj-RIB, so after a bounce the collector holds no route for
+that peer until that peer sends its next UPDATE. On a stable session that can
+be hours. An operator who changes the BMP configuration therefore sees the
+collector's view of every monitored peer go empty until traffic resumes. This
+is a known gap, not intended behavior.
 
 ## CLI commands
 
@@ -19168,6 +19199,11 @@ Ze handles all 7 BMP message types:
 ### Adj-RIB-Out (RFC 8671)
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
+
+A Peer Up for a monitored BGP peer carries that peer's real sent and received
+OPEN messages, so the collector sees the capabilities the session negotiated.
+Ze caches both at session establishment, and it sends no Peer Up until it holds
+them.
 
 ### Loc-RIB monitoring (RFC 9069)
 
@@ -19222,10 +19258,10 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 
 ## Limitations
 
-- Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
 - Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
+- A configuration-change bounce replays no routes. The collector holds nothing for a bounced peer until that peer's next UPDATE. See [what a configuration change does](#what-a-configuration-change-does).
 
 ## See also
 
@@ -19360,6 +19396,8 @@ RADIUS client plugin providing:
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
+The `require-message-authenticator` leaf sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set the leaf to `true` to discard a request that carries no Message-Authenticator.
+
 ```text
 l2tp {
     auth {
@@ -19380,9 +19418,11 @@ l2tp {
 }
 ```
 
+The interim-update cadence follows RFC 2869 Section 2.1. A configured `acct-interval` leaf wins. Without it, the server's `Acct-Interim-Interval` attribute from the Access-Accept applies, clamped to 60 to 3600 seconds. Without both, the cadence is 300 seconds. The YANG leaf carries no default, so an unset leaf is distinguishable from a configured 300.
+
 #### Accounting attributes
 
-Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. NAS-IP-Address, NAS-Identifier and NAS-Port-Id are added when they are configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
+Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. Ze sends a NAS identity in every request, which RFC 2865 Section 4.1 and RFC 2866 Section 4.1 require. It sends NAS-IP-Address when an IPv4 `source-address` is set. It sends NAS-Identifier when the `nas-identifier` leaf is set. When neither leaf is set, it sends NAS-Identifier carrying the OS hostname, so the identity is never empty. NAS-Port-Id is added when it is configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
 
 **Framed-IP-Address** carries the address the session was actually given, which RFC 2866 Section 4.1 requires of the attribute. The value is the IPCP-negotiated peer address the reactor put on `pppN`, so a RADIUS server can join an accounting record to a subscriber. RFC 2865 Section 5.8 makes the attribute four octets, so a session with no address yet, or one whose only assignment is IPv6, sends no attribute rather than a wrong one.
 
@@ -26173,26 +26213,26 @@ Ze implements a lot of standards documents. This page describes what stands behi
 
 The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `./le rfc check` refuses the build the moment that stops being true, and it is a stage of `./le verify current`, which runs on every push.
 
-Figures below are from 2026-08-16. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
+Figures below are from 2026-08-31. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
 
 ## The shape of it
 
 | Question | Answer | Where to check |
 |---|---|---|
-| Which documents are held to this? | 171 enrolled: 167 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
-| Held to what? | 2,965 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
+| Which documents are held to this? | 172 enrolled: 168 RFCs, 3 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt` |
+| Held to what? | 3,132 MUST-level requirements, one per extracted obligation | header of `ai/RFC-REQUIREMENTS.md` |
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
-| How many are proven that way? | 1,237. The other 1,728 each carry a written reason, and 370 of those are proven in the one direction that exists | `Both` column of the index |
+| How many are proven that way? | 2,239. The other 893 each carry a written reason, and 563 of those are proven in the one direction that exists | `Both` column of the index |
 | What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
-| What enforces it? | 28 checks in `./le rfc check`, a stage of `./le verify current` in both modes | `grep -h '^func check' internal/le/rfc/check*.go` |
+| What enforces it? | 29 checks in `./le rfc check`, a stage of `./le verify current` in both modes | `grep -h '^func check' internal/le/rfc/check*.go` |
 | Is any enforced requirement unaccounted for? | no. Within the enrolled set, every one is proven or reasoned | arithmetic below |
 
 Three files are worth opening before the rest of this page makes sense.
 
 | File | What it holds |
 |---|---|
-| [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) | The index. Coverage per RFC, the audit and extraction rollups, and the declared remainder. 44 KB. |
-| `rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. 177 files. |
+| [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) | The index. Coverage per RFC, the audit and extraction rollups, and the declared remainder. 56 KB. |
+| `rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. 179 files. |
 | [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) | The plain-English view: one row per RFC, with the named gaps written out in prose. |
 
 The split is recent. The ledger used to be one generated file of 1,073,168 bytes, so reading one RFC's coverage meant opening a megabyte, and moving one tagged test rewrote the whole file. Read one document without opening the index:
@@ -26298,7 +26338,7 @@ Two patterns are worth naming, because both were caught this way:
 
 The sign-off also records which register the walk could use, and that grade is derived from the source text rather than claimed: `rfc2119` when the document uses capitalised keywords, `prose` when it states obligations in indicative modals, and `manual-walk` when no mechanical inventory exists at all. An artifact claiming a stronger grade than the derivation supports is refused.
 
-The backlog here is real and stated plainly. **Six documents of the 171 carry a sign-off** (2 `rfc2119`, 3 `prose`, 1 `manual-walk`). The other 165 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `./le rfc extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
+The backlog here is real and stated plainly. **Forty-one documents of the 172 carry a sign-off** (19 `rfc2119`, 20 `prose`, 2 `manual-walk`). The other 131 were enrolled before the artifact existed and are exempt for that reason. New enrolments are not. `./le rfc extraction-status` prints the counts as JSON. A drain schedule lives in `rfc/drain-budget.txt` and ships at rate 0, which means inert: arming it is a deliberate one-line commit, taken once a sign-off pass has been measured rather than guessed.
 
 The largest of the six is RFC 7296 (IKEv2): 261 normative sites, 230 mapped to a requirement, 31 excluded with a reason, against 221 gated rows.
 

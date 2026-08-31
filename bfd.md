@@ -44,7 +44,9 @@ All interval fields are in **microseconds** (RFC 5880 convention).
 
 ### Authentication
 
-Profiles may carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Four types are supported: `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`. Simple Password is refused at config parse time.
+Profiles can carry an `auth { ... }` block for RFC 5880 S6.7 authentication. Five types are supported: `simple-password`, `keyed-md5`, `meticulous-keyed-md5`, `keyed-sha1`, and `meticulous-keyed-sha1`.
+
+For `simple-password`, RFC 5880 Section 6.7.2 bounds the password at 1 to 16 bytes, and Ze enforces that bound. The Auth Len field is the password length plus 3.
 
 ```
 bfd {

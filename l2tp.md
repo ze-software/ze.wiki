@@ -122,6 +122,8 @@ RADIUS client plugin providing:
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
+The `require-message-authenticator` leaf sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set the leaf to `true` to discard a request that carries no Message-Authenticator.
+
 ```text
 l2tp {
     auth {
@@ -142,9 +144,11 @@ l2tp {
 }
 ```
 
+The interim-update cadence follows RFC 2869 Section 2.1. A configured `acct-interval` leaf wins. Without it, the server's `Acct-Interim-Interval` attribute from the Access-Accept applies, clamped to 60 to 3600 seconds. Without both, the cadence is 300 seconds. The YANG leaf carries no default, so an unset leaf is distinguishable from a configured 300.
+
 #### Accounting attributes
 
-Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. NAS-IP-Address, NAS-Identifier and NAS-Port-Id are added when they are configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
+Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, Service-Type (Framed), Framed-Protocol (PPP), NAS-Port-Type (Virtual) and NAS-Port. Ze sends a NAS identity in every request, which RFC 2865 Section 4.1 and RFC 2866 Section 4.1 require. It sends NAS-IP-Address when an IPv4 `source-address` is set. It sends NAS-Identifier when the `nas-identifier` leaf is set. When neither leaf is set, it sends NAS-Identifier carrying the OS hostname, so the identity is never empty. NAS-Port-Id is added when it is configured. Stop and Interim-Update add Acct-Session-Time, the input and output octet and packet counters, and the RFC 2869 gigaword counters when a counter passes 2^32.
 
 **Framed-IP-Address** carries the address the session was actually given, which RFC 2866 Section 4.1 requires of the attribute. The value is the IPCP-negotiated peer address the reactor put on `pppN`, so a RADIUS server can join an accounting record to a subscriber. RFC 2865 Section 5.8 makes the attribute four octets, so a session with no address yet, or one whose only assignment is IPv6, sends no attribute rather than a wrong one.
 

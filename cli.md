@@ -355,6 +355,13 @@ A plugin declares an alias for its own command over RPC.
 
 `ze help command [<filter>] --json` publishes, per command, which pipe operators that command supports. It also reports the aliases the command answers to, so a tool reads the set instead of guessing it.
 
+Help comes in two forms. `description` carries the one-line summary a listing
+renders. `long-help` carries the fuller text, and it is absent when a command
+declares none. A command declares the summary with the YANG `description`
+statement and the long form with the `ze:help` extension, so both halves come
+from the model rather than from prose held somewhere else. The key is spelled
+`long-help` because `help` already names the summary on the plugin boundary.
+
 ```bash
 ze help command "show bgp" --json
 ```

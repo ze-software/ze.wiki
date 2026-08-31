@@ -4,7 +4,7 @@
 
 ## Contents
 
-- [announce](#announce) (1)
+- [announce](#announce) (3)
 - [clear](#clear) (21)
 - [create](#create) (9)
 - [debug](#debug) (4)
@@ -14,37 +14,40 @@
 - [generate](#generate) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (8)
-- [peer](#peer) (2)
+- [peer](#peer) (5)
 - [plugin](#plugin) (10)
 - [request](#request) (33)
 - [resolve](#resolve) (11)
 - [set](#set) (5)
-- [show](#show) (254)
+- [show](#show) (259)
 - [skills](#skills) (1)
 - [support](#support) (1)
 - [system](#system) (8)
 - [update](#update) (13)
 - [validate](#validate) (1)
-- [withdraw](#withdraw) (1)
+- [withdraw](#withdraw) (3)
 
 ## announce
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `announce` | daemon | Announce a route on demand to selected peers\. |
+| `announce blackhole` | daemon | Originate a blackhole route on demand\. |
+| `announce flowspec` | daemon | Originate a FlowSpec rule on demand \(RFC 8955\)\. |
+| `announce unicast` | daemon | Originate a unicast route on demand\. |
 
-### `announce`
+### `announce blackhole`
 
-Announce a route on demand to selected peers\.
-Usage\: announce \<unicast\|blackhole\|flowspec\> \<args\> \[tag \<key\> \<value\>\] \[for \<duration\>\]
+Originate a blackhole route on demand\.
+The BLACKHOLE community is attached by this command\, so RFC 7999 Section 3\.1
+narrows the fan\-out to the sessions that recorded the agreement\.
 
-Mode: daemon | Wire: `ze-bgp:announce`
+Mode: daemon | Wire: `ze-bgp:announce-blackhole`
 
 **Arguments:**
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `selector` | `string` | yes |  |
+| `prefix` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -54,6 +57,51 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `for`, `tag`
+
+### `announce flowspec`
+
+Originate a FlowSpec rule on demand \(RFC 8955\)\.
+The match components come from ze\-flowspec\-cmd\, which augments this container\.
+They are the FlowSpec codec vocabulary and the plugin that owns it declares
+them\, so this module never restates another plugin\'s words\. An augmented
+container carries no declaration order\, so the components sort by name and land
+in front of the action and the options declared here\.
+
+Mode: daemon | Wire: `ze-bgp:announce-flowspec`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `community`, `destination`, `destination-ipv4`, `destination-ipv6`, `destination-port`, `discard`, `dscp`, `flow-label`, `for`, `fragment`, `icmp-code`, `icmp-type`, `next-header`, `packet-length`, `port`, `protocol`, `rate-limit`, `rd`, `source`, `source-ipv4`, `source-ipv6`, `source-port`, `tag`, `tcp-flags`
+
+### `announce unicast`
+
+Mode: daemon | Wire: `ze-bgp:announce-unicast`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `prefix` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `community`, `for`, `next-hop`, `tag`
 
 ## clear
 
@@ -151,7 +199,7 @@ Mode: daemon | Wire: `ze-clear:dns-cache-record`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
-| `type` | `enum` |  | `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR`, `TXT` |
+| `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -178,7 +226,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear firewall irr as-set`
 
 Remove the cached IRR prefix\-list for an AS\-SET\.
-Usage\: clear firewall irr as\-set \<as\-set\>\. Drops the entry from memory
+Drops the entry from memory
 and from the persisted cache\, then re\-applies the firewall tables\.
 
 Mode: daemon | Wire: `ze-clear:firewall-irr-as-set`
@@ -201,7 +249,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear firewall irr asn`
 
 Remove the cached IRR prefix\-list for an ASN\.
-Usage\: clear firewall irr asn \<asn\>\. Drops the entry from memory and
+Drops the entry from memory and
 from the persisted cache\, then re\-applies the firewall tables\. Config
 that still references the ASN fails to verify until it is fetched again
 with \'update firewall irr asn \<asn\>\'\.
@@ -225,9 +273,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `clear interface counters`
 
-Zero the Rx\/Tx counters for every managed interface\.
-Usage\: clear interface counters\.
-
 Mode: daemon | Wire: `ze-clear:interface-counters`
 
 **Pipes:**
@@ -240,9 +285,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `clear interface name counters`
-
-Zero the Rx\/Tx counters for one interface\.
-Usage\: clear interface name \<name\> counters\.
 
 Mode: daemon | Wire: `ze-clear:interface-counters`
 
@@ -264,7 +306,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear isis adjacency`
 
 Tear down every IS\-IS adjacency so neighbors re\-form\.
-Usage\: clear isis adjacency\. Adjacencies re\-learn from the next Hello\;
+Adjacencies re\-learn from the next Hello\;
 the circuit is not closed and the configuration is unchanged\.
 
 Mode: daemon | Wire: `ze-clear:isis-adjacency`
@@ -281,7 +323,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear isis counters`
 
 Reset IS\-IS observational counters and the SPF log\.
-Usage\: clear isis counters\. Monotonic Prometheus series are not reset\;
+Monotonic Prometheus series are not reset\;
 the SPF\-run history is cleared\.
 
 Mode: daemon | Wire: `ze-clear:isis-counters`
@@ -366,7 +408,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear ospf counters`
 
 Reset the OSPF SPF\-run history\.
-Usage\: clear ospf counters\. Monotonic Prometheus series are not reset\;
+Monotonic Prometheus series are not reset\;
 the SPF\-run log is cleared\.
 
 Mode: daemon | Wire: `ze-clear:ospf-counters`
@@ -383,7 +425,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear ospf neighbor`
 
 Tear down every OSPF adjacency so neighbors re\-form\.
-Usage\: clear ospf neighbor\. Adjacencies re\-learn from the next Hello\.
+Adjacencies re\-learn from the next Hello\.
 
 Mode: daemon | Wire: `ze-clear:ospf-neighbor`
 
@@ -399,7 +441,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear ospf process`
 
 Full OSPF reset\: tear down every adjacency and re\-run SPF\.
-Usage\: clear ospf process\. Adjacencies re\-form from the next Hello\;
+Adjacencies re\-form from the next Hello\;
 the configuration is unchanged\.
 
 Mode: daemon | Wire: `ze-clear:ospf-process`
@@ -464,7 +506,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `create interface address`
 
 Add an IP address to an interface\.
-Usage\: create interface address \<name\> \<prefix\>\. Interface must already exist\.
+Interface must already exist\.
 
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
 
@@ -473,6 +515,7 @@ Mode: daemon | Wire: `ze-iface:interface-addr-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `prefix` | `union` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -484,9 +527,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `create interface bridge name`
-
-Create a Linux bridge for L2 forwarding\.
-Usage\: create interface bridge name \<name\>\.
 
 Mode: daemon | Wire: `ze-iface:interface-create-bridge`
 
@@ -511,9 +551,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `create interface bridge name address`
 
-Add an IP address to the bridge\.
-Usage\: create interface bridge name \<name\> address \<prefix\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
 
 **Requires backend:** `netlink`
@@ -523,6 +560,7 @@ Mode: daemon | Wire: `ze-iface:interface-addr-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `prefix` | `union` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -535,9 +573,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `create interface bridge name unit`
 
-Add a VLAN sub\-interface to the bridge\.
-Usage\: create interface bridge name \<name\> unit \<vid\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
 
 **Requires backend:** `netlink`
@@ -547,6 +582,7 @@ Mode: daemon | Wire: `ze-iface:interface-unit-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `vid` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -558,9 +594,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `create interface dummy name`
-
-Create a dummy \(loopback\-style\) interface\.
-Usage\: create interface dummy name \<name\>\.
 
 Mode: daemon | Wire: `ze-iface:interface-create-dummy`
 
@@ -585,9 +618,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `create interface dummy name address`
 
-Add an IP address to the dummy\.
-Usage\: create interface dummy name \<name\> address \<prefix\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
 
 **Requires backend:** `netlink`
@@ -597,6 +627,7 @@ Mode: daemon | Wire: `ze-iface:interface-addr-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `prefix` | `union` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -609,9 +640,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `create interface dummy name unit`
 
-Add a VLAN sub\-interface to the dummy\.
-Usage\: create interface dummy name \<name\> unit \<vid\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
 
 **Requires backend:** `netlink`
@@ -621,6 +649,7 @@ Mode: daemon | Wire: `ze-iface:interface-unit-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `vid` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -634,7 +663,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `create interface unit`
 
 Add a VLAN sub\-interface \(802\.1Q tagged\)\.
-Usage\: create interface unit \<parent\> \<vid\>\. Parent must already exist\.
+Parent must already exist\.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
 
@@ -643,6 +672,7 @@ Mode: daemon | Wire: `ze-iface:interface-unit-add`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `vid` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -655,9 +685,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `create interface veth name`
 
-Create a veth pair \(two linked virtual Ethernet interfaces\)\.
-Usage\: create interface veth name \<name\> \<peer\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-create-veth`
 
 **Requires backend:** `netlink`
@@ -667,6 +694,7 @@ Mode: daemon | Wire: `ze-iface:interface-create-veth`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `peer` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -683,14 +711,12 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 |---------|------|-------------|
 | `debug ip ospf inject opaque` | daemon | Inject a crafted IPv4 opaque LSA into the local LSDB \(RFC 5250\)\. |
 | `debug ipv6 ospf inject lsa` | daemon | Inject a crafted OSPFv3 LSA into the local LSDB \(RFC 5340\)\. |
-| `debug ospf inject disable` | daemon | Disable OSPF debug LSA injection\. Usage\: debug ospf inject disable\. |
+| `debug ospf inject disable` | daemon | Disable OSPF debug LSA injection\. |
 | `debug ospf inject enable` | daemon | Enable OSPF debug LSA injection \(shared across both address |
 
 ### `debug ip ospf inject opaque`
 
 Inject a crafted IPv4 opaque LSA into the local LSDB \(RFC 5250\)\.
-Usage\: debug ip ospf inject opaque scope \<link\|area\|as\> id \<opaque\-id\>
-\[type \<128\-255\>\] \[hex \<body\> \| tlv \<type\> \<value\-hex\> \.\.\.\] \[withdraw\]\.
 The default Opaque Type is Private\-Use so a test LSA never collides with a
 standards\-track consumer\. Requires \`debug ospf inject enable\`\.
 
@@ -705,11 +731,12 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+**Subcommands:** `hex`, `id`, `scope`, `tlv`, `type`, `withdraw`
+
 ### `debug ipv6 ospf inject lsa`
 
 Inject a crafted OSPFv3 LSA into the local LSDB \(RFC 5340\)\.
-Usage\: debug ipv6 ospf inject lsa scope \<link\|area\|as\> type \<ls\-type\>
-id \<link\-state\-id\> \[hex \<body\>\] \[withdraw\]\. The flooding scope is derived from
+The flooding scope is derived from
 the LS Type S2\/S1 bits \(a reserved scope is rejected\)\. Requires
 \`debug ospf inject enable\`\.
 
@@ -723,6 +750,8 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `hex`, `id`, `scope`, `type`, `withdraw`
 
 ### `debug ospf inject disable`
 
@@ -740,7 +769,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `debug ospf inject enable`
 
 Enable OSPF debug LSA injection \(shared across both address
-families\)\. Off by default\. Usage\: debug ospf inject enable\.
+families\)\. Off by default\.
 
 Mode: daemon | Wire: `ze-debug:ospf-inject-enable`
 
@@ -805,9 +834,6 @@ This command runs offline.
 
 ### `delete interface name`
 
-Delete an interface from the kernel\.
-Usage\: delete interface name \<name\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-delete`
 
 **Arguments:**
@@ -829,9 +855,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `delete interface name address`
 
-Remove an IP address from an interface\.
-Usage\: delete interface name \<name\> address \<prefix\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-addr-del`
 
 **Arguments:**
@@ -839,6 +862,7 @@ Mode: daemon | Wire: `ze-iface:interface-addr-del`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `prefix` | `union` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -851,9 +875,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `delete interface name unit`
 
-Remove a VLAN sub\-interface\.
-Usage\: delete interface name \<name\> unit\.
-
 Mode: daemon | Wire: `ze-iface:interface-unit-del`
 
 **Arguments:**
@@ -861,6 +882,7 @@ Mode: daemon | Wire: `ze-iface:interface-unit-del`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `vid` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1119,8 +1141,87 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 | Command | Mode | Description |
 |---------|------|-------------|
+| `peer announce blackhole` | daemon | Originate a blackhole route on demand\. |
+| `peer announce flowspec` | daemon | Originate a FlowSpec rule on demand \(RFC 8955\)\. |
+| `peer announce unicast` | daemon | Originate a unicast route on demand\. |
 | `peer raw` | daemon | Send raw bytes into a peer\'s TCP stream \(dangerous\)\. |
 | `peer update` | daemon | Send a pre\-built BGP UPDATE to a peer\. |
+
+### `peer announce blackhole`
+
+Originate a blackhole route on demand\.
+The BLACKHOLE community is attached by this command\, so RFC 7999 Section 3\.1
+narrows the fan\-out to the sessions that recorded the agreement\.
+
+Mode: daemon | Wire: `ze-bgp:announce-blackhole`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` | yes |  |
+| `prefix` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `for`, `tag`
+
+### `peer announce flowspec`
+
+Originate a FlowSpec rule on demand \(RFC 8955\)\.
+The match components come from ze\-flowspec\-cmd\, which augments this container\.
+They are the FlowSpec codec vocabulary and the plugin that owns it declares
+them\, so this module never restates another plugin\'s words\. An augmented
+container carries no declaration order\, so the components sort by name and land
+in front of the action and the options declared here\.
+
+Mode: daemon | Wire: `ze-bgp:announce-flowspec`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `community`, `destination`, `destination-ipv4`, `destination-ipv6`, `destination-port`, `discard`, `dscp`, `flow-label`, `for`, `fragment`, `icmp-code`, `icmp-type`, `next-header`, `packet-length`, `port`, `protocol`, `rate-limit`, `rd`, `source`, `source-ipv4`, `source-ipv6`, `source-port`, `tag`, `tcp-flags`
+
+### `peer announce unicast`
+
+Mode: daemon | Wire: `ze-bgp:announce-unicast`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` | yes |  |
+| `prefix` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `community`, `for`, `next-hop`, `tag`
 
 ### `peer raw`
 
@@ -1345,7 +1446,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request interface down` | daemon | Shut down an interface\. |
 | `request interface mac` | daemon | Set the MAC address on an interface\. |
 | `request interface migrate` | daemon | Move IP addresses between interfaces with minimal downtime\. |
-| `request interface mtu` | daemon | Set the MTU on an interface\. |
+| `request interface mtu` | daemon | Set the MTU on an interface\. Range\: 68 to 65535\. |
 | `request interface up` | daemon | Bring an interface up\. |
 | `request l2tp outgoing-call remote called` | daemon | Place an LNS\-side outgoing call \(RFC 2661 S10\.4\)\. |
 | `request log level` | daemon | Change a subsystem\'s log level without restarting\. |
@@ -1373,7 +1474,7 @@ address \(or the given target\)\, exit 0 iff the expected
 AS112 answer comes back\. Finding M4\: the tool a
 healthcheck probe calls\, since dig is not on the gokrazy
 appliance and \'ze resolve dns\' cannot target a specific
-server\. Usage\: request as112 healthcheck \[target \<ip\>\]\.
+server\.
 
 Mode: daemon | Wire: `ze-as112:health`
 
@@ -1430,9 +1531,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request cache expire`
 
-Remove a cached message immediately\.
-Usage\: request cache expire \<id\>\.
-
 Mode: daemon | Wire: `ze-bgp:cache-expire`
 
 **Arguments:**
@@ -1451,9 +1549,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request cache forward`
-
-Forward a cached UPDATE to peers matching a selector\.
-Usage\: request cache forward \<id\> \<selector\>\.
 
 Mode: daemon | Wire: `ze-bgp:cache-forward`
 
@@ -1475,9 +1570,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request cache release`
 
-Ack without forwarding \(cache consumer\) or undo retain \(API\)\.
-Usage\: request cache release \<id\>\.
-
 Mode: daemon | Wire: `ze-bgp:cache-release`
 
 **Arguments:**
@@ -1496,9 +1588,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request cache retain`
-
-Prevent eviction of a cached message\.
-Usage\: request cache retain \<id\>\.
 
 Mode: daemon | Wire: `ze-bgp:cache-retain`
 
@@ -1568,9 +1657,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request interface down`
 
-Shut down an interface\.
-Usage\: request interface \<name\> down\.
-
 Mode: daemon | Wire: `ze-iface:interface-down`
 
 **Arguments:**
@@ -1590,9 +1676,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request interface mac`
 
-Set the MAC address on an interface\.
-Usage\: request interface \<name\> mac \<aa\:bb\:cc\:dd\:ee\:ff\>\.
-
 Mode: daemon | Wire: `ze-iface:interface-mac`
 
 **Arguments:**
@@ -1600,6 +1683,7 @@ Mode: daemon | Wire: `ze-iface:interface-mac`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `address` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1628,10 +1712,9 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `request interface mtu`
+**Subcommands:** `address`, `create`, `from`, `timeout`, `to`
 
-Set the MTU on an interface\.
-Usage\: request interface \<name\> mtu \<bytes\>\. Range\: 68 to 65535\.
+### `request interface mtu`
 
 Mode: daemon | Wire: `ze-iface:interface-mtu`
 
@@ -1640,6 +1723,7 @@ Mode: daemon | Wire: `ze-iface:interface-mtu`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `name` | `string` | yes |  |
+| `bytes` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1651,9 +1735,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request interface up`
-
-Bring an interface up\.
-Usage\: request interface \<name\> up\.
 
 Mode: daemon | Wire: `ze-iface:interface-up`
 
@@ -1675,10 +1756,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request l2tp outgoing-call remote called`
 
 Place an LNS\-side outgoing call \(RFC 2661 S10\.4\)\.
-Usage\: request l2tp outgoing\-call remote \<name\> called \<number\>\. Dials the
-named remote \(which must have outgoing\-calls enabled\)\, sends OCRQ\, and blocks
-until the call establishes or fails\. On failure the cause and RFC 2661 Result
-Code are reported \(auth reject\, tie\-breaker loss\, peer CDN\, or timeout\)\.
+Dials the named remote \(which must have outgoing\-calls enabled\)\, sends OCRQ\,
+and blocks until the call establishes or fails\. On failure the cause and RFC
+2661 Result Code are reported \(auth reject\, tie\-breaker loss\, peer CDN\, or
+timeout\)\.
 
 Mode: daemon | Wire: `ze-l2tp-api:outgoing-call`
 
@@ -1686,8 +1767,8 @@ Mode: daemon | Wire: `ze-l2tp-api:outgoing-call`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `called` | `string` | yes |  |
 | `remote` | `string` | yes |  |
+| `called` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1701,7 +1782,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request log level`
 
 Change a subsystem\'s log level without restarting\.
-Usage\: request log level \<logger\> \<level\>\. Takes effect immediately\.
+Takes effect immediately\.
 Set to debug when troubleshooting\, then back to info when you are done\.
 
 Mode: daemon | Wire: `ze-bgp:log-set`
@@ -1710,8 +1791,8 @@ Mode: daemon | Wire: `ze-bgp:log-set`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `logger` | `string` |  |  |
-| `target` | `enum` |  | `debug`, `disabled`, `err`, `info`, `warn` |
+| `logger` | `string` | yes |  |
+| `target` | `enum` | yes | `disabled`, `debug`, `info`, `warn`, `err` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1725,7 +1806,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request ospf graceful-restart`
 
 Trigger a planned OSPFv2 graceful restart \(RFC 3623 section 2\.1\)\.
-Usage\: request ospf graceful\-restart\. The engine originates one Grace\-LSA per
+The engine originates one Grace\-LSA per
 interface\, persists the non\-volatile restart fact\, and suppresses route churn
 so the FIB is retained across the ensuing control\-plane restart\. Refused when
 graceful\-restart is not configured\.
@@ -1812,9 +1893,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request peer flush`
 
-Wait until all queued updates for a peer are sent\.
-Usage\: request peer \<selector\> flush\.
-
 Mode: daemon | Wire: `ze-bgp:peer-flush`
 
 **Arguments:**
@@ -1834,9 +1912,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request peer pause`
 
-Pause reading from a peer\'s TCP socket\.
-Usage\: request peer \<selector\> pause\.
-
 Mode: daemon | Wire: `ze-bgp:peer-pause`
 
 **Arguments:**
@@ -1855,9 +1930,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request peer plugin session ready`
-
-Signal that per\-peer plugin setup is complete\.
-Usage\: request peer \<selector\> plugin session ready\.
 
 Mode: daemon | Wire: `ze-plugin:session-peer-ready`
 
@@ -1901,9 +1973,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request peer resume`
 
-Resume reading from a previously paused peer\.
-Usage\: request peer \<selector\> resume\.
-
 Mode: daemon | Wire: `ze-bgp:peer-resume`
 
 **Arguments:**
@@ -1923,9 +1992,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request peer teardown`
 
-Tear down a peer session\.
-Usage\: request peer \<selector\> teardown \[cease\-subcode\]\.
-
 Mode: daemon | Wire: `ze-bgp:peer-teardown`
 
 **Arguments:**
@@ -1933,6 +1999,7 @@ Mode: daemon | Wire: `ze-bgp:peer-teardown`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `selector` | `string` | yes |  |
+| `cease-subcode` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2050,9 +2117,14 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Find out who owns an AS number\.
 Queries Team Cymru DNS to return the organization name for the ASN\.
-Usage\: resolve cymru asn\-name \<asn\>\.
 
 Mode: read-only | Wire: `ze-resolve:cymru-asn-name`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `asn` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2065,10 +2137,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `resolve dns a`
 
-Look up IPv4 addresses \(A records\) for a hostname\.
-Usage\: resolve dns a \<hostname\>\.
-
 Mode: read-only | Wire: `ze-resolve:dns-a`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `hostname` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2081,10 +2156,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `resolve dns aaaa`
 
-Look up IPv6 addresses \(AAAA records\) for a hostname\.
-Usage\: resolve dns aaaa \<hostname\>\.
-
 Mode: read-only | Wire: `ze-resolve:dns-aaaa`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `hostname` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2097,10 +2175,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `resolve dns ptr`
 
-Reverse\-lookup an IP address to its hostname \(PTR\)\.
-Usage\: resolve dns ptr \<ip\-address\>\.
-
 Mode: read-only | Wire: `ze-resolve:dns-ptr`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `ip-address` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2114,9 +2195,15 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `resolve dns txt`
 
 Look up TXT records for a hostname\.
-Usage\: resolve dns txt \<hostname\>\. Returns all TXT strings\.
+Returns all TXT strings\.
 
 Mode: read-only | Wire: `ze-resolve:dns-txt`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `hostname` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2164,10 +2251,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `resolve peeringdb as-set`
 
 Find the IRR AS\-SET registered for an ASN in PeeringDB\.
-Usage\: resolve peeringdb as\-set \<asn\>\. Feed the result into
+Feed the result into
 \'resolve irr expand\' to get the full member list\.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-as-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `asn` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2181,9 +2274,15 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `resolve peeringdb max-prefix`
 
 Get max\-prefix limits for an ASN from PeeringDB\.
-Returns IPv4 and IPv6 prefix limits\. Apply via the config editor\. Usage\: resolve peeringdb max\-prefix \<asn\>\.
+Returns IPv4 and IPv6 prefix limits\. Apply via the config editor\.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-max-prefix`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `asn` | `uint` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2196,10 +2295,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `resolve ping`
 
-Ping from the router with optional source binding\.
-Usage\: resolve ping \<target\> \[source \<ip\>\] \[count \<n\>\] \[size \<bytes\>\]\.
-
 Mode: read-only | Wire: `ze-resolve:ping`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `target` | `string` | yes |  |
+| `source` | `string` |  |  |
+| `count` | `uint` |  |  |
+| `size` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2212,10 +2317,17 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `resolve traceroute`
 
-Traceroute from the router with optional source binding\.
-Usage\: resolve traceroute \<target\> \[source \<ip\>\] \[max\-hops N\] \[timeout D\] \[probes N\]\.
-
 Mode: read-only | Wire: `ze-resolve:traceroute`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `target` | `string` | yes |  |
+| `source` | `string` |  |  |
+| `max-hops` | `uint` |  |  |
+| `timeout` | `string` |  |  |
+| `probes` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2425,6 +2537,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show metrics name` | read-only | Show one Prometheus metric by name\. |
 | `show metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency\. |
 | `show metrics values` | read-only | Dump all metrics in Prometheus text format\. |
+| `show module list` | offline | Every module with the setup outcome its own init\(\) recorded\, replayed rather than probed\. |
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the kernel\. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table\. |
 | `show ospf` | read-only | OSPFv2 process summary\: router\-id\, areas\, ABR\/ASBR status\, and stub\-router \(max\-metric\) state \(RFC 2328\)\. |
@@ -2478,7 +2591,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show ospf virtual-links` | read-only | Show OSPF virtual links \(RFC 2328 section 15\)\. |
 | `show ping` | read-only | Ping a target from the router itself\. |
 | `show pki certificate name` | read-only | Inspect a specific certificate in detail\. |
+| `show pki certificate name bundle pem` | read-only | Export the certificate\, its intermediates and |
+| `show pki certificate name fingerprint` | read-only | Show the hash of the certificate\, to verify its |
+| `show pki certificate name pem` | read-only | Export the certificate\, and any intermediate it |
 | `show pki certificates` | read-only | List all loaded certificates with expiry dates\. |
+| `show plugins` | offline | Every plugin compiled into this binary\, with its families\, RFCs and capability codes\. |
 | `show policy chain peer` | read-only | Show the import\/export filter chain applied to a peer\. |
 | `show policy list` | read-only | List all available filter types and named instances\. |
 | `show policy routes` | read-only | Show policy\-based routing rules\. |
@@ -2569,10 +2686,15 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show announcements`
 
-List active on\-demand announcements\.
-Usage\: show announcements \[tag \<key\>\] \[selector \<pattern\>\] \[family \<fam\>\]
-
 Mode: read-only | Wire: `ze-bgp:show-announcements`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `tag` | `string` |  |  |
+| `selector` | `string` |  |  |
+| `family` | `string` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2685,10 +2807,10 @@ Mode: read-only | Wire: `ze-show:audit`
 |------|------|----------|--------|
 | `action` | `string` |  |  |
 | `actor` | `string` |  |  |
-| `count` | `uint` |  |  |
-| `since` | `string` |  |  |
 | `surface` | `string` |  |  |
+| `since` | `string` |  |  |
 | `until` | `string` |  |  |
+| `count` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2864,7 +2986,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show bgp irr check`
 
 Check if a prefix is accepted by the IRR filter\.
-Usage\: show bgp irr check \<peer\> \<prefix\>\. Reports whether the
+Reports whether the
 prefix would be accepted or rejected\, and which entry matches\.
 
 Mode: read-only | Wire: `ze-show:irr-check`
@@ -2887,7 +3009,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show bgp irr prefix`
 
 Show IRR\-resolved prefixes for a peer\.
-Usage\: show bgp irr prefix \<peer\>\. Lists all IPv4 and IPv6 prefixes
+Lists all IPv4 and IPv6 prefixes
 in the IRR\-resolved prefix\-list for the given peer address\.
 
 Mode: read-only | Wire: `ze-show:irr-prefix`
@@ -2908,9 +3030,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show bgp peer capabilities`
 
-Show what capabilities were negotiated with a peer\.
-Usage\: show bgp peer \<selector\> capabilities\.
-
 Mode: read-only | Wire: `ze-bgp:peer-capabilities`
 Answer shape: `tab`
 Address fields: `peer`
@@ -2930,10 +3049,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show bgp peer detail`
 
-Show full detail for one or more peers\.
-Usage\: show bgp peer \<selector\> detail\. The selector can be an IP\,
-peer name\, AS pattern \(as65001\)\, glob\, or \*\.
-
 Mode: read-only | Wire: `ze-bgp:peer-detail`
 Answer shape: `tab`
 Address fields: `local-ip`, `next-hop-address`
@@ -2952,9 +3067,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show bgp peer history`
-
-Show FSM state transitions for a peer over time\.
-Usage\: show bgp peer \<selector\> history\.
 
 Mode: read-only | Wire: `ze-bgp:peer-history`
 Answer shape: `tab`
@@ -2976,7 +3088,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 List your peers\, one line each\.
 Shows name\, address\, ASN\, state\, and uptime\. Quick overview without
-the detail of \'show bgp peer \<selector\> detail\'\.
+the per\-peer detail\.
 
 Mode: read-only | Wire: `ze-bgp:peer-list`
 Answer shape: `tab`
@@ -2989,9 +3101,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show bgp peer rib`
-
-Show RIB data scoped to one peer\.
-Usage\: show bgp peer \<selector\> rib \[scope\|filters\|terminal\]\.
 
 Mode: read-only | Wire: `ze-bgp:peer-rib`
 Answer shape: `tab`
@@ -3010,10 +3119,9 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show bgp peer statistics`
+**Subcommands:** `scope`
 
-Show UPDATE throughput for your peers\.
-Usage\: show bgp peer \<selector\> statistics\.
+### `show bgp peer statistics`
 
 Mode: read-only | Wire: `ze-bgp:peer-statistics`
 Answer shape: `tab`
@@ -3239,8 +3347,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Show captured control\-plane messages\.
 Returns protocol messages you previously enabled capture for\. Without
-a protocol keyword\, shows all protocols\. Filters\: tunnel\-id \(L2TP\)\,
-peer \(remote address\)\, count \(limit entries\)\. Use this to debug
+a protocol keyword\, shows all protocols\. Use this to debug
 session establishment issues\.
 
 Mode: read-only | Wire: `ze-show:capture`
@@ -3249,10 +3356,10 @@ Mode: read-only | Wire: `ze-show:capture`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
+| `protocol` | `enum` |  | `l2tp`, `bgp` |
+| `tunnel-id` | `string` |  |  |
 | `count` | `uint` |  |  |
 | `peer` | `string` |  |  |
-| `protocol` | `enum` |  | `bgp`, `l2tp` |
-| `tunnel-id` | `string` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3278,12 +3385,12 @@ Mode: read-only | Wire: `ze-show:capture-interface`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
+| `iface` | `string` |  |  |
 | `count` | `uint` |  |  |
 | `duration` | `string` |  |  |
-| `format` | `enum` |  | `pcap`, `text` |
-| `iface` | `string` |  |  |
-| `protocol` | `string` |  |  |
 | `snap-len` | `uint` |  |  |
+| `format` | `enum` |  | `pcap`, `text` |
+| `protocol` | `string` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3307,10 +3414,10 @@ Mode: read-only | Wire: `ze-show:capture-raw`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `action` | `enum` |  | `dump`, `start`, `stop` |
+| `action` | `enum` |  | `start`, `stop`, `dump` |
+| `protocol` | `enum` |  | `l2tp`, `bgp` |
+| `format` | `enum` |  | `pcap`, `json` |
 | `count` | `uint` |  |  |
-| `format` | `enum` |  | `json`, `pcap` |
-| `protocol` | `enum` |  | `bgp`, `l2tp` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3375,9 +3482,15 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show config cat`
 
 Print the full text of a stored configuration snapshot\.
-Usage\: show config cat \<id\>\. Outputs the config as\-is\.
+Outputs the config as\-is\.
 
 Mode: read-only | Wire: `ze-show:config-cat`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | `string` | yes |  |
 
 **Pipes:** not available
 
@@ -3388,8 +3501,14 @@ Shows what was added\, removed\, or changed\. Commonly used with
 rollback revisions to review what changed before you roll back\.
 
 Mode: read-only | Wire: `ze-show:config-diff`
+Answer shape: `doc`
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show config dump`
 
@@ -3484,10 +3603,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show data cat`
 
 Print the raw content of a blob store entry\.
-Usage\: show data cat \<key\>\. Outputs the value for the given key\,
+Outputs the value for the given key\,
 like \'cat\' for ZeFS\.
 
 Mode: read-only | Wire: `ze-show:data-cat`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `key` | `string` | yes |  |
 
 **Pipes:** not available
 
@@ -3673,7 +3798,7 @@ Mode: read-only | Wire: `ze-show:dns-lookup`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `hostname` | `string` | yes |  |
-| `type` | `enum` |  | `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR`, `TXT` |
+| `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3706,10 +3831,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Show one environment variable in detail\.
 Returns the variable name\, current value\, default\, and what it
-controls\. Usage\: show env get \<name\>\.
+controls\.
 
 Mode: read-only | Wire: `ze-show:env-get`
 Answer shape: `tab`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -3880,8 +4011,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show firewall irr prefix`
 
 Show IRR\-resolved prefixes for a cached entry\.
-Usage\: show firewall irr prefix \<asn\-or\-as\-set\>\. Lists all IPv4 and
-IPv6 prefixes in the cached prefix\-list for the given ASN or AS\-SET\.
+Lists all IPv4 and IPv6 prefixes in the cached prefix\-list for the given ASN
+or AS\-SET\.
 
 Mode: read-only | Wire: `ze-show:firewall-irr-prefix`
 
@@ -3903,12 +4034,18 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show firewall ruleset`
 
 Show the live firewall ruleset with per\-term counters\.
-Usage\: show firewall ruleset \<name\>\. Joins applied desired state with
+Joins applied desired state with
 kernel counters from the nft backend\.
 
 Mode: read-only | Wire: `ze-show:firewall-ruleset`
 
 **Requires backend:** `nft`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4009,6 +4146,9 @@ Is this box healthy\? One command to find out\.
 Returns per\-component health \(bgp\, fib\, iface\, plugins\, l2tp\, etc\.\)
 plus an overall status\. Each component reports healthy\, degraded\, or
 unhealthy with a reason\. Start here when troubleshooting\.
+This runs a probe NOW and reports what the daemon is doing at this
+moment\. \'show module list\' answers the other question\, by replaying the
+outcome each module recorded once\, before main\(\)\, when it set itself up\.
 
 Mode: read-only | Wire: `ze-show:health`
 
@@ -4254,9 +4394,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show interface name counters`
 
-Show counters for one interface\.
-Usage\: show interface name \<name\> counters\.
-
 Mode: read-only | Wire: `ze-show:interface-counters`
 
 **Arguments:**
@@ -4275,9 +4412,6 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show interface name detail`
-
-Show full detail for one interface\.
-Usage\: show interface name \<name\> detail\.
 
 Mode: read-only | Wire: `ze-show:interface-detail`
 
@@ -4335,11 +4469,17 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show interface type`
 
 Show only interfaces of a given type\.
-Usage\: show interface type \<type\>\. Types include ethernet\, bridge\,
+Types include ethernet\, bridge\,
 vxlan\, wireguard\, tunnel\, bond\, and more\. If you pick an invalid
 type\, the error lists all valid ones\.
 
 Mode: read-only | Wire: `ze-show:interface-type`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `type` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4841,9 +4981,9 @@ Mode: read-only | Wire: `ze-bgp:log-recent`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
+| `level` | `enum` |  | `disabled`, `debug`, `info`, `warn`, `err` |
 | `component` | `string` |  |  |
 | `count` | `uint` |  |  |
-| `level` | `enum` |  | `debug`, `disabled`, `err`, `info`, `warn` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4873,11 +5013,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show metrics name`
 
 Show one Prometheus metric by name\.
-Usage\: show metrics name \<name\> \[label\=value \.\.\.\]\. Returns matching
-time series from the internal registry\. Multiple label filters are
-ANDed\. More targeted than the full metrics dump\.
+Returns matching time series from the internal registry\. Multiple label
+filters are ANDed\. More targeted than the full metrics dump\.
 
 Mode: read-only | Wire: `ze-show:metrics-query`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4887,6 +5032,8 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `label`
 
 ### `show metrics pool`
 
@@ -4922,6 +5069,14 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show module list`
+
+Mode: offline
+
+**Pipes:** not available
+
+This command runs offline.
 
 ### `show mpls forwarding`
 
@@ -4959,7 +5114,7 @@ Mode: read-only | Wire: `ze-show:neighbor`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `family` | `enum` |  | `all`, `any`, `ipv4`, `ipv6` |
+| `family` | `enum` |  | `ipv4`, `ipv6`, `any`, `all` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -5725,8 +5880,8 @@ Mode: read-only | Wire: `ze-show:ping`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `count` | `uint` |  |  |
 | `dest` | `string` |  |  |
+| `count` | `uint` |  |  |
 | `size` | `uint` |  |  |
 | `timeout` | `string` |  |  |
 
@@ -5742,11 +5897,82 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show pki certificate name`
 
 Inspect a specific certificate in detail\.
-Usage\: show pki certificate name \<name\> \[pem \| bundle pem \| fingerprint
-\[sha256\|sha384\|sha512\]\]\. Use \'pem\' to export for another system\,
-\'fingerprint\' to verify identity\.
+Each export form is a command of its own\.
 
 Mode: read-only | Wire: `ze-show:pki-certificate`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `bundle`, `fingerprint`, `pem`
+
+### `show pki certificate name bundle pem`
+
+Export the certificate\, its intermediates and
+its private key as one PEM stream\. Device certificates only\: a CA
+certificate in the store holds no private key\.
+
+Mode: read-only | Wire: `ze-show:pki-certificate-bundle-pem`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show pki certificate name fingerprint`
+
+Show the hash of the certificate\, to verify its
+identity against the one another system reports\. Without an
+algorithm\, SHA\-256\.
+
+Mode: read-only | Wire: `ze-show:pki-certificate-fingerprint`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `name` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `algorithm`
+
+### `show pki certificate name pem`
+
+Export the certificate\, and any intermediate it
+carries\, as PEM\. Use this form to give the certificate to another
+system\.
+
+Mode: read-only | Wire: `ze-show:pki-certificate-pem`
 
 **Arguments:**
 
@@ -5781,15 +6007,29 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show plugins`
+
+Mode: offline
+
+**Pipes:** not available
+
+This command runs offline.
+
 ### `show policy chain peer`
 
 Show the import\/export filter chain applied to a peer\.
-Usage\: show policy chain peer \<selector\> \[import\|export\]\. The selector
+The selector
 \(IP\, name\, as\<N\>\) and the optional direction are parsed by the handler\.
 Shows the effective chain after group inheritance is resolved\. Without
 a direction keyword\, shows both import and export\.
 
 Mode: read-only | Wire: `ze-show:policy-chain`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -5799,6 +6039,8 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `direction`
 
 ### `show policy list`
 
@@ -5840,12 +6082,18 @@ Feed a hex\-encoded BGP UPDATE through a peer\'s filter chain and see
 the accept\/reject result plus attribute modifications at each stage\.
 Read\-only\: no routes are actually forwarded\. Great for validating
 policy changes before you commit\.
-Usage\: show policy test peer \<selector\> import\|export \[filter \<name\>\]
-update \<hex\> \[source\-asn4 true\|false\]\. The selector and the
-import\/export\/filter\/update\/source\-asn4 tokens are parsed by the
-handler so the peer selector can be a free\-form name or address\.
+The selector and the direction\, filter\, update and source\-asn4 tokens are
+parsed by the handler\, so the peer selector can be a free\-form name or
+address and the tokens can arrive in any order\.
 
 Mode: read-only | Wire: `ze-show:policy-test`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` | yes |  |
+| `direction` | `enum` | yes | `import`, `export` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -5855,6 +6103,8 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `filter`, `source-asn4`, `update`
 
 ### `show pppoe`
 
@@ -5963,8 +6213,8 @@ Mode: read-only | Wire: `ze-show:probe-round`
 | Name | Type | Required | Values |
 |------|------|----------|--------|
 | `dest` | `string` |  |  |
-| `max-hops` | `uint` |  |  |
 | `probes` | `uint` |  |  |
+| `max-hops` | `uint` |  |  |
 | `timeout` | `string` |  |  |
 
 **Pipes:**
@@ -6009,8 +6259,8 @@ Mode: read-only | Wire: `ze-show:route`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `limit` | `uint` |  |  |
 | `prefix` | `string` |  |  |
+| `limit` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6027,10 +6277,15 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Look up which route the kernel would use for a given IP\.
 Performs a longest\-prefix\-match and returns the matching route with
-gateway\, interface\, protocol\, and metric\. Usage\: show route lookup
-\<ip\>\.
+gateway\, interface\, protocol\, and metric\.
 
 Mode: read-only | Wire: `ze-show:route-lookup`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `ip` | `string` | yes |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6392,7 +6647,7 @@ Mode: read-only | Wire: `ze-show:system-file-descriptors`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `mode` | `enum` |  | `detail`, `summary` |
+| `mode` | `enum` |  | `summary`, `detail` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6416,7 +6671,7 @@ Mode: read-only | Wire: `ze-show:system-goroutines`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `mode` | `enum` |  | `blocked`, `full`, `summary` |
+| `mode` | `enum` |  | `summary`, `blocked`, `full` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6440,8 +6695,8 @@ Mode: read-only | Wire: `ze-show:system-kernel-log`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
+| `level` | `enum` |  | `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` |
 | `count` | `uint` |  |  |
-| `level` | `enum` |  | `alert`, `crit`, `debug`, `emerg`, `err`, `info`, `notice`, `warning` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6533,8 +6788,8 @@ Mode: read-only | Wire: `ze-show:system-profile`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
+| `type` | `enum` |  | `cpu`, `heap`, `goroutine`, `allocs` |
 | `duration` | `string` |  |  |
-| `type` | `enum` |  | `allocs`, `cpu`, `goroutine`, `heap` |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6548,8 +6803,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show system sockets`
 
 Show open TCP and UDP sockets on this box\.
-Filters\: \[tcp\|udp\] \[state \<STATE\>\] \[port \<N\>\]\, all optional and
-combinable\. States use kernel names \(ESTABLISHED\, LISTEN\, TIME\_WAIT\)\.
+Every filter is optional and they combine\. States use
+kernel names \(ESTABLISHED\, LISTEN\, TIME\_WAIT\)\.
 Linux only\. Good for confirming listeners or spotting stuck connections\.
 
 Mode: read-only | Wire: `ze-show:system-sockets`
@@ -6558,9 +6813,9 @@ Mode: read-only | Wire: `ze-show:system-sockets`
 
 | Name | Type | Required | Values |
 |------|------|----------|--------|
-| `port` | `uint` |  |  |
 | `protocol` | `enum` |  | `tcp`, `udp` |
 | `state` | `string` |  |  |
+| `port` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6667,8 +6922,8 @@ Mode: read-only | Wire: `ze-show:traceroute`
 |------|------|----------|--------|
 | `dest` | `string` |  |  |
 | `max-hops` | `uint` |  |  |
-| `probes` | `uint` |  |  |
 | `timeout` | `string` |  |  |
+| `probes` | `uint` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6866,7 +7121,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Show full detail for one IPsec peer\.
 Returns IKE SA state\, all child SAs with traffic selectors\, and
-byte counts\. Usage\: show vpn ipsec peer name \<name\>\.
+byte counts\.
 
 Mode: read-only | Wire: `ze-show:vpn-ipsec-peer`
 
@@ -7292,7 +7547,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update bgp irr as-set`
 
 Refresh IRR prefix\-list for a specific AS\-SET\.
-Usage\: update bgp irr as\-set \<as\-set\>\. Re\-queries the IRR server
+Re\-queries the IRR server
 for all peers using the given AS\-SET name\.
 
 Mode: daemon | Wire: `ze-update:irr-as-set`
@@ -7315,7 +7570,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update bgp irr asn`
 
 Refresh IRR prefix\-list for a specific ASN\.
-Usage\: update bgp irr asn \<asn\>\. Re\-queries the IRR server for
+Re\-queries the IRR server for
 the given ASN only\.
 
 Mode: daemon | Wire: `ze-update:irr-asn`
@@ -7338,9 +7593,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update bgp peer prefix`
 
 Refresh max\-prefix limits from PeeringDB\.
-Usage\: update bgp peer \<selector\> prefix\. Queries PeeringDB for each
-matched peer\'s ASN\, applies the configured margin\, and writes the
-result to the config draft\. Run \'config commit\' to apply\.
+Queries PeeringDB for each matched peer\'s ASN\, applies the configured
+margin\, and writes the result to the config draft\. Run \'config commit\'
+to apply\.
 
 Mode: daemon | Wire: `ze-update:bgp-peer-prefix`
 
@@ -7380,7 +7635,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update firewall irr as-set`
 
 Fetch or refresh IRR prefix\-list for an AS\-SET\.
-Usage\: update firewall irr as\-set \<as\-set\>\. Queries the IRR server
+Queries the IRR server
 and saves resolved prefixes to the zefs cache\.
 
 Mode: daemon | Wire: `ze-update:firewall-irr-as-set`
@@ -7403,7 +7658,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update firewall irr asn`
 
 Fetch or refresh IRR prefix\-list for an ASN\.
-Usage\: update firewall irr asn \<asn\>\. Queries the IRR server and
+Queries the IRR server and
 saves resolved prefixes to the zefs cache\. Creates the cache entry
 if it does not exist\.
 
@@ -7537,14 +7792,58 @@ This command runs offline.
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `withdraw` | daemon | Withdraw on\-demand announcements\. |
+| `withdraw all` | daemon | Withdraw every on\-demand announcement\, or every one whose peer selector matches a pattern\. |
+| `withdraw id` | daemon | Withdraw one announcement by the id that show announcements reports\. |
+| `withdraw tag` | daemon | Withdraw the announcements carrying a tag\. A key of \* withdraws every tagged announcement\, and an absent value withdraws every value of the key\. |
 
-### `withdraw`
+### `withdraw all`
 
-Withdraw on\-demand announcements\.
-Usage\: withdraw tag \<key\> \<value\|\*\> \| withdraw tag \* \| withdraw id \<N\> \| withdraw all
+Mode: daemon | Wire: `ze-bgp:withdraw-all`
 
-Mode: daemon | Wire: `ze-bgp:withdraw`
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `selector` | `string` |  |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `withdraw id`
+
+Mode: daemon | Wire: `ze-bgp:withdraw-id`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `id` | `string` | yes |  |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `withdraw tag`
+
+Mode: daemon | Wire: `ze-bgp:withdraw-tag`
+
+**Arguments:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `key` | `string` | yes |  |
+| `value` | `string` |  |  |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -7557,4 +7856,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*395 commands total.*
+*407 commands total.*

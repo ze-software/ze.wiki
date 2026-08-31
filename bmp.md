@@ -64,8 +64,8 @@ The sender reconnects automatically with exponential backoff (30s to 720s).
 A change to the monitoring configuration bounces each affected PEER, not the
 transport. RFC 8671 Section 7.2 requires the session to be "bounced with a Peer
 Down/Peer Up sequence" when the monitoring configuration changes. The BMP
-session stays up, so the collector keeps its connection and re-learns each peer
-under the new configuration.
+session stays up, so the collector keeps its connection, and the peer's
+monitoring state is reset.
 
 The Peer Down carries reason 5, PeerDownDeconfigured. RFC 7854 Section 4.9
 defines it as "Information for this peer will no longer be sent to the
@@ -79,6 +79,16 @@ A change is compared against the configuration in force, so it reaches only the
 collectors it affects. Adding one neighbor no longer ends the session of a
 collector the operator never touched. A Peer Down implicitly withdraws every
 route the collector holds for that peer.
+
+#### What the bounce cannot do
+
+The bounce sends the Peer Down and Peer Up header pair and nothing else. No
+route is replayed. The live UPDATE path is the only producer of Route
+Monitoring for an Adj-RIB, so after a bounce the collector holds no route for
+that peer until that peer sends its next UPDATE. On a stable session that can
+be hours. An operator who changes the BMP configuration therefore sees the
+collector's view of every monitored peer go empty until traffic resumes. This
+is a known gap, not intended behavior.
 
 ## CLI commands
 
@@ -106,6 +116,11 @@ Ze handles all 7 BMP message types:
 ### Adj-RIB-Out (RFC 8671)
 
 The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
+
+A Peer Up for a monitored BGP peer carries that peer's real sent and received
+OPEN messages, so the collector sees the capabilities the session negotiated.
+Ze caches both at session establishment, and it sends no Peer Up until it holds
+them.
 
 ### Loc-RIB monitoring (RFC 9069)
 
@@ -160,10 +175,10 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 
 ## Limitations
 
-- Peer Up messages contain minimal synthetic OPENs built from AS metadata. Capabilities are not reflected.
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
 - Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
+- A configuration-change bounce replays no routes. The collector holds nothing for a bounced peer until that peer's next UPDATE. See [what a configuration change does](#what-a-configuration-change-does).
 
 ## See also
 
