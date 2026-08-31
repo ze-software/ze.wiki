@@ -79,7 +79,7 @@ Configuration management. Editing, validation, formatting, history, migration, d
 ze config edit [file]
 ze config import <file>...
 ze config rename <old> <new>
-ze config ls [prefix]
+ze config list [prefix]
 ze config cat <key>
 
 ze config validate <file>
@@ -330,7 +330,7 @@ Manage ZeFS blob stores.
 ```bash
 ze data [--path <store>] import <file>...   # Import files into the blob store
 ze data [--path <store>] rm <key>...        # Remove entries from the blob store
-ze data [--path <store>] ls [prefix]        # List entries in the blob store
+ze data [--path <store>] list [prefix]      # List entries in the blob store
 ze data [--path <store>] cat <key>          # Print entry content to stdout
 ze data [--path <store>] registered [key]   # List registered key patterns (or show one)
 ```
