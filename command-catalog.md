@@ -1402,7 +1402,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request commit` | daemon | Group route changes into named atomic commits\. |
 | `request config archive` | daemon | Save a snapshot of the current running configuration\. |
 | `request data backup` | daemon | Write a backup of the whole store to a file on the daemon\'s host\. |
-| `request data restore` | daemon | Restore the config from a backup file on the daemon\'s host\. |
+| `request data restore` | daemon | Restore a config from a backup file on the daemon\'s host\. |
 | `request halt` | daemon | Dump goroutine stacks to stderr and terminate immediately\. |
 | `request interface down` | daemon | Shut down an interface\. |
 | `request interface mac` | daemon | Set the MAC address on an interface\. |
@@ -1835,8 +1835,9 @@ Mode: daemon | Wire: `ze-data:backup`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\. A relative path\, a \'\.\.\' element\, a symlink\, and every name the store owns in its folder are refused\. |
+| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\. A relative path\, a \'\.\.\' element\, a symlink\, and every name the store owns in its folder are refused\, each naming the rule it broke\. |
 | `spare` | `uint` |  |  | Spare capacity percent \(0\-100\) | Spare capacity in percent that each key and data slot carries\. An artifact is normally copied whole\, so the default is 0\. |
+| `force` | `flag` |  |  | Replace an existing file | Replace an existing file at path\. It never lifts a refusal of a name the store owns\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1852,7 +1853,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Stages the artifact\'s config as the candidate and runs the same reload a SIGHUP
 runs\. The config becomes active only when the reload accepts it\; a refused
 config leaves the active config and its pointers untouched\. Nothing else in the
-store changes\.
+store changes\. With client\, a hub writes the config it serves to that managed
+client instead\, as a new version\, and pushes config\-changed to the client\; the
+hub does not reload its own config\.
 
 Mode: daemon | Wire: `ze-data:restore`
 
@@ -1860,8 +1863,10 @@ Mode: daemon | Wire: `ze-data:restore`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\, checked before it is read\. |
+| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\, checked before it is read by the same rules as a backup path\. |
+| `config` | `flag` |  |  | Restore the config only | Restore the artifact\'s config only\. A full restore replaces the whole store and runs offline with ze data restore\. |
 | `name` | `string` |  |  | Config name inside the artifact | The config to take from an artifact that holds several\. Without it\, the artifact\'s only config\, or the config named like this device\, is taken\. |
+| `client` | `string` |  |  | Managed client whose served config is restored | The managed client whose served config \(client\-\<name\>\.conf\) the restore writes\. The daemon MUST be a hub with a client entry of this name\. Without it\, the restore replaces this daemon\'s own config through the reload\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
