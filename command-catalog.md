@@ -14,7 +14,7 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (49)
+- [request](#request) (52)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
@@ -1379,6 +1379,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request as112 healthcheck` | daemon | Send one authoritative query and check the AS112 answer\. |
 | `request bgp adj-rib-in accept-routes` | daemon | Install one pending route under the validation state given\. |
 | `request bgp adj-rib-in batch-validate` | daemon | Apply up to 256 validation decisions in one call\. |
+| `request bgp adj-rib-in disable-validation` | daemon | Remove RPKI gating without changing independent route authorization\. |
 | `request bgp adj-rib-in enable-validation` | daemon | Turn the validation gate on\, so each new route waits in the pending state\. |
 | `request bgp adj-rib-in reject-routes` | daemon | Discard one pending route and do not install it\. |
 | `request bgp adj-rib-in replay` | daemon | Replay the stored routes of every other peer to one target peer\. |
@@ -1400,6 +1401,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request cache retain` | daemon | Prevent eviction of a cached message\. |
 | `request commit` | daemon | Group route changes into named atomic commits\. |
 | `request config archive` | daemon | Save a snapshot of the current running configuration\. |
+| `request data backup` | daemon | Write a backup of the whole store to a file on the daemon\'s host\. |
+| `request data restore` | daemon | Restore the config from a backup file on the daemon\'s host\. |
 | `request halt` | daemon | Dump goroutine stacks to stderr and terminate immediately\. |
 | `request interface down` | daemon | Shut down an interface\. |
 | `request interface mac` | daemon | Set the MAC address on an interface\. |
@@ -1464,6 +1467,19 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request bgp adj-rib-in batch-validate`
+
+Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request bgp adj-rib-in disable-validation`
 
 Mode: daemon
 
@@ -1797,6 +1813,55 @@ Captures the config into the store for later rollback or comparison\. Optional
 name labels the snapshot\; defaults to a timestamp\.
 
 Mode: daemon | Wire: `ze-config-archive:trigger`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request data backup`
+
+Copies every key of the store into one blob artifact while the daemon runs\. A
+commit that lands meanwhile is in the backup whole or not at all\. The file holds
+credentials and private keys and is written 0600\.
+
+Mode: daemon | Wire: `ze-data:backup`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\. A relative path\, a \'\.\.\' element\, a symlink\, and every name the store owns in its folder are refused\. |
+| `spare` | `uint` |  |  | Spare capacity percent \(0\-100\) | Spare capacity in percent that each key and data slot carries\. An artifact is normally copied whole\, so the default is 0\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request data restore`
+
+Stages the artifact\'s config as the candidate and runs the same reload a SIGHUP
+runs\. The config becomes active only when the reload accepts it\; a refused
+config leaves the active config and its pointers untouched\. Nothing else in the
+store changes\.
+
+Mode: daemon | Wire: `ze-data:restore`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\, checked before it is read\. |
+| `name` | `string` |  |  | Config name inside the artifact | The config to take from an artifact that holds several\. Without it\, the artifact\'s only config\, or the config named like this device\, is taken\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9102,4 +9167,4 @@ This command runs offline.
 
 ---
 
-*468 commands total.*
+*471 commands total.*
