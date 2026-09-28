@@ -129,6 +129,36 @@ show policy test peer upstream export filter scrub update <HEX>
 
 Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
 
+## Rejecting a path by the ASNs it carries: `reject-asn`
+
+The `bgp-filter-path-asn` plugin rejects a route when a named ASN appears at a named position of its AS_PATH. A `reject-asn` list is an unordered reject set: any keyword that matches rejects the route.
+
+```text
+bgp {
+    policy {
+        reject-asn NO-TRANSIT {
+            indirect [ 174 3356 ];      # transit or origin, never the sending peer
+            nth 2 { asn [ 64500 ]; }    # second collapsed position from us
+        }
+    }
+    peer customer-a {
+        filter { import [ NO-TRANSIT ]; }
+    }
+}
+```
+
+| Keyword | Where the ASN must sit to reject |
+|---|---|
+| `direct` | In the leading run of tokens equal to the sending peer's ASN. |
+| `transit` | Neither in the sender's leading run nor at the origin. |
+| `origin` | The last ASN of the path, the one that announced the route. |
+| `indirect` | `transit` or `origin`. |
+| `anywhere` | Any position. |
+| `nth <n> { asn [ ... ]; }` | Position `n`, counted from us, with a run of identical ASNs (a prepend) counting once. |
+| `regex` | A pattern matched against the flat path, with no position. |
+
+A chain reaches the list as the bare name, as `reject-asn:NAME`, or as `bgp-filter-path-asn:NAME`. A chain naming a list Ze does not hold rejects every route of that peer. ASNs accept any RFC 5396 notation. `show bgp reject-asn` lists each list, its ASNs, and how many peers use it on import and export, and `show bgp reject-asn known transit-free` prints the curated set of well-known transit-free networks (BCP 194) as a config block to paste.
+
 ## Prefix list and AS-path regex matching
 
 Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under `bgp { policy { } }`, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.

@@ -20,7 +20,7 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 
 | Code | What it checks |
 |------|----------------|
-| `doctor-store-integrity` | ZeFS database corruption. |
+| `doctor-store-integrity` | `database/` store corruption. |
 | `doctor-config-missing` | Config file resolution. |
 | `doctor-config-parse` | Config syntax. |
 | `doctor-config-reference` | Dangling policy/filter references. |
@@ -37,7 +37,10 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-dns-resolver` | Name server reachability. |
 | `doctor-clock-skew` | System clock vs NTP (>5 min). |
 | `doctor-vpp-unreachable` | VPP API socket (Linux). |
-| `doctor-mpls-unavailable` / `doctor-mpls-disabled` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table: absent, present but sized zero (the kernel default, which disables MPLS entirely), or unreadable. |
+| `doctor-mpls-unavailable` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table. `unavailable` (error) when the config asks the kernel FIB to forward MPLS and the table is absent: ze refuses to start. `unknown` (warning) when the probe could not be read. A table sized zero is no longer reported: ze sizes it itself before the first label. See [MPLS](mpls). |
+| `doctor-static-no-fib-writer` | The config selects a data plane no FIB plugin programs, so main-table static routes stop at the system RIB. Error. |
+| `doctor-ospf-graceful-restart-nvs` | OSPF Graceful Restart's non-volatile restart state. |
+| `doctor-vrrp-config-invalid` | A VRRP cross-leaf rule is broken, such as `accept-mode` with `version 2`, or `track` on the address-owner group. |
 | `doctor-vpp-version` | VPP version compatibility (Linux). |
 | `doctor-module-missing` | Kernel modules (Linux). |
 | `doctor-platform-detect` | Platform detection failure. |

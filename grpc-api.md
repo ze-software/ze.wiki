@@ -44,6 +44,8 @@ Generic command execution and discovery. This is the gRPC equivalent of the REST
 
 `CommandResponse.data` is JSON-encoded bytes, so the payload content matches what REST would return for the same command. Typed access comes from the command metadata returned by `DescribeCommand`, not from per-command protobuf messages.
 
+Each `CommandInfo` carries two texts, declared separately and never derived from each other: `short_help`, the one-line summary from the YANG `ze:help` statement, and `description`, the long explanation from the YANG `description` statement. Each `ParamInfo` carries the same pair. An undeclared text is an empty string. In JSON the summary field is spelled `short-help`.
+
 ### `ZeConfigService`
 
 Typed config-session management. Same session semantics as the REST config endpoints: enter, set, delete, diff, commit, discard.

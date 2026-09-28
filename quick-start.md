@@ -12,7 +12,7 @@ Ze runs an SSH server on localhost for every CLI call. This keeps the control pl
 bin/ze init
 ```
 
-The prompt asks for a username, a password, an SSH host (defaults to `127.0.0.1`), a port (defaults to `2222`), and an instance name (defaults to the hostname). Passwords are stored bcrypt-hashed in Ze's local database.
+The prompt asks for a username, a password, an SSH host (defaults to `127.0.0.1`), a port (defaults to `2222`), and an instance name (defaults to the hostname). Passwords are stored bcrypt-hashed in Ze's local store, a `database/` directory in the configuration folder.
 
 You can script this:
 
@@ -20,7 +20,7 @@ You can script this:
 echo -e "admin\nsecret" | bin/ze init
 ```
 
-Running `ze init` a second time refuses with `database already exists`. If you need to start over, stop the daemon and run `ze init --force`. The old database is backed up as `database.zefs.replaced-<date>` before a fresh one is created.
+Running `ze init` a second time refuses with `database already exists`. If you need to start over, stop the daemon and run `ze init --force`. The old store is kept as `database.replaced-<stamp>` once the fresh one is in place. To start from an existing backup instead, run `ze init --from <file or URL>`; see [Backup and restore](backup-and-restore).
 
 ## Write a minimal config
 
@@ -52,7 +52,7 @@ bgp {
             ipv4/unicast
         }
 
-        process rib {
+        attach process rib {
             receive [ state ]
             send [ update ]
         }

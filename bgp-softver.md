@@ -15,8 +15,17 @@ plugin {
 
 bgp {
     peer upstream {
-        capability {
-            softver;
+        session {
+            capability {
+                software-version;                        # draft framing (default)
+            }
+        }
+    }
+    peer frr-or-exabgp {
+        session {
+            capability {
+                software-version { encoding legacy; }   # length-prefixed, as FRR and ExaBGP expect
+            }
         }
     }
 }
@@ -28,9 +37,19 @@ During OPEN negotiation, the plugin injects the Software Version capability (cod
 
 The capability is informational only and draft-status. Not every peer will recognise it, and not every peer will advertise it back. It is useful when you want to know which version of Ze you are peering with without asking the operator on the other side.
 
+### Encoding
+
+| Leaf | Values | Default | Meaning |
+|---|---|---|---|
+| `software-version/mode` | `enable`, `disable` (`require` reads as enable, `refuse` as disable) | `enable` | Whether Ze sends code 75. The plugin holds the peer to nothing. |
+| `software-version/encoding` | `draft`, `legacy` | `draft` | `draft` sends the version string alone, as draft-abraitis-bgp-version-capability Section 3 defines. `legacy` puts one length octet before the string. |
+
+FRR and ExaBGP send and expect the older length-prefixed form. FRR 10.3.1 reads the first octet of the value as a length, finds it longer than what follows, and closes the session with a NOTIFICATION, so set `encoding legacy` on a peer running FRR or ExaBGP. `ze exabgp migrate` writes `encoding legacy` for you. Ze reads either form it receives, whatever the leaf says, and a received capability it cannot parse is ignored rather than shown.
+
+The version string sent is fixed at `Ze/0.1.0`. A `software-version` container on a peer replaces the one on its group rather than merging with it.
+
 ## Interactions
 
-- Reads the Ze version string at startup (`YY.MM.DD` format based on build date).
 
 ## Source
 

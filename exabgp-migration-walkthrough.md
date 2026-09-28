@@ -59,23 +59,13 @@ A standard ExaBGP setup: two peers, one process script binding both, one static 
 ## Pass 1: convert the config
 
 ```bash
-ze config migrate --dry-run exabgp.conf > /dev/null
-ze config migrate exabgp.conf -o ze.conf
+ze exabgp migrate exabgp.conf > ze.conf
 ze config validate ze.conf
 ```
 
-The `--dry-run` pass shows every transformation the migrator would apply. For this config:
+The converter handles the `neighbor` to `peer` rename, the `api` blocks, and the static routes in one pass. When a capability word does not carry over, it converts the rest of the neighbor and names the word on stderr.
 
-```text
-Transformation analysis:
-  [pending] neighbor->peer
-  [pending] api->new-format
-  [pending] static->announce
-
-Result: 3 transformation(s) would apply. All would succeed.
-```
-
-After running the migrate command without `--dry-run`, the output in `ze.conf` looks like:
+The output in `ze.conf` looks like this (abridged; diff it against your own output):
 
 ```text
 bgp {
@@ -91,10 +81,10 @@ bgp {
             asn { remote 65001; }
             family { ipv4/unicast { prefix { maximum 10000; } } }
         }
-        timer { hold-time 90; }
+        timer { receive-hold-time 90; }
 
-        process inject-routes {
-            receive [ parsed update ]
+        attach process inject-routes {
+            receive [ update ];
         }
 
         update {
@@ -112,10 +102,10 @@ bgp {
             asn { remote 65002; }
             family { ipv4/unicast { prefix { maximum 10000; } } }
         }
-        timer { hold-time 90; }
+        timer { receive-hold-time 90; }
 
-        process inject-routes {
-            receive [ parsed update ]
+        attach process inject-routes {
+            receive [ update ];
         }
     }
 }

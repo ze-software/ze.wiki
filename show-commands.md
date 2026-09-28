@@ -163,7 +163,15 @@ ze show system goroutines summary # Goroutine distribution
 ze show system file-descriptors summary
 ze show system profile cpu duration 10s
 ze show crashes                   # Panic crash reports
+ze show mtu [host <address>] [exhaustive] [detail]  # Path MTU to every IPsec peer
+ze show ping <target> do-not-fragment honor-cache|bypass-cache
+ze show log levels                # Subsystem log levels
+ze show log recent                # Recent entries from the in-memory log ring
+ze show plugin list               # Plugins in this binary and their setup outcome
+ze show plugin declarations       # What each plugin declares
 ```
+
+`show plugin list` replaces `show plugins`. `show mtu` measures the path to every IPsec peer and a reference address and sizes each XFRM tunnel; see [Path MTU](path-mtu). `traceroute` takes the same `do-not-fragment` option as `ping`.
 
 `show crashes` and `show host` fall back to in-process reading when the daemon is not running, so you can inspect a crash or the hardware inventory after the process has died.
 
@@ -179,6 +187,11 @@ ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
 ze show ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
 ze show isis database [detail]    # LSDB; every row carries own
+ze show vrrp                      # VRRP groups, with effective-priority and tracked-down
+ze show vrrp statistics           # Per-group counters, including the owner, owner-conflict and address-list reasons
+ze show bgp update-delay          # Startup update-delay hold state
+ze show bgp reject-asn [name <name>]   # reject-asn lists
+ze show bgp reject-asn known transit-free
 ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy routes             # Policy-based routing rules (PBR)
 ze show policy test peer <peer> ...  # Dry-run a policy against routes, no apply
@@ -197,6 +210,8 @@ ze show pki certificates          # Certificate store
 ze show pki certificate name <name> pem        # Export a certificate as PEM
 ze show pki certificate name <name> bundle pem # Export the full chain as PEM
 ze show pki certificate name <name> fingerprint
+ze show pki local-ca pem          # The local CA certificate for hub and plugin TLS
+ze show firewall domain-group [<name>]  # DNS-sourced firewall address groups
 ```
 
 ## IPsec

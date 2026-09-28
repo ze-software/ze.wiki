@@ -22,7 +22,7 @@ ze help ai --json > ze-commands.json
 
 ## Runtime introspection commands
 
-The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `show plugins` and `ze help ai`.
+The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `show plugin list`, `show plugin declarations` and `ze help ai`.
 
 | Command | What it shows |
 |---|---|
@@ -35,7 +35,8 @@ The full introspection surface is a set of `ze schema` and `ze env` subcommands,
 | `ze env list` | Every registered environment variable with its type and default. |
 | `ze env list -v` | The same, plus the current value of each. |
 | `ze env get <key>` | Full details of one environment variable. |
-| `show plugins` | Every plugin compiled into this binary, with its families, capabilities, and dependencies. |
+| `show plugin list` | Every plugin compiled into this binary: what it does, its address families, RFCs and capability codes, and the setup outcome its own `init()` recorded (`succeeded`, `soft-failure`, `hard-failure` or `unknown`) with the reason it gave. A plugin that recorded nothing is listed as `unknown`, never omitted. `show plugins` is gone. |
+| `show plugin declarations [config <path>]` | What each plugin declares about its command surface: the commands it serves and the pipe aliases on them, and whether its code is in this binary. With `config <path>`, external plugins that file declares are asked too, without running them. A plugin whose declaration could not be read keeps its row, with the reason. |
 | `ze help ai` | The machine-readable command reference. Add `--json` for JSON, or `api` for the daemon API endpoints. |
 
 Inside a running `ze cli`, the same information is available through `command-list` and `command-help <name>`.

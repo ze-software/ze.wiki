@@ -38,6 +38,8 @@ The SSH server shares the same user database as the web UI and the REST API. The
 
 Two forms of password are accepted in the config: `password "$2a$10$..."` (pre-hashed bcrypt) and `plaintext-password "secret"` (auto-hashed to bcrypt at commit time and removed from the persisted config). The password is never stored in plaintext.
 
+A weak password is named, never refused. Ze judges the plaintext before hashing it and warns when it is shorter than 8 characters or is one of `password`, `123456`, `12345678`, `qwerty`, `admin`, `letmein`, `root` or `changeme` (compared case-insensitively, whole value only). The password is still set and the commit succeeds with exit code 0. The warning names the leaf and the rule, never the password, and appears where you are looking: on stderr for `ze config set` and `ze passwd`, in the commit status line of the CLI editor, and in the daemon log for a loaded file or a REST, gRPC or gNMI commit. Every command that echoes a sensitive value back, such as the `set ... plaintext-password` acknowledgement, prints `/* SECRET-DATA */` in its place.
+
 Every credential surface reads the user list of the RUNNING config, not a snapshot taken at boot. A user you delete and reload stops authenticating at once on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. The daemon does not restart, and the 24-hour web session TTL is a ceiling rather than the only test. A connection that is already open outlives the removal until it closes. A session a remote backend granted (RADIUS, TACACS+) is not revoked by the local list, because the local list never authenticated it.
 
 ### SSH public key authentication

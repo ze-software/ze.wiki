@@ -67,14 +67,16 @@ Each range has an independent bitmap pool. Address allocation prefers the client
 |---|---|---|---|
 | `dhcp-server/enabled` | boolean | false | Enable the DHCP server. |
 | `dhcp-server/listen-interface` | leaf-list | -- | Interfaces to serve DHCP on. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/start` | string | -- | First allocatable address. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/stop` | string | -- | Last allocatable address. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/start` | IPv4 address | -- | First allocatable address. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/stop` | IPv4 address | -- | Last allocatable address. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/lease-time` | uint32 | 86400 | Lease duration in seconds (60-604800). |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/default-router` | string | -- | Default gateway (option 3). |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/dns-server` | leaf-list | -- | DNS servers (option 6). |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/default-router` | IPv4 address | -- | Default gateway (option 3). |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/dns-server` | leaf-list of IPv4 address | -- | DNS servers (option 6). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/domain-name` | string | -- | Domain name (option 15). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/static-mapping/<name>/mac-address` | string | -- | Client MAC address. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/static-mapping/<name>/ip-address` | string | -- | Fixed IP for this client. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/static-mapping/<name>/ip-address` | IPv4 address | -- | Fixed IP for this client. |
+
+This server speaks DHCPv4 only. The subnet prefix, `default-router`, every `dns-server` and the PXE `tftp-server` must be IPv4, and an IPv6 value, including an IPv4-mapped IPv6 spelling such as `::ffff:192.0.2.1`, is refused when the configuration is validated. Range bounds and static mappings must sit inside the IPv4 prefix. Earlier builds accepted an IPv6 value and the daemon then crashed on the first DHCPDISCOVER.
 
 ## Behaviour
 

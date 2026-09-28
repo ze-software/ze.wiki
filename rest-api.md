@@ -77,6 +77,8 @@ The core endpoints are uniform — any command exposed by the dispatcher (BGP, R
 | `GET` | `/api/v1/execute/stream?command=...` | Stream command output via Server-Sent Events. |
 | `GET` | `/api/v1/complete?partial=...` | Tab completion (future). |
 
+Each command in the listing carries two texts, declared separately and never derived from each other: a one-line summary (`ShortHelp`, from the YANG `ze:help` statement or the plugin's registration) and a long explanation (`Description`, from the YANG `description` statement). Each parameter carries the same pair. An undeclared text is empty. The [OpenAPI document](#openapi-and-swagger-ui) maps them to the operation's `summary` and `description`, and a parameter's to its schema `title` and `description`; a command with no explanation carries no `description` key.
+
 `POST /api/v1/execute` body:
 
 ```json

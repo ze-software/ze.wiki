@@ -50,15 +50,29 @@ bgp {
 
 Multipath operates on the post-best-path selection output: after best-path picks one winner, any additional paths that tie on the usual comparison attributes (up to `maximum-paths`) are also installed for forwarding.
 
+## Global settings
+
+| Leaf | Default | Meaning |
+|---|---|---|
+| `as-notation` | `asplain` | How Ze prints AS numbers: `asplain`, `asdot`, or `asdot+` (RFC 5396). Input is accepted in any of the three. |
+| `update-delay/max-delay` | 0 (off) | Seconds to hold the first advertisement at startup. See [Peers](peers#holding-the-first-advertisement-at-startup). |
+| `update-delay/establish-wait` | none | Optional early end to that hold. |
+
+Administrative distance is no longer a BGP setting. The `bgp { admin-distance }` container is deleted, and distance is declared once under `rib { distance { ... } }`.
+
 ## Behaviour
 
 The reactor is the central orchestrator. On startup it parses the config tree, opens TCP listeners, and creates a peer session for each configured neighbor. Peer sessions run the RFC 4271 FSM: the connection advances through Idle, Connect, Active, OpenSent, OpenConfirm, and Established. OPEN messages negotiate capabilities. Once Established, UPDATE messages carry NLRI and path attributes, KEEPALIVE messages maintain the session, and NOTIFICATION messages signal errors.
 
 Peer startup is deferred until all higher-tier plugins have completed their handshake. A post-startup callback on the coordinator starts peer sessions only after the plugin infrastructure is ready, preventing validate-open callbacks from arriving before dependent plugins are initialised.
 
-Configuration changes use a three-phase transaction protocol (verify, apply, rollback). The apply phase reconciles the running peer set against the new config tree through a journaled operation that can be rolled back on failure.
+Configuration changes use a three-phase transaction protocol (verify, apply, rollback). The apply phase reconciles the running peer set against the new config tree through a journaled operation that can be rolled back on failure. The global `router-id` and local AS are applied first, with an undo, so a reload that changes them takes effect in `show bgp` and the metrics as well as in the re-OPENed sessions. A session a change stops is sent a Cease first (RFC 4486 Section 4, subcode 6 for a restart, 3 for a removal). See [Peers](peers#configuration-changes-and-reload).
 
 When the reactor runs embedded in the daemon it borrows the plugin process server the hub already owns, instead of starting its own. Shutdown and reload stop that server only when the reactor started it: stopping a borrowed server made the reactor's own host process wait on itself, which could deadlock a reload and, on daemon shutdown, tear down the hub's shared server while the rest of the daemon kept running.
+
+## Four-octet AS numbers (RFC 6793)
+
+A route learned from a peer that speaks only 2-octet AS numbers is reconciled once, on receive: Ze reconstructs the AS path from AS_PATH and AS4_PATH as RFC 6793 asks, so the real 4-octet AS numbers are kept rather than relayed as 23456. When Ze, with a 4-octet AS, originates toward a 2-octet peer, it sends AS_TRANS in AS_PATH and carries its real AS in AS4_PATH (RFC 6793 Section 4.2.2). A policy prepend encodes at the session's AS width. The behaviour is checked against FRR.
 
 ## Attribute rules on egress
 

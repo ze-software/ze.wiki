@@ -24,7 +24,13 @@ Three operational behaviours worth knowing about:
 
 **Stale-mark-sweep on startup.** When the plugin starts, it marks every existing `RTPROT_ZE` route in the kernel as stale, then sweeps any route that Ze has not re-programmed within a timeout. This is the crash recovery path: if Ze dies and restarts, the kernel routes Ze owned that BGP has not re-computed are cleared.
 
-**External change monitoring.** `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a route owned by Ze. Depending on the policy, it re-asserts its own view or logs the external change.
+**External change monitoring.** `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a route owned by Ze. A Ze route deleted externally is restored.
+
+**Ownership.** `fib-kernel` refuses to replace a route another protocol owns (a different `rtm_protocol`). Main-table static routes are programmed here with `RTPROT_ZE=250`; static routes in named tables are programmed by the static plugin itself with protocol 251.
+
+**On-link next hops.** An IGP next hop on another logical subnet is programmed as an on-link gateway on its outgoing interface, and a gateway of the other address family is encoded with `RTA_VIA`. MPLS labels are removed per source.
+
+**Loaded when needed.** A config with no `fib` block still gets `fib-kernel` when `interface { backend }` is `netlink` (the default), so main-table static and IGP routes reach the kernel.
 
 **Multi-path.** When `sysrib` hands the plugin a multi-path entry (multiple equal-cost next hops for the same prefix, up to 128 members), `fib-kernel` installs it as a kernel multi-path route. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
 

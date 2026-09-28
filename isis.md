@@ -69,11 +69,27 @@ isis {
 | `passive` | Form no adjacency, but still advertise the interface prefix. |
 | `address-family` | Enable `ipv4-unicast` and/or `ipv6-unicast` on the circuit. |
 
-Per-interface `level-1 { }` / `level-2 { }` containers override metric, timers, and DIS priority per level, and carry the per-circuit `auth-key-chain` used for Hellos.
+Per-interface `level-1 { }` / `level-2 { }` containers override metric, timers, and DIS priority per level, and carry the per-circuit `auth-key-chain` used for Hellos. Each level runs its own Hello timer, so a per-level `hello-interval` or `hold-multiplier` takes effect on that level alone.
+
+### Changing an interface parameter on a running router
+
+A commit reaches the circuit that is already up; Ze does not wait for a link flap, a `disable`, or a restart. Adding the first NET to an idle daemon also starts receive processing, aging, flooding and link monitoring.
+
+`metric`, `priority`, `hello-interval`, `hold-multiplier` (and the same four under `level-1` / `level-2`) and the per-level `auth-key-chain` are written into the running circuit without touching any adjacency. A new hello interval is announced with one IIH sent at the commit, carrying the new holding time, so raising `hello-interval` from 3 to 30 seconds keeps the adjacency up.
+
+Three parameters decide what the circuit is, and changing one closes and reopens it, which flaps every adjacency on the link:
+
+| Parameter | Why it cannot change in place |
+|-----------|-------------------------------|
+| `circuit-type` | Broadcast and point-to-point use different Hello PDUs, and only broadcast holds DIS state. |
+| `level` | The level set fixes which adjacencies form and how many Hello timers run. |
+| `address-family` | The family set fixes the IPv6 link-local address the Hello carries. |
+
+Changing the NETs, System ID or level set rebuilds every active circuit; the old Hello sender is drained first so the link never transmits the old identity. Removing an interface, or setting `enabled false` or `passive true`, closes its circuit.
 
 ## LAN versus point-to-point
 
-A **point-to-point** circuit forms a single adjacency with the neighbour directly: no DIS, no pseudo-node. It uses the P2P IIH PDU and three-way handshake (RFC 5303, TLV 240).
+A **point-to-point** circuit forms a single adjacency with the neighbour directly: no DIS, no pseudo-node. It uses the P2P IIH PDU and three-way handshake (RFC 5303, TLV 240). Point-to-point links also send and receive ISO 9542 ISHs; an ISH starts discovery but cannot establish or sustain an Up adjacency.
 
 A **broadcast** (Ethernet, multi-access) circuit does not form a full mesh. Routers exchange LAN IIH PDUs, elect a Designated IS (DIS) per level, and represent the segment as a single pseudo-node.
 
@@ -114,7 +130,21 @@ When SPF finds several equal-cost paths to a prefix, all of them are installed a
 
 ## Wide metrics
 
-Ze originates wide metrics only (RFC 5305 / RFC 5308). The Extended IS Reachability TLV (22) carries a 24-bit metric; the Extended IP Reachability (TLV 135, IPv4) and IPv6 Reachability (TLV 236) TLVs carry a full 32-bit metric. Narrow IS Reachability (TLV 2) is decoded for interop but never originated. An IPv6 prefix advertised with a metric above `MAX_V6_PATH_METRIC` (`0xFE000000`) is decoded but excluded from SPF (RFC 5308 sec 2).
+Ze originates wide metrics only (RFC 5305 / RFC 5308). The Extended IS Reachability TLV (22) carries a 24-bit metric; the Extended IP Reachability (TLV 135, IPv4) and IPv6 Reachability (TLV 236) TLVs carry a full 32-bit metric. Narrow IS Reachability (TLV 2) is decoded for interop but never originated. An IPv6 prefix advertised with a metric above `MAX_V6_PATH_METRIC` (`0xFE000000`) is decoded but excluded from SPF (RFC 5308 sec 2). A link advertised at the maximum link metric (2^24 - 1) is not used in normal SPF (RFC 5305 Section 3): such a link is advertised for traffic engineering only.
+
+Narrow IPv4 reachability in TLV 128 (internal) and TLV 130 (external) is accepted, and its internal or external metric type is preserved through SPF and inter-level leaking. Local connected and redistributed IPv4 prefixes are always originated in wide TLV 135.
+
+## Routing capabilities and next hops
+
+Protocols Supported (TLV 129) carries IPv4 (`0xCC`) on every circuit. Enabling IPv6 on any enabled interface, passive included, adds `0x8E` to every Hello and to LSP fragment zero, and a commit updates both even when no active circuit changes. Connected and passive-interface prefixes are refreshed on activation and at each commit.
+
+An adjacent router's next-hop address may sit on another logical subnet: forwarding keeps the outgoing interface and marks the gateway on-link. Equal-cost originators all contribute their capable next hops to one route. If none of the selected next hops can forward an address family, the route is installed as unreachable rather than falling through to a default route, and it is withdrawn from redistribution until an adjacency can forward that family again.
+
+Owner decisions of 2026-09-21: Ze keeps one standard 256-fragment LSP set per source (no RFC 3786 extended sets), leaks specific prefixes without manual summaries (no RFC 1195 summary discard routes), and originates no IDRPI. RSVP-TE follows configured explicit routes; no CSPF consumer of IS-IS TE information is enabled.
+
+## BGP Link-State export
+
+The IS-IS engine publishes its LSDB to the BGP-LS exporter, which turns it into BGP Link-State NLRIs. See [BGP-LS](bgp-nlri-ls).
 
 ## Dual-stack IPv6
 
@@ -171,6 +201,8 @@ isis {
 ```
 
 Hellos (IIH) authenticate with the per-interface chain; LSPs and the CSNP/PSNP sequence-number PDUs authenticate with the per-level chain (the area key for Level 1, the domain key for Level 2). The two are independent. A PDU that arrives with no Authentication TLV, with the TLV not first, or with a digest no current key matches is rejected before it can form an adjacency or enter the database, and `ze_isis_auth_failures_total{level,interface}` is incremented. Authenticated purges are enforced per RFC 5304.
+
+**A name that does not resolve is refused.** An `auth-key-chain` leaf naming no `key-chains` entry is rejected at commit, and the error names the chain. Before this, a typo left the circuit or level running unsigned while `show` reported it authenticated, because `show` read the configured name. `show` now reads the resolved chain and requires at least one usable key. Naming no chain at all is still how you run a circuit unauthenticated.
 
 ## Redistribution
 

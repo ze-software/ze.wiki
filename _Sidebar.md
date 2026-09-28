@@ -22,6 +22,7 @@
 - [YANG Model](yang-model)
 - [Editor Workflow](editor-workflow)
 - [Archive and Rollback](archive-and-rollback)
+- [Backup and Restore](backup-and-restore)
 - [System](system)
 - [Interfaces](configuration-interfaces)
 - [VRRP](vrrp)
@@ -42,6 +43,7 @@
 - [VPP Data Plane](vpp)
 - [RPKI](rpki)
 - [IPsec VPN](ipsec)
+- [Path MTU](path-mtu)
 - [TACACS+ AAA](tacacs)
 - [RADIUS AAA](radius)
 - [AS112 DNS](as112)
@@ -116,6 +118,9 @@
 - Validation
     - [bgp-rpki](bgp-rpki)
     - [bgp-rpki-decorator](bgp-rpki-decorator)
+- Link State
+    - [bgp-ls-export](bgp-ls-export)
+    - [bgp-epe](bgp-epe)
 - Capabilities
     - [bgp-aigp](bgp-aigp)
     - [bgp-hostname](bgp-hostname)

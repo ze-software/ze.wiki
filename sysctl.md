@@ -25,7 +25,7 @@ Profiles can also be applied per interface unit:
 ```
 interface {
     ethernet uplink {
-        mac-address 00:1a:2b:3c:4d:5e;
+        mac { address 00:1a:2b:3c:4d:5e; }
         unit 0 {
             sysctl {
                 profile router;
@@ -43,12 +43,25 @@ interface {
 
 ## CLI commands
 
-The `ze sysctl` command provides offline access to sysctl management:
+The `ze sysctl` command reads the registered keys and profiles without a running daemon:
 
 ```
-ze sysctl show         # Show effective sysctl values
-ze sysctl profiles     # List available profiles
+ze sysctl list                       # List every known key with its description
+ze sysctl describe <key>             # Detail for one key
+ze sysctl list-profiles              # List every registered profile
+ze sysctl describe-profile <name>    # Detail for one profile, as JSON
 ```
+
+Active values need the daemon. `ze sysctl show` and `ze sysctl set` only print a hint and exit with an error; use the daemon CLI instead (`ze cli -c "..."` or SSH):
+
+| Command | Description |
+|---------|-------------|
+| `show sysctl` | All active keys, with their source and whether they persist |
+| `show sysctl keys` | Every known key with its description |
+| `show sysctl key <key>` | Detail for one key |
+| `show sysctl profiles` | Every registered profile |
+| `show sysctl profile <name>` | Detail for one profile |
+| `set sysctl <key> <value>` | Set a transient value |
 
 ## See also
 

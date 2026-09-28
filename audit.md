@@ -15,6 +15,8 @@ The audit trail covers config commit and discard, daemon reload, and failed auth
 
 Each entry carries `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. The `detail` field carries the config diff for commit and discard records when Ze has one.
 
+Secrets never reach a record. A command that assigns a leaf the schema marks as secret is masked before it is written to an audit record, to command accounting, to the dispatcher's refusal message, or to the CLI session transcript on disk: the whole value becomes `/* SECRET-DATA */`, quoted words included. A `set` whose path the schema cannot resolve is masked in full after `set`, so an unknown path cannot leak a value either. Only the recorded copy changes; the command itself runs with the original arguments.
+
 ## Storage
 
 When Ze starts from a real config file, the audit log is disk-backed and stored next to that file as `<config-base>.audit.jsonl`, one JSON object per line. The records survive a restart, so the evidence stays available.

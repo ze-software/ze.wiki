@@ -4,7 +4,7 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP t
 
 ## Status
 
-The control plane (signaling, admission, reroute, RFC 4090 fast reroute) and the dataplane wiring are implemented and unit-tested: the engine emits push/swap/pop forwarding entries on the `mpls-fib` event bus and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). End-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
+Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop. A native Linux carrier exercises those paths end to end with three Ze daemons, and an independent-peer carrier runs freeRouter as ingress against Ze as egress (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
 
 ## Configuration
 
@@ -45,13 +45,14 @@ rsvp-te {
 
 | Field | Meaning |
 |-------|---------|
-| `router-id` | This LSR's address; also the raw-socket source and the SESSION extended-tunnel-id. A reload that changes it is rejected (restart-class) and the running value is kept. |
+| `router-id` | Identifies this LSR and sets the SESSION extended-tunnel-id. RESV replies are sourced from an IPv4 address on the outgoing interface. A commit that changes it is not applied: the running value is kept with a warning, and a restart is needed. |
 | `interface` | Per-link `max-bandwidth` / `max-reservable-bandwidth` used by admission control. |
 | `address` | The local link prefix (e.g. `10.0.0.4/30`). Lets admission map an LSP to this interface when more than one is configured: the neighbor's address is matched against each interface's prefix. Optional with a single interface. An interface without it is not admission-enforced in a multi-interface config (a startup warning lists how many). |
 | `tunnel` | An ingress (head-end) LSP. Each `explicit-route <index>` names a hop `address` (IPv4 prefix) from this node toward the `destination` (the egress tunnel endpoint); `type strict\|loose` defaults to strict. |
 | `fast-reroute` (on a tunnel) | Request RFC 4090 local protection. `backup` is `facility` (one bypass protects many LSPs, the default) or `one-to-one`; `node-protection true` asks for a backup around the next node (not just the next link); `bandwidth-protection` and `hop-limit` (default 16) tune the backup. Presence of the container enables protection. |
 | `bypass` | A facility-backup bypass LSP from this node (a Point of Local Repair) to a `merge-point` along an `explicit-route` that avoids the protected resource. ze has no IGP/CSPF, so bypass paths are explicit. `node-protection true` marks a bypass that merges at a next-next hop. |
-| `refresh-period` / `refresh-multiplier` | Optional soft-state timers (defaults 30s / 3 missed refreshes). |
+| `refresh-period` | How often PATH and RESV are re-sent, 1..65535 s, default 30. Advertised in TIME_VALUES, from which a neighbour derives the lifetime of the state Ze created (RFC 2205 Section 3.7). |
+| `refresh-multiplier` | Missed refreshes before state expires, 1..255, default 3 (90 s at the defaults). Expiry releases the bandwidth, the MPLS forwarding entry and the label, then emits `lsp-down`. |
 | `setup-priority` / `hold-priority` (on a tunnel) | RSVP setup/hold priority (0 = highest, default 7). |
 
 ## How signaling works
@@ -62,7 +63,11 @@ rsvp-te {
 4. **Ingress** records the downstream label and the LSP comes up.
 5. Soft-state is maintained by periodic PATH refresh; `PathTear` removes it.
 
-Admission control reserves the requested bandwidth per interface; an oversubscribed link is rejected with a `PathErr` (admission-control failure). Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT style) and tears the old one down only once the new one is up.
+Admission control reserves the requested bandwidth per interface. A RESV that exceeds the available bandwidth is answered with a `ResvErr` (admission-control failure).
+
+### Message validation
+
+Every received message is checked against the RFC 2205 Section 3.1 grammar: an object written without brackets is mandatory. A PATH or RESV missing SESSION, RSVP_HOP or TIME_VALUES (or, for RESV, STYLE) is dropped and logged, with no PathErr or ResvErr sent, as RFC 2205 Appendix B directs. Before this, a PATH without TIME_VALUES was given the 30-second default, so a sender refreshing every 300 seconds had its state expired. A PATH with no SENDER_TSPEC is dropped rather than admitted at zero bandwidth (Section 3.1.3). A NULL object (Class-Num 0) is recognised and ignored rather than rejected. A RESV names its sender with FILTER_SPEC (Class-Num 10, C-Type 7), as RFC 2205 Section 3.1.4 and RFC 3209 Section 3 require; Ze still decodes both forms on receipt. Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT style) and tears the old one down only once the new one is up.
 
 ## Fast Reroute (RFC 4090)
 
@@ -71,10 +76,10 @@ Fast Reroute pre-signals a backup so an LSP survives a link or node failure with
 1. A tunnel with `fast-reroute` sends a PATH carrying a `FAST_REROUTE` object and a `SESSION_ATTRIBUTE` with "local protection desired" set.
 2. A transit node that can protect the next resource (a **Point of Local Repair**) selects a configured `bypass` whose `merge-point` is the next hop (link protection) or the next-next hop (node protection), arms it, and records "local protection available" in its RESV `RECORD_ROUTE`.
 3. On a link failure the PLR redirects the protected LSP onto the bypass by pushing the bypass label over the protected label (a 2-label stack) and forwarding via the bypass next hop, within the link-down event handling and with no re-signaling round trip. It records "local protection in use".
-4. The PLR sends a `PathErr` "Notify" (code 25, value 3 "Tunnel locally repaired") toward the head-end and **keeps the LSP up** (it does not tear it down). For node protection it pushes the next-next hop's recorded label (label recording is requested automatically).
+4. Where an upstream hop exists, the PLR sends a `PathErr` "Notify" (code 25, value 3 "Tunnel locally repaired") toward the head-end and **keeps the LSP up** (it does not tear it down). For node protection it pushes the next-next hop's recorded label (label recording is requested automatically).
 5. The head-end re-optimizes onto a fresh path (make-before-break) and tears the locally-repaired LSP once the replacement is up.
 
-An LSP with no matching bypass keeps the base behavior (tear down plus `PathErr` on a link failure). One-to-one (detour) backup is tracked separately and not yet implemented.
+Without a usable bypass, Ze withdraws the affected LSP: transit and egress nodes send `PathErr` to a known upstream hop, and the ingress publishes a local path-error event. One-to-one (detour) backup is tracked separately and not yet implemented.
 
 ## Dataplane
 
@@ -87,11 +92,22 @@ The signaling engine does not touch the kernel directly. It emits push/swap/pop 
 | Change | Reload behaviour |
 |--------|------------------|
 | Added tunnel | Signaled (PATH sent along its ERO). |
-| Changed ERO / bandwidth | Rerouted make-before-break (new LSP-ID, old torn down once the new one is up). |
-| Removed tunnel | Torn down with `PathTear`. |
+| Changed ERO / bandwidth | Rerouted make-before-break (new LSP-ID, old torn down once the new one is up). A second change supersedes a pending replacement while the established LSP keeps forwarding. |
+| Removed tunnel | Torn down with `PathTear`, including every make-before-break generation, even a replacement still pending. |
 | Interface bandwidth | Hot-applied to admission; live reservations are preserved (the link is not opened past `max-reservable-bandwidth` until pre-reload LSPs drain). |
+| Removed interface | Stops being serviced and leaves `show rsvp-te interface`; its reservation records are dropped, but the LSPs using it stay up (a withdrawn bandwidth declaration is not a teardown, RFC 2205 Section 2.4). Added back, it accounts from zero until those LSPs drain. |
+| `refresh-period` / `refresh-multiplier` | Take effect on the next refresh tick. |
 | Bypass set | Reloaded; FRR re-arms against the new bypasses. |
 | `router-id` | Restart-class. A configured change is rejected with a WARN and the running value is kept (no split-brain). |
+
+## Test carriers
+
+| Carrier | What it proves |
+|---|---|
+| `TestRSVPNativeProducer` | Three Ze daemons in private namespaces. Checks installed forwarding state when an LSP reports Up, then sends UDP through the push, swap and pop paths and matches labels on both captured links. Also covers rejected installs, strict and loose paths, two bypass contexts, link-down repair, RESV_CONFIRM, make-before-break, and label removal on withdrawal before soft-state expiry. |
+| `TestRSVPFreeRouterInterop` | freeRouter (pinned commit `6c295d8a`) as ingress, Ze as egress, for an IPv4 point-to-point LSP: captured PATH and matching RESV, labelled ICMP replies, and PathTear removing Ze's pop route. It is an executable acceptance check, not a recorded pass, and covers no transit, Ze ingress, fast reroute, make-before-break or preemption. |
+
+freeRouter cannot serve as a Ze-ingress oracle: it requires SESSION_ATTRIBUTE on PATH, which Ze sends only when protection is configured, and ADSPEC on PathTear, which Ze omits. Build and run steps are in the in-tree guide.
 
 ## Inspecting LSPs
 

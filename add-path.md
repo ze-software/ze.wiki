@@ -181,6 +181,8 @@ When configured:
 
 Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configured with `mode require` rejects the peer if ADD-PATH cannot be negotiated for that family. A family configured with `mode refuse` rejects the peer if the remote side advertises ADD-PATH for that family. This enforcement is per-family, not global.
 
+**The limit is enforced.** When a peer advertises a limit for a family, Ze sends it at most that many paths per prefix and drops the rest. Before this, the capability was negotiated and displayed but nothing enforced it, so the peer received every path.
+
 ## See also
 
 - [BGP peers](peers) for the surrounding configuration.

@@ -38,7 +38,7 @@ bgp {
                 ipv4/flow    { prefix { maximum 1000; } }
             }
         }
-        process rib { receive [ update state ]; send [ update ]; }
+        attach process rib { receive [ update state ]; send [ update ]; }
     }
 }
 ```
@@ -47,41 +47,35 @@ The upstream must negotiate the `ipv4/flow` family. If it does not, FlowSpec rul
 
 ## Injecting a rule
 
-### With `announce flowspec`
+### With `send bgp ... flowspec`
 
-`announce flowspec` builds the rule from named match components, so you encode no NLRI by hand. Ze keeps the announcement, and a later withdraw names it by tag or by id.
+`send bgp <selector> flowspec` builds the rule from named match components, so you encode no NLRI by hand. Ze keeps the announcement, and a later withdraw names it by tag or by id. `send` is the verb for every form that puts a message on the wire, and the selector comes before the form: a peer name, an address, or `*` for every peer.
 
 ```text
-announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+send bgp <selector> flowspec <components...> (rate-limit <bytes-per-sec> | discard) [tag <key> <value>] [for <duration>]
 ```
 
 ```bash
-ze cli -c "announce flowspec destination-ipv4 192.0.2.0/24 protocol tcp destination-port 80 discard"
-ze cli -c "announce flowspec destination-ipv4 192.0.2.0/24 rate-limit 1000000 tag incident 4711 for 1h"
+ze cli -c "send bgp * flowspec destination-ipv4 192.0.2.0/24 protocol tcp destination-port 80 discard"
+ze cli -c "send bgp upstream-flowspec flowspec destination-ipv4 192.0.2.0/24 rate-limit 1000000 tag incident 4711 for 1h"
 ```
 
-The match components come in front of the action. The FlowSpec plugin declares those keywords itself, through a YANG augment onto the announce command, so the plugin contributes its own announce grammar and the announce module restates nothing.
+The match components come in front of the action. Prefix components name their family: `destination-ipv4`, `destination-ipv6`, `source-ipv4`, `source-ipv6`. The FlowSpec plugin declares those keywords itself, so the plugin contributes its own grammar and the command module restates nothing.
 
-`rate-limit` and `discard` are two spellings of the traffic-rate extended community that RFC 8955 Section 7 defines. `community` states any other action.
-
-The same command takes a peer prefix, which puts the selector in front of the verb.
-
-```bash
-ze cli -c "peer upstream-flowspec announce flowspec destination-ipv4 192.0.2.0/24 discard"
-```
+`rate-limit` and `discard` are two spellings of the traffic-rate extended community that RFC 8955 Section 7 defines (a rate of 0 is discard). `ze send bgp flowspec help` prints the full grammar.
 
 ### With `update text`
 
 From the CLI:
 
 ```bash
-ze cli -c "peer upstream-flowspec update text \
+ze cli -c "send bgp upstream-flowspec update text \
     origin igp \
     nhop self \
     nlri ipv4/flow add <flowspec-nlri>"
 ```
 
-The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Use `announce flowspec` when you want Ze to build the NLRI from keywords instead. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
+The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Use `send bgp <selector> flowspec` when you want Ze to build the NLRI from keywords instead. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
 
 Use `ze bgp encode` or the in-tree test fixtures to build the hex once, and have your script reuse it with parameter substitution.
 
@@ -111,18 +105,22 @@ The script reads events from stdin (the bridge delivers them as JSON), and write
 ## Withdrawing a rule
 
 ```bash
-ze cli -c "peer upstream-flowspec update text \
+ze cli -c "send bgp upstream-flowspec update text \
     nlri ipv4/flow del <flowspec-nlri>"
 ```
 
 `del` uses the same NLRI format as `add`. The rule is withdrawn from the peer and the upstream removes the filter.
 
-A rule announced with `announce flowspec` is withdrawn by tag, by id, or all at once. The peer prefix scopes the withdraw to the peers the selector matches.
+A rule announced with `send bgp <selector> flowspec` is withdrawn by tag, by id, or all at once. The selector scopes the withdraw to the peers it matches.
 
 ```bash
-ze cli -c "withdraw tag incident value 4711"
-ze cli -c "peer upstream-flowspec withdraw all"
+ze cli -c "send bgp * withdraw tag incident value 4711"
+ze cli -c "send bgp upstream-flowspec withdraw all"
 ```
+
+## Validation on the receiving side
+
+A Ze that receives FlowSpec authorizes each rule against the best covering unicast route before it selects or installs it (RFC 8955 Section 6, revised by RFC 9117). The peer that sends the rule must also send, or reflect with a matching ORIGINATOR_ID, the unicast route that covers its destination, so enable the unicast family on that session. The firewall installs only the rule BGP selected. See [FlowSpec](bgp-nlri-flowspec#validation-against-unicast-routes-rfc-8955-section-6).
 
 ## What could go wrong
 
@@ -151,7 +149,7 @@ Three actions are written as a single word with no colon, and `update text` acce
 | `redirect-to-nexthop-draft` | Redirect to next hop, pre-IETF draft encoding. |
 
 ```bash
-ze cli -c "peer upstream-flowspec update text \
+ze cli -c "send bgp upstream-flowspec update text \
     origin igp nhop self \
     extended-community [ discard ] \
     nlri ipv4/flow add <flowspec-nlri>"

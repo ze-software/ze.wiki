@@ -53,6 +53,7 @@ The RFC 9494 egress filter runs in the daemon. The peer capability state it read
 |---|---|---|---|
 | `graceful-restart/restart-time` | uint16 | 120 | Seconds to hold stale routes during restart. Range 0 to 4095. |
 | `graceful-restart/long-lived-stale-time` | uint32 | none | LLGR period per family in seconds. Range 0 to 16777215. |
+| `graceful-restart/family/name` | leaf-list of families | every family the session carries | Address families named in the Graceful Restart capability (code 64). |
 
 The `graceful-restart` container uses YANG `presence`, so to disable GR for a peer, simply omit the `graceful-restart` container.
 
@@ -66,6 +67,31 @@ capability {
     }
 }
 ```
+
+### Which families the capability names
+
+Without a `family` container, the capability names every address family the session negotiates. That set includes what the peer inherits from its group and leaves out any family written `mode disable`. RFC 4724 Section 4.2 tells the peer to retain Ze's routes only for the families the capability names.
+
+| `family` container | Families in the GR capability |
+|---|---|
+| absent (default) | every family the session carries |
+| `family { name [ ipv4/unicast ]; }` | only the listed families |
+| `family { }` (present, empty) | none: Ze is a Receiving Speaker only and preserves nothing of its own (RFC 4724 Section 3) |
+
+A name must be a family the peer's own family list carries, or the configuration is refused. The container governs only the GR capability, never the LLGR capability (code 71), so a family in LLGR and absent from GR is how you ask for LLGR with no GR phase (RFC 9494 Section 4.1).
+
+```text
+capability {
+    graceful-restart {
+        restart-time 120;
+        family { name [ ipv4/unicast ipv6/unicast ]; }
+    }
+}
+```
+
+Ze sets the Restart State and Forwarding State bits at OPEN time, not from the configuration. Both are set only inside a restart window, because each reports on the previous restart and a cold start had none. Inside the window, the Forwarding State bit is set only when the plugin that owns the forwarding plane (for example `fib-kernel`) reports that it preserved forwarding state.
+
+Before this fix, the capability named `ipv4/unicast` whatever families were configured, and cleared the Forwarding State bit for every family. RFC 4724 Section 4.2 makes a clear bit an instruction to the peer to drop Ze's routes the moment the session comes back, so GR preserved nothing.
 
 ## How standard GR flows
 

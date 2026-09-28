@@ -35,6 +35,7 @@
 - [YANG Model](https://github.com/ze-software/ze/wiki/yang-model): Every field in Ze comes from a YANG schema.
 - [Editor Workflow](https://github.com/ze-software/ze/wiki/editor-workflow): The config editor is the piece of Ze that turns "edit a text file and hope" into the network-OS workflow operators actually expect.
 - [Archive and Rollback](https://github.com/ze-software/ze/wiki/archive-and-rollback): Every committed configuration in Ze is kept.
+- [Backup and Restore](https://github.com/ze-software/ze/wiki/backup-and-restore): Ze keeps its credentials, keys and every committed configuration in one store: a database/ directory in the configuration folder (/etc/ze on a packaged install, /perm/ze on the appliance).
 - [System](https://github.com/ze-software/ze/wiki/system): The system { } block carries the identity of the Ze instance and the global settings that do not belong to a specific subsystem.
 - [Interfaces](https://github.com/ze-software/ze/wiki/configuration-interfaces): Ze manages Linux network interfaces through the iface component, backed by pure netlink.
 - [VRRP](https://github.com/ze-software/ze/wiki/vrrp): VRRP gives a LAN a gateway address that survives the loss of the router holding it.
@@ -55,6 +56,7 @@
 - [VPP Data Plane](https://github.com/ze-software/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [RPKI](https://github.com/ze-software/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
 - [IPsec VPN](https://github.com/ze-software/ze/wiki/ipsec): Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels.
+- [Path MTU](https://github.com/ze-software/ze/wiki/path-mtu): show mtu measures the path MTU to every configured IPsec peer and to a reference address, works out what each tunnel can carry from the transform it actually negotiated, and says whether each XFRM ...
 - [TACACS+ AAA](https://github.com/ze-software/ze/wiki/tacacs): Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
 - [RADIUS AAA](https://github.com/ze-software/ze/wiki/radius): Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present.
 - [AS112 DNS](https://github.com/ze-software/ze/wiki/as112): Ze's as112 plugin runs an AS112 anycast DNS node: an authoritative sink for misdirected reverse-DNS queries about RFC 1918 and link-local address space (RFC 7534), plus the EMPTY.AS112.ARPA DNAME-r...
@@ -128,16 +130,18 @@
 - [bgp-gr](https://github.com/ze-software/ze/wiki/bgp-gr): Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) state machine.
 - [bgp-watchdog](https://github.com/ze-software/ze/wiki/bgp-watchdog): Deferred route announcement controlled by named watchdog groups.
 - [bgp-route-refresh](https://github.com/ze-software/ze/wiki/bgp-route-refresh): Route Refresh (RFC 2918) and Enhanced Route Refresh (RFC 7313).
-- [bgp-rpki](https://github.com/ze-software/ze/wiki/bgp-rpki): RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210) and ASPA path verification with policy enforcement (RTR v2, RFC 9582, draft-ietf-sidrops-aspa-verification).
+- [bgp-rpki](https://github.com/ze-software/ze/wiki/bgp-rpki): RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210) and ASPA path verification with policy enforcement (RTR v2 from draft-ietf-sidrops-8210bis-27, verification from draft-ietf-sidrops-...
 - [bgp-rpki-decorator](https://github.com/ze-software/ze/wiki/bgp-rpki-decorator): Correlates UPDATE events and RPKI validation events into merged update-rpki events for consumer plugins that want both in one envelope.
+- [bgp-ls-export](https://github.com/ze-software/ze/wiki/bgp-ls-export): BGP-LS origination (RFC 9552).
+- [bgp-epe](https://github.com/ze-software/ze/wiki/bgp-epe): BGP Egress Peer Engineering (RFC 9086).
 - [bgp-aigp](https://github.com/ze-software/ze/wiki/bgp-aigp): Accumulated IGP metric (RFC 7311).
 - [bgp-hostname](https://github.com/ze-software/ze/wiki/bgp-hostname): FQDN capability. Advertises the local hostname and fully-qualified domain name to peers in the OPEN message.
-- [bgp-llnh](https://github.com/ze-software/ze/wiki/bgp-llnh): Link-Local Next Hop for IPv6 (RFC 2545).
+- [bgp-llnh](https://github.com/ze-software/ze/wiki/bgp-llnh): Link-Local Next Hop capability (BGP capability code 77).
 - [bgp-softver](https://github.com/ze-software/ze/wiki/bgp-softver): Software version capability.
 - [bgp-nlri-vpn](https://github.com/ze-software/ze/wiki/bgp-nlri-vpn): MPLS-VPN address families: IPv4 VPN (AFI 1 / SAFI 128) and IPv6 VPN (AFI 2 / SAFI 128), per RFC 4364.
 - [bgp-nlri-evpn](https://github.com/ze-software/ze/wiki/bgp-nlri-evpn): L2VPN EVPN (AFI 25 / SAFI 70), per RFC 7432.
 - [bgp-nlri-flowspec](https://github.com/ze-software/ze/wiki/bgp-nlri-flowspec): BGP FlowSpec (RFC 8955, RFC 8956) for IPv4 and IPv6, plus the VPN variants.
-- [bgp-nlri-ls](https://github.com/ze-software/ze/wiki/bgp-nlri-ls): BGP Link-State (RFC 7752) and its VPN variant.
+- [bgp-nlri-ls](https://github.com/ze-software/ze/wiki/bgp-nlri-ls): BGP Link-State (RFC 9552, which obsoletes RFC 7752) and its VPN variant.
 - [bgp-nlri-labeled](https://github.com/ze-software/ze/wiki/bgp-nlri-labeled): MPLS labelled unicast for IPv4 (AFI 1 / SAFI 4) and IPv6 (AFI 2 / SAFI 4).
 - [bgp-nlri-vpls](https://github.com/ze-software/ze/wiki/bgp-nlri-vpls): L2VPN VPLS (AFI 25 / SAFI 65), RFC 4761 / RFC 4762.
 - [bgp-nlri-mvpn](https://github.com/ze-software/ze/wiki/bgp-nlri-mvpn): Multicast VPN (RFC 6513, RFC 6514) for IPv4 (AFI 1 / SAFI 5) and IPv6 (AFI 2 / SAFI 5).

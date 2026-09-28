@@ -2,6 +2,8 @@
 
 This is the configuration section. Read [Overview](overview) first if you have not edited a Ze config before. Everything else here can be reached out of order.
 
+A keyword Ze no longer accepts is refused at parse, and the error names its replacement: a peer's `process <name> { }` is now `attach process <name> { }`, and `certificate-fingerprint` is now `ca <pki-ca-name>`. The full list is in [Configuration reference](configuration-reference#retired-keywords).
+
 ## Pages
 
 - [Overview](overview). How config works in Ze: YANG-modeled, atomic commits, draft sessions per user, hot reload.

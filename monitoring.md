@@ -10,6 +10,8 @@ ze cli monitor bgp
 
 Auto-refreshing once a second. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
 
+Every column sorts by its value, not by the text it prints: addresses numerically (10.0.0.9 before 10.0.0.10, IPv4 before IPv6), uptime as a duration (59s before 1m0s), state by session progress, and Rate by the measured rate. A peer with no measured rate yet shows `--` and sorts after every peer that has one. Ties break on the peer address, so the order never shuffles between refreshes, and the highlight stays on the peer you selected when `s` or `S` re-orders the table.
+
 The selected row is marked with a `>` prefix and bold text, not a background color. A peer keeps its own state color (green for established, yellow for a negotiating state, red for down) on the selected row too. Column widths are computed from what the terminal actually shows, not from the raw text length, so a colored State value still lines up under its header instead of drifting right.
 
 If the CLI loses its connection to the daemon, `monitor bgp` prints the fault below the table in red. The header above the table never reports connection status: it states BGP facts only (AS, router ID, uptime, and the peer count). While the connection is healthy, no fault line is printed.
@@ -64,7 +66,7 @@ Each of these counts an action Ze took that nothing else reports to an operator.
 | `ze_bgp_update_modify_failed_total` | `reason` | A configured egress modification (a next-hop rewrite, a community strip, a private-ASN removal) did not fit the route it applied to. Treat any increment as a policy that did not take effect. |
 | `ze_bgp_send_refused_total` | `process`, `type` | A program asked to generate a message toward a peer its config does not attach it to. The peer was dropped from that command. A steady rate usually means a program widened its selector to `peer *`; a step at reload usually means an attach block was removed while the program kept announcing. |
 | `ze_bgp_open_in_established_total` | `peer` | A peer tried to re-negotiate mid-session. Ze answers with a Cease and closes the connection. |
-| `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. |
+| `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. The count is taken after unrecognized non-transitive attributes are dropped (RFC 4271 Section 5), so it covers what Ze publishes, not what the peer sent. |
 
 ### Session lifecycle
 

@@ -33,10 +33,21 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | RFC 5668 four-byte-AS route target | Working. `target:ASN:NN` with an ASN above 65535 encodes type 0x02, whose local administrator is two octets (RFC 4360 Section 3.1, RFC 5668 Section 2), so an NN above 65535 is refused rather than truncated. |
 | Prefix-limit `count installed` mode | Working. |
 | Protocol event capture and replay | Working. `ze doctor` reports directory readiness (`doctor-bgp-capture-directory`). |
+| AIGP selection and readvertisement (RFC 7311) | Working. |
+| BGP-LS origination (RFC 9552) | Working. `bgp-ls-export` originates native IS-IS, OSPF and EPE state. |
+| Egress Peer Engineering (RFC 9086) | Working for PeerNode SIDs. PeerAdj, PeerSet and SRv6 SIDs are not implemented. |
+| RTR over TLS (RFC 8210 Section 9.2) | Working. An RPKI cache over plain TCP is now refused unless `trusted-network true` is set. |
+| FlowSpec validation against unicast (RFC 8955 Section 6, RFC 9117) | Working. Automatic. |
+| Cease on config change | Working. |
+| Reload of router-id and local AS | Working. A reload applies a changed router-id and local AS. |
+| ADD-PATH paths-limit | Working. Enforced. |
+| Graceful Restart capability | Working. Names the configured families with the correct Forwarding State bit. |
+| RPKI `validation-enabled` | Working. Reflects the real state. |
+| BFD strict mode (capability 74) | Working. Needs both speakers to advertise capability 74. |
 
 ### Address families
 
-All families decode. Most encode. Run `show plugins` to see the current state on your build.
+All families decode. Most encode. Run `show plugin list` to see the current state on your build.
 
 | Family | Decode | Encode | Config routes |
 |--------|--------|--------|---------------|
@@ -55,7 +66,7 @@ All families decode. Most encode. Run `show plugins` to see the current state on
 
 ### Plugins
 
-The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze show plugins` for the current list.
+The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze show plugin list` for the current list.
 
 | Plugin | Status |
 |--------|--------|
@@ -74,7 +85,9 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
-| bgp-aigp (RFC 7311, AIGP attribute) | Working |
+| bgp-aigp (RFC 7311, AIGP attribute, best-path selection and readvertisement) | Working |
+| bgp-ls-export (RFC 9552 origination), bgp-epe (RFC 9086 PeerNode SIDs) | Working |
+| bgp-filter-path-asn (`reject-asn` lists) | Working |
 | bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration) | Working |
 | bgp-filter-community (tag/strip), bgp-filter-community-match | Working |
 | RFC 7454 Section 11 own-GA community scrub, RFC 8195 relation tag | Working. Per-peer ingress leaves, eBGP only. |
@@ -99,14 +112,14 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Firewall reconcile deadline | Working. nft and VPP backends both bound at 10s (1s to 60s), with `ze_firewall_apply_duration_seconds` and `ze_firewall_apply_timeout_total`. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. The tc backend snapshots and restores the original root qdisc, including `noqueue`, the default on virtual interfaces. |
-| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry, reload on crash or reconnect. MPLS label programming from labeled unicast. GRE/GRETAP/IPIP/VXLAN tunnels, SPAN port mirroring, WireGuard, Linux Control Plane pairs (shadow a VPP NIC into a Linux TAP), traffic policing by DSCP and multi-class classification steering, static-route programming, and host tuning (poll-sleep, appliance hugepage reservation). |
+| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry, reload on crash or reconnect. MPLS label programming from labeled unicast. GRE/GRETAP/IPIP/VXLAN tunnels, SPAN port mirroring, WireGuard, Linux Control Plane pairs (shadow a VPP NIC into a Linux TAP), traffic policing by DSCP and multi-class classification steering, static-route programming, and host tuning (poll-sleep, appliance hugepage reservation). Worker cores come from the CPUs the kernel isolated, or from `vpp cpu worker-cores`. |
 | Kernel MPLS FIB | Working. BGP labeled-unicast pushed into the Linux MPLS FIB via netlink lwtunnel, label/stack validation, `show mpls forwarding`. End-to-end and FRR interop on a live kernel still pending. |
 | LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
-| RSVP-TE (RFC 3209/2205) | Working. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. Live-kernel interop pending. |
+| RSVP-TE (RFC 3209/2205) | Experimental. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. A native three-daemon test carries it with freeRouter as ingress and Ze as egress. No interop with Ze as ingress. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | Working. PREFIX_SID parse/transposition for VPN/EVPN, Linux SEG6 and VPP SR-steering programming (ingress PE). |
-| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ospf` tree. Extension family across OSPFv2 and OSPFv3: Segment Routing, traffic engineering, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-address-family, and OSPFv3 IPsec. FRR ospfd/ospf6d interop tested. RFC 3101 NSSA border-router defaults for OSPFv2 (P-clear Type 7, Type 3 in a no-summary area); OSPFv3 defaults incomplete. Graceful Restart persists its restart fact only when `ze.config.dir` is pinned. |
-| IS-IS (ISO/IEC 10589, RFC 1195) | Working. Native link-state IGP: L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6 (RFC 5308), HMAC-MD5/SHA auth, bidirectional redistribution (TLV 135/236). FRR isisd interop tested. Own-LSP marking in `show isis database`, RFC 5301 hostname validation at the config boundary, and clause 7.3.16.4 c) re-origination above another system's claim on our LSP IDs. |
-| Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment. |
+| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ospf` tree. Extension family across OSPFv2 and OSPFv3: Segment Routing, traffic engineering, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-address-family, and OSPFv3 IPsec. FRR ospfd/ospf6d interop tested. RFC 3101 NSSA border-router defaults for OSPFv2 (P-clear Type 7, Type 3 in a no-summary area) and OSPFv3. OSPFv3 IPsec (RFC 4552) is fixed: earlier builds installed a wildcard SA no packet could reach. `reference-bandwidth` auto-cost, and BGP-LS export of the LSDB. Graceful Restart persists its restart fact only when `ze.config.dir` is pinned. |
+| IS-IS (ISO/IEC 10589, RFC 1195) | Working. Native link-state IGP: L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6 (RFC 5308), HMAC-MD5/SHA auth, bidirectional redistribution (TLV 135/236). FRR isisd interop tested. Own-LSP marking in `show isis database`, RFC 5301 hostname validation at the config boundary, and clause 7.3.16.4 c) re-origination above another system's claim on our LSP IDs. ISO 9542 ISH on point-to-point circuits, and BGP-LS export of the LSDB. |
+| Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment, per-collector `source-address` and `max-datagram-size`. |
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
@@ -117,8 +130,12 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
 | Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
-| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE is not implemented. `remote-id` accepts four set forms for PAD sub-tree matching (RFC 4301 Section 4.4.3.1), and `policy-priority` orders SPD entries (RFC 4301 Section 4.4.1). strongSwan interop tested over sixteen scenarios. |
-| PKI certificate store | Working. X.509 certs, CA chains, health monitoring, Prometheus metrics. |
+| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE (RFC 4555) works in IPv4 tunnel mode on Linux 7.2. AES-CCM (RFC 5282) for the IKE SA. SPD bypass and discard entries with an `unmatched` catch-all. EAP-TLS 1.3 revocation (CRL, OCSP stapling, post-authentication OCSP) and session resumption; EAP MD5-Challenge, discouraged. `remote-id` accepts four set forms for PAD sub-tree matching (RFC 4301 Section 4.4.3.1), and `policy-priority` orders SPD entries (RFC 4301 Section 4.4.1). strongSwan interop tested over sixteen scenarios. |
+| PKI certificate store | Working. X.509 certs, CA chains, health monitoring, Prometheus metrics. A local certificate authority for hub and plugin TLS (`show pki local-ca pem`). |
+| Path MTU diagnostic | Working. `show mtu` measures the path to every IPsec peer and a reference address and sizes each XFRM tunnel. strongSwan interop. See [Path MTU](path-mtu). |
+| Firewall domain groups | Working. DNS-sourced address sets. |
+| PPPoE `max-sessions-per-mac`, L2TP/PPPoE `upload-rate` policer | Working. |
+| RADIUS subscriber attributes | Working. Event-Timestamp, Calling-Station-Id, Acct-Terminate-Cause, and an attribute `exclude` list. |
 | DHCP server | Working. Multiple named ranges, PXE extensions, static mappings. |
 | FlowSpec-to-firewall bridge | Working. BGP FlowSpec to nftables conversion. |
 | Subscriber session model | Working. Unified session model for L2TP/PPPoE subscribers. |
@@ -133,7 +150,10 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | AS112 anycast DNS | Working. RFC 7534/7535 sink for misdirected reverse-DNS with watchdog-gated BGP origination of the covering prefixes. FRR and BIRD interop tested. Answer policy is REFUSED / NXDOMAIN / NODATA per RFC 1035 Section 4.1.1, with the zone SOA for negative caching. |
 | GeoDNS | Working. Authoritative per-source-IP DNS server on the shared DNS harness. Answer policy is REFUSED / NXDOMAIN / NODATA per RFC 1035 Section 4.1.1, with the zone SOA for negative caching. |
 | Encrypted and validated DNS | Working. DoT (RFC 7858) and DoH (RFC 8484) listeners for AS112 and GeoDNS; DNSSEC stub validation (off/permissive/strict) in the resolver. |
-| RADIUS operator authentication | Working. RFC 2865 PAP admin backend in the AAA chain (SSH, web, MCP): reject stops the chain, unreachable falls through to local. Separate from the L2TP subscriber RADIUS path. |
+| RADIUS operator authentication | Working. RFC 2865 admin backend in the AAA chain (SSH, web, MCP) with PAP, CHAP, EAP-MD5 and EAP-MSCHAPv2: reject stops the chain, unreachable falls through to local. Separate from the L2TP subscriber RADIUS path. |
+| AAA fallback | Working. A remote backend that cannot be built falls back to local. |
+| GTSM related-ICMP TTL rule (RFC 5082 Sections 3 and 6.1) | Working. |
+| DDoS local `max-mitigation-duration` | Working. |
 | Traffic usage accounting | Working. Per-interface and per-subscriber usage tracking and reporting. |
 
 ### Infrastructure
@@ -157,8 +177,12 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Structured answers and the pipe layer | Working. Every command answers with structured data rather than formatted text, and a pipe chain renders or filters it a record at a time. The catalog holds 17 operators. A row operator refuses an answer that holds no rows. `ze help command --json` publishes which operators each command supports. |
 | Pipe aliases | Working. An alias is a name typed after `\|` standing for a fixed operator chain, resolved at registration. Two ship in-tree, both on `show bgp`: `summary` and `peers`. A plugin can declare an alias for its own command. |
 | `show bgp` and `show bgp rib` | Working. `show bgp` answers what `show bgp summary` used to answer, and `show bgp summary` is deleted. `show bgp rib` streams flat rows, one route per row, with columns `peer, direction, family, prefix, next-hop, path-id, as-path, origin, local-pref, med, communities`. |
-| `show plugins` | Working. Replaces the removed `ze --plugins` flag, with columns `name, description, outcome, families, rfcs, capabilities, reason`. `outcome` is `succeeded`, `soft-failure`, `hard-failure` or `unknown`. |
-| `announce` and `withdraw` | Working. `announce unicast`, `announce blackhole` and `announce flowspec`; `withdraw tag <key> [value <value>]`, `withdraw id <id>` and `withdraw all`. All six also exist peer-scoped, with the selector first. `announce flowspec` takes seventeen match components, declared by the flowspec plugin itself. |
+| `show plugin list` | Working. Replaces `show plugins` and the removed `ze --plugins` flag, with columns `name, description, outcome, families, rfcs, capabilities, reason`. `outcome` is `succeeded`, `soft-failure`, `hard-failure` or `unknown`. |
+| `send bgp` and `withdraw` | Working. Every form answers at `send bgp <selector>`: `unicast`, `blackhole` and `flowspec`, and `withdraw tag <key> [value <value>]`, `withdraw id <id>` and `withdraw all`. A form with no selector is refused; `send bgp *` reaches every peer. `flowspec` takes seventeen match components, declared by the flowspec plugin itself. |
+| Configuration store backup and restore | Working. `ze data backup` and `ze data restore <file> config \| full` offline, `request data backup` and `request data restore` on a running daemon, and a hub restores a managed client's config. Content-addressed history checked by `ze data check`, `ze data repair` and `ze doctor`. See [Backup and restore](backup-and-restore). |
+| `ze init --from` | Working. A path, `http` or `https` source, with a `--sha256` pin. |
+| Offline editing of a backup | Working. `ze config edit`, `show`, `diff`, `set` and `list` take `--backup <artifact>`. |
+| Appliance kernel panic capture | Working. pstore/ramoops. |
 | Executable memory lock | Working. The `memlock` plugin locks the running executable into RAM, so memory pressure cannot swap it out. Linux only, `mlock2` with `MLOCK_ONFAULT`. No configuration. Two `ze doctor` codes: `doctor-memlock-rlimit-low` and `doctor-memlock-rlimit-unknown`. |
 | CLI default output format | Working. Configurable default (text/table/json/yaml/ndjson) via config or `set cli format`; explicit pipe wins. |
 | CLI session transcript | Working. Records `ze cli` and `ze config edit` sessions to `$XDG_DATA_HOME/ze/transcripts/`. |
@@ -166,7 +190,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Named service listeners | Working. Web, SSH, MCP, LG, REST, gRPC, telemetry all support multiple named endpoints with port conflict detection. |
 | Typed EventBus | Working. Component-owned typed payloads with registry-bound generic handles. |
 | Component health registry | Working. `/health` endpoint, per-component status. |
-| ExaBGP config migration | Working. Auto-detect and convert. |
+| ExaBGP config migration | Working. `ze exabgp migrate` converts a config, `--env` an env file. |
 | ExaBGP plugin bridge | Partial. The compatibility bridge exists, but not all ExaBGP behavior is equivalent. |
 | Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
@@ -214,7 +238,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Interface route ownership | Working. Routes stamped `proto 253` (`ze-iface`); a delete matches on protocol, so a lease expiry no longer removes an operator static route. |
 | VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
-| VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in. keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. No priority tracking; `accept-mode` not enforced on the dataplane. |
+| VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in. keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. Interface tracking works (interface only), with `effective-priority` in `show vrrp`. `accept-mode` is enforced. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
 
 ### Diagnostics
@@ -251,8 +275,8 @@ Tests run with the race detector enabled. Functional test runners support per-st
 | Feature | Notes |
 |---------|-------|
 | Full BGP confederation (RFC 5065) | AS path segment parsing exists, but full confederation deployment behavior is not supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. |
-| AIGP | Plugin exists as a capability and the attribute encodes/decodes. The metric is not consumed in best-path selection. |
 | Flowspec redirect to VRF with 4-byte ASN | Extended community type 0x82 encoding is implemented but decoding is not yet complete. |
+| EPE PeerAdj, PeerSet and SRv6 SIDs (RFC 9086) | Not implemented. `bgp-epe` allocates PeerNode SIDs only. |
 | Demand mode BFD | Not implemented. Rarely deployed. |
 | Seamless BFD (RFC 7880) | Not implemented. |
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |

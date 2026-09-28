@@ -37,6 +37,12 @@ A collector is an export endpoint. Each collector names one protocol; you may co
 | `sub-agent-id` | 0 | sFlow sub-agent identifier |
 | `observation-domain` | 0 | IPFIX / NetFlow v9 observation domain ID |
 | `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback) |
+| `source-address` | - | Local source IP for this collector's UDP socket. Left out, the kernel picks one from its route to the collector. It does not change the sFlow datagram header, which carries `agent-address` |
+| `max-datagram-size` | 464 | Largest UDP payload sent to this collector in bytes, padding included (464-1400) |
+
+The default of 464 bytes keeps an IPv6 packet, with its IP and UDP headers, within 512 bytes, the size RFC 7011 recommends when the path MTU is unknown. Raise it only when you know the path MTU, and subtract every IP, UDP and tunnel header first. The encoders split batches, or cut sampled packet headers short, to stay within the bound, and a send that would still exceed it fails and counts as an error.
+
+sFlow uses the expanded counter and flow sample formats for every interface, so interface indexes too large for the compact 24-bit form are kept whole. Compact and expanded formats are never mixed in one export.
 
 An sFlow counter collector:
 
@@ -168,10 +174,12 @@ ze cli -c 'show flow-export'
 | `datagrams-sent` | UDP datagrams sent to this collector |
 | `bytes-sent` | Total bytes sent to this collector |
 | `errors` | Send errors |
-| `sequence` | Current export sequence number |
-| `last-export-time` | Unix timestamp of the most recent poll (omitted before the first poll) |
+| `sequence` | Sequence number shared by counter and flow export: data records sent for IPFIX, packets sent for NetFlow v9, datagrams generated for sFlow |
+| `last-export-time` | Unix timestamp of the most recent successful counter poll (omitted before the first successful one) |
 
 The command produces JSON by default and supports the full set of pipe operators.
+
+The datagram and byte totals include templates that were sent, and any packets that went out before a later error in the same batch. When a template fails to send, the data batch that needed it is not sent either, and export resumes once a later template send succeeds. A configuration reload starts a new transport session.
 
 ## Prometheus metrics
 
@@ -189,6 +197,7 @@ The component registers the following metrics.
 ## Limitations
 
 - Packet sampling requires Linux with `CAP_NET_ADMIN` and the kernel `psample` module. On platforms without these, the sampling worker degrades and no flow samples are produced.
+- sFlow counter samples carry `0xFFFFFFFF`, the value sFlow uses for a counter that is not available, for outbound multicast, inbound and outbound broadcast, and inbound unknown-protocol packets. Linux does not expose these counters. IPFIX packet totals use the full 64-bit receive and transmit counts and are not affected.
 - BGP enrichment looks up the source address and the destination address separately; a flow whose source or destination has no matching RIB prefix gets a zero value for that side only.
 
 ## See also

@@ -32,7 +32,7 @@ Every enabled family requires a `prefix { maximum }`. That is RFC 4486 and Ze re
 
 ## Plugin-provided families
 
-The rest ship as `bgp-nlri-*` plugins. Run `show plugins` to list the ones compiled into your binary.
+The rest ship as `bgp-nlri-*` plugins. Run `show plugin list` to list the ones compiled into your binary.
 
 | Family | Config name | Plugin | Encode | Decode |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ The rest ship as `bgp-nlri-*` plugins. Run `show plugins` to list the ones compi
 | IPv6 MPLS Label | `ipv6/mpls-label` | `bgp-nlri-labeled` | Yes | Yes |
 | L2VPN EVPN | `l2vpn/evpn` | `bgp-nlri-evpn` | Yes | Yes |
 | L2VPN VPLS | `l2vpn/vpls` | `bgp-nlri-vpls` | Yes | Yes |
-| BGP-LS | `bgp-ls/bgp-ls` | `bgp-nlri-ls` | No | Yes |
+| BGP-LS | `bgp-ls/bgp-ls` | `bgp-nlri-ls` | Native only, see note | Yes |
 | BGP-LS VPN | `bgp-ls/bgp-ls-vpn` | `bgp-nlri-ls` | No | Yes |
 | IPv4 MVPN | `ipv4/mvpn` | `bgp-nlri-mvpn` | No | Yes |
 | IPv6 MVPN | `ipv6/mvpn` | `bgp-nlri-mvpn` | No | Yes |
@@ -57,6 +57,8 @@ The rest ship as `bgp-nlri-*` plugins. Run `show plugins` to list the ones compi
 | IPv6 SR-Policy | `ipv6/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
 
 The "Encode" and "Decode" columns are worth reading carefully. BGP-LS, MVPN, and RTC are decode-only: Ze parses received NLRIs for these families but does not encode them. If you need to send routes in those families, Ze is not the answer.
+
+BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates `bgp-ls/bgp-ls` routes from Ze's own IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding for the family, and `bgp-ls/bgp-ls-vpn` is not originated.
 
 ## Enabling a plugin-provided family
 

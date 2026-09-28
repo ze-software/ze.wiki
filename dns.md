@@ -145,6 +145,32 @@ clear dns cache record example.com type AAAA
 
 Two pipes enrich the JSON output of any command with a DNS lookup per IP address value: `| resolve` adds a `<key>-name` PTR hostname (500ms per lookup), and `| origin` adds `<key>-asn`, `<key>-as-name` and `<key>-prefix` from Team Cymru (2s).
 
+## RIR delegation table
+
+Ze knows which Regional Internet Registry holds each AS number, from a delegation table the binary ships as embedded data, so the lookup needs no network.
+
+```text
+show resolve rir 15169          # registry, whois host, and the covering range
+update resolve rir              # refresh the table from the five registries
+ze resolve rir 15169            # the same lookup on the host, no daemon
+```
+
+`show resolve rir` returns `asn`, `registry`, `whois`, `range-start` and `range-end`. An AS number in no delegated range and a table that cannot be read are two different errors, never one answer. `update resolve rir` stores a fresh table under `meta/rir/delegation`, and the lookup prefers that copy while it is newer than the shipped one. The refresh is all or nothing: if one registry does not answer, the previous table stays and the error names the file that failed.
+
+A router behind a mirror, a filtered network or an air gap names where each registry's file is read from, one block per registry. A registry with no block is read from the file it publishes, so mirroring the one registry a network blocks takes one block.
+
+```text
+system {
+    rir {
+        delegation-source ripencc {
+            url https://mirror.example.net/ripencc/delegated-ripencc-extended-latest;
+        }
+    }
+}
+```
+
+The registry is one of `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. The URL is HTTPS, or plain HTTP only when its host is the router itself; the commit refuses anything else. The sources are read when the command runs, so a change applies to the next `update resolve rir` without a restart.
+
 ## See also
 
 - [AS112](as112) for the anycast sink node and its BGP origination.

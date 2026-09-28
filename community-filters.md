@@ -36,6 +36,8 @@ Standard community values accept either the numeric `ASN:value` form or a well-k
 
 ## Filter rules
 
+Community values in a filter are parsed at configure time and stored in canonical form, so a named spelling and a numeric or hex spelling of the same standard, large, or extended community match the same routes. An invalid value fails when the configuration is verified, not when a route arrives.
+
 Filter rules live under `filter { ingress { community { } } }` and `filter { egress { community { } } }`. Each direction has two leaf-lists:
 
 | Path | Type | Description |

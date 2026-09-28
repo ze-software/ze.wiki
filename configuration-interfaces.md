@@ -90,9 +90,11 @@ The resolver scans every interface and binds `uplink` to the one carrying that M
 
 ## Discovery during `ze init`
 
-`ze init` discovers every OS network interface via netlink (Linux) or stdlib (other platforms) and writes initial configuration entries. Each discovered interface gets an entry named after its OS name at discovery time, with `mac { address }` populated and the `os-name` selector recording the original OS device name. Loopback appears as an empty `loopback { }` container.
+`ze init` discovers every OS network interface via netlink (Linux) or stdlib (other platforms) and writes initial configuration entries, each named after its OS name at discovery time. Loopback appears as an empty `loopback { }` container.
 
-The generated config is a starting point. Rename the entries to something descriptive: the `os-name` selector keeps mapping the renamed entry back to the kernel device, and switching to `mac { match }` keeps the link to the physical NIC even when the kernel renames it.
+A discovered ethernet binds by its factory address, `mac { match <permanent MAC> }`, and carries no `mac { address }` override. The factory address survives a kernel rename and an operational override, while an override written onto an entry bound by name would be imposed on whichever NIC the kernel next gave that name. An ethernet whose driver reports no permanent address, or whose permanent address another NIC also reports, falls back to the `os-name` selector, because a commit whose selector names two devices is refused. Bridge, veth and dummy entries keep `mac { address }`, which pins the kernel's random choice across a recreate.
+
+The generated config is a starting point. Rename the entries to something descriptive: the selector keeps mapping the renamed entry back to the device.
 
 ## Logical units
 
@@ -123,6 +125,17 @@ interface {
 ```
 
 Creating a unit with a VLAN tag creates a VLAN subinterface. Removing the unit removes the subinterface.
+
+### Disabling an interface or a unit
+
+`disable` stops every service, not only the addresses. The config block stays in place.
+
+| Where | Effect |
+|---|---|
+| `interface <kind> <name> { disable; }` | Ze skips the interface at every apply step: no device is created, no address installed, no DHCP client started, no router advertisement sent. A running DHCP client stops and removes the address and default route its lease installed. A device Ze created earlier is deleted. |
+| `unit <name> { disable; }` | The same for one unit: none of its addresses, no mirror, no DHCP client, no router advertisement. A VLAN subinterface Ze created for the unit is deleted. |
+
+Earlier builds removed only the addresses, so a disabled interface still ran its DHCP client, installed the lease, and sent IPv6 Router Advertisements.
 
 ### VLAN 802.1p QoS maps
 
@@ -381,6 +394,8 @@ interface {
 | `ip6tnl` | IPv6-in-IPv6 tunnel. |
 | `ipip6` | IPv4-in-IPv6 tunnel. Same kernel driver as `ip6tnl`, different inner protocol. |
 | `vxlan` | VXLAN overlay over a UDP/IPv4 underlay. Mandatory `vni` (1..16777215), optional `port` (default 4789). |
+
+The IPv4-underlay kinds (`gre`, `gretap`, `ipip`, `sit`) take a `ttl` leaf for the outer header, default 64, matching the `hoplimit` default of the IPv6-underlay kinds. `ttl 0` makes the kernel copy the inner packet's TTL, which drops traffic early when the underlay is more than one hop, so it is no longer the default. Only the netlink backend implements `ttl`: the VPP tunnel API carries no outer TTL, and a commit that sets one on the VPP backend is refused.
 
 All nine kinds are available on the gokrazy appliance image. The appliance kernel
 builds `NET_IPGRE_DEMUX`, `NET_IPGRE`, `IPV6_GRE`, `NET_IPIP`, `IPV6_TUNNEL`,

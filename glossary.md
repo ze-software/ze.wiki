@@ -16,9 +16,17 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Best path.** The one route the router selects from the set of available paths to a prefix. Ze's best-path runs in the `bgp-rib` plugin when acting as a route server. In ExaBGP-style operation, there is no best-path selection: plugins decide what to forward.
 
-**BGP-LS.** BGP Link State. RFC 7752. Carries IGP topology over BGP.
+**BGP-LS.** BGP Link State. RFC 9552, which obsoletes RFC 7752. Carries IGP topology over BGP. Ze decodes it and, through `bgp-ls-export`, originates it from its own IGPs. See [BGP-LS export](bgp-ls-export).
+
+**EPE.** BGP Egress Peer Engineering. RFC 9086. Advertises Peer SIDs through BGP-LS so a controller can steer traffic to a chosen egress peer. Ze's `bgp-epe` allocates PeerNode SIDs. See [BGP EPE](bgp-epe).
+
+**Instance-ID.** The 64-bit BGP-LS identifier of a routing universe. `bgp-ls-export` maps each native domain to one.
+
+**SRGB.** Segment Routing Global Block. The label range a node reserves for global SIDs.
 
 **BFD.** Bidirectional Forwarding Detection. RFC 5880/5881/5882/5883. Sub-second liveness detection. Ze implements BFD as a plugin with authentication, echo mode, and BGP peer opt-in. See [BFD](bfd).
+
+**BFD strict mode.** Capability 74. A BGP session is held in OpenSent until BFD is Up. Takes effect only when both speakers advertise it.
 
 **BLACKHOLE community.** RFC 7999. 65535:666. Asks the receiving network to discard traffic toward the tagged prefix. Ze honors it per session, off by default, and installs a discard route directly. See [Community filters](community-filters#blackhole-honoring-rfc-7999).
 
@@ -86,11 +94,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **RTBH.** Remotely Triggered Black Hole. Discarding traffic for a prefix on a neighbor's request, signaled by a community. Most operators use their own community rather than the well-known 65535:666, which is why Ze's `blackhole communities` leaf is a list.
 
-**AIGP.** Accumulated IGP Metric. RFC 7311. Path attribute carrying the IGP cost from origin. Ze encodes, decodes, and exposes the metric but does not use it in best-path selection.
+**AIGP.** Accumulated IGP Metric. RFC 7311. Path attribute carrying the IGP cost from origin. Ze uses the metric in best-path selection and readvertises it.
 
 **ASPA.** Autonomous System Provider Authorization. Verifies AS_PATH hop authorization against provider-customer records distributed via RTR v2 (RFC 9582). Ze implements ASPA with configurable policy enforcement (reject/log-only/accept).
 
-**MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints. Ze does not implement it: an endpoint address change needs the SA to be established again.
+**MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints. Ze implements it in IPv4 tunnel mode on Linux 7.2.
+
+**Catch-all SPD entry.** The `unmatched` entry that decides what happens to traffic no other SPD entry selects: bypass or discard (RFC 4301 Section 5).
 
 **PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install remote` uses PXE with DHCP options 43/60/66/67/93 (BIOS/UEFI bootfile selection) for zero-touch provisioning.
 
@@ -135,6 +145,12 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **IIH.** IS-IS Hello PDU. Discovers neighbours and maintains adjacencies (LAN IIH on broadcast links, point-to-point IIH on serial or p2p links).
 
 **IS-IS.** Intermediate System to Intermediate System. ISO/IEC 10589, RFC 1195. Native link-state IGP running directly over Layer 2. See [IS-IS](isis).
+
+**ISH.** Intermediate System Hello (ISO 9542). Ze sends it on point-to-point circuits.
+
+**fib-withhold.** A `rib` leaf-list naming protocols whose selected routes stay out of the FIB.
+
+**Failure policy.** What a plugin asks Ze to do when it fails: `restart` it, `ignore` the failure, or treat it as `fatal`. The plugin declares it at registration (`failure-policy` in `declare-registration` for an external plugin); it is not a configuration setting. See [Go plugins](go-plugins#when-your-plugin-fails).
 
 **Label.** A 20-bit MPLS shim-header value. Routers push, swap, and pop labels to forward a packet along a label-switched path. See [MPLS / LDP / RSVP-TE](mpls).
 
@@ -292,7 +308,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Report bus.** The cross-subsystem operator-visible issue bus. Producers push warnings and errors, `ze show warnings` and `ze show errors` read, the CLI login banner reads the BGP subset.
 
-**Setup outcome.** The value `show plugins` reports in its `outcome` column for one plugin. It is `succeeded`, `soft-failure`, `hard-failure` or `unknown`.
+**Setup outcome.** The value `show plugin list` reports in its `outcome` column for one plugin. It is `succeeded`, `soft-failure`, `hard-failure` or `unknown`.
 
 **Structural operation.** An editor change recorded in the per-user change file rather than in the value tree: a list-entry, container, or list delete, a rename, a positioned insert, and deactivate or activate. Included in `diff` and `show | changes`.
 
@@ -338,6 +354,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ZeFS.** Ze File System. The blob storage format used for credentials, config, and certificates. Supports per-record CRC32c integrity checks and in-place writes.
 
+**Content-addressed history.** Each committed config version is stored once under `object/<sha256>`, and every read checks the hash. See [Backup and restore](backup-and-restore).
+
 **Anomaly detection.** Ze's behavioral security domain, separate from volumetric DDoS: a per-source pattern-of-life detector plus a shadow-first firewall responder. Surfaced via `show anomaly detect` and `show anomaly shape`.
 
 **Direction-aware mitigation.** DDoS mitigation that classifies a victim as box-local (dropped at INPUT) or transit (dropped at FORWARD, or blackholed upstream via FlowSpec).
@@ -356,7 +374,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Bridge plugin.** `ze exabgp plugin`. Runs an existing ExaBGP process script with Ze as the BGP engine, translating between ExaBGP JSON and Ze JSON.
 
-**`ze config migrate`.** Converts an ExaBGP configuration file to the current Ze syntax.
+**`ze exabgp migrate`.** Converts an ExaBGP configuration file (or, with `--env`, an env file) to Ze syntax. `ze config migrate` is different: it upgrades an older Ze config.
 
 **ExaBGP.** The Python predecessor of Ze. [github.com/Exa-Networks/exabgp](https://github.com/Exa-Networks/exabgp). Same programmable BGP model, single-threaded, more mature, still in production everywhere.
 

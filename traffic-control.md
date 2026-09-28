@@ -28,6 +28,8 @@ traffic {
 }
 ```
 
+A rate is a whole number followed by a unit: `bit`, `kbit`, `mbit`, `gbit`, `bps`, `kbps`, `mbps` or `gbps`. A value too large to count in bits per second is refused rather than wrapping round to a smaller rate. The same check applies to rates received from RADIUS.
+
 The tc backend attaches exactly one root qdisc per link, at handle `1:0`, and hangs
 every class off it as `1:<minor>`. The major is an invariant of the backend, not a
 choice: a qdisc tree under any other major is one this backend cannot reconcile.

@@ -76,11 +76,26 @@ Setting `authorization true` moves the per-command decision to the TACACS+ serve
 
 ## Accounting
 
-When `accounting true` is set, every CLI command emits START and STOP records to the TACACS+ server. Records are queued to a background worker. Accounting failures are logged but never block the command.
+When `accounting true` is set, every CLI command emits START and STOP records to the TACACS+ server, including denied and unknown commands, with the command's arguments. Records are queued to a background worker. Accounting failures are logged but never block the command.
+
+A STOP always goes to the server that took its START (RFC 8907 Section 8.3). A reload that replaces the TACACS+ client keeps the old one open until its last outstanding STOP has been sent.
+
+## A server with no shared secret
+
+RFC 8907 requires a shared secret, and a client with none has no conformant packet to send. The AAA build refuses a server declared without `key`, names the address, and the TACACS+ backend is dropped from the chain. Neither refusal stops the daemon.
+
+| What the config has | What happens |
+|---|---|
+| A local user as well | That user logs in against the local backend, and their local profiles decide what they run. |
+| No other backend that builds | Nothing authenticates, and SSH is not started. |
+
+The chain order is unchanged: TACACS+ is asked first where it built, a reject stops the chain, and only a failure to answer reaches the local account. A commit that introduces the error is refused while a chain is already running; the same error already in the file at boot is logged and startup continues, so run `ze config validate` before a reboot.
+
+`ze doctor` warns with `doctor-aaa-no-local-fallback` when TACACS+ or RADIUS is configured and no local user exists to fall back to, and warns when a shared key has fewer than sixteen characters.
 
 ## Operational notes
 
-- Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext.
+- Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext. `$9$` is reversible obfuscation, so protect the configuration store accordingly. Logs, diagnostics and JSON config output redact the key.
 - VRF context is inherited from the SSH server.
 - Single-connect mode (RFC 8907 S4.4) is not negotiated; each exchange opens its own TCP connection.
 - A changed server address, port, shared secret, or timeout takes effect on the next config reload. The daemon does not restart, and every surface that authenticates or authorizes through TACACS+ reads the rebuilt client rather than the one built at boot.

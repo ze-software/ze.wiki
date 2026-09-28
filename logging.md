@@ -47,12 +47,23 @@ Environment beats config file. Every notation is equivalent: `ze.log.bgp.fsm`, `
 ### At runtime
 
 ```bash
-ze cli -c "log set bgp.fsm debug"
-ze cli -c "log set bgp.reactor info"
-ze cli -c "log levels"              # show current levels
+ze cli -c "request log level bgp.fsm debug"
+ze cli -c "request log level bgp.reactor info"
+ze cli -c "request log level bgp.reactor disabled"   # silence one subsystem
+ze cli -c "show log levels"                          # show current levels
 ```
 
+The levels are `debug`, `info`, `warn`, `err` and `disabled`. `disabled` silences the subsystem until a later `request log level` sets a level again. `show log levels` reports it as `disabled`, and a subsystem that started disabled through `ze.log.<subsystem>=disabled` is listed the same way, so the runtime command can turn it back on.
+
 Runtime changes are the highest precedence. They last for the life of the process. On restart, the daemon falls back to the config file and environment.
+
+### Recent entries
+
+`show log recent` reads the daemon's in-memory ring of recent log entries. `level <debug|info|warn|err>`, `component <name>` and `count <n>` narrow it. The level filter used to match nothing at all, so every filtered query answered an empty list that read as an empty ring; it now selects the entries it names.
+
+### Credentials stay out of the log
+
+A password typed on a command line is not written to the CLI transcript on disk, and a URL carrying a username and password (a `ze init --from` source, for example) is logged with the credentials redacted. That includes the console of a machine being installed. A command that sets a secret leaf answers `set <leaf> /* SECRET-DATA */` rather than echoing the value back.
 
 ## Backends
 
@@ -129,7 +140,7 @@ When you set overlapping things, the resolution order is:
 ```bash
 ze env list -v                      # every env var with current values
 ze env get ze.log                   # details for one variable
-ze cli -c "log levels"              # runtime levels on the running daemon
+ze cli -c "show log levels"         # runtime levels on the running daemon
 ```
 
 ## See also

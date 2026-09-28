@@ -305,7 +305,7 @@ Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's o
 
 ## Configuration in the Ze tree
 
-Plugins are bound to peers under the `process` block, and each plugin has its own `plugin { internal <name> { use <plugin-name> } }` declaration. Built-in plugins use `internal` with the `use` keyword; external process plugins use `external` with `run`.
+Plugins are bound to peers under the `attach process` block (the bare `process` keyword is retired and refused with the new spelling), and each plugin has its own `plugin { internal <name> { use <plugin-name> } }` declaration. Built-in plugins use `internal` with the `use` keyword; external process plugins use `external` with `run`.
 
 ```text
 plugin {
@@ -326,7 +326,7 @@ bgp {
     peer upstream {
         connection { remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
-        process my-plugin {
+        attach process my-plugin {
             receive [ update state ]
         }
     }
@@ -334,6 +334,25 @@ bgp {
 ```
 
 The `receive` list is the set of base events the plugin wants. Plugins can also register custom event types they emit themselves.
+
+A peer that attaches nothing feeds nothing: a plugin no peer attaches runs, and receives no peer event.
+
+## Config roots and auto-start
+
+An in-tree plugin registration names two kinds of config section. `ConfigRoots` are the sections the plugin owns: a config that contains one starts the plugin automatically. `ConfigReads` are sections it only reads, delivered to it with its own roots but never a reason to start it. `bgp-rpki`, for example, owns `bgp` and reads `pki`, so a config with a `pki` block and no `bgp` block no longer starts it. Claim the narrowest root you can: BMP and NTP used to claim the whole `environment` and `system` sections and started whenever either existed; they now own `environment bmp` and `environment ntp`.
+
+## When your plugin fails
+
+The plugin, not the configuration, decides what its own failure means. It declares a failure policy at registration (`failure-policy` in `declare-registration` for an external plugin):
+
+| The plugin declares | What Ze does when it fails |
+|---|---|
+| `restart` | Starts it again, up to 5 times in 60 seconds and 20 in the life of the daemon. Past that it is disabled and `show health` reports `plugin-down`. |
+| `ignore` | Logs it and carries on without the plugin. |
+| `fatal` | Stops Ze. |
+| nothing | The same as `ignore`. |
+
+The operator's `respawn` leaf on an `external` block can ask for less than the plugin permits, never more. `respawn false` on a `restart` plugin leaves it stopped when it exits. `respawn true` on a plugin that declares `ignore`, `fatal` or nothing stops Ze at startup, with an error naming the plugin and the policy it declared, rather than silently picking a side. The leaf is spelled as in ExaBGP, so a migrated process block keeps working.
 
 ## See also
 

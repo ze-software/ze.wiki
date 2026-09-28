@@ -8,7 +8,7 @@ This is the operator / admin login path. It is separate from, and does not touch
 
 | Function | Status | Notes |
 |----------|--------|-------|
-| Authentication | Production | PAP (RFC 2865 User-Password, hidden per Section 5.2 with the shared secret). |
+| Authentication | Production | PAP (RFC 2865 User-Password, hidden per Section 5.2 with the shared secret), CHAP (Section 5.3 CHAP-Password with a CHAP-Challenge), or EAP with MD5-Challenge or MS-CHAPv2 carried in EAP-Message attributes (RFC 3579). `auth-method` selects one; the default is `pap`. |
 | Authorization | Via profiles | An Access-Accept reply attribute (default Filter-Id) maps the user to local RBAC profiles. |
 | Accounting | Not in MVP | Admin-session accounting is deferred; subscriber accounting stays in the L2TP path. |
 
@@ -23,6 +23,7 @@ system {
             timeout 3
             retries 3
             profile-attribute filter-id
+            auth-method pap
             default-profile read-only
         }
     }
@@ -41,7 +42,8 @@ system {
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds. |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover. |
 | `radius.source-address` | ip-address | none | Local source IP for outbound RADIUS UDP. |
-| `radius.profile-attribute` | enum `filter-id` / `class` | `filter-id` | Access-Accept reply attribute carrying profile names. |
+| `radius.auth-method` | enum `pap`, `chap`, `eap-md5`, `eap-mschapv2` | `pap` | Credential the Access-Request carries. `chap` and `eap-md5` need the server to hold the password in cleartext; `eap-mschapv2` needs the NT hash. |
+| `radius.profile-attribute` | enum `filter-id` | `filter-id` | Access-Accept reply attribute carrying profile names. `filter-id` is the only value. |
 | `radius.default-profile` | leaf-list | none | Profiles applied when the Access-Accept carries no `profile-attribute`. |
 
 ## Chain order and lockout safety
@@ -61,11 +63,15 @@ The chain distinguishes two failure kinds:
 
 The total time one login spends talking to RADIUS is bounded, so a slow server falls through rather than hanging the login. If the RADIUS client cannot even start (for example an unbindable `source-address`), the backend contributes nothing and logs an error rather than failing the whole AAA bundle, so local and TACACS+ still authenticate.
 
+## EAP
+
+With `eap-md5` or `eap-mschapv2`, Ze runs the whole RADIUS/EAP conversation itself, as the EAP peer. The operator types a password into SSH or the web login as usual, and Ze answers each Access-Challenge on their behalf, copying the server's State attribute back byte for byte without reading it. No EAP frame reaches the operator's client, so both methods work over every login surface. Every EAP Access-Request carries a Message-Authenticator (RFC 3579 Section 3.1), and a reply whose Message-Authenticator does not verify is discarded (RFC 2869 Section 5.14).
+
 ## Profile mapping
 
 Ze's authorization model is name-based, so a RADIUS-accepted user must map to one or more locally-defined `system.authorization.profile` entries.
 
-- With the default `profile-attribute filter-id`, each Filter-Id attribute (RFC 2865 Section 5.11) in the Access-Accept supplies one profile name; multiple Filter-Id attributes yield multiple profiles. `class` reads the Class attribute (Section 5.25) the same way.
+- With the default `profile-attribute filter-id`, each Filter-Id attribute (RFC 2865 Section 5.11) in the Access-Accept supplies one profile name; multiple Filter-Id attributes yield multiple profiles. Ze reads no profile out of the Class attribute: RFC 2865 Section 5.25 says "the client MUST NOT interpret the attribute locally", so the `class` value was removed.
 - When the Access-Accept carries no such attribute, the `default-profile` leaf-list applies.
 - When neither is present the login resolves to no profile and is **rejected**, with a `RADIUS admin auth rejected: no profiles resolved` warning naming the user. Ze never authorizes a user it cannot attach a profile to: an authenticated login always carries at least one profile name. The rejection stops the chain, exactly as an Access-Reject does, because the server did answer (this is not the unreachable-server case that falls through to local).
 
@@ -78,6 +84,12 @@ INFO SSH auth success subsystem=ssh username=alice remote=10.0.0.1:51408 source=
 ```
 
 `source=radius` confirms RADIUS returned Access-Accept; `source=local` means RADIUS was unreachable or unconfigured and the local bcrypt user accepted the credentials.
+
+## A config the chain cannot build
+
+The chain order above applies when RADIUS answers. A RADIUS block Ze cannot build a client from is a different case, and so is a TACACS+ server declared with no shared secret. That backend is dropped and the rest of the chain composes without it, with the drop logged at ERROR. A user who exists locally still logs in against the local backend, and the local authorization profiles still govern what they run. The order does not change: a reject still stops the chain, and only a failure to answer reaches the local account.
+
+When every backend fails to build there is no chain: nothing authenticates and SSH is not started. A commit that would produce that is refused while a chain is already running. `ze doctor` warns with `doctor-aaa-no-local-fallback` when a remote backend is configured and no local `system authentication user` exists to fall back to.
 
 ## Readiness check
 
@@ -92,7 +104,7 @@ ze explain doctor-radius-admin-unreachable
 
 - **Shared secrets** are stored as `$9$` ciphertext, never plaintext. The CLI never echoes them; `ze config dump --strip-private` replaces them with `/* SECRET-DATA */`.
 - **An empty shared secret is refused at commit.** The `key` leaf carries `length "1..max"`. RFC 2865 Section 3 states that the secret "MUST NOT be empty (length 0) since this would allow packets to be trivially forged".
-- **PAP only** in the MVP. CHAP and EAP admin auth are follow-up work; the L2TP subscriber path already handles CHAP / MS-CHAPv2 for PPP sessions.
+- **CHAP and EAP need the right server-side secret.** `chap` and `eap-md5` hash the password with a challenge, so the server must hold it in cleartext; `eap-mschapv2` needs the NT hash. `ze doctor` probes with a fixed PAP credential whatever `auth-method` says.
 - **Same client** as the L2TP subscriber path (`internal/component/radius`), so retransmit, failover, and Response-Authenticator verification behave identically. That client is `udp4`, so RADIUS admin servers must be IPv4.
 
 ## See also

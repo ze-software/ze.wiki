@@ -52,7 +52,7 @@ bgp {
     session { asn { local 65000; } }
 
     rpki {
-        cache-server 10.0.0.50 { port 323; }
+        cache-server 10.0.0.50 { port 323; trusted-network true; }
         action { invalid reject; }
     }
 
@@ -72,10 +72,10 @@ bgp {
             import customer;
             strict true;
         }
-        process rib         { receive [ update state ]; send [ update ]; }
-        process adj-rib-in  { receive [ update state ]; }
-        process rpki        { receive [ update ]; }
-        process gr          { receive [ state eor ]; }
+        attach process rib         { receive [ update state ]; send [ update ]; }
+        attach process adj-rib-in  { receive [ update state ]; }
+        attach process rpki        { receive [ update ]; }
+        attach process gr          { receive [ state eor ]; }
     }
 
     group customers {
@@ -94,10 +94,10 @@ bgp {
             import provider;
             strict false;
         }
-        process rib         { receive [ update state ]; send [ update ]; }
-        process adj-rib-in  { receive [ update state ]; }
-        process rpki        { receive [ update ]; }
-        process gr          { receive [ state eor ]; }
+        attach process rib         { receive [ update state ]; send [ update ]; }
+        attach process adj-rib-in  { receive [ update state ]; }
+        attach process rpki        { receive [ update ]; }
+        attach process gr          { receive [ state eor ]; }
     }
 
     peer transit-a {

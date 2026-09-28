@@ -4,6 +4,8 @@ Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber
 
 ## Architecture
 
+Router Advertisements to PPPoE subscribers leave with Hop Limit 255 (RFC 4861); before, subscribers discarded them and IPv6 autoconfiguration did not work. The L2TP `upload-rate` policer and the refusals listed on the [L2TP](l2tp#refusals-ze-answers) page apply to PPPoE sessions too.
+
 PPPoE uses the same transport-agnostic PPP driver as L2TP. The PPPoE component handles discovery (PADI/PADO/PADR/PADS/PADT) and creates kernel PPPoE sessions via AF_PPPOX. The resulting /dev/ppp file descriptors feed into the PPP driver, which runs LCP, authentication, and IPCP/IPv6CP identically to L2TP sessions.
 
 PPPoE and L2TP run concurrently on the same daemon. Both share the same PPP driver, auth handlers, IP pools, and shaper plugins.
@@ -19,6 +21,7 @@ pppoe {
     cookie-timeout 5;
     max-sessions 65535;
     padi-rate-limit 100;
+    max-sessions-per-mac 8;
     interface eth0 {
     }
     interface eth0.100 {
@@ -88,7 +91,9 @@ Two Docker lab scenarios run Ze in each PPPoE role. `./le deployment docker-pppo
 ## Security
 
 - **AC-Cookie**: HMAC-SHA256 cookie in PADO/PADR prevents PADR flooding. Cookies expire after `cookie-timeout` seconds (default 5).
-- **PADI rate limiting**: Per-source-MAC rate limit prevents discovery flooding. Configurable via `padi-rate-limit` (default 100/s).
+- **PADI rate limiting**: `padi-rate-limit` (default 100, range 1 to 10000) counts the PADIs of one interface in a one-second window and discards every packet over the count.
+- **Sessions per MAC**: `max-sessions-per-mac` (default 8, range 1 to 65535, overridable per interface) bounds what one subscriber MAC can make the server allocate. A PADR from a MAC at the cap gets a PADS carrying an error tag and session ID 0. A replayed PADR could previously exhaust the server's file descriptors and orphan sessions.
+- **Service-Name tag**: every PADO and PADS carries the Service-Name tag RFC 2516 makes mandatory.
 - **Service-Name filtering**: Only PADIs matching configured service names are accepted. Empty list means accept any.
 - **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected.
 
@@ -133,6 +138,8 @@ interface {
 ```
 
 The client dials an access concentrator over the named physical interface, negotiates LCP/auth/IPCP, and presents the PPP session as a routable interface with server-assigned addresses.
+
+A PADT from the access concentrator ends the session. PAP authentication is retried up to five times, and CHAP accepts only a Success or Failure that answers the challenge it responded to.
 
 ## See also
 

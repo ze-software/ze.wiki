@@ -96,6 +96,8 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 | `dscp` | DSCP value | `dscp ef;` |
 | `tcp-flags` | TCP header flags | `tcp-flags syn;` |
 | `match-set` | Named set lookup | `match-set blocked source-address;` |
+| `source-domain-group` | Source against a DNS-sourced group | `source-domain-group cdn;` |
+| `destination-domain-group` | Destination against a DNS-sourced group | `destination-domain-group cdn;` |
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
@@ -202,6 +204,42 @@ firewall {
 }
 ```
 
+A rule's `counter` counts the packets its term matched. Earlier builds placed the counter ahead of the term's matches, so `show firewall counters` reported every packet the chain saw as the term's own.
+
+## Domain groups
+
+A `domain-group` is an address set filled from DNS. Ze resolves the A and AAAA records of each name, programs the addresses into two nftables sets (`domain_v4_<name>` and `domain_v6_<name>`), and resolves each name again when its own answer expires. A set is rewritten only when the addresses changed.
+
+```text
+firewall {
+    domain-group cdn {
+        domain-names [ cdn.example.com static.example.net ];
+        ttl-floor 60;
+    }
+    table wan {
+        chain forward {
+            term allow-cdn {
+                from { destination-domain-group cdn; }
+                then { accept; }
+            }
+        }
+    }
+}
+```
+
+| Leaf | Default | Meaning |
+|---|---|---|
+| `domain-names` | none | The DNS names whose addresses are the members. At most 64 addresses are taken from one name and one family, with a warning for the rest. |
+| `ttl-floor` | 60 seconds | The shortest wait before a name is resolved again, whatever its TTL. A TTL of 0 also waits the floor. |
+
+Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
+
+| Command | Purpose |
+|---|---|
+| `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
+| `update firewall domain-group <name>` | Resolve the group's names now and program its sets |
+| `clear firewall domain-group <name>` | Remove the addresses Ze cached for a group |
+
 Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
 
 ## Global options
@@ -282,6 +320,8 @@ Config commit is rejected if a referenced ASN or AS-SET has no cached prefix dat
 
 Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
 
+A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short. Earlier builds truncated it and programmed a partial filter with only a log line. Now the commit is refused, or, for data that reached the cache through a refresh, a restart or the BGP IRR filter, the apply is refused and the working filter stays in place. `show firewall irr` reports such a reference with status `oversized`. A scheduled refresh that panics is recovered and logged rather than stopping the refresh loop.
+
 Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
 
 A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
@@ -311,17 +351,24 @@ The plugin generates a `ze_irr_iface` table with a prerouting base chain. For ea
 
 The `flowspec-firewall` plugin converts BGP FlowSpec rules into nftables firewall entries. When a peer announces FlowSpec routes, the plugin translates the FlowSpec match/action into an nftables rule in a dedicated `ze_flowspec` table.
 
+The plugin reads the FlowSpec rules the RIB has selected and validated, so it is not attached to a peer. Declare it once and enable a FlowSpec family on the peer. The same peer must also send the unicast routes that authorise each rule.
+
 ```text
 plugin {
-    internal flowspec-fw { use flowspec-firewall }
+    internal flowspec-firewall { use flowspec-firewall; }
 }
 
 bgp {
     peer upstream {
-        process flowspec-fw { receive [ update ]; }
+        session {
+            family ipv4/flow { mode enable; }
+            family ipv4/unicast { mode enable; }
+        }
     }
 }
 ```
+
+A plugin that does need a peer's messages is attached with `attach process <name> { ... }` inside the peer. The older bare `process <name> { ... }` form is refused when the configuration is parsed.
 
 ## CLI
 
@@ -330,7 +377,10 @@ bgp {
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
-| `show firewall irr` | IRR filter status for all cached entries. |
+| `show firewall irr` | IRR filter status for all cached entries, including `oversized` for a list too large to program. |
+| `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
+| `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
+| `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
 | `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
 | `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
 | `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |

@@ -53,7 +53,7 @@ Any HTTP server returning the manifest JSON works. Required fields:
 }
 ```
 
-Optional fields: `minimum-version` (sequential upgrade enforcement), `download-url` (override download location, must be HTTPS).
+Optional fields: `minimum-version` (sequential upgrade enforcement), `download-url` (override download location, under the same URL rule as `url` below).
 
 ## Client configuration
 
@@ -68,6 +68,8 @@ system {
 ```
 
 Daily check, report via `show system update` and `show warnings`. No download.
+
+The `url`, and a manifest's `download-url`, must be HTTPS. Plain HTTP is accepted only when the host is the router itself (`127.0.0.1`, `::1` or `localhost`). The host is compared after the URL is parsed, so a name such as `127.0.0.1.example.com` is not loopback. Every URL Ze reads a file from answers to this one rule, including the [RIR delegation sources](dns#rir-delegation-table).
 
 ### Fleet (automated with scheduling)
 

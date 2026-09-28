@@ -6,6 +6,8 @@ Cross-protocol route redistribution. Imports routes from non-BGP sources (static
 
 Policy.
 
+**Fixed defect.** Before 2026-09-04, one `redistribute` block anywhere in the configuration discarded every UPDATE received from every BGP peer, not only redistributed routes, with no log line. The plugin's ingress filter accepted routes with an empty destination that no production rule could match. Received routes now reach the RIB and the other plugins as usual.
+
 ## Configuration
 
 ```text

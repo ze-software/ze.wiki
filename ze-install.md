@@ -9,8 +9,8 @@
 1. The operator runs `ze install remote` on an existing Ze device connected to the provisioning network.
 2. Ze generates a config enabling DHCP (with PXE extensions), TFTP, and an HTTP image server, then forks itself (`ze -`) with the config piped to stdin.
 3. A target machine PXE-boots: DHCP assigns an IP and directs it to the TFTP bootloader, which chain-loads the installer kernel and initrd via HTTP.
-4. The installer writes the gokrazy image to disk, injects the credential `database.zefs`, and reboots.
-5. The target boots into Ze in [bootstrap mode](#bootstrap-mode): discovers all interfaces, enables a DHCP client on each ethernet NIC, and starts SSH for operator access.
+4. The installer writes the gokrazy image to disk, adds the credential seed `database.zefs` when the image carries none, and reboots.
+5. On first boot Ze imports the seed into its live store, the `/perm/ze/database/` directory, and keeps the seed file as `database.zefs.replaced-<stamp>`. A credential-only seed boots into [bootstrap mode](#bootstrap-mode): Ze discovers all interfaces, enables a DHCP client on each ethernet NIC, and starts SSH for operator access.
 
 ## Quick start
 
@@ -77,14 +77,25 @@ The TFTP server implements RFC 2347 option negotiation (OACK), required for UEFI
 
 The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `ze appliance kernel` (three profiles: `qemu` for tests, `hardware` for bare metal, `hardware-kms` for boxes with an Intel iGPU) and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
 
+### Seeding a running device
+
+A device that already runs Ze can take the same seed without reinstalling:
+
+```bash
+ze init --from http://<server>/install/database.zefs --sha256 <hex>
+ze init --from ./backup.zefs
+```
+
+With a URL, Ze fetches the file, checks it against `--sha256` and checks every entry before a key is written, imports it into `database/`, and removes the fetched copy. A local path is imported in place and the file is retired as `.replaced-<stamp>`. See [Backup and restore](backup-and-restore).
+
 ## Installer initrd
 
 The target PXE-boots an installer kernel plus initrd, not the disk image directly. The installer initrd holds exactly one file: the `cmd/ze-installer` Go binary, packed as the `/init` entry of a pure-Go newc cpio. There is no busybox and no shell, so there is no applet that can be `not found` at install time. Everything the old init shelled out to (mount, DHCP, HTTP download, link, address, route, reboot) is an in-process syscall or a vendored library call. It performs the disk write on the target:
 
 1. Parses `ze.source`, `ze.server`, `ze.port`, `ze.image`, `ze.target`, and `ze.media-id` from the kernel command line.
 2. In HTTP (PXE) mode, downloads the gokrazy disk image over HTTP from the install server.
-3. Writes it to the first non-removable block device (selected via the sysfs `removable` attribute; virtual, optical, floppy, and `mtdblock` flash devices are skipped). Supported targets include `/dev/sda`, `/dev/vda`, `/dev/nvme0n1`, and `/dev/mmcblk0`.
-4. In HTTP mode, mounts partition 4 (ext4, `/perm`) and writes the pre-provisioned `database.zefs` (SSH credentials) to `/perm/ze/database.zefs`.
+3. Writes it to the one fixed block device it finds (selected via the sysfs `removable` attribute; virtual, optical, floppy, and `mtdblock` flash devices are skipped). Supported targets include `/dev/sda`, `/dev/vda`, `/dev/nvme0n1`, and `/dev/mmcblk0`. With several candidates the installer stops and names them rather than picking one: pass `ze.target=/dev/vda` on the kernel command line, or detach the extra disks.
+4. In HTTP mode, mounts partition 4 (ext4, `/perm`). A `database.zefs` seed the image already carries, or an existing `database/` store, is preserved. Only a partition with neither receives the pre-provisioned `database.zefs` (SSH credentials) at `/perm/ze/database.zefs`, which Ze imports on first boot.
 5. Reboots (HTTP mode) or powers off (ISO mode, so the media can be removed first).
 
 Build it with the build-host binary. The Go toolchain is the only prerequisite: no `busybox`, `cpio`, or `gzip` host tool is needed.
@@ -122,13 +133,13 @@ Even after the network is up, the server may not be reachable yet (switch STP po
 
 ## Bootstrap mode
 
-When Ze starts with a zefs database but no config file and no template (the state after a freshly-provisioned device boots), it auto-inits into bootstrap mode on first boot:
+When Ze starts with a live store but no config file and no template (the state after a freshly-provisioned device imports a credential-only seed), it auto-inits into bootstrap mode on first boot:
 
 1. Interface discovery enumerates all OS network interfaces.
 2. A minimal config is generated: a DHCP client on every ethernet interface, SSH server enabled.
 3. DHCP clients acquire addresses and SSH becomes reachable.
 
-Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are skipped. The SSH credentials come from zefs (written by the installer initrd), not from the generated config. Once you SSH in, configure Ze with `ze config edit` and commit; the committed config replaces the bootstrap config on the next restart, and Ze then starts in normal mode.
+Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are skipped. The SSH credentials come from the store (imported from the seed the installer wrote), not from the generated config. Once you SSH in, configure Ze with `ze config edit` and commit; the committed config replaces the bootstrap config on the next restart, and Ze then starts in normal mode.
 
 Bootstrap mode is intended only for trusted provisioning networks (SSH is enabled on all interfaces). If no ethernet interface is found, or the netlink backend is unavailable, bootstrap mode does not activate.
 

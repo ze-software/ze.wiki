@@ -8,7 +8,9 @@ Running Ze is the same as running any other Unix daemon with one small twist: SS
 ze init
 ```
 
-`ze init` is interactive. It prompts for a username, a password, an SSH host, an SSH port, and a name (instance name). Defaults are `127.0.0.1:2222`. The database (`database.zefs`) is created with bcrypt-hashed credentials; the ED25519 host key is auto-generated on first daemon start. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
+`ze init` is interactive. It prompts for a username, a password, an SSH host, an SSH port, and a name (instance name). Defaults are `127.0.0.1:2222`. The store is a `database/` directory in the configuration folder, created with bcrypt-hashed credentials; the ED25519 host key is auto-generated on first daemon start. Every key is written into a private staging directory before the directory is published, so an interrupted `ze init` never leaves partial credentials behind. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
+
+Older releases kept the store in a single `database.zefs` file. The daemon refuses one found where the live store belongs, and the error names the way out: `ze init --from database.zefs` imports it into a new `database/` directory. See [Backup and restore](backup-and-restore).
 
 If you genuinely need to re-initialise (credentials lost, database corrupted, fresh start on the same host), stop the daemon first and then use `--force`.
 
@@ -17,7 +19,18 @@ ze signal stop
 ze init --force
 ```
 
-`--force` moves the old database to `database.zefs.replaced-<date>` as a backup before creating a new one. The data can come from piped stdin; only the confirmation "Type 'yes' to proceed" requires a terminal (either stdin if it is a terminal, or `/dev/tty` if stdin is a pipe).
+`--force` stages the new store first, then moves the old directory aside as `database.replaced-<stamp>`, which keeps the previous credentials and configs. The data can come from piped stdin; only the confirmation "Type 'yes' to proceed" requires a terminal (either stdin if it is a terminal, or `/dev/tty` if stdin is a pipe), unless `--yes` is given. The replacement takes the same ownership lock the daemon holds, so it is refused while any process owns the store, a web-only daemon included.
+
+| `ze init` flag | Effect |
+|---|---|
+| `--managed` | Create a managed fleet client store. See [Fleet](fleet). |
+| `--force` | Replace an existing store, keeping the old one as `database.replaced-<stamp>`. |
+| `--yes` | Confirm `--force` without a terminal prompt. |
+| `--web-cert <address>` | Generate a web TLS certificate for the listen address. |
+| `--web-cert-name <name>` | Add a DNS name to that certificate. |
+| `--seed` | Build a `database.zefs` artifact for an appliance image, without build-host interface discovery. |
+| `--from <path or URL>` | Create the store from a backup artifact instead of prompting. `http` and `https` URLs are fetched. |
+| `--sha256 <hex>` | Refuse the `--from` source unless its bytes hash to this value, checked before any key is written. |
 
 ## Starting the daemon
 
@@ -35,7 +48,7 @@ The useful flags are all listed in the [command reference](command-reference). T
 | Flag | Purpose |
 |---|---|
 | `-d`, `--debug` | Shorthand for `ze.log=debug` and `ze.log.relay=debug`. |
-| `-f <file>` | Use filesystem storage instead of the blob database. |
+| `-f <file>` | Use filesystem storage instead of the `database/` store. |
 | `--plugin <name>` | Load an extra plugin at start. Repeatable. |
 | `--pprof <addr:port>` | Start the pprof HTTP profiler. |
 | `--chaos-seed <N>` | Deterministic chaos testing. `0` disables with zero overhead. |
@@ -64,6 +77,14 @@ This is the hot-reload path. It re-parses the config, hands the new tree to the 
 
 The same thing works through Unix signals: `SIGHUP` reloads, `SIGTERM` and `SIGINT` shut down gracefully, `SIGUSR1` triggers a status callback logged via the structured logger at Warn level. Use the SSH path from scripts so you get a non-zero exit code on failure. Use the signals when you are already at a shell.
 
+Reload writes the new config as a candidate version, and the active pointer moves only after verification, apply and every subsystem's reload succeed. A failed reload clears the candidate and keeps the previous active config.
+
+### Signals during startup and during a commit
+
+The daemon takes SIGHUP, SIGTERM and SIGINT before it parses the config, so a reload or a stop sent while plugins are still starting waits and runs once startup finishes, rather than killing the process with no log line. Stop and reload arrive on separate channels, so a queued SIGHUP can no longer swallow the SIGTERM that follows it. A SIGHUP that finds another config transaction in progress (a commit from the editor, for example) prints `transaction in progress, queuing SIGHUP...` and runs when that transaction ends.
+
+One window remains that ze cannot close: the first few hundred milliseconds after exec, while Go initializes packages and before any handler exists. A SIGHUP there is fatal by default. The fix belongs to the supervisor: start ze with SIGHUP ignored, and Go keeps that disposition until ze registers its own handler. `ze install systemd` writes this into the unit it generates.
+
 ### A second Ctrl+C stops the wait
 
 A graceful shutdown stops the plugins, gNMI, the API servers and the reactor, each with its own grace period, so one wedged component CAN hold the process longer than an operator wants to wait. The daemon prints `Shutting down (Ctrl+C again to force)...` and a second SIGINT or SIGTERM exits immediately with status 1.
@@ -82,35 +103,57 @@ A plugin whose config root is a *nested* path (`ddos/local`, `anomaly/detect`, `
 
 ## Under systemd
 
+On a standard Linux host, let Ze write the unit:
+
+```bash
+sudo ze init
+sudo ze install systemd --start
+```
+
+This writes `/etc/systemd/system/ze.service`, creates the `ze` user and group if missing, and transfers the whole store directory and its ownership lock to that account before enabling the service. It refuses while a daemon owns the store. `ze install systemd --dry-run --config /etc/ze` prints the unit without writing anything. The generated unit looks like this:
+
 ```ini
 [Unit]
-Description=Ze BGP Daemon
+Description=Ze Network OS
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ze start /etc/ze/config.conf
-ExecReload=/usr/local/bin/ze signal reload
-ExecStop=/usr/local/bin/ze signal stop
+User=ze
+Group=ze
+ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5
-LimitNOFILE=65535
-StandardError=journal
-SyslogIdentifier=ze
+LimitNOFILE=65536
+LimitCORE=infinity
+LimitMEMLOCK=infinity
+WorkingDirectory=/etc/ze
+Environment=ZE_CONFIG_DIR=/etc/ze
+Environment=XDG_RUNTIME_DIR=/run/ze
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=true
+ProtectHome=true
+RuntimeDirectory=ze
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Initialise credentials before you enable the unit.
+The `sh -c 'trap "" HUP; exec ...'` wrapper is there because systemd has no directive that starts a process with a signal ignored, and a SIGHUP in the first moments after exec would otherwise kill ze (see above). If you write your own unit, keep the wrapper, or never send SIGHUP before ze is ready.
+
+`LimitNOFILE` matters: Ze can hold a lot of file descriptors under load. Letting the systemd default cap you at 1024 is a common reason a large deployment drops sessions.
+
+The daemon socket is `/run/ze/ze.socket`. Local commands that read the stored credentials run as the service account:
 
 ```bash
-sudo ze init
-sudo systemctl enable --now ze
+sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
 
-`LimitNOFILE=65535` matters: Ze can hold a lot of file descriptors under load. Letting the systemd default cap you at 1024 is a common reason a large deployment drops sessions.
+Offline maintenance (`ze data backup`, `ze data restore`, `ze data repair`) needs the daemon stopped: stop `ze.service` as root, then run the storage command with `sudo -u ze`. `ze doctor` checks that the unit's `ExecStart` binary exists and that its `User` and `Group` exist.
 
 ## Health checks
 
@@ -132,5 +175,6 @@ If you want a dedicated service healthcheck that drives route announcement and w
 - [Upgrade and restart](upgrade-and-restart) for binary upgrades without dropping sessions.
 - [Command reference](command-reference) for every flag and every exit code.
 - [Logging](logging) for how to turn the noise up or down.
+- [Backup and restore](backup-and-restore) for the configuration store, `ze init --from`, and `ze data backup`.
 
 > Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md).

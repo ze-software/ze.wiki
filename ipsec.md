@@ -98,9 +98,9 @@ At daemon start the same configuration is applied and the condition is logged in
 |---|---|
 | IKEv2 (RFC 7296) | Full IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, INFORMATIONAL exchange support. |
 | Role | Initiator or responder, per peer (`connection-type initiate` / `respond`). See IKEv2 responder role below. |
-| Proposals | AES-CBC, AES-GCM (128/256), ChaCha20-Poly1305. DH groups: MODP 2048/3072/4096/8192, ECP 256/384/521. PRF: SHA-256/384/512. |
-| Authentication | Pre-shared key, X.509 certificates, EAP-MSCHAPv2, EAP-TLS. As responder, Ze is the EAP authenticator (EAP-MSCHAPv2 / EAP-TLS server). |
-| NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. |
+| Proposals | AES-CBC and AES-GCM (128/256) for the IKE SA and ESP. AES-CCM (128/256, 8, 12 or 16 octet ICV) for the IKE SA only. DH groups: 14 (MODP 2048), 19 (ECP 256), 20 (ECP 384). PRF: SHA-256/384/512. The schema also names `chacha20poly1305` and `3des`, and no build implements them: a proposal naming one is refused at commit. |
+| Authentication | Pre-shared key, X.509 certificates, EAP-MSCHAPv2, EAP-TLS, EAP MD5-Challenge. As responder, Ze is the EAP authenticator. |
+| NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. Per peer, `nat-traversal prohibit` refuses a translated path. See MOBIKE and NAT policy below. |
 | DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. Ze declares a peer dead only after a repeated probe goes unanswered (RFC 7296 Section 2.4), never on a single unanswered attempt. |
 | Rekeying | Real CREATE_CHILD_SA rekeying of both the IKE SA and the Child SAs, make-before-break. Collision handling. See Rekeying below. |
 | Identity checks | `remote-id` is enforced against the asserted identity and against the peer certificate. `remote-id-type` pins one identity type. See Remote identity below. |
@@ -109,9 +109,29 @@ At daemon start the same configuration is applied and the condition is logged in
 | Transport mode | `mode transport` negotiates USE_TRANSPORT_MODE. Tunnel mode is the default. |
 | Denial of service | COOKIE challenge before a half-open slot is committed, and the INVALID_KE_PAYLOAD group retry. See Denial-of-service protection below. |
 | Dataplane read-back | `show vpn ipsec dataplane` reads the kernel SAD and SPD, and a drift check compares them against what the engine believes. |
-| MOBIKE (RFC 4555) | Not implemented; an endpoint address change requires the SA to be re-established. |
+| MOBIKE (RFC 4555) | IPv4 tunnel-mode endpoint movement, as initiator or responder, with authenticated return-routability checks. Needs the Linux 7.2 atomic XFRM state-migration API. See MOBIKE and NAT policy below. |
+| Unmatched traffic | `vpn ipsec unmatched` sets the disposition of the catch-all SPD entry: `bypass` (default) or `discard` (RFC 4301 Section 5). See Security Policy Database entries below. |
+| Path MTU | `show mtu` measures the path to every IPsec peer and names the XFRM interface MTU each tunnel should carry. See [Path MTU](path-mtu). |
 | Virtual IP pool | Not wired. The `remote-access` container parses, and no session reads it, so a `pool` assigns no address and an `eap-user` list authenticates nobody. |
 | Byte-based rekeying | Not implemented. An SA is rekeyed on the time-based `lifetime` alone, and the kernel state carries no byte limit. |
+
+### AES-CCM for the IKE SA
+
+`encryption aes128ccm8`, `aes256ccm8`, `aes128ccm12`, `aes256ccm12`, `aes128ccm16` and `aes256ccm16` protect the IKEv2 Encrypted payload (RFC 5282). They belong under `vpn ipsec ike-group <name> proposal <n>`. Neither dataplane backend can install an AES-CCM ESP state, so an `esp-group` proposal that names one is refused at commit, and the error lists the ESP algorithms this build can install. The `ike-aes-ccm16` interop scenario checks the IKE form against strongSwan.
+
+## MOBIKE and NAT policy
+
+IPv4 tunnel peers negotiate MOBIKE (RFC 4555) automatically when the dataplane can move a live ESP state without resetting its sequence number or replay window. On Linux that is the `XFRM_MSG_MIGRATE_STATE` API, first present in Linux 7.2, with `CONFIG_XFRM_MIGRATE`. Kernels without it, other backends and transport-mode peers do not advertise MOBIKE, and behave as before.
+
+The initiator keeps the configured responder address. When its own local address disappears, it picks the routed source address and sends an authenticated address update. Both roles require a matching COOKIE2 return-routability answer before the Child SA moves. The IKE and Child SPIs, the keys and the inner selectors stay the same. An invalid COOKIE2 closes the IKE SA rather than installing an unverified path.
+
+MOBIKE runs on UDP 4500 even without a NAT. That alone does not turn on ESP-in-UDP: the NAT detection result still decides the ESP encapsulation.
+
+| Leaf | Values | Default | Meaning |
+|---|---|---|---|
+| `vpn ipsec site-to-site peer <name> nat-traversal` | `allow`, `prohibit` | `allow` | `prohibit` rejects a translated path before a Child SA is established or moved, and sends `NO_NATS_ALLOWED` in the first IKE_AUTH and in every MOBIKE address update. A prohibiting peer also refuses an unprotected address update from its correspondent, so set the prohibition on both ends. |
+
+There is no MOBIKE enable leaf. A configuration edit, including a `nat-traversal` change, restarts the peer: mobility handles a live address change, not a configuration replacement. The `mobike-initiator` and `mobike-responder` interop scenarios remove the mobile peer's original address and require encrypted traffic both ways afterwards, on the same SPIs.
 
 ## IKEv2 responder role
 
@@ -150,7 +170,7 @@ vpn {
 }
 ```
 
-For a road-warrior EAP server, set `authentication { mode eap-mschapv2 }` (or `eap-tls`) and reference a device `certificate` and `ca-certificate` from the PKI store. Configure the client as a `site-to-site` peer.
+For a road-warrior EAP server, set `authentication { mode eap-mschapv2 }` (or `eap-tls`, or `eap-md5`) and reference a device `certificate` and `ca-certificate` from the PKI store. Configure the client as a `site-to-site` peer.
 
 The `remote-access` container is not wired. It parses, and no session reads it, so a `pool` assigns no address and an `eap-user` list authenticates nobody.
 
@@ -176,7 +196,60 @@ The EAP peer path-validates the authenticator's chain against that trust anchor,
 
 RFC 9190 Section 2.5 requires an EAP-TLS 1.3 server to send an encrypted TLS record carrying application data `0x00` once it has processed the client Finished and sent its last handshake message. That record is the protected success result indication, and Ze sends it in the flight that round already carries. Without it strongSwan derives no MSK, the AUTH payload of RFC 7296 Section 2.16 cannot be computed, and the SA never establishes. A TLS 1.2 exchange concludes with the bare EAP-Success it used before.
 
-Ze issues no TLS session ticket, so EAP-TLS session resumption is not available. Each EAP session builds its own TLS configuration, and a ticket minted under one could never be redeemed under another.
+Ze issues a TLS session ticket on every EAP-TLS 1.3 authentication, because RFC 9190 Section 2.1.2 makes that a MUST. The ticket key belongs to the peering, so a later authentication with the same peer can redeem it. Whether Ze uses a ticket is the per-peer `authentication { session-resumption }` leaf, default `true`, covering both roles. With it `false` every authentication runs a full handshake and the ticket still goes out. A resumed authentication re-checks the cached chain against the current `ca-certificate` and `crl`, so a certificate revoked or expired since the first handshake is refused. Changing the leaf, the certificate, the `ca-certificate` or the `crl` discards every ticket held for the peer.
+
+Ze caps the TLS version at 1.3 on both EAP-TLS roles (RFC 9190 Section 1). An EAP-TLS peer that speaks only TLS 1.2 still authenticates with the RFC 5216 key derivation.
+
+As the EAP-TLS client on TLS 1.3, Ze requires the Section 2.5 protected success indication before it accepts the EAP-Success. An authenticator that does not send it fails the peering, and the log names the two remedies: an authenticator that follows Section 2.5, or a peering on TLS 1.2.
+
+### The EAP-TLS identity is anonymous
+
+RFC 9190 Section 2.1.8 forbids a TLS 1.3 client to send its username in clear in the Identity Response. For `mode eap-tls` Ze sends an anonymous identity derived from `local-id` instead:
+
+| `local-id` | EAP identity Ze sends |
+|---|---|
+| `alice@example.com` | `@example.com` (the realm is kept, so the exchange still routes) |
+| `@example.com` | `@example.com` |
+| `ze-test-client` | `anonymous` |
+| `alice@localhost` | `anonymous` (`localhost` is not a valid realm under RFC 7542 Section 2.2) |
+
+`local-id` is still IDi in IKE_AUTH, and EAP-MSCHAPv2 and EAP MD5-Challenge still send it as their identity.
+
+### Certificate revocation for EAP-TLS
+
+RFC 9190 Section 5.4 requires the revocation status of every certificate in the chain, except the trust anchor, to be checked on TLS 1.3. Ze checks it on both roles. The lists come from the `pki ca` the chain validates against, in a `crl` leaf-list: each value is an `X509 CRL` PEM document or base64 DER, and one CA can hold several. A list the CA did not sign is refused at commit.
+
+```text
+pki {
+    ca my-ca {
+        certificate "-----BEGIN CERTIFICATE-----...";
+        crl "-----BEGIN X509 CRL-----...";
+    }
+}
+```
+
+| What the CA holds | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| A current list that does not name the chain | Established | Established |
+| A current list naming a certificate on the chain | Refused, naming the certificate, its serial and the CA | Refused |
+| No list at all | Refused: nothing can answer the Section 5.4 question | Established (RFC 5216 asks only for CRL support) |
+| A list whose `nextUpdate` has passed | Refused | Refused |
+
+Publish a fresh list before the `nextUpdate` of the configured one passes.
+
+As the authenticator, Ze staples an OCSP response when the `pki certificate` it presents carries one in its `ocsp-response` leaf (base64 DER or `OCSP RESPONSE` PEM, fetched with `openssl ocsp -respout`). A response about another certificate is refused at commit.
+
+As the peer, `authentication { certificate-status-request true; }` (default `false`) makes Ze require that stapled status: it refuses an authenticator that staples nothing, staples an expired response or one about another certificate, or staples one reporting the certificate revoked or unknown. With the leaf on, a chain with an intermediate below the trust anchor is refused too, because Go's TLS stack reads the stapled status of the leaf certificate alone. With the leaf off, the chain is checked against the CA's `crl`.
+
+Once the Child SA is installed, the EAP-TLS peer also re-checks the authenticator's certificate with the OCSP responder its own certificate names, over https (RFC 9190 Section 5.4). A revoked answer closes the SA. A good answer leaves it up. An unreachable responder, or a certificate that names an http responder or none, logs a warning and leaves the SA up. The check runs once per authentication and never delays the tunnel.
+
+### EAP method negotiation
+
+When the far end asks for a method other than the configured `mode`, Ze answers with an EAP Nak naming its own method (RFC 3748 Section 5.3.1). A concentrator that also runs that method then offers it. An EAP Notification from the far end, for example an expiring password, is logged as `ike: EAP notification from the authenticator` and the exchange continues; the text is unauthenticated. A forged EAP-Success, and an EAP Response answering no outstanding Request, are discarded (RFC 3748 Section 4).
+
+### EAP MD5-Challenge
+
+`authentication { mode eap-md5 }` runs EAP Type 4, the CHAP exchange of RFC 1994 inside EAP, as authenticator or peer. Both ends read `pre-shared-secret` as the CHAP secret. It derives no key, so the IKEv2 AUTH payloads are keyed only by SK_pi and SK_pr, and only the client is authenticated by EAP. RFC 7296 Section 2.16 discourages such methods, and the daemon logs one warning per peer that uses it when the configuration is applied. The responder still signs with a certificate, so `eap-md5` needs `certificate` and `ca-certificate` like every other EAP mode. Use it only for a client that runs no other method.
 
 ### EAP-TLS with TLS 1.2 needs RFC 7627
 
@@ -267,6 +340,8 @@ The retry re-offers the whole configured proposal set rather than narrowing it t
 
 Both the Child SAs and the IKE SA are rekeyed with a real on-the-wire CREATE_CHILD_SA exchange (RFC 7296), replacing an earlier local-only key roll that could silently desync a live tunnel. A Child SA rekey carries `N(REKEY_SA)` with fresh nonces and traffic selectors; an IKE SA rekey performs a fresh Diffie-Hellman exchange (the peer supplies its key-exchange payload) and resets the message-ID counters.
 
+A Child SA rekey performs a fresh Diffie-Hellman exchange when the `esp-group` has `pfs enable`, which is the default. Earlier builds reused the old key material despite that setting.
+
 Rekeying is make-before-break: the replacement SA is installed before the old one is deleted, so forwarding never pauses. Simultaneous rekeys are resolved by the RFC 7296 nonce rule (the lower nonce wins) so both ends converge on one SA. Ze rekeys on the ESP or IKE soft-lifetime and retransmits a lost CREATE_CHILD_SA before tearing the tunnel down. Rekeys are counted by `ze_ipsec_rekey_total{peer}` (both Child SA and IKE SA rekeys) and streamed as `child-rekey` on `monitor vpn ipsec`.
 
 ## Child SA and dataplane
@@ -275,12 +350,12 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 
 | Feature | Detail |
 |---|---|
-| ESP proposals | AES-GCM-16 (128/256), AES-CBC + HMAC-SHA-256/384/512. |
+| ESP proposals | AES-GCM-16 (128/256), AES-CBC + HMAC-SHA-256/384/512. AES-CCM is refused for ESP. |
 | Traffic selectors | IPv4 and IPv6 CIDR prefixes, an optional IP protocol, and an optional single port. |
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode (RFC 7296 Section 1.3.1). |
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
 | Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
-| Lifetime | Time-based and byte-based rekeying thresholds. |
+| Lifetime | Time-based only, from the ESP group's `lifetime` in seconds (0-86400). There is no byte or packet lifetime, so the RFC 4301 Section 4.4.2.1 requirement to support both at once is not met. |
 
 ### Policy priority
 
@@ -293,6 +368,45 @@ vpn { ipsec { site-to-site { peer branch-1 {
 ```
 
 The value is a `uint32` in the range 101 to 2147483647, and it defaults to 2000. A LOWER value is searched first. Ze maps the value onto the kernel XFRM policy order. A rekeyed Child SA inherits the value of the Child SA it replaces.
+
+## Security Policy Database entries
+
+RFC 4301 Section 4.4.1 gives the Security Policy Database three dispositions: PROTECT, BYPASS and DISCARD. A site-to-site peer produces the PROTECT entries. The other two need no peer and no key, so they are written directly under `vpn ipsec policy`:
+
+```text
+set vpn ipsec policy drop-guest action discard
+set vpn ipsec policy drop-guest local prefix 10.0.0.0/24
+set vpn ipsec policy drop-guest remote prefix 192.168.99.0/24
+set vpn ipsec policy drop-guest order 800
+```
+
+| Leaf | Values | Default | Meaning |
+|---|---|---|---|
+| `action` | `bypass`, `discard` | none, required | What the entry does with matching traffic |
+| `order` | 101 to 2147483647 | 1000 | Rank, lowest searched first |
+| `direction` | `out`, `in`, `both` | `both` | Which half of the database the entry joins. `both` installs a mirrored pair |
+| `protocol` | 0 to 255 | 0 (any) | Next-layer protocol selector |
+| `local prefix` | CIDR | none, required | Ze's own side |
+| `local port` | 1 to 65535, or `any` | `any` | Local port selector |
+| `remote prefix` | CIDR | none, required | The far side |
+| `remote port` | 1 to 65535, or `any` | `any` | Remote port selector |
+
+The default order of 1000 sits between the IKE control-plane bypass at 100 and a peer's default of 2000, so an entry with no order carves its hole out of the tunnels. Refused at commit: prefixes of different families, a port without a protocol that has ports (6, 17 or 132), a port range, and a missing `action`. On Linux a discard entry is an XFRM `block` policy and a bypass is `allow` with no template. The entries are installed when the configuration is applied, whether or not any tunnel is up, and removed when they leave the configuration or the engine stops.
+
+### The catch-all entry
+
+With no matching policy the Linux kernel passes a packet in the clear, while RFC 4301 Section 5 says it "MUST be discarded". Ze therefore installs a last wildcard entry itself, in, out and forward, for IPv4 and IPv6, at the largest priority the kernel holds. Its disposition is one leaf:
+
+```text
+set vpn ipsec unmatched discard
+```
+
+| Value | Meaning |
+|---|---|
+| `bypass` (default) | Traffic no entry matches crosses in the clear, as before |
+| `discard` | Traffic no entry matches is dropped, the disposition Section 5 names |
+
+The default is `bypass` because the router's own control plane (BGP, SSH, DNS) crosses the IPsec boundary in the clear, and `discard` would cut it off the moment `vpn ipsec` is configured. With `discard`, write a `bypass` entry under `policy` for every flow that must still cross in the clear. The IKE control-plane bypass at order 100 stays either way, so tunnels can still negotiate.
 
 ## Traffic selectors and narrowing
 
@@ -350,6 +464,22 @@ Transport mode constrains the selectors. RFC 7296 Section 2.23.1 requires exactl
 
 A peer that declines the request establishes the Child SA in tunnel mode. Set `transport-required true` when that downgrade is unacceptable: Ze then deletes the SA instead, which is what Section 1.3.1 asks of an initiator. It defaults to false, so a peer without transport mode keeps a working tunnel.
 
+### Transport mode behind a NAT
+
+Transport mode works across an address-translating NAT, on both roles, with no extra configuration. Write the addresses each end's own stack holds in `local-address`, `local-id` and the local half of every selector, and the address you dial in `remote-address`, `remote-id` and the remote half. A `respond` peer writes the translated address it sees, because Ze accepts an unsolicited IKE_SA_INIT only from `remote-address`.
+
+Ze substitutes the selector addresses itself, as RFC 7296 Section 2.23.1 requires, so the policy it programs matches the packets its kernel handles. `show vpn ipsec sa` shows both sides of the substitution:
+
+| Field | Meaning |
+|---|---|
+| `nat-detected` | A NAT is on the path |
+| `behind-nat` | This node's own address was translated |
+| `peer-behind-nat` | The far end's address was translated |
+| `original-tsi`, `original-tsr` | The selector addresses the peer put on the wire. Null on a tunnel-mode peer |
+| `ts-local`, `ts-remote` (in `child-sa`) | The selector addresses the kernel programs |
+
+All three NAT fields false on a transport tunnel that will not come up behind a NAT means the peer sent no NAT_DETECTION notification. Tunnel mode across the same NAT is unaffected.
+
 ## Both ESP wire forms
 
 RFC 7296 Section 2.23 requires a device that supports NAT traversal to receive UDP-encapsulated ESP and bare ESP at any time. One Linux XFRM state serves one form: a state that carries the encapsulation template refuses bare ESP, and a state without one refuses encapsulated ESP.
@@ -395,7 +525,7 @@ XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM inter
 | Command | Description |
 |---|---|
 | `show vpn ipsec status` | Tunnel and peer status summary. |
-| `show vpn ipsec sa` | Active IKE and Child SAs: algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, `is-initiator` (initiator vs responder role), and `peer-window-size`. |
+| `show vpn ipsec sa` | Active IKE and Child SAs: algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection (`nat-detected`, `behind-nat`, `peer-behind-nat`), `original-tsi` and `original-tsr`, `is-initiator` (initiator vs responder role), and `peer-window-size`. |
 | `show vpn ipsec peer name <name>` | Detail for one configured peer. |
 | `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane. |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds. |
@@ -403,6 +533,7 @@ XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM inter
 | `clear vpn ipsec sa [peer <name>]` | Tear down and re-establish SAs, optionally for one peer. |
 | `monitor vpn ipsec` | Stream SA and child lifecycle events (`sa-up`, `sa-down`, `child-up`, `child-down`, `child-rekey`). |
 | `show pki certificates` | List loaded certificates with expiry. |
+| `show mtu` | Measure the path to each IPsec peer and size each tunnel. See [Path MTU](path-mtu). |
 
 `peer-window-size` is the number of outstanding requests the peer promised in its SET_WINDOW_SIZE notification. Zero means the peer sent none, which RFC 7296 Section 2.3 reads as a window of one. Ze holds one request outstanding and accepts exactly one request id.
 
@@ -424,7 +555,7 @@ The IPsec component registers with the health registry. It reports `healthy` whe
 
 ## Interop testing
 
-The IKE implementation includes interop tests against strongSwan, from the Alpine 3.21 test image. The infrastructure lives in `test/ipsec-interop/` and drives Docker containers running strongSwan as the remote IKE peer. Sixteen scenarios run today:
+The IKE implementation includes interop tests against strongSwan, from the Alpine 3.21 test image. The infrastructure lives in `test/interop-ipsec/` and drives Docker containers running strongSwan as the remote IKE peer. Thirty-seven scenarios exist today, including:
 
 | Area | Scenarios |
 |---|---|
@@ -432,7 +563,11 @@ The IKE implementation includes interop tests against strongSwan, from the Alpin
 | Ze as responder | PSK, EAP-MSCHAPv2, EAP-TLS over TLS 1.3, IKE SA rekey started by strongSwan, and a fresh IKE_SA_INIT accepted beside an established SA. |
 | Rekey and teardown | Child SA rekey with make-before-break, `clear vpn ipsec sa` and re-establishment, and a Delete sent while the one request window is held. |
 | Negotiation | The INVALID_KE_PAYLOAD retry and the COOKIE challenge. |
-| Dataplane | A live Child SA whose peer changes ESP form mid-session, and BGP routes exchanged with FRR over the tunnel. |
+| Dataplane | A live Child SA whose peer changes ESP form mid-session, the kernel read-back, and BGP routes exchanged with FRR over the tunnel. |
+| NAT traversal | Transport and tunnel mode with ESP in UDP 4500, and transport mode through a real NAT with Ze as initiator and as responder. |
+| MOBIKE | `mobike-initiator` and `mobike-responder`: the mobile peer loses its original address and traffic resumes on the same SPIs. |
+| Algorithms and EAP | AES-CCM for the IKE SA, EAP Nak method negotiation, and an EAP-TLS 1.3 client refused for a revoked certificate. |
+| Path MTU | Tunnel sizing, the negotiated transform, a NAT-installed endpoint, and the padded IKE probe. |
 
 There is no certificate-only (`mode x509`) scenario. The certificate paths are proven by unit tests and by the EAP-TLS scenarios, which authenticate both ends with certificates.
 
@@ -444,6 +579,7 @@ Ze holds every gated MUST-level requirement extracted from RFC 7296 in `rfc/shor
 
 - [Interfaces: XFRM](configuration-interfaces#xfrm-interfaces) for XFRM interface configuration.
 - [PKI](ipsec#pki-certificate-store) for certificate management.
+- [Path MTU](path-mtu) for `show mtu` and tunnel sizing.
 - [Health Checks](health-checks) for the health registry.
 - [RFC Implementation](rfc-implementation) for what the conformance claim above rests on.
 - [Feature Inventory](feature-inventory) for the full capability list.

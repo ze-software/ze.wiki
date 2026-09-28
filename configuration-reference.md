@@ -18,6 +18,16 @@ See [Introspection](introspection) for the full set of schema discovery commands
 
 **The in-tree guide.** `main/docs/guide/configuration.md` is the hand-written version of the same material. It covers the common cases well. It is not exhaustive, but it is the fastest path to an answer for the common questions.
 
+## Retired keywords
+
+Ze accepts one spelling for each field and rewrites no file for you. A keyword Ze used to accept is refused as an unknown field, and the parse error names what to write instead: `unknown field in <block>: process (process is retired: write attach process instead) (line N)`. The retired keywords today:
+
+| Retired | Write instead |
+|---------|---------------|
+| `process <name> { ... }` inside a peer or group | `attach process <name> { ... }` |
+| `admin-distance` | `distance`, inside `rib { distance { ... } }`, which declares every protocol |
+| `certificate-fingerprint` | `ca <pki-ca-name>`, naming the certificate authority root exported from the hub |
+
 ## See also
 
 - [Configuration overview](overview) for the model and the commit workflow.

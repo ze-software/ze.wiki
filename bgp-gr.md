@@ -21,6 +21,7 @@ bgp {
                 graceful-restart {
                     restart-time          120;
                     long-lived-stale-time 3600;
+                    family { name [ ipv4/unicast ipv6/unicast ]; }   # optional: default is every session family
                 }
             }
         }
@@ -43,6 +44,9 @@ Load the plugin with `internal`, never with `run "ze plugin bgp-gr"`. The RFC 94
 Full reference on the [Graceful Restart configuration page](graceful-restart).
 
 ## Behaviour
+
+The capability names every address family the session negotiates, or only those listed under `family { name [ ... ]; }`. The Restart State and Forwarding State bits are set at OPEN time inside a restart window only, and the Forwarding State bit only when the forwarding plane reports preserved state. See [Graceful Restart](graceful-restart#which-families-the-capability-names).
+
 
 When a peer session drops, the plugin sends `retain-routes` to the RIB, which marks the routes stale. It starts a restart timer of `restart-time` seconds. When the peer reconnects, fresh routes replace the stale ones and `purge-stale` removes what did not come back. If the timer expires without a reconnect, every stale route is purged (with a 5-second safety margin).
 

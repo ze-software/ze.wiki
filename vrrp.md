@@ -6,7 +6,7 @@ Ze implements [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html) (VRRPv3, I
 
 > **Status: Experimental.** The implementation is complete, its wire format is asserted against golden frames under QEMU, and it interoperates with keepalived 2.3.1 across election, node-death failover, and graceful-stop scenarios (including virtual-MAC ownership of the virtual IP), but it has not yet been proven in production.
 
-The Docker interop lab runs `vrrp-mastership-keepalived` (`./le integration interop`).
+The Docker interop lab runs `vrrp-mastership-keepalived` (`./le test integration interop`).
 Ze at priority 200 and keepalived 2.3.1 at 100 contend for one virtual IP on a
 shared segment, VRID 10, VRRPv3 pinned on both sides. Every assertion reads which
 container owns the address with `ip -o -f inet addr` inside that container, never
@@ -16,6 +16,8 @@ over inside its own Active_Down_Interval when Ze is sent SIGTERM, which only Ze'
 RFC 9568 Section 6.4.3 Priority 0 shutdown advertisement makes possible; and Ze
 returns, preempts, and keepalived releases. Split brain is asserted separately: two
 owners is what a scenario watching only its own side would call a pass.
+
+A second scenario, `vrrp-v2-owner-keepalived`, runs Ze as a VRRPv2 address owner while keepalived claims the same address at priority 255 from a greater source address. Ze keeps the address and counts each discarded advertisement as `owner` under `packet-errors` in `show vrrp statistics`.
 
 VRRP is a compile-time feature (`ze_vrrp` build tag) and a plugin: remove the plugin and every VRRP feature (config surface, `show vrrp`, metrics, doctor checks) vanishes with it.
 
@@ -54,9 +56,43 @@ The two routers in a group differ only in `priority`. Give the router you want t
 | `priority` | 100 | 1..254. Highest wins. 255 is reserved for the address owner and is assigned by ze, never by you. |
 | `preempt` | true | Whether a higher-priority router takes mastership back when it returns. |
 | `preempt-delay-seconds` | 0 | 0..3600. How long a returning higher-priority router waits before preempting. Useful when a router's uplinks converge more slowly than it boots. |
-| `accept-mode` | false | VRRPv3 only. Records whether a non-owner Active should accept packets addressed to the virtual IP. Not enforced on the dataplane yet (see the limits below). |
+| `accept-mode` | false | VRRPv3 only. Whether a non-owner Active accepts packets addressed to the virtual IP. False is the RFC default: a ping to the virtual IP gets no reply from a non-owner. Forwarding, ARP and Neighbor Discovery are unaffected. |
 | `advertise-interval-milliseconds` | 1000 | How often the Active router advertises. |
 | `version` | 3 | `2` opts this group into VRRPv2. |
+| `track` | absent | Interfaces whose loss lowers the priority this group advertises. See below. |
+
+### Tracking an interface
+
+A group can watch other interfaces and lower the priority it advertises while one of them is down, so the gateway moves when an uplink fails and not only when VRRP itself stops.
+
+```
+vrrp {
+    group uplink {
+        vrid 10;
+        virtual-address [ 192.0.2.1 ];
+        priority 200;
+        track {
+            interface eth1 {
+                priority-decrement 150;
+            }
+        }
+    }
+}
+```
+
+While `eth1` is down this router advertises 50 instead of 200, so a Backup at 100 takes the gateway. When `eth1` returns it advertises 200 again and takes it back (subject to `preempt`).
+
+| Leaf | Default | Meaning |
+|------|---------|---------|
+| `interface <name>` | none | Interface to watch, up to 16 per group. A name from the interface tree or a kernel device name. |
+| `priority-decrement` | none (mandatory) | 1..254, subtracted while that interface is down. |
+
+- Decrements add up across tracked interfaces that are down.
+- The result never falls below 1 (RFC 9568 Section 5.2.4).
+- A name Ze cannot resolve counts as down, and the resolver error is logged.
+- Tracking is refused on the address owner, which always advertises 255.
+
+Ze reads only the tracked interface's operational state. `show vrrp` reports `effective-priority` beside `priority`, and lists the tracked interfaces that are down under `tracked-down`.
 
 ### Choosing a version
 
@@ -104,7 +140,15 @@ IPv4 and IPv6 groups are independent state machines even when they share a `vrid
 
 ### The address owner
 
-If a group's virtual address equals an address configured on the unit, that router owns the address and ze assigns it priority 255 automatically (RFC 9568 Section 5.2.4). The owner always wins. Do not set `priority 255` yourself; ze rejects it, because the owner is derived from the addresses, and a hand-set 255 on a non-owner would claim an authority the router does not have.
+If a group's virtual address equals an address configured on the unit, that router owns the address and ze assigns it priority 255 automatically (RFC 9568 Section 5.2.4). Do not set `priority 255` yourself; ze rejects it, because the owner is derived from the addresses, and a hand-set 255 on a non-owner would claim an authority the router does not have.
+
+A `version 2` owner discards every advertisement it receives (RFC 3768 Section 7.1) and counts each under the `owner` packet-error reason, so a second box claiming the same address cannot demote it. A `version 3` owner follows RFC 9568 erratum 8298 instead: it processes the advertisement, so two owners of one address resolve by election, counts it under `owner-conflict`, and logs a warning naming the sender at most once a minute per group.
+
+A `version 2` backup receiving an advertisement whose address list differs from its own counts it under `address-list` and drops it, unless the sender advertised priority 255.
+
+### Equal-priority tie-break
+
+When two routers advertise the same priority, the higher source address wins (RFC 3768 and RFC 9568 Section 6.4.3). Ze compares against the address its own advertisements leave from: the parent's primary IPv4, or the pinned IPv6 link-local. It no longer compares against the first virtual address, which could leave both routers believing they won. While Ze knows no source address it sends no advertisement and yields every tie-break; an IPv4 group whose parent has no primary IPv4 therefore sends nothing.
 
 ## The virtual MAC
 
@@ -126,8 +170,10 @@ On Linux, ze arranges for the macvlan to be the sole ARP responder for the virtu
 A few consequences of this mechanism are worth knowing:
 
 - **Ze owns the parent's `arp_ignore`, `arp_filter`, and `rp_filter` while a group is active.** It re-asserts them on every config apply, so if you also set those knobs on the same interface unit, ze's values win for as long as VRRP runs there.
-- **`net.ipv4.conf.all.rp_filter` is set to 0** (host-wide) while any IPv4 group is active, because a per-device `rp_filter` cannot go below the `all` value. Ze restores the previous value when the last group is removed, but a hard kill (SIGKILL, power loss) skips that cleanup and leaves it at 0. This matches keepalived, which never restores it.
-- **The address owner is a special case.** When the virtual IP equals a real address on the unit, that address already lives on the parent, so it keeps answering with the parent's real MAC. Virtual-MAC ownership does not apply to the owner, which never fails the address over anyway.
+- **Two namespace-wide settings stay changed while IPv4 groups exist.** `net.ipv4.conf.all.rp_filter=0` lets the macvlan disable reverse-path filtering, and `net.ipv4.icmp_errors_use_inbound_ifaddr=1` makes ICMP errors (including redirects) leave from the inbound virtual router's address. Normal teardown restores both saved values; a failed restore is logged and retried on the next apply. SIGKILL skips cleanup and leaves them set.
+- **If a required sysctl cannot be read or set, the group does not start.** Ze attempts to restore the shared settings that setup changed and reports both errors.
+- **IPv4 forwarding is yours to enable.** Set `net.ipv4.ip_forward=1` before groups are created so the virtual-MAC devices forward too.
+- **The address owner answers with the virtual MAC too.** The owner's address also lives on the parent, so the kernel would answer ARP and Neighbor Solicitations from the parent with its real MAC. Ze drops those answers with two firewall tables, `ze_vrrp_owner_arp` and `ze_vrrp_owner_nd` (visible in `show firewall ruleset`), so hosts learn only the virtual MAC. The ARP table needs a kernel with `CONFIG_NF_TABLES_ARP`, which the appliance kernel has. An IPv6 group's macvlan also sets `arp_ignore`, so the IPv6 virtual MAC is never offered for an IPv4 address.
 - **First-resolution race (IPv4 only).** The very first host to ARP for the virtual IP right as a router becomes Active can, for one resolution, cache the parent's real MAC before the macvlan takes over; it converges to the virtual MAC on its next resolution. keepalived's `use_vmac` behaves identically. IPv6 has no such race.
 
 ## Operating
@@ -150,9 +196,9 @@ For Prometheus:
 
 ## Requirements and limits
 
-**`accept-mode` is not enforced on the dataplane.** RFC 9568 Section 6.4.3 says a non-owner Active with `Accept_Mode` false must not accept packets addressed to the virtual IP, other than the adverts themselves. Ze records the leaf, validates it (rejecting it under `version 2`), and reports it in `show vrrp`, but does not yet install the filtering. In practice an Active ze router answers on the virtual IP, which is what `accept-mode true` asks for and what most deployments want; if you rely on `accept-mode false` to make the virtual IP unreachable except as a forwarding next hop, it will not do that today.
+**A ping to the virtual IP gets no reply unless you ask for one.** RFC 9568 Section 6.4.3 says a non-owner Active must not accept packets addressed to the virtual IP, and `accept-mode` defaults to false, so ze installs a drop rule for the virtual addresses while the group is Active. Forwarding, ARP and Neighbor Discovery are unaffected. Set `accept-mode true` if you monitor the gateway by pinging its virtual IP. The address owner accepts whatever the leaf says. The rules appear in `show firewall ruleset` under the `vrrp` table.
 
-**No priority tracking.** A group's `priority` is fixed at the value you configure. Ze does not decrement it in response to an uplink going down, a route disappearing, or a health check failing. Failover is driven only by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
+**Tracking watches an interface, not a route or a script.** Route tracking and health-check-script tracking are not implemented. Apart from tracking, failover is driven by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
 
 **Netlink backend only.** VRRP needs macvlan devices and raw sockets, which the VPP backend does not provide. A VPP-backed config carrying a VRRP group is rejected at validation rather than started in a degraded state.
 
@@ -166,7 +212,7 @@ For Prometheus:
 
 | Code | Meaning |
 |------|---------|
-| `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`). |
+| `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
 | `doctor-vrrp-backend-unusable` | The tree configures VRRP on a backend that cannot run it. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. |
 

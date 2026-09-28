@@ -8,7 +8,7 @@ This page covers the operational and configuration side. The deep architecture l
 
 **`bgp-rib`.** The BGP RIB plugin runs best-path selection per prefix per family. When the best-path changes, it publishes a change event that the downstream plugins consume. This is also the plugin responsible for the BGP half of Graceful Restart: holding stale routes during a session restart, clearing them when EOR arrives.
 
-**`sysrib`.** The system RIB is a cross-protocol selector. For a given prefix, it receives best-path changes from every source (BGP today, OSPF or IS-IS later) and picks the winner by admin distance. BGP's admin distance is 20 for eBGP and 200 for iBGP, the values every other routing daemon uses.
+**`sysrib`.** The system RIB is a cross-protocol selector. For a given prefix, it receives best-path changes from every source (BGP, OSPF, IS-IS, main-table static routes and connected interface prefixes) and picks the winner by admin distance. See [sysrib](sysrib) for connected-prefix handling and `fib-withhold`.
 
 **`fib-kernel`.** The kernel programmer. It consumes sysrib selections and installs, updates, or withdraws routes in the kernel forwarding table via netlink. Routes are tagged with protocol `RTPROT_ZE=250` so Ze's routes are distinguishable from static routes, DHCP routes, and other daemons' routes.
 
@@ -22,12 +22,12 @@ bgp {
             asn { remote 65001; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
-        process rib { receive [ update state ]; send [ update ]; }
+        attach process rib { receive [ update state ]; send [ update ]; }
     }
 }
 ```
 
-`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. `bgp-rib` is the only one you bind to peers. `sysrib` and `fib-kernel` consume events from the bus rather than from peers directly, so they do not appear in the `process` bindings.
+`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }` or `fib { vpp { } }` to set that plugin's leaves or to pick another writer; your block always wins. Deleting a `fib` block is a removal, and the defaults stand. `bgp-rib` is the only one you bind to peers. `sysrib` and `fib-kernel` consume events from the bus rather than from peers directly, so they do not appear in the `attach process` bindings.
 
 ## Best-path selection
 
@@ -91,7 +91,8 @@ On Linux, `fib-kernel` drops the gateway, the output device, the multipath set a
 
 - Routes are tagged with `RTPROT_ZE=250`. You can see them with `ip route show proto 250`.
 - Stale-mark-sweep on startup: `fib-kernel` marks every pre-existing `RTPROT_ZE` route as stale when it starts, then sweeps any routes that were not re-programmed within a timeout. This is the crash recovery path: if Ze dies and restarts, the kernel routes that Ze owned and that BGP has not re-computed are cleared.
-- External change monitoring: `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a Ze-owned route. Depending on the policy, it either re-asserts its own view or logs the external change.
+- External change monitoring: `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a Ze-owned route. A Ze route deleted externally is restored. `fib-kernel` refuses to replace a route another protocol owns.
+- On-link and cross-family gateways: an on-link next hop is programmed with the on-link flag on its interface, and a gateway of the other address family is encoded with `RTA_VIA`. MPLS labels are removed per source.
 
 ## The `fib-p4` plugin (experimental)
 
@@ -123,17 +124,17 @@ ip route show proto 250             # Routes installed by fib-kernel
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Routes in `rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugins` lists `fib-kernel`. |
+| Routes in `rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugin list` lists `fib-kernel`. |
 | Routes in the kernel that should not be there | Another daemon is writing to `RTPROT_ZE`. | Check the output of `ip route show proto 250` and correlate with peer state. |
 | Route selection unexpected | An earlier best-path step eliminated the route. | `ze show rib routes` to see the per-route reason tag. |
 
-## Admin distance (`sysrib`)
+## Admin distance (`rib { distance }`)
 
-The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. The defaults match the industry-standard Cisco/Junos values.
+The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. The defaults match the industry-standard Cisco/Junos values, and apply with no `rib` block. `rib { distance }` is the only place any protocol's distance is declared.
 
 ```text
-sysrib {
-    admin-distance {
+rib {
+    distance {
         connected 0;
         static    10;
         ebgp      20;
@@ -156,12 +157,16 @@ sysrib {
 Override a single value to change the selection priority. For example, to prefer iBGP over OSPF:
 
 ```text
-sysrib {
-    admin-distance {
+rib {
+    distance {
         ibgp 100;
     }
 }
 ```
+
+### Keeping a protocol out of the FIB
+
+`rib { fib-withhold [ bgp isis ]; }` names protocols whose winning routes Ze does not program into any FIB (kernel, VPP or P4). The route still wins its prefix, still appears in `show rib`, and still redistributes.
 
 ## Kernel FIB configuration (`fib { kernel { } }`)
 
@@ -180,6 +185,8 @@ fib {
 |---|---|---|---|
 | `flush-on-stop` | boolean | `false` | Remove all Ze-installed routes when the plugin stops. When `false`, routes persist in the kernel after shutdown for graceful restart support. |
 | `sweep-delay` | uint16 (seconds) | `30` | Time to wait after startup before sweeping stale routes. Allows BGP reconvergence to refresh matching routes before orphans are removed. |
+
+Before 2026-09, `fib-kernel` never read these two leaves, so both kept their defaults whatever was configured. They are honoured now.
 
 ## P4 FIB configuration (`fib { p4 { } }`) (experimental)
 

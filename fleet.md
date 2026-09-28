@@ -35,7 +35,7 @@ Non-interactive bootstrap:
 echo -e "admin\nsecret\n10.0.0.1\n2222\nedge-01" | ze init --managed
 ```
 
-`--force` replaces an existing database (moved to `database.zefs.replaced-<date>` as a backup). It is interactive only.
+`--force` replaces an existing store, keeping the old `database/` directory as `database.replaced-<stamp>`. It asks for confirmation on a terminal unless `--yes` is given. A node can also be seeded from a backup artifact with `ze init --from <path or URL> [--sha256 <hex>]`; see [Backup and restore](backup-and-restore).
 
 ## Hub configuration
 
@@ -81,22 +81,36 @@ plugin {
             host   10.0.0.1;
             port   1791;
             secret "client-1-token-minimum-32-chars!!!!";
+            ca     central-hub-root;
         }
     }
 }
 ```
 
+`ca` names a `pki ca` entry holding the root of the certificate authority that issued the hub's certificate. The client validates the hub's chain against that root and refuses any other, so it never sends its token to a hub it did not authenticate. Each Ze runs its own local certificate authority, generated at first start, and issues short-lived certificates to its own components from it. On the hub, `show pki local-ca pem` prints that root; paste the output as it stands into `pki { ca central-hub-root { certificate "..."; } }` on the client. Leave `ca` unset when a public CA issued the hub certificate, and the system CA pool is used. Because the anchor is the issuer, a hub that presents a new certificate after a restart still validates.
+
+The older `certificate-fingerprint` leaf is retired. A config that still sets it is refused, and the error names `ca <pki-ca-name>` as the replacement. An empty fingerprint used to turn certificate verification off.
+
 The `server local` block is still required: every Ze instance needs at least one local server for its own plugins and SSH. The `client edge-01` block is the outbound managed connection to the central hub.
 
 ## Managing the fleet
 
-From the hub, every client configuration is a file under the hub's config directory (typically `edge-01.conf`, `edge-02.conf`). You edit them with the normal editor, with history, archive, and rollback.
+From the hub, every client configuration is a config in the hub's store, named `client-<name>.conf` so it cannot collide with the hub's own config file. You edit them with the normal editor, with history, archive, and rollback. Stop the hub daemon first: each of these commands opens the store in its own process, and a running hub answers every read from the tree it loaded at startup, so an edit made behind it changes nothing the hub serves.
 
 ```bash
-ze config edit edge-01.conf
-ze config history edge-01.conf
-ze config archive backup edge-01.conf
+ze config edit client-edge-01.conf
+ze config history client-edge-01.conf
+ze config archive backup client-edge-01.conf
 ```
+
+A running hub can restore one client's config from a backup artifact on its own host, with no stop:
+
+```
+request data restore path /var/backups/edge-01.zefs config client edge-01
+request data restore path /var/backups/fleet.zefs config name edge-01.conf client edge-01
+```
+
+The config becomes a new version of `client-edge-01.conf`, the hub pushes `config-changed` to that client, and the client fetches and applies it. The hub's own config does not change and the hub does not reload. `client <name>` is refused when the hub has no `client <name>` entry under `plugin hub server`. See [Backup and restore](backup-and-restore).
 
 When you commit an edit, the hub notifies the connected client. The client fetches the new config, runs the same validators the editor ran, and applies it through its local commit workflow. If validation fails on the client, the change is rejected there and the client keeps the previous config.
 
@@ -132,6 +146,7 @@ The hub is just Ze running in hub mode. There is no separate binary. `ze hub` st
 
 - [Starting and stopping](starting-and-stopping) for `ze init --managed`.
 - [Archive and rollback](archive-and-rollback) for the per-client archive story.
+- [Backup and restore](backup-and-restore) for backing up the hub's store and restoring a client's config.
 - [In-tree fleet guide](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md) for the full reference.
 
 > Adapted from [main/docs/guide/fleet-config.md](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md).

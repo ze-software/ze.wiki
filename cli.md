@@ -40,7 +40,7 @@ show metrics pool                           # read-only query
 monitor traffic stat                        # live stream
 request config archive backup-2026          # runtime action
 request l2tp outgoing-call remote lns1 called 5551234
-announce flowspec destination 192.0.2.0/24 discard
+send bgp * flowspec destination 192.0.2.0/24 discard
 ```
 
 After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
@@ -171,13 +171,13 @@ delete bgp peer <selector>
 
 The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65001`), a prefix, an exclusion (`!edge1`), or a comma-separated list.
 
-**A peer-scoped destructive command takes one peer and refuses anything else.** `request peer <sel> teardown`, `pause`, `resume`, `flush`, `clear soft`, `peer <sel> raw`, and `delete bgp peer <sel>` share one resolver, which accepts a name, an address, an ASN, or a prefix. It refuses `*` and an empty selector, because the command needs one specific peer. It refuses every exclusion form (`!edge1`, `!as65001`, `!10.0.0.0/24`), because an exclusion names a set: in a two-peer topology it would resolve to one peer and tear down the other, then start failing the day a third peer is configured. It refuses any selector that matches more than one peer. A selector that resolves to nothing is an error, not a silent success reported as done.
+**A peer-scoped destructive command takes one peer and refuses anything else.** `request peer <sel> teardown`, `pause`, `resume`, `flush`, `clear soft`, `send bgp <sel> raw`, and `delete bgp peer <sel>` share one resolver, which accepts a name, an address, an ASN, or a prefix. It refuses `*` and an empty selector, because the command needs one specific peer. It refuses every exclusion form (`!edge1`, `!as65001`, `!10.0.0.0/24`), because an exclusion names a set: in a two-peer topology it would resolve to one peer and tear down the other, then start failing the day a third peer is configured. It refuses any selector that matches more than one peer. A selector that resolves to nothing is an error, not a silent success reported as done.
 
 ### Route and RIB commands
 
 ```text
-peer <sel> update text <attrs> nlri <family> <op> <prefix>
-peer <sel> update hex <hex>
+send bgp <sel> update text <attrs> nlri <family> <op> <prefix>
+send bgp <sel> update hex <hex>
 show bgp rib [received | sent | in | out] [filters...]
 show bgp rib best [filters...]
 show bgp rib best status
@@ -306,7 +306,7 @@ show command help <name>
 
 `show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic stat`, `show traffic usage`, `show traffic feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
 
-On-demand route origination uses its own verbs: `announce flowspec <match> (rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]` originates a tracked FlowSpec rule (with siblings `announce unicast` and `announce blackhole`), `withdraw` removes announcements by tag, id, or all, and `show announcements` lists the active set.
+On-demand route origination answers at `send bgp <sel>`: `send bgp <sel> flowspec <match> (community <val> | rate-limit <bytes-per-second> | discard) [tag <k> <v>] [for <dur>]` originates a tracked FlowSpec rule (with siblings `unicast` and `blackhole`), `send bgp <sel> withdraw` removes announcements by tag, id, or all, and `show announcements` lists the active set. A form with no selector is refused; `send bgp *` reaches every peer.
 
 ## Pipes
 
@@ -398,7 +398,7 @@ Some pipe segments are owned by the command rather than the shell. `show bgp rib
 
 ## Interactive features
 
-In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
+In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) Tab and `?` reveal a command's two help texts: the summary of the selected candidate on the message line, then its long explanation in a box above the prompt. `?` explains the candidate before you take it, and on a config key in configuration mode it shows that key's whole YANG description. History is persisted across sessions. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
 
 Operational command arguments are YANG-typed. The schema that drives completion also declares the type, range, and pattern of each argument, so the same validation that catches a bad value in the config editor catches a bad value typed at an operational command. A family argument that no peer has negotiated, or a port outside `1-65535`, is rejected against the schema before the command is dispatched.
 

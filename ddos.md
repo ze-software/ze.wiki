@@ -42,6 +42,8 @@ The BPS trigger only engages once its baseline has warmed, and `bps-floor` (defa
 
 The detector saves both baselines to `<config-dir>/state/ddos-detect-baseline.json` on shutdown or reconfigure, and periodically, and restores them on startup. A restart or a config change resumes detection without re-warming over `baseline-window`. A stale, too-few-sample, or corrupt file is rejected and the baseline warms fresh.
 
+After a restore the oldest sample is the next one retired. Earlier builds overwrote an arbitrary mid-age slot for one full window after every restart, so some samples outlived the window.
+
 ### Incident confidence
 
 On characterization the detector computes a 0 to 100 confidence from the peak-to-threshold ratio, family specificity, and source spread. It is stored on the incident (shown in `show ddos incidents`), reported to Flowtriq, and can gate the responders with `confidence-min`. Confidence is computed once at attack start, so attack duration is not a factor.
@@ -133,6 +135,20 @@ traffic {
 
 Start `ddos-local` in `alert` mode (log only, no rules installed) until you trust detection accuracy, then switch to `enforce`.
 
+### How long a drop rule lives
+
+A local drop rule is bounded even when the attack's clear never arrives:
+
+| Event | What happens to the drop rule |
+|---|---|
+| The attack clears | Removed |
+| The rule reaches `max-mitigation-duration` (default 3600 s, checked once a second) | Removed. `0` means no cap, and the rule then stays until the attack clears |
+| A config apply that keeps `ddos local` | The live rule is kept and stays bounded by the cap and the clear |
+| The `ddos local` block is deleted | Removed with it |
+| The daemon starts | A drop rule left by a previous process is swept before the plugin is configured |
+
+Earlier builds parsed `max-mitigation-duration` and enforced nothing, so an attack whose clear never came blackholed the victim prefix for the life of the daemon. Ze makes no claim at shutdown: the rule is not saved, and after a restart protection comes from detection running again, inside the `startup-grace` rules above.
+
 ## Upstream FlowSpec mitigation
 
 Once the attack is characterized, `ddos-flowspec` announces a surgical BGP FlowSpec rule to the configured upstream, matching the attack protocol, ports, and flags. The `action` is mandatory (no default, because neither choice is universally safe): `rate-limit` announces an RFC 8955 traffic-rate of `rate-limit-bytes` bytes per second, while `discard` drops the whole characterized flow. A `rate-limit-bytes` of `0` is valid and equals `discard`.
@@ -220,6 +236,8 @@ bgp {
 }
 ```
 
+The TTL rule also covers ICMP errors about a GTSM session (RFC 5082 Sections 3 and 6.1). An ICMP error about the session is accepted only when its own TTL meets the session's `ttl-security` minimum: on IPv6 the kernel's minimum hop count already checks the error's own hop limit, and on IPv4 a `ze_gtsm` nftables table drops an error that fails it, because the kernel compares only the quoted header, which the sender chooses. A spoofed error from off the link therefore cannot reach the session. Ze's own ICMP errors to a GTSM peer leave with TTL 255 rather than 64, through a host route carrying hop limit 255. A host route the kernel refused is retried on the next reconcile, and `ze doctor` reports a GTSM peer whose kernel state did not install.
+
 ### CoPP policing on TCP/179
 
 The `copp` plugin rate-limits new TCP connections to the BGP listen port so a connection-flood cannot exhaust the control plane, while exempting established sessions and trusted sources. It lowers to an nftables input chain: an accept for established/related, an accept per trusted source, and a rate-limit term for new connections to the protected ports.
@@ -264,7 +282,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
 | `enabled` | `false` | bool | Enable the detector |
-| `check-interval` | `1` | 1-3600 s | Seconds between detection evaluations |
+| `check-interval` | `1` | 1-3600 s | Seconds between detection evaluations. The detector folds this many one-second samples and evaluates their peak, so a flood shorter than the interval still reaches the threshold. Every tick-counting leaf counts evaluations, so its wall-clock meaning is multiplied by this value |
 | `confirm-duration` | `3` | 0-3600 | Consecutive ticks above threshold before triggering (0 = immediate) |
 | `clear-consecutive-checks` | `10` | 1-100 | Consecutive ticks below threshold before clearing |
 | `baseline-window` | `300` | 10-86400 | Rolling baseline window in samples |
@@ -283,7 +301,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
 | `response-level` | `alert` | alert, enforce | `alert` logs only; `enforce` installs nft drop rules |
-| `max-mitigation-duration` | `3600` | 0-86400 s | Parsed and range-checked, but the local responder does not act on it yet. An on-host drop is removed when the attack clears, not on a timer |
+| `max-mitigation-duration` | `3600` | 0-86400 s | A drop rule that reaches this age is removed. Checked once a second; `0` means no cap |
 | `confidence-min` | `0` | 0-100 | Minimum incident confidence to mitigate a characterized attack (0 = no gate) |
 | `forward-mitigation` | `false` | bool | Also drop a remote victim's traffic on the FORWARD hook |
 
@@ -298,6 +316,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 | `probe-interval` | `60` | 1-3600 s | Seconds between leak-probe attempts |
 | `probe-rate` | `1000000` | 1+ bps | Bits per second allowed during a leak-probe |
 | `max-mitigation-duration` | `3600` | 0-604800 s | Force-withdraw the announce after this many seconds. Checked once a second; `0` means no cap |
+| `announce-rate-limit` | `10` | 1-600 | The most FlowSpec announcements Ze sends in any 60-second window |
 | `blackhole-fallback` | `false` | bool | Immediate upstream `discard` on a `critical` fast signal |
 | `confidence-min` | `0` | 0-100 | Minimum confidence to announce a characterized rule (fast path never gated) |
 

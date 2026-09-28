@@ -26,9 +26,16 @@ interface {
 }
 ```
 
-This sets `net.mpls.conf.eth0.input=1`. The global label-table size is governed by the `net.mpls.platform_labels` sysctl (configure it via the `sysctl {}` block; it defaults to off, which disables MPLS entirely).
+This sets `net.mpls.conf.eth0.input=1`. The global label-table size is the `net.mpls.platform_labels` sysctl. Its kernel default is 0, which disables MPLS entirely, so ze writes the full 20-bit space (1048575) once, just before it programs its first label. A value you set in the `sysctl {}` block is never overwritten: only a table reading exactly 0 is repaired.
 
-The Linux kernel must have the `mpls_router` and `mpls_iptunnel` modules loaded. `ze doctor` warns (`doctor-mpls-unavailable`) when they are missing.
+The Linux kernel needs MPLS support (`mpls_router` and `mpls_iptunnel`, as modules or built in). Ze probes for the AF_MPLS table rather than the module list, because a built-in kernel lists no module.
+
+| Probe result | What happens |
+|---|---|
+| `/proc/sys/net/mpls/platform_labels` missing while the config asks the kernel FIB to forward MPLS | `doctor-mpls-unavailable` at error severity. `ze` refuses to start and `ze config validate` fails. There is no override: advertising label forwarding the kernel cannot do would blackhole traffic. |
+| The probe could not be read | `doctor-mpls-unknown` at warning severity, and ze starts. |
+
+A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table: the requirement belongs to the plugin the `fib { kernel { } }` block activates.
 
 ## Inspecting the forwarding table
 
@@ -71,7 +78,15 @@ ldp {
 | `lsr-id` | This router's LSR identifier (IPv4 address format). |
 | `transport-address` | Address advertised for the LDP TCP session. |
 | `interfaces` | One entry per interface on which LDP Hello discovery runs (repeat the leaf for each interface). |
-| `hello-interval` / `hello-hold-time` / `keepalive-time` | Optional soft-state timers (defaults 5s / 15s / 60s). |
+| `hello-interval` / `hello-hold-time` | Optional Hello timers (defaults 5s / 15s). |
+| `keepalive-time` | KeepAlive Time proposed in each new session's Initialization, 1..65535 seconds, default 60. |
+| `hop-count-max` | Largest Hop Count TLV value a Label Mapping may carry, 1..255, default 254. |
+
+**KeepAlive.** The two LSRs keep the lower of their proposals (RFC 5036 section 3.5.3). Ze sends a KeepAlive every third of the negotiated value and closes the session when no PDU arrives within it. The value is negotiated once, so a change applies to sessions that open afterwards. A peer proposing a KeepAlive Time of 0 is refused with the Session Rejected/Bad KeepAlive Time Notification (section 3.9) and the connection is closed; a peer proposing a protocol version other than 1 gets the Bad Protocol Version Notification.
+
+**Loop detection.** A Label Mapping whose Hop Count exceeds `hop-count-max` is answered with a Loop Detected Notification and not used (RFC 5036 section 3.4.4.1).
+
+**Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). Earlier builds retried at the Hello rate. A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
 
 Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry in the kernel MPLS FIB toward that neighbor.
 

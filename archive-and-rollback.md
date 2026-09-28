@@ -15,7 +15,7 @@ Inside the editor, `rollback 1` is "undo the last commit". `rollback 5` jumps ba
 
 ## Transaction pointers
 
-Each commit is transactional. Ze stores every committed config as an immutable, timestamped blob and tracks the current state with named pointers rather than overwriting a single file.
+Each commit is transactional. Ze stores every committed config as an immutable, timestamped version in the `database/` store and tracks the current state with named pointers rather than overwriting a single file. A version's bytes are kept once, under their SHA-256, and every read of a version checks that hash, so a corrupted history entry is reported rather than served. The store layout, backups and integrity checks are on [Backup and restore](backup-and-restore).
 
 | Pointer | Meaning |
 |---|---|
@@ -24,7 +24,7 @@ Each commit is transactional. Ze stores every committed config as an immutable, 
 | `rollback` | The previous active version, set after a successful promotion. |
 | `recovery` | An operator-selected known-good version for future recovery commands. |
 
-A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the blob store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
+A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
 
 Shutting the daemon down while a transaction runs cancels the transaction first and waits for it to unwind, up to 3 seconds, before any plugin connection closes. A closed connection is indistinguishable from a crashed plugin, so closing first made the orchestrator elect a rollback and restart plugins the same shutdown was about to kill. That path emitted a burst of WARN lines saying plugins had crashed when none had. A transaction cancelled for shutdown emits no abort and no rollback, because there is no running system left to restore. Every other cancellation still rolls back, including a reload that exceeds its own 30-second deadline.
 
@@ -32,7 +32,7 @@ A version's timestamp is its storage key, and that key has millisecond resolutio
 
 ## Schema evolution
 
-Committed config blobs carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.
+Committed config versions carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.
 
 ## Archive destinations
 
@@ -163,6 +163,7 @@ The local backup fires on every commit, unconditionally. The central server rece
 
 - [Editor workflow](editor-workflow) for the `rollback` command and `commit confirmed`.
 - [Overview](overview) for the surrounding commit model.
+- [Backup and restore](backup-and-restore) for backing up and restoring the whole store, offline or on a running router.
 - [In-tree archive guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md) for the full reference.
 
 > Adapted from [main/docs/guide/config-archive.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md).

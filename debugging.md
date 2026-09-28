@@ -33,9 +33,9 @@ ZE_LOG_BGP_REACTOR_PEER=debug ze start config.conf  # Just peer lifecycle
 At runtime, without a restart:
 
 ```bash
-ze cli -c "bgp log set bgp.reactor debug"
-ze cli -c "bgp log set bgp.fsm    debug"
-ze cli -c "bgp log levels"
+ze cli -c "request log level bgp.reactor debug"
+ze cli -c "request log level bgp.fsm debug"
+ze cli -c "show log levels"
 ```
 
 The hierarchical naming means `bgp.reactor=debug` turns on debug for every `bgp.reactor.*` child subsystem at once. Use this when you need to see everything a single area is doing.

@@ -35,6 +35,19 @@ The colon-carrying actions (`rate-limit`, `rate-limit-packets`, `mark`, `redirec
 
 Match criteria (`protocol`, `next-header`, `tcp-flags`, `fragment`) also went through separate vocabularies that had drifted: the config-side protocol name table did not know `icmpv6`, `ospf`, or `sctp`, and a name it did not recognize was silently dropped rather than refused, so `protocol =sctp` produced a rule with no protocol component that matched every protocol instead of only SCTP. One protocol, TCP-flag, and fragment-flag table now serves the config parser, the `update text` encoder, and the decoder.
 
+## Validation against unicast routes (RFC 8955 Section 6)
+
+A received FlowSpec rule is authorized against the best unicast route covering its destination before it is selected, published, or forwarded. The procedure is RFC 8955 Section 6 as revised by RFC 9117 Section 4:
+
+- The rule's originator must match the originator of the best covering unicast route in the same AFI, using ORIGINATOR_ID when present and the peer transport address otherwise.
+- An external rule's leftmost AS_SEQUENCE ASN must match the covering unicast route's leftmost ASN. An empty or confederation-only AS_PATH marks a locally originated controller rule.
+- A more-specific unicast route from another neighbouring AS makes the rule infeasible.
+- VPN FlowSpec is checked against VPN unicast with the same Route Distinguisher.
+
+An infeasible rule stays in its peer's RIB and is re-checked whenever unicast best paths, validation states, or sessions change. The next hop is ignored, per Section 4. Authorization needs an in-process `bgp-rib`: enabling a FlowSpec family derives a `bgp-rib` receive binding (`update-received` and `state`) for every peer, and a configuration that narrows it is refused. A peer that sends FlowSpec therefore also needs the unicast family that carries the covering route. The firewall bridge installs only the rule BGP selected, and removes it when authorization is lost.
+
+Prefix components name their family: `destination-ipv4`, `destination-ipv6`, `source-ipv4`, `source-ipv6`. The bare `destination` and `source` keywords are gone. Port components are refused unless the protocol is TCP or UDP (RFC 8955 Sections 4.2.2.4 to 4.2.2.6).
+
 FlowSpec rules are what you advertise to upstream providers for remote-triggered blackholing and traffic scrubbing. The [FlowSpec injection blueprint](flowspec-injection) has a worked example.
 
 ## Plugin pipeline

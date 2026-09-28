@@ -5,8 +5,8 @@ The MCP server is the surface you use when an AI assistant should drive Ze. It s
 ## Starting the server
 
 ```bash
-ze start --mcp 8080            # start from stored (blob) config; run `ze init` first
-ze --mcp 8080 config.conf      # start from a config file
+ze start --mcp 8080                # start from the stored config; run `ze init` first
+ze start config.conf --mcp 8080    # start from a config file
 ```
 
 ```text
@@ -22,6 +22,23 @@ environment {
 ```
 
 The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it with `ze.mcp.listen=ip:port`. A `server` entry that omits `port` binds the YANG default, `8080`; one that omits `ip` binds `127.0.0.1`; an `mcp` block with no `server` entry at all binds `127.0.0.1:8080`. Bearer-token auth is available through `--mcp-token`, the `ze.mcp.token` environment variable, or the `token` leaf in the config. The auth mode and token in the `environment mcp` block now apply whichever way you start the server: they used to be discarded unless the block was enabled with a ported server, so `ze --mcp <port>` served accept-all.
+
+## Authentication and remote access
+
+| Leaf under `environment mcp` | Meaning |
+|---|---|
+| `bind-remote` | Allow a non-loopback `server` address. Authentication is then required. |
+| `auth-mode` | `none`, `bearer` (one `token`), `bearer-list` (named `identity` entries, each with its own `token` and `scope` list), or `oauth`. |
+| `oauth { authorization-server; audience; required-scopes; }` | Validate JWT access tokens issued by an external authorization server. |
+| `tls { cert; key; }` | Serve the endpoint over native TLS. |
+
+With `auth-mode oauth`, `iss` and `aud` must equal the configured `authorization-server` and `audience` exactly: Ze does not normalise case, ports, path escaping or a trailing slash. Discovery fetches `/.well-known/oauth-authorization-server` inserted before the issuer's path (RFC 8414), over HTTPS only, and the listener does not start if discovery or key loading fails. The JWKS is cached for 15 minutes. Tokens are validated locally, so revoking one at the authorization server does not revoke it in Ze immediately.
+
+Ze publishes its RFC 9728 protected-resource metadata at the well-known suffix inserted between the host and the path of `audience`. An audience of `https://mcp.example/mcp` publishes at `https://mcp.example/.well-known/oauth-protected-resource/mcp`, and the 401 challenge names that URL in `resource_metadata`. Set `audience` to the URL clients use for the endpoint, because a client checks the published `resource` against it. The `resource` value keeps the configured spelling and never comes from the request's Host header.
+
+### What a reload can change
+
+A reload can move MCP listen addresses. Authentication, OAuth discovery settings and TLS material are fixed when the listener starts, and a reload that changes any of them, even a token rotation within the same auth mode, is refused with `mcp authentication or TLS settings cannot change while running; restart ze to apply them`. When the config decided at boot whether MCP runs, flipping `enabled` is refused too, with `mcp enabled cannot change while running`. A daemon started with `--mcp` is not judged on `enabled`. A token supplied by flag or environment keeps its precedence over the config-file token, and removing the whole `mcp` block leaves the running listener and its credentials in place.
 
 ## The tools
 

@@ -194,7 +194,7 @@ session {
 }
 ```
 
-IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `show plugins` to see which families are registered.
+IPv4 and IPv6 unicast and multicast are built into the engine. Every other family (FlowSpec, EVPN, VPN, BGP-LS, MPLS labels, MUP, RTC, MVPN, VPLS) is provided by an `nlri` plugin and only available if the plugin is loaded. Run `show plugin list` to see which families are registered.
 
 ### A peer that declares no family
 
@@ -291,6 +291,30 @@ When two peers present identical identifiers in a connection collision, the conn
 
 A reload that moves an identifier between peers, which covers any router-id rotation or swap and any re-address pointing a new peer at the router an outgoing one served, releases the outgoing peer's claim synchronously in the removal pass. Before that, the claim was given up later on the departing peer's own goroutine, so the add pass could dial while the outgoing generation still held the identifier and Ze answered its own legitimate reloaded peer with OPEN Message Error / Bad BGP Identifier.
 
+## Internal AS migration (RFC 7705)
+
+`session/asn/migration` names the second local ASN an iBGP session accepts while the router moves from one AS to another. The local ASN is one of the pair and this leaf is the other.
+
+```text
+session {
+    asn {
+        local 65000;
+        remote 65000;
+        migration 64999;
+    }
+}
+```
+
+Ze accepts an OPEN whose My Autonomous System carries either ASN and treats the session as native iBGP whichever one won. It sends the local ASN first and falls back to the migration ASN only after the peer answers Bad Peer AS, so two speakers that both run the mechanism do not deadlock. `remote` must name one of the two ASNs, and a configuration naming a third is refused. Remove the leaf when the migration ends.
+
+## AS number notation
+
+An AS number can be typed in any of the three RFC 5396 notations anywhere in the configuration: `65546`, `1.10`, or `0.100`. `bgp { as-notation asplain | asdot | asdot+; }` picks the one Ze prints, and `asplain` is the default.
+
+## Peer AS check
+
+Ze refuses an OPEN whose AS does not match the configured `remote` AS with NOTIFICATION OPEN Message Error, Bad Peer AS (RFC 4271 Section 6.2). Before this, a mistyped `remote` on the far end still established. An OPEN of AS 0 is never sent.
+
 ## Initial convergence and End-of-RIB
 
 A peer receives exactly one End-of-RIB per address family per session. Two producers can emit it, the initial-sync loop and the route server's own post-replay marker, and the marker is now claimed before it is sent rather than gated on a time window, so a replay finishing after initial sync cleared cannot put a second identical marker on the wire. The claim is released if the send fails, so the other producer can still deliver, and the counter only advances when the send succeeded.
@@ -349,6 +373,45 @@ Ze runs the full RFC 4271 Section 8.2.2 Event 10 action list. It sends NOTIFICAT
 Ze also granted one reprieve on a hold expiry when the read loop had recently seen traffic. That grace is removed. Event 10 permits no such deviation, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions the grace used to keep.
 
 ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer <name> detail`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC's own clauses reset it to zero on an operator start and on an operator stop.
+
+## Holding the first advertisement at startup
+
+```text
+bgp {
+    update-delay {
+        max-delay 300;        # 0 to 3600 seconds, 0 (default) disables the hold
+        establish-wait 60;    # optional, 1 to 3600 seconds, can end the hold early
+    }
+}
+```
+
+While Ze holds, sessions negotiate, reach Established and receive UPDATEs as usual, but Ze sends no UPDATE and no End-of-RIB. The hold ends when every configured peer has sent its End-of-RIB, when `establish-wait` ends it, or when `max-delay` elapses, whichever comes first. Peers that advertised no graceful-restart capability, and peers that are restarting themselves, are not waited for (RFC 4724 Section 4.1). The hold applies at startup only: a reload validates a changed value and it takes effect at the next restart. Keep `max-delay` below the Restart Time you advertise. `show bgp update-delay` reports whether Ze is holding and what for.
+
+## BFD strict mode
+
+```text
+connection {
+    bfd {
+        strict true;
+        hold-down 2000;   # milliseconds BFD must stay Up first, default 0
+        hold-time 30;     # seconds to wait for BFD after the peer's OPEN, default 30
+    }
+}
+```
+
+With `strict true`, Ze advertises BGP capability 74 and does not let the session go past OpenSent until the BFD session to the peer is Up, so a BGP session never establishes across a link BFD cannot cross. `show bgp peer detail` carries `bfd-sub-state`. A neighbour taking BFD administratively down for maintenance no longer drops the BGP session: an AdminDown is not a path failure (RFC 5882 Section 3.2). OSPF and BGP to the same neighbour over the same link share one BFD session.
+
+## Configuration changes and reload
+
+A configuration change that stops a session sends a Cease NOTIFICATION first (RFC 4486 Section 4): subcode 6, Other Configuration Change, when the peer restarts, and subcode 3, Peer De-configured, when it is removed. Before this, the TCP connection closed with no NOTIFICATION.
+
+A reload applies a changed global `router-id` and local AS. Peers that inherit them restart and re-OPEN with the new values, and `show bgp` and the metrics report them too. A peer with its own `router-id` keeps its session. A failed reload restores the previous values. Runtime subscription overrides are dropped by a reload.
+
+Adding a peer no longer restarts other sessions. When a reload changes only a binding Ze derived itself (for example the receive-only feed to `bgp-rib` that AIGP or FlowSpec validation needs), the binding is swapped in place: a peer that sent no route owes nothing, a peer that negotiated Route Refresh is asked to resend (RFC 2918), and only a peer that can do neither restarts. A change to an operator-written `attach process` binding still restarts the session.
+
+### Saving runtime peers
+
+`update bgp config` writes the running peer set back to the configuration file, so a peer added at runtime survives a reload.
 
 ## Session end conditions
 

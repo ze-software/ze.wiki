@@ -41,7 +41,7 @@ bgp {
     session { asn { local 65000; } }
 
     rpki {
-        cache-server 192.0.2.100 { port 323; }
+        cache-server 192.0.2.100 { port 323; trusted-network true; }
         action { invalid reject; }
     }
 
@@ -62,9 +62,9 @@ bgp {
             import rs;
             strict false;
         }
-        process rs          { receive [ update ]; send [ update ]; }
-        process adj-rib-in  { receive [ update state ]; }
-        process rpki        { receive [ update ]; }
+        attach process rs          { receive [ update ]; send [ update ]; }
+        attach process adj-rib-in  { receive [ update state ]; }
+        attach process rpki        { receive [ update ]; }
     }
 
     peer member-a {

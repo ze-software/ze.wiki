@@ -17,10 +17,10 @@ plugin {
 
 bgp {
     peer upstream {
-        process my-consumer    { receive [ update-rpki ] }
-        process rpki           { receive [ update ] }
-        process rpki-decorator { receive [ update rpki ] }
-        process adj-rib-in     { receive [ update state ] }
+        attach process my-consumer    { receive [ update-rpki ] }
+        attach process rpki           { receive [ update ] }
+        attach process rpki-decorator { receive [ update rpki ] }
+        attach process adj-rib-in     { receive [ update state ] }
     }
 }
 ```

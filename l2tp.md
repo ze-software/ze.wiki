@@ -72,6 +72,20 @@ RFC 2661 Section 4.4.3 makes the Assigned Tunnel ID "a 2 octet non-zero unsigned
 
 The reply is rate-bounded: one StopCCN per source-address slot per second, over a fixed 256-slot table. A spoofed SCCRQ flood therefore allocates nothing and draws at most 256 replies per second from the whole reactor. Every other malformed TunnelID=0 datagram keeps its silent drop.
 
+## Refusals Ze answers
+
+Several malformed or unsupported messages are now answered as the RFCs require, rather than dropped or accepted:
+
+| Received | Ze's answer |
+|---|---|
+| An SCCRQ or SCCRP missing one of the AVPs RFC 2661 Section 6.1 makes mandatory (Protocol Version and Framing Capabilities were not checked before) | Refused as malformed (Section 7.1). Earlier builds established the tunnel with a framing mask of 0 |
+| A control message of unknown type with the M bit set | StopCCN with error code 8, which clears the tunnel (RFC 2661 Section 4.4.1). A hidden Message Type AVP is malformed |
+| A PPP protocol Ze does not run, while LCP is Opened | LCP Protocol-Reject (RFC 1661 Section 5.7). A dual-stack CPE no longer retransmits IPV6CP into silence |
+| An NCP Configure-Nak or Configure-Reject whose option list does not parse | Silently discarded (RFC 1661 Sections 4.3 and 5.4). It no longer tears the session down |
+| An LCP Configure-Request carrying Ze's own Magic-Number | Configure-Nak with a different value (RFC 1661 Section 6.4) |
+
+An operator `clear` of a tunnel, and a peer hanging up, now tell every session subscriber, so RADIUS accounting sends its Stop. A cancelled session sends no further Interim-Update.
+
 ## Control plane after the first session
 
 When a tunnel's first session reaches the kernel data plane, Ze hands the kernel a second UDP socket, bound to the listener's own address and port with `SO_REUSEPORT` and connected to the peer. Linux ranks a connected socket above an unconnected one when demultiplexing, so from that moment every datagram from that peer arrives on the adopted socket. The kernel consumes only data frames; control frames fall through to that socket's receive queue, and Ze reads them there.
@@ -90,6 +104,8 @@ PPP negotiation proceeds through these phases:
 2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler.
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
+
+Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
 
 LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
@@ -154,6 +170,21 @@ Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, S
 
 **NAS-Port-Id** (RFC 2869 Section 5.17) is composed by the operator, because an LNS has no physical port to number. `nas-port-id-format` is a template over `{nas-id}`, `{tunnel-id}` and `{session-id}`; every other character is copied. All three values are known before the session has an interface, so the Access-Request and every accounting record of one session carry the same text and a billing system can join them. The text is resolved once per session, so a config reload does not move it mid-session.
 
+Every Start, Interim-Update and Stop record also carries **Event-Timestamp** (RFC 2869 Section 5.3). **Calling-Station-Id** carries the Calling Number the LAC sent in the ICRQ (RFC 2661 attribute 22), on every accounting record. The Stop record carries **Acct-Terminate-Cause** (RFC 2866 Section 5.10), and only the Stop record, as the RFC says.
+
+An operator can hold an attribute back with `attributes { exclude { ... } }` under `l2tp auth radius`. Each of `calling-station-id`, `event-timestamp`, `acct-delay-time`, `acct-terminate-cause`, `nas-port-id` and `framed-ip-address` is its own container. Naming it alone suppresses the attribute everywhere; a `packet-type` list under it (`access-request`, `accounting-start`, `accounting-interim`, `accounting-stop`, as the attribute allows) narrows that.
+
+```text
+l2tp { auth { radius {
+    attributes {
+        exclude {
+            calling-station-id;
+            event-timestamp { packet-type [ accounting-interim ]; }
+        }
+    }
+} } }
+```
+
 Three templates are refused when the config is committed: one naming a placeholder that does not exist, one longer than 253 characters (the largest value a RADIUS attribute can carry, RFC 2865 Section 5), and one using `{nas-id}` with no `nas-identifier` set. Unset sends no attribute.
 
 Framed-Interface-Id, Framed-IPv6-Prefix and Delegated-IPv6-Prefix are deliberately absent: no runtime value exists for them.
@@ -181,6 +212,8 @@ Session-down events release allocated addresses back to the pool.
 ## Traffic shaping
 
 The `l2tp-shaper` plugin applies TC rules on `pppN` interfaces. RADIUS CoA can update the rate dynamically after the session is up.
+
+`default-rate` shapes the download direction with the egress qdisc. `upload-rate` is enforced by a policer on the `pppN` ingress hook, because ingress has no queue to delay a packet into. Earlier builds stored and reported `upload-rate` and never enforced it. PPPoE subscribers terminate on `pppN` too, so the same policer covers them. A rate RADIUS supplies is bounded before it is scaled, so an out-of-range value can no longer overflow into a rate nobody configured.
 
 ```text
 l2tp {

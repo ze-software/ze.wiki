@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Link-Local Next Hop for IPv6 (RFC 2545). Advertises a link-local IPv6 address as the next hop alongside the global next hop.
+Link-Local Next Hop capability (BGP capability code 77). It tells a peer that Ze can send, and accepts, a single IPv6 link-local address as the next hop, without a global address beside it.
 
 ## Category
 
@@ -10,13 +10,15 @@ Capabilities.
 
 ```text
 plugin {
-    internal llnh { use bgp-llnh }
+    internal llnh { use bgp-llnh; }
 }
 
 bgp {
     peer upstream {
-        capability {
-            llnh;
+        session {
+            capability {
+                link-local-nexthop;
+            }
         }
     }
 }
@@ -24,9 +26,11 @@ bgp {
 
 ## Behaviour
 
-The plugin registers the LLNH capability (code 77) and the wire encoding rules for carrying a link-local IPv6 next hop in MP_REACH_NLRI. When enabled, IPv6 routes advertised to the peer carry both the global and link-local addresses, as expected by peers on a shared link.
+The capability is negotiated only when both OPENs carry it. On such a session Ze can send a link-local-only next hop (an address in fe80::/10); on any other session it refuses to resolve one. IPv4 routes carried over an IPv6 next hop (RFC 8950) get the 32-octet form, global plus link-local, instead of losing the link-local.
 
-The plugin is usually necessary for iBGP or eBGP peering over an IPv6 shared link where the remote next hop must be the link-local address for forwarding to work correctly.
+Ze now accepts the 32-octet next hop RFC 8950 Section 3 defines for IPv4 unicast and multicast, and 48 octets for VPN-IPv4. It used to judge that form malformed and reset the session, so a conformant peer carrying IPv4 routes over an IPv6 next hop was dropped.
+
+A route reflector does not leak a link-local-only next hop. It reaches only a client that shares a connected subnet with the advertiser, or one whose next-hop mode already rewrote it to Ze's own address. Every other client gets a withdrawal and a warning line.
 
 ## Interactions
 

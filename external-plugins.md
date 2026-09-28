@@ -43,7 +43,7 @@ There is a standalone mode where the plugin uses stdin and stdout with inline Mu
 
 Every plugin goes through five stages before it enters the runtime event loop. The Go SDK handles the flow for you through `Plugin.Run()`. For a non-Go external plugin, you implement the stages yourself.
 
-1. **`declare-registration`** (plugin → engine). The plugin declares its families, commands, dependencies, config roots it wants to receive, and its YANG schema. The engine validates the declaration and replies `ok`.
+1. **`declare-registration`** (plugin → engine). The plugin declares its families, commands, dependencies, config roots it wants to receive, its YANG schema, and optionally its `failure-policy` (`restart`, `ignore` or `fatal`; see [Go plugins](go-plugins#when-your-plugin-fails)). The engine validates the declaration and replies `ok`.
 2. **`configure`** (engine → plugin). The engine delivers the plugin's config sections as a list of `{root, data}` pairs. The plugin parses them and replies `ok`, or rejects the config with an error (which aborts startup).
 3. **`declare-capabilities`** (plugin → engine). The plugin declares any BGP capabilities it wants the engine to inject into OPEN messages to specific peers. Encoding is `hex`, `b64`, or `text`.
 4. **`share-registry`** (engine → plugin). The engine sends the full command registry from every other loaded plugin. Informational: the plugin uses it to route command dispatches.

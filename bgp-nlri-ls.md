@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-BGP Link-State (RFC 7752) and its VPN variant. Decode-only: Ze parses received BGP-LS NLRI. Encoding is not implemented.
+BGP Link-State (RFC 9552, which obsoletes RFC 7752) and its VPN variant. This plugin is the codec: it decodes received BGP-LS NLRI and attributes. Origination of Ze's own IS-IS, OSPF and EPE state is the separate [BGP-LS export](bgp-ls-export) plugin.
 
 ## Category
 
@@ -31,11 +31,11 @@ The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link,
 
 **A malformed BGP-LS Attribute is discarded, not the route.** RFC 9552 Section 8.2.2 requires Ze to check the BGP-LS Attribute's TLV lengths against the attribute's own length. When a TLV's declared length runs past the attribute, or the attribute ends inside a TLV header, Ze discards the whole BGP-LS Attribute and keeps processing the rest of the UPDATE: the route stays in the RIB without the BGP-LS Attribute. Ze does not read TLV contents for this check, only the TLV framing, because RFC 9552 Section 8.2.2 bars semantic validation on the session path. This is the general RFC 7606 "Attribute Discard" action, applied at attribute code 29.
 
-**Encoding is not implemented.** Ze cannot send BGP-LS routes. If you need to originate BGP-LS updates, Ze is not the answer.
+**Origination is a separate plugin.** [`bgp-ls-export`](bgp-ls-export) originates standard SAFI 71 Node, Link, Prefix and SRv6 SID NLRIs from Ze's native IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding of BGP-LS routes, and no SAFI 72 origination.
 
 ## Interactions
 
-- Decode-only. `bgp-rib` stores the parsed NLRI but does not run best-path selection on BGP-LS.
+- `bgp-rib` stores the parsed NLRI but does not run best-path selection on BGP-LS.
 - Pairs with external analytics tools that subscribe to the event stream.
 
 ## Source

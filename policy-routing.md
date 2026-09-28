@@ -73,7 +73,11 @@ static {
 
 ## Interface binding
 
-Each policy route binds to one or more ingress interfaces. A trailing `*` enables wildcard matching (e.g., `l2tp*` matches all L2TP interfaces). The interface match is prepended to every rule in the policy.
+Each policy route binds to one or more ingress interfaces. The list is an OR: the policy matches a packet arriving on any one of them. A trailing `*` enables wildcard matching (e.g., `l2tp*` matches all L2TP interfaces), and each entry keeps its own wildcard state, so one list can mix `eth1` and `l2tp*`. A policy that names no interface matches every ingress interface.
+
+Ze installs one nftables rule per named interface for each rule of the policy, with the interface match first, so two interfaces and two rules install four nftables rules. (Earlier builds put every interface into one rule, which nftables ANDs, so a multi-interface policy matched nothing.) The `order` leaf still decides which rule runs first, and the nftables rules of one policy rule stay together in interface-list order.
+
+`show firewall ruleset` reports each of those as its own counter row: `<policy>-<rule>` when the policy names one interface, `<policy>-<rule>-<N>` when it names several, N being the interface's 1-based position in the list. Counts are per interface, so an idle interface reads zero while its siblings climb.
 
 ```text
 policy {

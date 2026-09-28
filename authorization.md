@@ -102,6 +102,10 @@ journalctl -u ze.service -n 100 --no-pager | grep -i authorize
 
 An authorizer is installed on the command dispatcher unconditionally, on every startup path, including a daemon whose AAA bundle failed to build at boot. Without one, the dispatcher's fallback answer to "is this authorized" is yes, so a boot that produced no authorizer used to authorize every command until AAA came up. The always-installed authorizer denies while no bundle is in place, and delegates to the configured profiles once one is.
 
+### When a remote backend is broken
+
+A TACACS+ or RADIUS backend that cannot be built (a TACACS+ server with no shared secret, for example) is dropped, and the chain composes from the rest. The local backend then answers the login, and the local profiles decide each command, so a box with local profiles keeps working to its own rules through a broken central server. When every backend fails to build there is no chain: nothing authenticates, SSH is not started, and every command is refused. A box that leaves authorization entirely to TACACS+ or RADIUS and defines no local profiles has nothing to fall back to, which is why `ze doctor` warns with `doctor-aaa-no-local-fallback`.
+
 ### Break-glass recovery
 
 A strict default must not be able to lock an operator out of a box whose authorization config is wrong or half-finished. The `ze init` bootstrap admin is therefore carried by a reserved recovery profile that the authorizer honours regardless of the profiles the config defines.

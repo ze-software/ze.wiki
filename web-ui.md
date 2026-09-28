@@ -42,7 +42,7 @@ Both login paths run through the same AAA chain as the SSH CLI, so RADIUS and TA
 curl -k -u admin:password https://localhost:3443/show/bgp/?format=json
 ```
 
-Every response carries the security headers you would expect: HSTS (`max-age=63072000; includeSubDomains`), `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`. An authenticated response adds `Cache-Control: no-store` and `X-Ze-Version`.
+Every response carries the security headers you would expect: HSTS (`max-age=63072000; includeSubDomains`), `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`. An authenticated response adds `Cache-Control: no-store` and `X-Ze-Version`. `X-Ze-Version` carries the release, the git commit, the Go version and the OS. `environment { hide-version true; }` keeps it off every response of the web UI and the looking glass together; the default is `false`. Ze sends no `Server` header at all.
 
 `script-src 'self'` is load-bearing, not decoration. It refuses an inline script and it refuses `Function()`, so no page carries an inline event handler and no htmx attribute uses a bracketed trigger filter. Tests refuse both in any template source, after a filter that the CSP silently dropped turned an Enter-only trigger into a bare keyup and sent one POST per keystroke.
 
@@ -157,7 +157,7 @@ The `/admin/` tree exposes administrative RPCs through the same finder-style col
 | `cache` | `list`, `retain`, `release`, `expire`, `forward` |
 | `system` | `commit`, `subscribe`, `unsubscribe`, `events` |
 
-Leaf commands (those with no sub-commands) render a parameter form in the detail panel. POST to `/admin/<group>/<command>` executes the command and returns the result.
+Leaf commands (those with no sub-commands) render a parameter form in the detail panel. The form opens with the command's one-line summary and its longer explanation, and each parameter carries its own, all read from the YANG `ze:help` and `description` statements. POST to `/admin/<group>/<command>` executes the command and returns the result.
 
 ## Workbench V2 (default)
 

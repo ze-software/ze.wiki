@@ -33,8 +33,8 @@ peer upstream {
             }
         }
     }
-    process gr  { receive [ state eor ]; }
-    process rib { receive [ state ]; send [ update ]; }
+    attach process gr  { receive [ state eor ]; }
+    attach process rib { receive [ state ]; send [ update ]; }
 }
 ```
 
@@ -72,15 +72,17 @@ ze start                         # Reload state, peers reconnect, GR completes
 If you are doing a real upgrade in front of customers, the order is this.
 
 1. Confirm GR is negotiated on the peers you care about (`ze show peer <name> capabilities`).
-2. `ze signal restart` to stop with the GR marker armed.
-3. Replace the binary.
-4. `ze start`, watching `ze cli monitor bgp` from a second window for sessions to come back.
-5. Confirm prefix counts have returned to baseline before walking away.
+2. Take a backup of the store while the daemon runs: `request data backup path /var/backups/pre-upgrade.zefs`.
+3. `ze signal restart` to stop with the GR marker armed.
+4. Replace the binary.
+5. `ze start`, watching `ze cli monitor bgp` from a second window for sessions to come back.
+6. Confirm prefix counts have returned to baseline before walking away.
 
 ## See also
 
 - [Configuration overview](overview) for hot reload and the commit workflow.
 - [Plugins](plugins) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
 - [Monitoring](monitoring) to watch the restart in real time.
+- [Backup and Restore](backup-and-restore) to take and restore a backup of the store.
 
 > Adapted from [main/docs/guide/operations.md](https://github.com/ze-software/ze/blob/main/docs/guide/operations.md) and [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).

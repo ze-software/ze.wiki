@@ -15,15 +15,15 @@ interface {
     ethernet eth0 {
         mtu 9000;
         unit 0 {
-            family inet {
-                address 10.0.0.1/24;
+            ipv4 {
+                address [ 10.0.0.1/24 ];
             }
         }
     }
     dummy lo1 {
         unit 0 {
-            family inet {
-                address 10.255.0.1/32;
+            ipv4 {
+                address [ 10.255.0.1/32 ];
             }
         }
     }
@@ -46,6 +46,10 @@ Configuration reloads use a journaled transaction. The apply phase records a rol
 Link and address events fan out to every subscriber: the BGP reactor, `iface-dhcp`, `iface-ra`, VRRP, and the routing protocol transports. A subscriber that falls behind under a burst of events never loses the interface's final state: the fan-out discards its OLDEST buffered event to make room, never the newest, so a subscriber that catches up sees the state the interface actually ended in. Each discard is counted in `ze_iface_resolver_events_dropped_total`, labelled by the logical interface name.
 
 The interface model follows a JunOS-style two-layer design: physical interface plus logical units.
+
+`disable` on an interface or a unit stops every service it runs: no address, no DHCP client, no router advertisement, and a device or VLAN subinterface Ze created is deleted. See [Disabling an interface or a unit](configuration-interfaces#disabling-an-interface-or-a-unit).
+
+A commit whose interface listing cannot be read is refused rather than planned as though no address moved, so a BGP session bound to an address that moves between interfaces is stopped as it should be.
 
 ## Interactions
 

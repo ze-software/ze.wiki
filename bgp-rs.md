@@ -20,8 +20,8 @@ bgp {
     peer client-a {
         connection { remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
-        process rs         { receive [ update ]; send [ update ]; }
-        process adj-rib-in { receive [ update state ]; }
+        attach process rs         { receive [ update ]; send [ update ]; }
+        attach process adj-rib-in { receive [ update state ]; }
     }
 }
 ```
@@ -38,8 +38,8 @@ bgp {
         session {
             family { ipv4/unicast { prefix { maximum 100000; } } }
         }
-        process rs         { receive [ update ]; send [ update ]; }
-        process adj-rib-in { receive [ update state ]; }
+        attach process rs         { receive [ update ]; send [ update ]; }
+        attach process adj-rib-in { receive [ update state ]; }
     }
 }
 ```

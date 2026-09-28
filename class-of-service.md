@@ -77,6 +77,8 @@ For L2TP/PPPoE subscribers, the CoS profile can be assigned dynamically at sessi
 
 Ze `cos:` Filter-Id takes priority over vendor-specific attributes. Unknown vendor IDs are silently ignored.
 
+A rate that the RADIUS server writes into a Filter-Id or a MikroTik Rate-Limit is checked before it is scaled by its suffix. A value too large to count in bits per second is refused instead of wrapping round to a smaller, plausible rate, and the L2TP shaper then keeps its configured default rate for that session.
+
 The profile is applied on session-up. Mid-session CoA (Change of Authorization) updates are supported: a new `cos:` Filter-Id in a CoA message switches the active profile. On session-down, the subscriber's QoS state reverts.
 
 ## VPP support

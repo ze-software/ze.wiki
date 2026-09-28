@@ -163,6 +163,25 @@ ze explain doctor-ipsec-iface
 
 Three distinct faults share this code, and each used to be silent. The `vpn ipsec` section failing to parse (a malformed `esp-group` or `ike-group`) was reported by no layer at all, so `ze doctor` said `"ready": true` over a section that cannot be used. An **empty** `interface` leaf passes `ze config validate` and resolves to nothing at runtime, so every peer without an explicit `local-address` fails to establish with only a debug-level line about a missing IPv4 address. An interface name absent from the host gives the same outcome.
 
+### Crash reports
+
+Ze captures a Go panic's stack trace, with the last 64 log entries before it, and forwards it to syslog at `LOG_CRIT`. After the restart, `show crashes` lists the saved reports and `show crashes latest` prints the newest; `ze show crashes` reads them even with no daemon running. `ze.crash.dir` overrides the directory and `ze.crash.keep` (default 5) bounds how many are kept. On an appliance a kernel panic is captured too: see [Appliance](appliance#kernel-crash-capture).
+
+### What `ze doctor` checks
+
+`ze doctor` runs readiness checks before and after reading the config, and every finding carries a code that `ze explain <code>` describes. Each check is registered by the package that owns what it reads, so a new subsystem brings its own. Checks added since August 2026 include:
+
+| Code | What it catches |
+|---|---|
+| `doctor-store-integrity` | A corrupt frame in the `database/` store, or a history finding (dangling entry, wrong-hash object, dangling pointer). See [Backup and restore](backup-and-restore#checking-and-repairing). |
+| `doctor-aaa-no-local-fallback` | TACACS+ or RADIUS is configured and no local user exists, so an unreachable server or a backend that will not build leaves no way in. |
+| `doctor-tacacs-weak-secret` | A TACACS+ shared secret shorter than 16 characters. |
+| `doctor-gtsm-kernel-state` | A GTSM peer (`connection ttl`) whose host route with hop limit 255, or whose `ze_gtsm` nftables table, did not install. |
+| `doctor-redistribute-unknown-source`, `doctor-redistribute-unknown-destination` | A redistribution rule that loads but can produce nothing, because no component registers its source or no protocol consumes its destination. |
+| `doctor-crash-capture-unarmed`, `doctor-crash-capture-pstore` | Appliance kernel crash capture configured but not armed on this boot, or its record store unreadable. |
+
+A config that uses a subsystem the running kernel cannot carry (IPsec without XFRM, MPLS without the label modules) is refused at start, naming the subsystem and the missing kernel feature. A capability that could not be determined is a doctor warning, never a refusal.
+
 ## Platform detection
 
 `show system platform` reports the runtime platform type and capability flags.

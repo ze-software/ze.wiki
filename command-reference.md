@@ -37,7 +37,6 @@ Position 1 takes a command, not a path. A bare `ze <config-file>` is rejected: a
 | `-d`, `--debug` | Enable debug logging (`ze.log=debug`). |
 | `-f <file>` | Use filesystem storage, bypass the blob store. |
 | `--plugin <name>` | Load a plugin before starting (repeatable). |
-| `--plugins` | List the plugins compiled into this binary. |
 | `--pprof <addr:port>` | Start a pprof HTTP server. |
 | `-V`, `--version` | Show the version. Same as `ze show version`. |
 | `--chaos-seed <N>` | Chaos PRNG seed (`0` off, `-1` time-based). |
@@ -98,7 +97,15 @@ ze config deactivate [options] <file> <path...>
 ze config migrate <file>
 ze config migrate --dry-run <file>
 ze config migrate --list
+
+ze config edit --backup <artifact> [name]              # Edit a config inside a backup, no daemon
+ze config show --backup <artifact> <name> [path...]    # Read a config inside a backup
+ze config diff --backup <artifact> <N> <name>          # Diff inside a backup
+ze config set --backup <artifact> <name> <path> <value>
+ze config list --backup <artifact>                     # List the configs inside a backup
 ```
+
+`ze config migrate` upgrades an older Ze config to the current syntax. An ExaBGP config goes through `ze exabgp migrate` instead (see [ze exabgp](#ze-exabgp)). `--backup` points `edit`, `show`, `diff`, `set` and `list` at a backup artifact. See [Backup and restore](backup-and-restore).
 
 `ze config validate` exits 0 for valid, 1 for invalid, 2 for file not found. The `-q` flag prints nothing (exit code only), and it is the only flag the command takes. `ze config fmt --check` exits 1 if reformatting is needed and is the right thing for CI.
 
@@ -168,56 +175,56 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 
 | Group | Command examples |
 |---|---|
-| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp [<afi>/<safi>]`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `peer <sel> raw [<type>] <encoding> <data>`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix` |
+| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp [<afi>/<safi>]`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `send bgp <sel> raw <hex\|b64> <data> [type <type>]`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix`, `update bgp config` (write the running peer set to the config file), `show bgp update-delay`, `show bgp reject-asn [name <name>]`, `show bgp reject-asn known transit-free` |
 | Interfaces | `show interface`, `show interface brief`, `show interface scan`, `show interface type <type>`, `show interface errors`, `show interface rate [<name>]`, `show interface name <name> detail`, `show interface name <name> counters`, `clear interface counters [<name>]` |
 | Connectivity tests | `resolve ping <target>`, `resolve ping --source <addr> --count <N> --size <bytes> <target>`, `resolve traceroute <target>`, `resolve traceroute --source <addr> <target>` |
-| Routes | `peer <sel> update text <attrs> nlri <family> <op> <prefix>`, `peer <sel> update hex <hex>`, `show bgp rib [received\|sent\|in\|out] [filters...]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>` |
+| Routes | `send bgp <sel> update text <attrs> nlri <family> <op> <prefix>`, `send bgp <sel> update hex <hex>`, `send bgp <sel> update b64 <b64>`, `show bgp rib [received\|sent\|in\|out] [filters...]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>` |
 | Cache | `show cache`, `request cache retain <id>`, `request cache release <id>`, `request cache expire <id>`, `request cache forward <id> <selector>` |
 | Commit windows | `request commit start <name>`, `request commit end <name>`, `request commit eor <name>`, `request commit rollback <name>`, `request commit show <name>`, `request commit withdraw <name> route <prefix>`, `request commit list` |
 | RPKI | `show bgp rpki status`, `show bgp rpki cache`, `show bgp rpki roa [<prefix>]`, `show bgp rpki summary`, `show bgp rpki aspa`, `request bgp rpki validate <prefix> <origin-asn>` |
 | Metrics | `show metrics values`, `show metrics list`, `show metrics name <name>`, `show metrics pool` |
 | Events | `request subscribe <namespace> event <type> [direction received\|sent\|both]`, `request unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
 | Monitor | `monitor bgp`, `monitor bgp peer <addr> event <type> direction <dir>`, `monitor event` |
-| System | `show status`, `show system conntrack`, `show system platform`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `set system file-descriptors max <n>`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug` |
+| System | `show status`, `show system conntrack`, `show system platform`, `show system update`, `show system sockets`, `show system kernel-log`, `show system goroutines`, `show system file-descriptors`, `set system file-descriptors max <n>`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug`, `show plugin list`, `show plugin declarations [config <path>]`, `show log levels`, `show log recent`, `request log level <subsystem> <level>` |
+| Data store | `request data backup path <absolute-file> [spare <n>] [force]`, `request data restore path <absolute-file> config [name <name>] [client <name>]`. See [Backup and restore](backup-and-restore). |
 | Class of Service | `show class-of-service` |
 | IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
-| Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache` |
+| Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `update resolve rir` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
 | IPsec | `show vpn ipsec status`, `show vpn ipsec sa`, `show vpn ipsec peer name <name>`, `show vpn ipsec dataplane sa [spi <spi>]`, `show vpn ipsec dataplane policy`, `show vpn ipsec dataplane drift`, `clear vpn ipsec sa`, `monitor vpn ipsec` |
-| PKI | `show pki certificates` |
+| PKI | `show pki certificates`, `show pki local-ca pem` |
 | DNS cache | `show dns cache list/stats/record`, `clear dns cache` |
 | Firmware | `update system firmware {check,download,apply,restart,rollback}` |
 | Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
-| Announcements | `announce unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]`, `announce blackhole <prefix> [tag <k> <v>] [for <dur>]`, `announce flowspec <components...> (community <val> \| rate-limit <bps> \| discard) [tag <k> <v>] [for <dur>]`, `withdraw tag <k> [value <v>]`, `withdraw id <id>`, `withdraw all`, `show announcements` |
+| Announcements | `send bgp <sel> unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]`, `send bgp <sel> blackhole <prefix> [tag <k> <v>] [for <dur>]`, `send bgp <sel> flowspec <components...> (community <val> \| rate-limit <bytes-per-second> \| discard) [tag <k> <v>] [for <dur>]`, `send bgp <sel> withdraw tag <k> [value <v>]`, `send bgp <sel> withdraw id <id>`, `send bgp <sel> withdraw all`, `show announcements` |
 | Static routes | `show static` |
 | Policy routes | `show policy routes` |
 | OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process`, `clear ospf neighbor`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]` (every row carries `own`, true for an LSP this node originated), `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters` |
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
+| Firewall domain groups | `show firewall domain-group [<name>]`, `update firewall domain-group <name>`, `clear firewall domain-group <name>` |
 | Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
 | Daemon | `request reload`, `request shutdown`, `request halt`, `request quiesce`, `request reboot`, `show status`, `show reload-status`, `show uptime`, `show version`, `who`, `help`, `show command list`, `show command help <name>` |
 
-Each announce form is a command of its own, because the words after the form differ between them. `announce flowspec` takes its match components from the FlowSpec plugin, which contributes its own announce grammar through a YANG augment.
-
-Every announce form and every withdraw form is reachable at two paths. A bare form reaches every peer. A peer-scoped form puts the selector first, before the verb, which is the order an ExaBGP operator already types.
+Every announce and withdraw form answers at one path, `send bgp <sel>`. Sending a route is announcing it, so there is no `announce` keyword: the token after the selector names what goes on the wire. A form with no selector is refused, and `send bgp *` reaches every peer. `flowspec` takes its match components from the FlowSpec plugin, which contributes its own grammar through a YANG augment, and exactly one action: `community`, `rate-limit` or `discard`.
 
 ```text
-peer <sel> announce unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]
-peer <sel> announce blackhole <prefix> [tag <k> <v>] [for <dur>]
-peer <sel> announce flowspec <components...> (community <val> | rate-limit <bps> | discard) [tag <k> <v>] [for <dur>]
-peer <sel> withdraw tag <k> [value <v>]
-peer <sel> withdraw id <id>
-peer <sel> withdraw all
+send bgp <sel> unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]
+send bgp <sel> blackhole <prefix> [tag <k> <v>] [for <dur>]
+send bgp <sel> flowspec <components...> (community <val> | rate-limit <bytes-per-second> | discard) [tag <k> <v>] [for <dur>]
+send bgp <sel> withdraw tag <k> [value <v>]
+send bgp <sel> withdraw id <id>
+send bgp <sel> withdraw all
 ```
 
-The peer prefix is the only way to scope a withdraw. `withdraw all` carries no selector of its own.
+The selector is the only way to scope a withdraw. `withdraw all` carries no selector of its own.
 
 The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a prefix, an exclusion (`!edge1`), or a comma-separated list.
 
-**Peer-scoped destructive commands take one peer and refuse anything else.** `request peer <sel> teardown`, `pause`, `resume`, `flush`, `clear soft`, `peer <sel> raw`, and `delete bgp peer <sel>` share one resolver. It accepts a name, an address, an ASN (`as65001`), or a prefix. It refuses `*` and an empty selector (the command needs one specific peer), every exclusion form (`!edge1`, `!as65001`, `!10.0.0.0/24`), and any selector that matches more than one peer. An exclusion names a set, so in a two-peer topology it would resolve to one peer and tear down the other, then start failing the day a third peer is configured. A selector that resolves to nothing is an error, not a silent success.
+**Peer-scoped destructive commands take one peer and refuse anything else.** `request peer <sel> teardown`, `pause`, `resume`, `flush`, `clear soft`, `send bgp <sel> raw`, and `delete bgp peer <sel>` share one resolver. It accepts a name, an address, an ASN (`as65001`), or a prefix. It refuses `*` and an empty selector (the command needs one specific peer), every exclusion form (`!edge1`, `!as65001`, `!10.0.0.0/24`), and any selector that matches more than one peer. An exclusion names a set, so in a two-peer topology it would resolve to one peer and tear down the other, then start failing the day a third peer is configured. A selector that resolves to nothing is an error, not a silent success.
 
 ## Pipes
 
@@ -282,6 +289,8 @@ ze exabgp migrate <file>         # Convert an ExaBGP config
 ze exabgp migrate --env <file>   # Convert an ExaBGP env file
 ```
 
+`ze exabgp migrate` is the ExaBGP converter. `ze config migrate` only upgrades an older Ze config.
+
 ## ze interface
 
 OS network interface management. Most commands run locally; `ze interface migrate` is dispatched to the running daemon.
@@ -333,7 +342,15 @@ ze data [--path <store>] rm <key>...        # Remove entries from the blob store
 ze data [--path <store>] list [prefix]      # List entries in the blob store
 ze data [--path <store>] cat <key>          # Print entry content to stdout
 ze data [--path <store>] registered [key]   # List registered key patterns (or show one)
+ze data check                               # Verify every frame and the config history
+ze data repair --output <new-path>
+ze data backup <file> [spare <n>]           # Copy every key to one blob artifact
+ze data restore <file> config [name <source-name>]  # Commit the artifact's config
+ze data restore <file> full                 # Replace the whole tree with the artifact's keys
+ze init --from <path|URL> [--sha256 <hex>]  # Seed a store from a local file or http(s) URL
 ```
+
+A running daemon owns its store, so the offline `ze data backup` and `ze data restore` give way to `request data backup` and `request data restore` inside the CLI. See [Backup and restore](backup-and-restore).
 
 | Flag | Purpose |
 |---|---|
@@ -639,6 +656,9 @@ show crashes                     # Panic crash reports
 show ping <target>                       # Bounded batch (5 probes, 5s timeout), prints a summary
 show ping <target> count 10 timeout 3s   # count 1-100, timeout 1s-30s
 show ping <target> size 1400             # ICMP payload bytes (1-65507), not total packet
+show ping <target> do-not-fragment honor-cache   # DF set; refuse a probe above the cached path MTU
+show ping <target> do-not-fragment bypass-cache  # DF set; ignore the cached path MTU
+show mtu [host <address>] [exhaustive] [detail]  # Path MTU to every IPsec peer, or one address
 monitor ping <target>                    # Continuous ICMP with live stats, until Ctrl-C
 monitor ping <target> interval 500ms     # send cadence 100ms-30s
 monitor ping <target> count 5 size 1400  # stop after 5 probes carrying a 1400-byte payload

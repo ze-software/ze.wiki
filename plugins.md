@@ -4,17 +4,17 @@ A plugin in Ze is a unit of behaviour that registers itself with the engine and 
 
 A plugin is either an in-tree Go module compiled into the binary, or an external process started by the daemon and spoken to through a TLS-framed line protocol. The two paths use the same APIs, the same event types, and the same registration model. The trade-off is the obvious one: in-tree plugins have direct access and lower latency; external plugins can be written in any language and crash without taking the daemon down with them.
 
-`show plugins` prints the registered set of the binary you are running, and it is the
+`show plugin list` prints the registered set of the binary you are running, and it is the
 authority for a name. A few rows below name a subsystem that registers RPC handlers or
 an interface backend rather than an entry in the plugin registry: `gnmi`, `host`,
 `iface-netlink`, `iface-vpp`, `l2tp`, `pki`, `pppoe`, `storage` and `tacacs`. They are
 listed here because an operator looks for them here.
 
-`ze --plugins` was the older spelling. It is removed with no alias, and it now answers
-`unknown command`. A flag that dispatches enters no command tree, so completion and
+`ze --plugins` and `show plugins` were the older spellings. `ze --plugins` is removed with no alias, and it now answers
+`unknown command`. `show plugin declarations [config <path>]` lists what each plugin declares. A flag that dispatches enters no command tree, so completion and
 `ze help command` never saw it.
 
-### What `show plugins` answers
+### What `show plugin list` answers
 
 The answer is rows with declared columns, in this order:
 
@@ -43,7 +43,7 @@ when it records one, and `memlock` is the only plugin that records one today.
 `hard-failure` is a mechanism rather than a value an operator sees in this build.
 No current plugin produces it, and the daemon refuses to start if one did.
 
-Because the answer is structured data, every row operator applies to it. `show plugins |
+Because the answer is structured data, every row operator applies to it. `show plugin list |
 json`, `| yaml`, `| table`, `| count` and `| match <name>` all work. The command takes no
 argument: it answers the whole set, and a reader who wants one plugin narrows it with
 `| match <name>`.
@@ -79,6 +79,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | `bgp-filter-aspath-length` | AS-path length filter (accept/reject by hop count). |
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
+| `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (BCP 194). `show bgp reject-asn`. See [Policies](policies). |
 | `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
@@ -104,7 +105,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | Plugin | Description |
 |---|---|
 | `bgp-capa` | Core capability decoding: multiprotocol, 4-octet ASN, Add-Path, Paths-Limit, extended next-hop, extended message (RFC 4760, RFC 6793, RFC 7911, RFC 8654, RFC 8950). |
-| `bgp-aigp` | Accumulated IGP Metric (RFC 7311). |
+| `bgp-aigp` | Accumulated IGP Metric (RFC 7311), used in best-path selection and readvertised. |
 | `bgp-hostname` | FQDN capability. |
 | `bgp-llnh` | Link-local next-hop for IPv6 (RFC 2545). |
 | `bgp-softver` | Software version capability. |
@@ -126,14 +127,21 @@ The IPv4 and IPv6 unicast and multicast families are part of the engine. Everyth
 | `bgp-nlri-mup` | Mobile User Plane. |
 | `bgp-nlri-srpolicy` | SR-Policy (SAFI 73) with Tunnel Encapsulation. |
 
-Run `show plugins` to list every plugin compiled into the binary you are running.
+Run `show plugin list` to list every plugin compiled into the binary you are running.
+
+## Link state
+
+| Plugin | Description |
+|---|---|
+| `bgp-ls-export` | Originates BGP-LS (RFC 9552) from Ze's own IS-IS, OSPF and EPE state. Depends on `bgp-nlri-ls`. See [BGP-LS export](bgp-ls-export). |
+| `bgp-epe` | BGP Egress Peer Engineering (RFC 9086): PeerNode SIDs, with MPLS label install. See [BGP EPE](bgp-epe). |
 
 ## Protocol
 
 | Plugin | Description |
 |---|---|
 | `bfd` | Bidirectional Forwarding Detection (RFC 5880/5881/5882/5883). Echo mode, keyed SHA1/MD5 auth, BGP peer opt-in. See [BFD](bfd). |
-| `bgp-bmp` | BGP Monitoring Protocol (RFC 7854). Receiver and sender with Adj-RIB-Out (RFC 8671). See [BMP](bmp). |
+| `bgp-bmp` | BGP Monitoring Protocol (RFC 7854). Receiver and sender with Adj-RIB-Out (RFC 8671). Loads for a `bgp` config or for `environment bmp`, and no longer for any other `environment` block. See [BMP](bmp). |
 
 ## Subsystems
 
@@ -146,8 +154,9 @@ Run `show plugins` to list every plugin compiled into the binary you are running
 | `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions. |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
 | `firewall-irr` | IRR-based prefix-list filtering for firewall rules. |
+| `firewall-domain` | DNS-sourced address groups for firewall rules. `show`, `update` and `clear firewall domain-group`. See [Firewall](firewall). |
 | `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
-| `ntp` | NTP client for system clock synchronization with clock readiness gate. |
+| `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
@@ -227,6 +236,7 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `flow-export` | Interface counter and per-flow export over sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011). Also runs the nf_conntrack-backed flow tracking that feeds DDoS attack characterization; `ze doctor` reports its readiness through the `flow-export-conntrack-tracking` check. See [Flow Export](flow-export). |
 | `storage` | YANG-modeled SMART disk health: polling, temperature alerting, scheduled self-tests, pure ioctl (no smartctl). |
 | `traffic-usage` | Per-interface and per-subscriber traffic accounting and usage reporting. |
+| `mtu` | Path MTU diagnostic: `show mtu` measures the path to every IPsec peer and a reference address, and sizes each XFRM tunnel. Registers RPC handlers rather than a registry entry. See [Path MTU](path-mtu). |
 | `exabgp-bridge` | Internal ExaBGP process bridge: runs an ExaBGP-style controller script sourced from config delivery. See [ExaBGP Migration](exabgp-migration). |
 
 ## Infrastructure
@@ -234,17 +244,17 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | Plugin | Description |
 |---|---|
 | `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
-| `fib-kernel` | Programs the Linux FIB through netlink, including AF_MPLS push/swap/pop entries from the `mpls-fib` bus. |
+| `fib-kernel` | Programs the Linux FIB through netlink, including AF_MPLS push/swap/pop entries from the `mpls-fib` bus. Loads automatically when the interface backend is netlink and no `fib` block is written. |
 | `fib-vpp` | Programs the VPP FIB through GoVPP binary API. See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
 | `iface-ra` | IPv6 Router Advertisement sender (RFC 4861): prefixes for SLAAC, the M and O flags, and RDNSS resolvers (RFC 8106) on an interface unit. Linux and the netlink backend only. See [Interfaces](configuration-interfaces). |
 | `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
 | `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
-| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. |
+| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. Sources: BGP, OSPF, IS-IS, static (main table) and connected. `fib-withhold` keeps a protocol's routes out of the FIB. |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
-| `memlock` | Memory lock: keeps the running executable resident under memory pressure. Linux only, using `mlock2` with `MLOCK_ONFAULT`. Takes no configuration. `show plugins` reports whether the daemon took the lock. |
+| `memlock` | Memory lock: keeps the running executable resident under memory pressure. Linux only, using `mlock2` with `MLOCK_ONFAULT`. Takes no configuration. `show plugin list` reports whether the daemon took the lock. |
 
 ## Plugin health metrics
 

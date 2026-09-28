@@ -136,7 +136,7 @@ qm importdisk <vmid> tmp/gokrazy/ze.img <storage>
 
 The machine boots to a serial console (`ttyS0`, 115200 baud; the gokrazy config sets `SerialConsole: ttyS0,115200` and `loglevel=8`). `ze-serial-shell` requires authentication with the local admin credentials before granting shell access. If the credentials database is missing or unreadable, access is granted without authentication for emergency recovery. When `admin-enabled: false` is set in the appliance config, the serial console denies the built-in admin (fail-closed) and prints "local admin login disabled".
 
-On first boot the device auto-inits: if it has a `database.zefs` but no committed config, Ze enters bootstrap mode (DHCP client on every ethernet interface, SSH enabled) so the box is reachable before any operator config exists. See [Zero-Touch Provisioning](ze-install) for the bootstrap details. Once configured, Ze starts automatically, gets a DHCP address, and listens for BGP connections per the effective config.
+On first boot Ze imports the seed `/perm/ze/database.zefs` into the live store `/perm/ze/database/`, logs the import, and retires the seed as `database.zefs.replaced-*`; later starts use the live store. With no seed at all it creates an empty store. If the store has no committed config, Ze enters bootstrap mode (DHCP client on every ethernet interface, SSH enabled) so the box is reachable before any operator config exists. See [Zero-Touch Provisioning](ze-install) for the bootstrap details. Once configured, Ze starts automatically, gets a DHCP address, and listens for BGP connections per the effective config.
 
 ## Configuration
 
@@ -172,7 +172,7 @@ To change the seed config, edit `ExtraFileContents` in `gokrazy/ze/config.json` 
 
 ### Runtime config
 
-Once booted, use `ze config edit` over SSH to modify the running configuration. Changes are stored in `/perm/ze/database.zefs` and persist across reboots and image updates.
+Once booted, use `ze config edit` over SSH to modify the running configuration. Changes are stored in the live store `/perm/ze/database/` and persist across reboots and image updates. `request data backup path <file>` copies that store to one file on a running box; see [Backup and restore](backup-and-restore).
 
 ### Environment variables
 
@@ -180,11 +180,22 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 
 | Variable | Value | Purpose |
 |---|---|---|
-| `ze.config.dir` | `/perm/ze` | Persistent storage for `database.zefs`. |
+| `ze.config.dir` | `/perm/ze` | Configuration folder holding the live `database/` store. |
 | `ze.bgp.api.socketpath` | `/tmp/ze.socket` | Unix socket for the local API. |
 | `ze.bgp.daemon.drop` | `false` | No privilege dropping (no `zeuser` on gokrazy). |
 | `ze.log` | `info` | Log level. |
 | `ze.log.backend` | `stderr` | Logs land in the gokrazy ring buffer. |
+
+## Kernel crash capture
+
+An appliance that suffers a kernel panic would otherwise reboot and tell you nothing: root is read-only SquashFS and the image has no shell. Crash capture asks the kernel to write its own panic message and backtrace into a reserved memory region that a warm reboot does not clear, and Ze reads it back on the next healthy boot. No Ze code runs at the moment of the fault.
+
+| Half | Where | What it does |
+|---|---|---|
+| The reservation | `image.crash-dump.reserve` in the appliance config, for example `"crash-dump": {"reserve": "16mb"}` | Puts `reserve_mem=<N>M:4096:zecrash` and `ramoops.mem_name=zecrash` on the built image's kernel command line. 4mb to 256mb in whole megabytes; 16mb is the default. |
+| The intent | `system crash-dump enabled true` in the Ze config | Tells the daemon to harvest the record at boot and store it as a crash report. |
+
+The reservation takes effect at the next boot of an image built with it, never at a commit. `show crashes` reports the two halves separately as `configured` and `armed`, and `ze doctor` raises `doctor-crash-capture-unarmed` while they disagree. Records land in `/perm/ze/crash`, which survives the A/B update that follows a crash, and share the `ze.crash.keep` retention count with Go panic reports.
 
 ## Updating
 
@@ -210,7 +221,7 @@ Gokrazy's init restarts Ze if it exits with a non-zero status, except exit code 
 
 ### Persistent storage
 
-The `/perm` partition (ext4) survives image updates. Ze stores its database (`database.zefs`), TLS certificates, and config state there. The pointer is `ze.config.dir=/perm/ze`.
+The `/perm` partition (ext4) survives image updates. Ze stores its live store (`database/`), TLS certificates, and config state there. The pointer is `ze.config.dir=/perm/ze`.
 
 ### Startup resilience
 

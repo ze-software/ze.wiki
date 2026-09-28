@@ -25,8 +25,9 @@ The plugin exists as a proof of concept. It is not production-ready and the API 
 ## Interactions
 
 - Consumes `sysrib` selection events (same interface as `fib-kernel`).
+- Honours `rib { fib-withhold [ ... ] }`: a winner from a withheld protocol never reaches the P4 target, the same as for the kernel and VPP.
 - Alternative to `fib-kernel`. Loading both at the same time is not supported.
 
 ## Source
 
-`main/internal/plugins/fibp4/`
+`main/internal/plugins/fib/p4/`

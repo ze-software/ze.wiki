@@ -18,21 +18,39 @@ Not bound to peers. `sysrib` sits between `bgp-rib` and `fib-kernel` in the FIB 
 
 ## Behaviour
 
-For each prefix, `sysrib` collects the best path from every source protocol and picks the one with the lowest admin distance. Ze only has BGP as a source today, so admin distance is not particularly interesting in practice.
+For each prefix, `sysrib` collects the best path from every source protocol and picks the one with the lowest admin distance. Sources include BGP, OSPF, IS-IS, main-table static routes, and connected interface prefixes.
 
-Admin distances match the values every other routing daemon uses.
+`rib { distance { ... } }` is the one place every protocol's distance is declared; a BGP-level distance container no longer exists. The defaults apply even with no `rib` block, and a changed value applies on the next config apply.
 
-| Protocol | Admin distance |
+| Leaf | Default |
 |---|---|
-| Static | 10 |
-| eBGP | 20 |
-| iBGP | 200 |
+| `connected` | 0 |
+| `static` | 10 |
+| `ebgp` | 20 |
+| `ospf` | 110 |
+| `isis` | 115 |
+| `ibgp` | 200 |
+
+```text
+rib {
+    distance {
+        static 250
+    }
+    fib-withhold [ bgp isis ]
+}
+```
+
+**Connected prefixes.** An interface address makes its prefix a Loc-RIB path with source `connected`, no next-hop, and the `connected` distance, so it competes for its prefix like any other protocol. The kernel already created the route when the address was assigned, so a connected winner installs nothing; instead Ze withdraws any route it had programmed for a previous winner of that prefix, so one prefix never carries both a Ze route and the kernel's connected route.
+
+**Withholding from the FIB.** `fib-withhold` names protocols whose winning routes Ze does not program. Selection is unchanged: the route still wins its prefix, still appears in `show rib`, and is still offered to redistribution. Ze holds the prefix off the stream every FIB writer reads (kernel, VPP, P4) and releases its next-hop tracking, so `show nexthop-table` stops listing it. Values are the protocol names this build registered; the editor completes them. An empty list withholds nothing.
 
 After admin-distance selection, `sysrib` runs two additional phases before publishing.
 
 **Recursive next-hop resolution.** Next-hops that are not directly connected are resolved by walking the unified Loc-RIB by longest-prefix-match, up to a maximum depth of 8 levels, accumulating the IGP metric along the chain. The resolver tracks the dependents of each next-hop so that when a covering route changes (reachability or metric) every dependent prefix is re-evaluated by cascade. The accumulated metric feeds best-path step 7.
 
-**ECMP grouping.** Protocol routes for a prefix that share the winner's effective priority and metric are collected into one nexthop group rather than emitting separate single-path events. A group holds up to 128 members. FIB backends receive one event per prefix carrying the full set of paths.
+**ECMP grouping.** Protocol routes for a prefix that share the winner's effective priority and metric are collected into one nexthop group rather than emitting separate single-path events. A group holds up to 128 members. FIB backends receive one event per prefix carrying the full set of paths. When the winner's gateway is unreachable and an equal-cost member is promoted, the member carries its own MPLS labels and SRv6 SID, not the winner's.
+
+**On-link next hops.** Paths carry an on-link flag, an outgoing interface and a weight, and `sysrib` keeps them through ECMP grouping and recursive resolution (resolution stops at a discard route). This is how an IGP next hop on another logical subnet reaches the kernel as an on-link gateway.
 
 The plugin then publishes selection change events for `fib-kernel`, `fib-vpp`, or `fib-p4` to install into the actual forwarding table.
 
@@ -70,7 +88,7 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 
 ## Interactions
 
-- Consumes best-path change events from `bgp-rib`.
+- Consumes best-path change events from `bgp-rib`, OSPF, IS-IS, `static` (main table) and `connected`.
 - Publishes selection events for `fib-kernel` or `fib-p4`.
 
 ## Source

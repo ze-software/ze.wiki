@@ -9,11 +9,16 @@ This page covers the operational workflow: the commands, the draft-session model
 ```bash
 ze config edit                      # Edit the default config
 ze config edit myconfig.conf        # Edit a specific file
+ze config edit --backup ze-backup.zefs          # Edit a config inside a backup artifact
 ```
 
 The editor starts an ephemeral Ze instance in the background that serves the schema validators and the completion engine. You do not need a running daemon to edit a file, and the background instance terminates when the editor exits.
 
-Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon.
+Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon. The console that `ze start --cli` attaches to the daemon it starts opens at the operational prompt, and `configure` enters the same editor there; a `commit` reloads the running daemon, as it does over SSH.
+
+**Backup mode.** `ze config edit --backup <artifact> [config-name]` edits a config inside a backup artifact (the `.zefs` file `ze data backup` or `request data backup` wrote) with no daemon at all. The session has its own identity, draft and history, all kept inside the artifact, and a commit publishes a new version into it; the status line ends in "and published". `ze data restore <artifact> config` then applies the edited config to a device. The editor holds a `<artifact>.lock` sidecar for the whole session, so a second `--backup` command on the same file is refused. `--backup` cannot be combined with `-f`, `--web` or `--insecure-web`. `ze config show`, `diff`, `set` and `list` take the same flag. See [Backup and restore](backup-and-restore).
+
+To inspect a config that is not on disk, pipe it in: `show config dump -` reads the configuration from stdin, for example `ze cli -c "show config dump - | json" < router.conf`.
 
 ## The draft-session model
 
@@ -70,6 +75,10 @@ Commit successful.
 ```
 
 `commit` runs every validator on the draft, applies the draft atomically to the committed tree, notifies every subsystem of the change, and writes an archive revision. If validation fails, the commit is rejected and the draft stays as it was. If application fails (which is rare, because the validators caught the common cases), the change is rolled back and the commit is rejected.
+
+The whole-config validator (the cross-peer checks, for example) runs on the exact tree the commit is about to write: the committed config plus this session's changes. It does not check the shared draft instead, which can hold another session's saved but uncommitted edits, so the bytes that were checked and the bytes that land are one config. This holds for the web editor too.
+
+A weak password is set, never refused. When a commit sets a `plaintext-password` shorter than 8 characters, or one of the handful of passwords an attacker tries first, the commit succeeds and its status line carries `(warning: ...)` naming the leaf and the rule. The warning never carries the password. See [System: users and SSH](system#users-and-ssh).
 
 Commit is atomic at the tree level. Either the entire draft applies or none of it does. You cannot land a half-applied config.
 
@@ -176,6 +185,22 @@ Full list of editor commands:
 | `edit <path>` | Navigate into a subtree. |
 | `discard` | Throw away the draft. |
 | `exit` | Exit the editor. |
+
+### Help at the prompt
+
+Every command carries two help texts: a one-line summary shown in the completion menu, and a longer explanation. Tab and `?` reach both.
+
+| Key | What it shows |
+|---|---|
+| Tab, with more to complete | Completes the command. Two candidates or more open the menu |
+| Tab, with nothing left to complete | The command's long explanation, in a box above the prompt |
+| `?`, with a candidate highlighted | That candidate's long explanation, in the same box. The menu stays open |
+| `?`, on a config key in configuration mode | The key's whole YANG description |
+| `?`, with no candidate highlighted | Completes, as Tab does |
+
+A command that declares no explanation says so: `<command>: no explanation is declared`.
+
+A usage line shows a group where you must pick exactly one member as an alternation in round brackets, not as a row of optional square-bracketed words. The flowspec traffic action is the first: `community`, `rate-limit` and `discard` are three spellings of one choice, and the usage line says you supply exactly one.
 
 The prompt reflects the current edit context: `ze[bgp peer upstream]#` means you are inside `bgp/peer[name='upstream']`, and `set` commands operate relative to that context.
 

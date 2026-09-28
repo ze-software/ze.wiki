@@ -55,7 +55,7 @@ bgp {
 | `collector` | - | Named collector endpoints. |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all`. |
 | `loc-rib` | false | Stream local RIB best-path changes as Loc-RIB Route Monitoring (RFC 9069, Peer Type 3). |
-| `statistics-timeout` | 0 | Seconds between statistics reports (0 = disabled). |
+| `statistics-timeout` | 0 | Seconds between Statistics Reports (0 = disabled). Each tick sends one report per established BGP peer to every collector. |
 
 The sender reconnects automatically with exponential backoff (30s to 720s).
 
@@ -80,15 +80,9 @@ collectors it affects. Adding one neighbor no longer ends the session of a
 collector the operator never touched. A Peer Down implicitly withdraws every
 route the collector holds for that peer.
 
-#### What the bounce cannot do
+#### Routes follow the bounce
 
-The bounce sends the Peer Down and Peer Up header pair and nothing else. No
-route is replayed. The live UPDATE path is the only producer of Route
-Monitoring for an Adj-RIB, so after a bounce the collector holds no route for
-that peer until that peer sends its next UPDATE. On a stable session that can
-be hours. An operator who changes the BMP configuration therefore sees the
-collector's view of every monitored peer go empty until traffic resumes. This
-is a known gap, not intended behavior.
+Each Peer Up, including the Peer Up a configuration change sends, is followed by a snapshot of that peer's Adj-RIB and an End-of-RIB marker, so the collector's view of a monitored peer is rebuilt at once rather than staying empty until the peer's next UPDATE. A receiver-side reload that adds, moves, or disables a listener rebinds it without disturbing the other listeners.
 
 ## CLI commands
 
@@ -105,12 +99,12 @@ Ze handles all 7 BMP message types:
 
 | Type | Receiver | Sender |
 |------|----------|--------|
-| Initiation | Parses sysName/sysDescr | Sends ze identity on connect |
+| Initiation | Parses sysName/sysDescr | Sends the system identity on connect |
 | Termination | Closes session cleanly | Sends before disconnect |
-| Peer Up | Tracks monitored peer | Sends on BGP Established |
-| Peer Down | Marks peer down | Sends on BGP session close |
+| Peer Up | Tracks monitored peer | Sends on BGP Established: connected local address, both ports, remote BGP ID (IPv4 zero-padded), then an Adj-RIB snapshot and End-of-RIB |
+| Peer Down | Marks peer down | Sends on BGP session close, with the Data the reason promises: reason 1 or 3 with the NOTIFICATION PDU Ze sent or received, 5 for a peer removed from the config, otherwise 2 with the FSM event code |
 | Route Monitoring | Decodes inner BGP UPDATE | Wraps received/sent UPDATEs |
-| Statistics Report | Stores per-peer counters | Periodic (if configured) |
+| Statistics Report | Stores per-peer counters | Every `statistics-timeout` seconds, one report per established peer, carrying Stat Type 13 (duplicate UPDATEs received) |
 | Route Mirroring | Logs raw BGP PDUs | Not implemented (follow-up) |
 
 ### Adj-RIB-Out (RFC 8671)
@@ -126,7 +120,7 @@ them.
 
 Setting `loc-rib true` on the sender streams the router's own best paths (post best-path selection) to collectors, in addition to the Adj-RIB-In/Adj-RIB-Out feeds. Ze subscribes to the RIB's best-change events and reconstructs a Route Monitoring UPDATE for each change, carrying a Loc-RIB per-peer header (Peer Type 3):
 
-- The Peer Address is 0 (not applicable to a Loc-RIB). RFC 9069 Section 5.1 requires the Peer AS to be "set to the primary router BGP autonomous system number", so Ze sends the local AS there, and the Peer BGP ID is the local router-id.
+- The Peer Address is 0 (not applicable to a Loc-RIB). RFC 9069 Section 5.1 requires the Peer AS to be "set to the primary router BGP autonomous system number", so Ze sends the local AS there, and the Peer BGP ID is the local router-id. Both come from the configured `bgp router-id` and local ASN, so a collector sees the right identity even before any BGP peer comes up.
 - Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring. RFC 9069 Section 5.2 requires a fabricated sent OPEN whose capabilities "MUST include the 4-octet ASN", so Ze builds one carrying the 4-octet ASN capability and one Multiprotocol capability per family the dump covers. The OPEN advertises the same family list the dump closes with an End-of-RIB marker.
 - Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
 - A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
@@ -178,7 +172,7 @@ BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitore
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
 - Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
-- A configuration-change bounce replays no routes. The collector holds nothing for a bounced peer until that peer's next UPDATE. See [what a configuration change does](#what-a-configuration-change-does).
+- Statistics Reports carry only Stat Type 13. The other thirteen RFC 7854 counters describe state the BMP plugin does not hold, and RFC 7854 Section 4.8 forbids an empty report.
 
 ## See also
 

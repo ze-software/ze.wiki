@@ -41,7 +41,8 @@ Full reference:
 | `vpp.external` | boolean | false | Connect to an existing VPP (skip startup.conf, NIC bind, exec). |
 | `vpp.api-socket` | string | /run/vpp/api.sock | GoVPP Unix socket path. |
 | `vpp.cpu.main-core` | uint8 | auto | CPU core for VPP main thread. |
-| `vpp.cpu.workers` | uint8 | auto | Number of worker threads. |
+| `vpp.cpu.workers` | uint8 | auto | Number of worker threads. Ze takes the worker cores from the CPUs the kernel isolated (`/sys/devices/system/cpu/isolated`), lowest first, leaving out `main-core` and any isolated CPU that is no longer online. On a host that isolated nothing, it falls back to the cores right after `main-core`, and `ze doctor` reports `doctor-vpp-cpu-isolation`. A count the host cannot satisfy is refused at commit. |
+| `vpp.cpu.worker-cores` | CPU list | unset | Worker cores named explicitly, in the kernel's `isolcpus` syntax (`2-4`, `2,4,6`). Cannot be set together with `workers`. A core the host does not have, a core that is also `main-core`, and a core listed twice are each refused at commit. |
 | `vpp.cpu.poll-sleep` | Nms (0-100ms) | unset | Fixed sleep between VPP main-loop polls (`ms` only, e.g. `10ms`). Omit for lowest latency (workers busy-poll at 100% CPU); set it on shared or dev hosts to trade latency for idle CPU. |
 | `vpp.memory.main-heap` | size | 1G | VPP main heap. 1536M for full DFZ. |
 | `vpp.memory.hugepage-size` | 2M or 1G | 2M | Hugepage size. |
@@ -99,7 +100,7 @@ When VPP is ze-owned (not external):
 |-------------|-------------------|
 | Hugepages (~6 GB production, 2 GB lab) | `/sys/kernel/mm/hugepages/` or `/etc/sysctl.d/` |
 | IOMMU enabled | BIOS: VT-d / AMD-Vi. Kernel: `intel_iommu=on iommu=pt` |
-| CPU isolation for workers | `isolcpus=<cores>` |
+| CPU isolation for workers | Appliance: `image.isolated-cpus` in `appliance.json`, which sets `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Other hosts: the same three kernel command-line arguments. Ze then takes its worker cores from that set. |
 | DPDK-compatible NIC | Intel i210/i350, X520/X540, X710/XL710, E810, VirtIO |
 
 ## Observability
@@ -118,9 +119,11 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 
 ## VPP interface backend
 
-When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
+When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. The backend reports what it changed the same way the netlink backend does: an interface-created event after each create succeeds, and address-added and address-removed events after VPP confirms an address change. A reload that adds a VPP interface or address therefore completes instead of timing out and rolling back.
 
-- **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none).
+Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
+
+- **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
