@@ -86,7 +86,7 @@ Three auth modes, in precedence order:
 
 | Mode | How to enable | How clients authenticate |
 |---|---|---|
-| Per-user (recommended) | `ze init` creates the zefs user database. | `authorization: Bearer username:password` |
+| Per-user (recommended) | `ze init` creates the `database/` store with its bootstrap user. | `authorization: Bearer username:password` |
 | Single token | `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `authorization: Bearer <secret>` |
 | No auth | Leave both unset. | No header required. |
 

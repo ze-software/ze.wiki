@@ -43,7 +43,7 @@ Three modes, in precedence order:
 
 | Mode | How to enable | How clients authenticate |
 |---|---|---|
-| Per-user (recommended) | Run `ze init` to create the zefs user database. | `Authorization: Bearer username:password` |
+| Per-user (recommended) | Run `ze init` to create the `database/` store with its bootstrap user. | `Authorization: Bearer username:password` |
 | Single token | Set `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `Authorization: Bearer <secret>` |
 | No auth | Leave both unset. | No header required. |
 
@@ -78,6 +78,17 @@ The core endpoints are uniform — any command exposed by the dispatcher (BGP, R
 | `GET` | `/api/v1/complete?partial=...` | Tab completion (future). |
 
 Each command in the listing carries two texts, declared separately and never derived from each other: a one-line summary (`ShortHelp`, from the YANG `ze:help` statement or the plugin's registration) and a long explanation (`Description`, from the YANG `description` statement). Each parameter carries the same pair. An undeclared text is empty. The [OpenAPI document](#openapi-and-swagger-ui) maps them to the operation's `summary` and `description`, and a parameter's to its schema `title` and `description`; a command with no explanation carries no `description` key.
+
+Each command in the list, and the object that `/api/v1/commands/{path}` returns, carries the keys `name`, `short-help`, `description`, `read-only` and `params`. Each entry in `params` carries `name`, `type`, `short-help`, `description` and `required`. An empty `short-help`, `description` or `params` is omitted. `read-only` and `required` are always sent.
+
+```json
+{
+  "name": "show bgp rib",
+  "short-help": "Show routes",
+  "read-only": true,
+  "params": [{"name": "family", "type": "string", "required": false}]
+}
+```
 
 `POST /api/v1/execute` body:
 
