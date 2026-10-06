@@ -14,7 +14,7 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (52)
+- [request](#request) (54)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
@@ -1384,12 +1384,14 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request bgp adj-rib-in reject-routes` | daemon | Discard one pending route and do not install it\. |
 | `request bgp adj-rib-in replay` | daemon | Replay the stored routes of every other peer to one target peer\. |
 | `request bgp adj-rib-in revalidate` | daemon | Answer the installed routes of one prefix\, so a validator can validate them again\. |
+| `request bgp rib attach-community` | daemon | Attach a community to stale routes for a peer family |
+| `request bgp rib delete-with-community` | daemon | Delete stale routes that have a specific community |
 | `request bgp rib fastpath` | daemon | Switch or report the zero\-copy forward\-handle fast path\. |
 | `request bgp rib inject` | daemon | Inject a synthetic route into the Adj\-RIB\-In\. |
 | `request bgp rib mark-stale` | daemon | Mark peer routes at stale level |
 | `request bgp rib purge-stale` | daemon | Purge stale routes for peer |
 | `request bgp rib release-routes` | daemon | Release retained peer RIB |
-| `request bgp rib retain-routes` | daemon | Mark peer RIB for retention |
+| `request bgp rib retain-routes` | daemon | Retain peer routes\: \<selector\> \[on\-down\] \[family \.\.\.\]\; on\-down delegates unretained withdrawals to the forwarding owner |
 | `request bgp rib withdraw` | daemon | Withdraw a route from the Adj\-RIB\-In\. |
 | `request bgp rib withdraw-protocol` | daemon | Withdraw all routes for a peer under a protocol |
 | `request bgp rib withdraw-router` | daemon | Withdraw all routes for a router under a protocol |
@@ -1532,6 +1534,32 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request bgp adj-rib-in revalidate`
+
+Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request bgp rib attach-community`
+
+Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request bgp rib delete-with-community`
 
 Mode: daemon
 
@@ -9172,4 +9200,4 @@ This command runs offline.
 
 ---
 
-*471 commands total.*
+*473 commands total.*
