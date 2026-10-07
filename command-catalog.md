@@ -2225,10 +2225,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request peer plugin session ready`
 
-The daemon closes this process\'s share of the peer\'s End\-of\-RIB barrier\, so the
-peer stops waiting for routes from this process\. The signal is keyed on the
-sending process\, so one process does not release another\. A peer of \'\*\'\, and an
-empty peer\, are both ignored\.
+The daemon closes this sending process\'s share of the peer\'s
+live\-forward replay fence only for the captured peer\-UP session token\.
+Missing\, stale or retired process receipts fail without releasing queued work\.
+An explicit operator request is a no\-op\; it cannot credit a named process\.
+A peer of \'\*\'\, and an empty peer\, signal nothing\.
 
 Mode: daemon | Wire: `ze-plugin:session-peer-ready`
 
@@ -2237,6 +2238,7 @@ Mode: daemon | Wire: `ze-plugin:session-peer-ready`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `session` | `string` |  |  | Captured peer\-UP initial\-replay token\. | The opaque nonzero uint64 initial\-replay token captured from the peer\-UP event whose replay this process finished\. Never fetch a new token to finish old replay work\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
