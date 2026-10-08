@@ -70,7 +70,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 
 | Plugin | Status |
 |--------|--------|
-| bgp-rib (route storage, best-path, N-way multipath, multi-source protocol IDs) | Working |
+| bgp-rib (mandatory route storage, best-path, N-way multipath, multi-source protocol IDs, eligible process-memory sent-history replay on reconnect) | Working; no durable sent-history storage across daemon or RIB plugin restarts |
 | bgp-rs (route server, reactor-native forwarding with direct TCP write, replay/live partition at a peer-up cut) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
@@ -82,7 +82,6 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-role (RFC 9234, OTC filtering) | Working |
 | bgp-hostname, bgp-softver | Working |
 | bgp-llnh (link-local next hop) | Working |
-| bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
 | bgp-aigp (RFC 7311, AIGP attribute, best-path selection and readvertisement) | Working |

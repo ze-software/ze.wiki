@@ -13,7 +13,7 @@ This section is for the day-2 operator. You have Ze running, a few peers up, and
 - [MRT Analysis](mrt-analysis). The offline `ze-analyse` tool for RIPE RIS and RouteViews data.
 - [Backup and Restore](backup-and-restore). Back up, restore, check and repair the store that holds credentials, keys and every committed config.
 - [Audit Trail](audit). Who committed, discarded or reloaded, and every failed login, with secrets masked.
-- [Upgrade and Restart](upgrade-and-restart). Replace the binary, reload the config, or restart the daemon without dropping BGP sessions. Covers Graceful Restart, Long-Lived GR, and the `bgp-persist` plugin.
+- [Upgrade and Restart](upgrade-and-restart). Replace the binary, reload the config, or restart the daemon. Covers Graceful Restart, Long-Lived GR, and the difference between process-memory reconnect replay and a daemon restart.
 
 ## See also
 

@@ -69,7 +69,7 @@
 - [Community Filters](https://github.com/ze-software/ze/wiki/community-filters): Ze supports tagging and stripping BGP communities on ingress and egress through the bgp-filter-community plugin.
 - [Address Families](https://github.com/ze-software/ze/wiki/address-families): Address families in Ze fall into two groups.
 - [ADD-PATH](https://github.com/ze-software/ze/wiki/add-path): ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixing each NLRI with a 4-byte Path Identifier.
-- [Graceful Restart](https://github.com/ze-software/ze/wiki/graceful-restart): Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a BGP session preserve forwarding state across a restart of one side, instead of dropping every route and waiting for reco...
+- [Graceful Restart](https://github.com/ze-software/ze/wiki/graceful-restart): Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a helper retain stale routes for forwarding during a peer's restart window.
 - [BGP Role](https://github.com/ze-software/ze/wiki/configuration-bgp-role): BGP Role (RFC 9234) prevents route leaks by declaring the business relationship between peers.
 - [Route Reflection](https://github.com/ze-software/ze/wiki/route-reflection): Ze operates as both a route server (RFC 7947) and an iBGP route reflector (RFC 4456).
 - [Route Injection](https://github.com/ze-software/ze/wiki/route-injection): Route injection is one of the two things Ze was built for.
@@ -94,7 +94,7 @@
 - [Self-Update](https://github.com/ze-software/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
 - [Zero-Touch Provisioning](https://github.com/ze-software/ze/wiki/ze-install): ze install remote is a one-command, zero-touch provisioning (ZTP) server that PXE-boots target machines with a gokrazy appliance image containing Ze.
 - [MRT Analysis](https://github.com/ze-software/ze/wiki/mrt-analysis): Ze provides both daemon-side MRT recording and a standalone analysis tool.
-- [Upgrade and Restart](https://github.com/ze-software/ze/wiki/upgrade-and-restart): The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic.
+- [Upgrade and Restart](https://github.com/ze-software/ze/wiki/upgrade-and-restart): This page explains how to reload configuration, replace the binary, and restart the daemon.
 
 ## Interfaces
 
@@ -111,9 +111,8 @@
 ## Plugins
 
 - [Plugins](https://github.com/ze-software/ze/wiki/plugins): A plugin in Ze is a unit of behaviour that registers itself with the engine and reacts to events on the bus.
-- [bgp-rib](https://github.com/ze-software/ze/wiki/bgp-rib): The main BGP RIB store and best-path selection engine.
+- [bgp-rib](https://github.com/ze-software/ze/wiki/bgp-rib): The mandatory BGP RIB store and best-path selection engine.
 - [bgp-adj-rib-in](https://github.com/ze-software/ze/wiki/bgp-adj-rib-in): Per-peer Adj-RIB-In store with raw hex replay for forensic analysis and route server convergence.
-- [bgp-persist](https://github.com/ze-software/ze/wiki/bgp-persist): In-memory sent-route cache with replay on peer reconnect.
 - [bgp-rs](https://github.com/ze-software/ze/wiki/bgp-rs): RFC 7947 route server: forwards every received route to every other peer, with zero-copy wire forwarding when peers share an encoding context.
 - [bgp-rr](https://github.com/ze-software/ze/wiki/bgp-rr): RFC 4456 iBGP route reflector.
 - [bgp-filter-community](https://github.com/ze-software/ze/wiki/bgp-filter-community): Community filter plugin for tagging, stripping, and matching communities (standard, large, extended) on ingress and egress.

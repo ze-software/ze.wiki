@@ -68,7 +68,7 @@ session {
 role { import provider; }                    # RFC 9234 BGP Role, at the peer level
 ```
 
-`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` is what keeps the RIB across a daemon restart and pairs with the `bgp-persist` plugin for the disk side. The `role` container is a peer-level leaf (not inside `capability`) as `role { import <role>; }`; values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
+`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` lets a helper retain stale routes for forwarding during a peer's restart window; it does not store Ze's sent history on disk. See [RIB reconnect replay](bgp-rib#route-replay-on-reconnect) for the separate process-memory mechanism. The `role` container is a peer-level leaf (not inside `capability`) as `role { import <role>; }`; values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
 
 ## Session policy
 

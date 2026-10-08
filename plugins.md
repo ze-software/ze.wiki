@@ -52,9 +52,8 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 
 | Plugin | Description |
 |---|---|
-| `bgp-rib` | The main RIB store. |
+| `bgp-rib` | Mandatory RIB store and best-path selection, with eligible process-memory sent-history replay on reconnect. [Migration](bgp-rib#migrating-from-bgp-persist). |
 | `bgp-adj-rib-in` | Per-peer Adj-RIB-In with raw hex replay. |
-| `bgp-persist` | On-disk persistence across restarts. |
 
 ## Core
 
@@ -268,7 +267,7 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
-Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
 
 ## See also
 

@@ -52,7 +52,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **FSM.** Finite State Machine. The BGP FSM has six states: Idle, Connect, Active, OpenSent, OpenConfirm, Established.
 
-**Graceful Restart.** RFC 4724. Lets a peer restart its BGP process without dropping forwarding state. Ze ships `bgp-gr`, which pairs with `bgp-rib` and (optionally) `bgp-persist` for the disk side.
+**Graceful Restart.** RFC 4724. Lets a peer restart its BGP process while its helper retains stale routes for forwarding within the negotiated restart window. Ze ships `bgp-gr`, which pairs with `bgp-rib` for stale route handling. This does not persist Ze's sent history across a daemon or RIB plugin restart.
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 

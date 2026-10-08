@@ -95,7 +95,6 @@
 - Storage
     - [bgp-rib](bgp-rib)
     - [bgp-adj-rib-in](bgp-adj-rib-in)
-    - [bgp-persist](bgp-persist)
 - Policy
     - [bgp-rs](bgp-rs)
     - [bgp-rr](bgp-rr)

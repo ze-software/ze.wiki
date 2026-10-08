@@ -83,7 +83,7 @@ The pprof listener is restricted to loopback addresses for safety. It does not s
 The Prometheus endpoint exports counters and gauges from two layers:
 
 - **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilisation, per-peer overflow depth, system resource usage. These ship with the core binary.
-- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
+- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
 - **Without BGP.** A config with `telemetry` and no `bgp` block (an OSPF-only router, for example) gets its metrics registry installed before the engine and the plugins start, so a plugin's startup counters land in the same registry the exporter serves.
 
 Metric names follow the `ze_{scope}_{subject}_{detail}` convention. Counters end in `_total`, gauges do not. The plugin authoring side is documented under [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics). The full catalogue of exposed metrics is in [operation/monitoring.md](monitoring).

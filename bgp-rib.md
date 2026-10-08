@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The main BGP RIB store and best-path selection engine.
+The mandatory BGP RIB store and best-path selection engine. Retains eligible sent history in process memory for peer reconnects, not across daemon or RIB plugin restarts.
 
 ## Category
 
@@ -8,23 +8,19 @@ Storage.
 
 ## Configuration
 
-Load the plugin and bind it to peers.
+BGP loads `bgp-rib` automatically. Bind it to peers to grant event delivery and UPDATE sends:
 
 ```text
-plugin {
-    internal rib { use bgp-rib }
-}
-
 bgp {
     peer upstream {
         connection { remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
-        attach process rib { receive [ update state ]; send [ update ]; }
+        attach process bgp-rib { receive [ update state refresh ]; send [ update ]; }
     }
 }
 ```
 
-`receive [ update state ]` lets the RIB see routes arriving and peer state changes. `send [ update ]` lets it send routes back out after best-path selection (when acting as a router) or forwarding (when paired with `bgp-rs`).
+`receive [ update state refresh ]` delivers both received and sent UPDATEs, peer state and refresh events. `send [ update ]` authorizes UPDATE sends, including reconnect replay. Automatic loading grants neither subscription nor export authority. A selection-only received/state binding does not retain sent history or authorize replay. Source peers must feed received UPDATEs and state to the same RIB so it can validate forwarded history. If the configuration explicitly names a RIB instance, bind that name instead of creating a second instance.
 
 ## Behaviour
 
@@ -52,17 +48,25 @@ The plugin also handles the RIB half of Graceful Restart: holding stale routes d
 
 ### Compact ribOut storage
 
-The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `MsgID` (8 B), an attribute pool handle (4 B), a stale level (1 B), and padding. The wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles instead of N full attribute blobs. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh) by parsing the wire bytes back out of the pool. Source-peer tracking uses a separate refcounted map with one entry per unique route, not per destination peer. See [performance](performance#ribout-compact-storage) for the measured per-route numbers.
+The per-peer Adj-RIB-Out (ribOut) retains the sent revision, an attribute pool handle, stale state and source identity for each native route/path. Wire attributes are deduplicated in the shared `pool.RibOut`; the full `*Route` is reconstructed only on cold paths such as replay, show and refresh. Forwarded history records the source-Peer incarnation and received path independently of the destination's ADD-PATH encoding, so replay can validate the original received revision rather than restore a route by prefix alone.
 
 The bytes packed into that entry are guarded on what actually parsed, not on the length of the event slice that arrived. COMMUNITIES, EXT_COMMUNITIES, and LARGE_COMMUNITIES each drop a string they cannot read; a slice whose members all fail to parse used to still get a well-formed attribute header with a zero-length value packed into the interned ribOut bytes, which RFC 4271 Section 4.3 makes malformed and RFC 7606 has a conforming peer treat as a withdrawal, or reject with a NOTIFICATION, when that route replays on reconnect. Each attribute is now packed only when at least one member of it parsed.
 
 ### Route replay on reconnect
 
-The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
+The plugin keeps sent history when a peer disconnects and attempts to restore eligible routes on peer-UP. This is process-memory reconnect recovery, not a disk snapshot. A daemon or RIB plugin restart loses that history.
 
 A peer's **first** session is not replayed. Its Adj-RIB-Out is empty by definition (RFC 4271 Section 3.2), so anything recorded there when the peer-up event is processed is this session's own send, arriving early because the forward's sent event is processed before the state event. Replaying it produced a duplicate that also lacked `ORIGINATOR_ID`, `CLUSTER_LIST`, and the LLGR depreference. Re-established sessions, the case the replay exists to serve, are unaffected.
 
-Known residual: a re-established session cannot yet make that distinction. Neither the state event nor the sent event carries session identity, and a message id does not discriminate, because an old UPDATE may legitimately be forwarded on the new session.
+Forwarded history must still match the source-Peer incarnation, received path and message revision in the authoritative RIB. Native NLRI identity and ADD-PATH identity are preserved. Missing source provenance does not make a route local: locally originated history is identified explicitly. Config-static routes come from the reactor's current configuration, not old sent history.
+
+The replay and its completion report carry the `initial-replay` session token captured from the peer-UP event. A stale or closed Initial replay session cannot authorize a write on a replacement session. Restoration cannot overwrite a route already accepted on the new session. A readiness report means the replay attempts finished, not that every historical route reached the wire. `clear bgp rib out` is same-session refresh, not Initial replay authority.
+
+### Migrating from bgp-persist
+
+The `bgp-persist` plugin has been removed. Delete its `plugin { internal <name> { use bgp-persist } }` declaration, or its external invocation. Replace each peer attachment to that instance with the `bgp-rib` binding shown above. No replacement `internal`/`use` block is required because BGP loads the mandatory RIB automatically. If a named RIB binding already exists, merge the required grants into it.
+
+There is no configuration alias, replacement cache command or separate persistence store. This migration restores eligible sent history on peer reconnect only; it does not add durable recovery across daemon or plugin restarts.
 
 ### `show bgp rib` answers flat rows
 
@@ -109,7 +113,6 @@ The command is `show bgp rib rpf <family> <source-addr>`. It returns the best-pa
 ## Interactions
 
 - `bgp-gr` depends on `bgp-rib` for the stale route handling.
-- `bgp-persist` snapshots the RIB to disk.
 - `bgp-adj-rib-in` feeds raw received updates into the RIB.
 - `sysrib` consumes best-path change events from the RIB.
 

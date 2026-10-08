@@ -472,7 +472,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 
 | Plugin | Status |
 |--------|--------|
-| bgp-rib (route storage, best-path, N-way multipath, multi-source protocol IDs) | Working |
+| bgp-rib (mandatory route storage, best-path, N-way multipath, multi-source protocol IDs, eligible process-memory sent-history replay on reconnect) | Working; no durable sent-history storage across daemon or RIB plugin restarts |
 | bgp-rs (route server, reactor-native forwarding with direct TCP write, replay/live partition at a peer-up cut) | Working |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
@@ -484,7 +484,6 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | bgp-role (RFC 9234, OTC filtering) | Working |
 | bgp-hostname, bgp-softver | Working |
 | bgp-llnh (link-local next hop) | Working |
-| bgp-persist (across restarts) | Working |
 | bgp-watchdog (deferred announcement) | Working |
 | bgp-healthcheck (service healthcheck) | Working |
 | bgp-aigp (RFC 7311, AIGP attribute, best-path selection and readvertisement) | Working |
@@ -10223,7 +10222,7 @@ session {
 role { import provider; }                    # RFC 9234 BGP Role, at the peer level
 ```
 
-`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` is what keeps the RIB across a daemon restart and pairs with the `bgp-persist` plugin for the disk side. The `role` container is a peer-level leaf (not inside `capability`) as `role { import <role>; }`; values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
+`asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` lets a helper retain stale routes for forwarding during a peer's restart window; it does not store Ze's sent history on disk. See [RIB reconnect replay](bgp-rib#route-replay-on-reconnect) for the separate process-memory mechanism. The `role` container is a peer-level leaf (not inside `capability`) as `role { import <role>; }`; values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
 
 ## Session policy
 
@@ -11720,7 +11719,7 @@ Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configure
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a BGP session preserve forwarding state across a restart of one side, instead of dropping every route and waiting for reconvergence. Ze implements both through the `bgp-gr` plugin, which pairs with `bgp-rib` for the in-memory side and (optionally) `bgp-persist` for the disk side.
+Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a helper retain stale routes for forwarding during a peer's restart window. Ze implements both through the `bgp-gr` plugin, which pairs with `bgp-rib` for stale route handling in memory. This is not durable storage of Ze's sent history across a daemon or RIB plugin restart.
 
 The operator story is on the [upgrade and restart](upgrade-and-restart) page. This page is the configuration reference.
 
@@ -12883,7 +12882,7 @@ This section is for the day-2 operator. You have Ze running, a few peers up, and
 - [MRT Analysis](mrt-analysis). The offline `ze-analyse` tool for RIPE RIS and RouteViews data.
 - [Backup and Restore](backup-and-restore). Back up, restore, check and repair the store that holds credentials, keys and every committed config.
 - [Audit Trail](audit). Who committed, discarded or reloaded, and every failed login, with secrets masked.
-- [Upgrade and Restart](upgrade-and-restart). Replace the binary, reload the config, or restart the daemon without dropping BGP sessions. Covers Graceful Restart, Long-Lived GR, and the `bgp-persist` plugin.
+- [Upgrade and Restart](upgrade-and-restart). Replace the binary, reload the config, or restart the daemon. Covers Graceful Restart, Long-Lived GR, and the difference between process-memory reconnect replay and a daemon restart.
 
 ## See also
 
@@ -13687,7 +13686,7 @@ The pprof listener is restricted to loopback addresses for safety. It does not s
 The Prometheus endpoint exports counters and gauges from two layers:
 
 - **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilisation, per-peer overflow depth, system resource usage. These ship with the core binary.
-- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
+- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
 - **Without BGP.** A config with `telemetry` and no `bgp` block (an OSPF-only router, for example) gets its metrics registry installed before the engine and the plugins start, so a plugin's startup counters land in the same registry the exporter serves.
 
 Metric names follow the `ze_{scope}_{subject}_{detail}` convention. Counters end in `_total`, gauges do not. The plugin authoring side is documented under [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics). The full catalogue of exposed metrics is in [operation/monitoring.md](monitoring).
@@ -15980,9 +15979,9 @@ Both `.gz` and `.bz2` compressed files are supported.
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic. There are three pieces and you should know which one is doing what when something goes wrong.
+This page explains how to reload configuration, replace the binary, and restart the daemon. A daemon restart ends BGP sessions; negotiated restart support can let peers retain routes for forwarding while sessions reconnect.
 
-The three pieces are Graceful Restart (RFC 4724) on the wire, Long-Lived Graceful Restart (RFC 9494) for extended outages, and the `bgp-persist` plugin that puts the RIB on disk so it survives a process restart.
+Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) govern that stale-route retention. The mandatory `bgp-rib` has a separate process-memory sent-history replay mechanism for peer reconnects. Its history does not survive a daemon or RIB plugin restart.
 
 ## Reload without restart
 
@@ -16013,12 +16012,12 @@ peer upstream {
             }
         }
     }
-    attach process gr  { receive [ state eor ]; }
-    attach process rib { receive [ state ]; send [ update ]; }
+    attach process gr { receive [ open-received state eor ]; send [ update ]; }
+    attach process bgp-rib { receive [ update state refresh ]; send [ update ]; }
 }
 ```
 
-The `bgp-gr` plugin and the `bgp-rib` plugin must both be loaded; `bgp-gr` declares the dependency, so the engine starts `bgp-rib` first. If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
+Load `bgp-gr` as an internal plugin named `gr` for the example above. BGP loads the mandatory `bgp-rib` automatically; `bgp-gr` also declares the dependency, so the engine starts the RIB first. Loading alone does not grant event delivery or sends: the peer bindings above are required. If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
 
 ## Long-Lived Graceful Restart
 
@@ -16035,14 +16034,16 @@ capability {
 
 LLGR only activates when both peers negotiate it. Routes carrying NO_LLGR (`0xFFFF0007`) are deleted on entry. Routes that survive get LLGR_STALE (`0xFFFF0006`) attached. If you want to skip standard GR entirely and go straight to LLGR, set `restart-time 0` and a non-zero `long-lived-stale-time`.
 
-## Persisting the RIB across a binary upgrade
+## Binary upgrades do not restore a stored RIB
 
-The `bgp-persist` plugin writes the RIB to disk so it can be reloaded on the next start. Combined with GR, this is what lets you replace the binary without dropping forwarding state. The shape of the workflow is the same as a normal restart: stop the daemon with the GR marker, replace the binary, start it again, and the RIB comes back with the persisted state while the peers reconnect.
+Ze does not persist BGP sent history to disk for a binary upgrade. After a daemon restart, routes must come from the current configuration, peers and other live producers. GR or LLGR helpers can retain stale routes within the negotiated restart window while sessions reconnect; this is not restoration of Ze's old process-memory RIB.
+
+The removed `bgp-persist` plugin is not a configuration option or an alias for `bgp-rib`. Remove its instance and replace its peer attachments with explicit RIB receive/send grants. See [RIB migration](bgp-rib#migrating-from-bgp-persist).
 
 ```bash
 ze signal restart                # Stop with GR marker (writes the marker file)
 # replace /usr/local/bin/ze
-ze start                         # Reload state, peers reconnect, GR completes
+ze start                         # Load config and rebuild routes as peers reconnect
 ```
 
 `ze signal stop` is the no-marker variant: it tears down with NOTIFICATION Cease and does not arm the GR side. Use it when you want a clean shutdown rather than a restart.
@@ -16061,7 +16062,7 @@ If you are doing a real upgrade in front of customers, the order is this.
 ## See also
 
 - [Configuration overview](overview) for hot reload and the commit workflow.
-- [Plugins](plugins) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
+- [Plugins](plugins) for `bgp-gr` and `bgp-rib`.
 - [Monitoring](monitoring) to watch the restart in real time.
 - [Backup and Restore](backup-and-restore) to take and restore a backup of the store.
 
@@ -17737,9 +17738,8 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 
 | Plugin | Description |
 |---|---|
-| `bgp-rib` | The main RIB store. |
+| `bgp-rib` | Mandatory RIB store and best-path selection, with eligible process-memory sent-history replay on reconnect. [Migration](bgp-rib#migrating-from-bgp-persist). |
 | `bgp-adj-rib-in` | Per-peer Adj-RIB-In with raw hex replay. |
-| `bgp-persist` | On-disk persistence across restarts. |
 
 ## Core
 
@@ -17953,7 +17953,7 @@ Every plugin exposes a few standard Prometheus metrics so you can tell at a glan
 
 When a plugin is disabled (respawn limit exceeded) its metrics are deleted rather than left stale.
 
-Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
+Beyond the standard health metrics, Go plugins can register their own Prometheus counters and gauges through a `ConfigureMetrics` callback on the plugin registration. `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `rib` each ship with their own metric sets on the same Prometheus endpoint. See [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics) for the API and naming convention.
 
 ## See also
 
@@ -17967,7 +17967,7 @@ Beyond the standard health metrics, Go plugins can register their own Prometheus
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The main BGP RIB store and best-path selection engine.
+The mandatory BGP RIB store and best-path selection engine. Retains eligible sent history in process memory for peer reconnects, not across daemon or RIB plugin restarts.
 
 ## Category
 
@@ -17975,23 +17975,19 @@ Storage.
 
 ## Configuration
 
-Load the plugin and bind it to peers.
+BGP loads `bgp-rib` automatically. Bind it to peers to grant event delivery and UPDATE sends:
 
 ```text
-plugin {
-    internal rib { use bgp-rib }
-}
-
 bgp {
     peer upstream {
         connection { remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
-        attach process rib { receive [ update state ]; send [ update ]; }
+        attach process bgp-rib { receive [ update state refresh ]; send [ update ]; }
     }
 }
 ```
 
-`receive [ update state ]` lets the RIB see routes arriving and peer state changes. `send [ update ]` lets it send routes back out after best-path selection (when acting as a router) or forwarding (when paired with `bgp-rs`).
+`receive [ update state refresh ]` delivers both received and sent UPDATEs, peer state and refresh events. `send [ update ]` authorizes UPDATE sends, including reconnect replay. Automatic loading grants neither subscription nor export authority. A selection-only received/state binding does not retain sent history or authorize replay. Source peers must feed received UPDATEs and state to the same RIB so it can validate forwarded history. If the configuration explicitly names a RIB instance, bind that name instead of creating a second instance.
 
 ## Behaviour
 
@@ -18019,17 +18015,25 @@ The plugin also handles the RIB half of Graceful Restart: holding stale routes d
 
 ### Compact ribOut storage
 
-The per-peer Adj-RIB-Out (ribOut) stores a 16-byte entry per peer per route: a `MsgID` (8 B), an attribute pool handle (4 B), a stale level (1 B), and padding. The wire attribute bytes are deduplicated in a shared pool (`pool.RibOut`), so the same UPDATE sent to N peers stores one pool copy and N four-byte handles instead of N full attribute blobs. The full `*Route` is reconstructed on demand on cold paths only (replay, show, refresh) by parsing the wire bytes back out of the pool. Source-peer tracking uses a separate refcounted map with one entry per unique route, not per destination peer. See [performance](performance#ribout-compact-storage) for the measured per-route numbers.
+The per-peer Adj-RIB-Out (ribOut) retains the sent revision, an attribute pool handle, stale state and source identity for each native route/path. Wire attributes are deduplicated in the shared `pool.RibOut`; the full `*Route` is reconstructed only on cold paths such as replay, show and refresh. Forwarded history records the source-Peer incarnation and received path independently of the destination's ADD-PATH encoding, so replay can validate the original received revision rather than restore a route by prefix alone.
 
 The bytes packed into that entry are guarded on what actually parsed, not on the length of the event slice that arrived. COMMUNITIES, EXT_COMMUNITIES, and LARGE_COMMUNITIES each drop a string they cannot read; a slice whose members all fail to parse used to still get a well-formed attribute header with a zero-length value packed into the interned ribOut bytes, which RFC 4271 Section 4.3 makes malformed and RFC 7606 has a conforming peer treat as a withdrawal, or reject with a NOTIFICATION, when that route replays on reconnect. Each attribute is now packed only when at least one member of it parsed.
 
 ### Route replay on reconnect
 
-The plugin replays stored routes when a peer reconnects. A batch of fixes landed recently (three bugs in the sent-event path: dispatch routing by Direction instead of EventType, missing `WireUpdate` on sent events, and a format mismatch for text-codec routes). The sync is now event-driven rather than timer-driven, and the graceful-restart, LLGR, and refresh-on-reconnect test scenarios all pass reliably.
+The plugin keeps sent history when a peer disconnects and attempts to restore eligible routes on peer-UP. This is process-memory reconnect recovery, not a disk snapshot. A daemon or RIB plugin restart loses that history.
 
 A peer's **first** session is not replayed. Its Adj-RIB-Out is empty by definition (RFC 4271 Section 3.2), so anything recorded there when the peer-up event is processed is this session's own send, arriving early because the forward's sent event is processed before the state event. Replaying it produced a duplicate that also lacked `ORIGINATOR_ID`, `CLUSTER_LIST`, and the LLGR depreference. Re-established sessions, the case the replay exists to serve, are unaffected.
 
-Known residual: a re-established session cannot yet make that distinction. Neither the state event nor the sent event carries session identity, and a message id does not discriminate, because an old UPDATE may legitimately be forwarded on the new session.
+Forwarded history must still match the source-Peer incarnation, received path and message revision in the authoritative RIB. Native NLRI identity and ADD-PATH identity are preserved. Missing source provenance does not make a route local: locally originated history is identified explicitly. Config-static routes come from the reactor's current configuration, not old sent history.
+
+The replay and its completion report carry the `initial-replay` session token captured from the peer-UP event. A stale or closed Initial replay session cannot authorize a write on a replacement session. Restoration cannot overwrite a route already accepted on the new session. A readiness report means the replay attempts finished, not that every historical route reached the wire. `clear bgp rib out` is same-session refresh, not Initial replay authority.
+
+### Migrating from bgp-persist
+
+The `bgp-persist` plugin has been removed. Delete its `plugin { internal <name> { use bgp-persist } }` declaration, or its external invocation. Replace each peer attachment to that instance with the `bgp-rib` binding shown above. No replacement `internal`/`use` block is required because BGP loads the mandatory RIB automatically. If a named RIB binding already exists, merge the required grants into it.
+
+There is no configuration alias, replacement cache command or separate persistence store. This migration restores eligible sent history on peer reconnect only; it does not add durable recovery across daemon or plugin restarts.
 
 ### `show bgp rib` answers flat rows
 
@@ -18076,7 +18080,6 @@ The command is `show bgp rib rpf <family> <source-addr>`. It returns the best-pa
 ## Interactions
 
 - `bgp-gr` depends on `bgp-rib` for the stale route handling.
-- `bgp-persist` snapshots the RIB to disk.
 - `bgp-adj-rib-in` feeds raw received updates into the RIB.
 - `sysrib` consumes best-path change events from the RIB.
 
@@ -18156,68 +18159,6 @@ A route from an ADD-PATH source keeps its Path Identifier rather than being refu
 ## Source
 
 `main/internal/component/bgp/plugins/adj_rib_in/`
-
-# bgp-persist
-
-> **Pre-Alpha.** This page describes behavior that may change.
-
-In-memory sent-route cache with replay on peer reconnect. Tracks routes sent to each peer and replays them via `cache-forward` commands when the peer comes back up, reducing convergence time.
-
-## Category
-
-Storage.
-
-## Configuration
-
-```text
-plugin {
-    internal persist { use bgp-persist }
-    internal rib     { use bgp-rib }
-}
-
-bgp {
-    peer upstream {
-        attach process persist {
-            receive [ update-sent state open-received ]
-            send    [ update ]
-        }
-    }
-}
-```
-
-`bgp-persist` tracks the UPDATEs Ze sends, so it needs the SENT direction: `update-sent`, not `update`. It also needs `state` and `open-received`, and `send [ update ]` so it can replay.
-
-Every peer whose advertisements you want tracked must attach it. The `attach process` block is authoritative since 2026-08-15, so a peer that attaches no program feeds it no peer-scoped event. Ze logs a warning when a program declares events and no peer attaches it.
-
-## Behaviour
-
-The plugin maintains an in-memory `ribOut` map that records every route sent to each peer, keyed by peer address, address family, and prefix. When a route is withdrawn, the corresponding entry is removed. When a peer goes down, the `ribOut` for that peer is preserved.
-
-When a peer reconnects and sends its OPEN, the plugin replays the stored routes back to the peer using `cache-forward` commands. This lets the peer converge faster because it receives the previously-advertised routes without waiting for the full best-path computation and advertisement cycle to complete.
-
-The plugin does not write to disk. The `ribOut` state lives entirely in memory and is lost if the daemon process exits. For forwarding-state preservation across restarts, pair this plugin with `bgp-gr` (Graceful Restart).
-
-## Metrics
-
-Registered via `ConfigureMetrics` on the plugin registration.
-
-| Metric | Type | Meaning |
-|---|---|---|
-| `ze_persist_routes_stored` | gauge | Routes currently held in the in-memory `ribOut`. |
-| `ze_persist_peers_tracked` | gauge | Peers with stored state. |
-| `ze_persist_route_replays_total` | counter | Replay events triggered on peer reconnect. |
-
-See [plugin metrics](go-plugins#prometheus-metrics).
-
-## Interactions
-
-- Subscribes to sent UPDATE events to populate the `ribOut` map.
-- Replays routes to reconnecting peers via `cache-forward` commands.
-- `bgp-gr` complements this plugin: GR preserves forwarding state on the wire side during restarts, while `bgp-persist` speeds up convergence after a peer session reset.
-
-## Source
-
-`main/internal/component/bgp/plugins/persist/`
 
 # bgp-rs
 
@@ -19344,7 +19285,7 @@ A stale route that Ze forwards on is governed by RFC 9494 sections 4.3 and 4.6. 
 ## Interactions
 
 - Depends on `bgp-rib` for the stale route handling. The engine starts `bgp-rib` first.
-- `bgp-persist` combines with this plugin to provide persist-across-restart for binary upgrades.
+- The RIB retains eligible sent history in process memory for peer reconnects, not across a daemon or RIB plugin restart. GR does not turn that history into durable storage.
 - The RIB has its own timeout as a fail-safe: stale routes are expired at `restart-time + 5s` even if the plugin never issues `purge-stale`.
 
 ## Source
@@ -24210,9 +24151,9 @@ reg := registry.Registration{
 
 Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's own metrics. No second scrape target, no separate exporter.
 
-**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`, `persist`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
+**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
 
-**Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
+**Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
 
 ## Configuration in the Ze tree
 
@@ -27376,7 +27317,6 @@ The BGP plugins live in `internal/component/bgp/plugins/`. Each plugin is a self
 ```text
 internal/component/bgp/plugins/
 ├── rib/                  # bgp-rib
-├── persist/              # bgp-persist
 ├── adj_rib_in/           # bgp-adj-rib-in
 ├── rs/                   # bgp-rs (route server)
 ├── gr/                   # bgp-gr (Graceful Restart, LLGR)
@@ -29605,7 +29545,7 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 
 | Category | Plugins |
 |---|---|
-| Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
+| Storage | `bgp-rib` (mandatory RIB, N-way multipath best-path, multi-source protocol IDs, eligible process-memory sent-history replay on reconnect), `bgp-adj-rib-in`. No durable BGP sent-history store across daemon or RIB plugin restarts. |
 | Link state | `bgp-ls-export` (RFC 9552 origination of native IS-IS, OSPF and EPE state), `bgp-epe` (RFC 9086 PeerNode SIDs, MPLS label install). |
 | Policy | `bgp-rs` (with dynamic peers, RS-client, control-community forwarding policy with full multi-community strip and withdrawal delivery to excluded clients), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community` (tag/strip plus RFC 7454 own-GA scrub, RFC 8195 relation tag, RFC 7999 propagation guard), `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-path-asn` (named `reject-asn` lists), `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
@@ -30432,7 +30372,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **FSM.** Finite State Machine. The BGP FSM has six states: Idle, Connect, Active, OpenSent, OpenConfirm, Established.
 
-**Graceful Restart.** RFC 4724. Lets a peer restart its BGP process without dropping forwarding state. Ze ships `bgp-gr`, which pairs with `bgp-rib` and (optionally) `bgp-persist` for the disk side.
+**Graceful Restart.** RFC 4724. Lets a peer restart its BGP process while its helper retains stale routes for forwarding within the negotiated restart window. Ze ships `bgp-gr`, which pairs with `bgp-rib` for stale route handling. This does not persist Ze's sent history across a daemon or RIB plugin restart.
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 

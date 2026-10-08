@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a BGP session preserve forwarding state across a restart of one side, instead of dropping every route and waiting for reconvergence. Ze implements both through the `bgp-gr` plugin, which pairs with `bgp-rib` for the in-memory side and (optionally) `bgp-persist` for the disk side.
+Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) let a helper retain stale routes for forwarding during a peer's restart window. Ze implements both through the `bgp-gr` plugin, which pairs with `bgp-rib` for stale route handling in memory. This is not durable storage of Ze's sent history across a daemon or RIB plugin restart.
 
 The operator story is on the [upgrade and restart](upgrade-and-restart) page. This page is the configuration reference.
 

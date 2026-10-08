@@ -299,9 +299,9 @@ reg := registry.Registration{
 
 Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's own metrics. No second scrape target, no separate exporter.
 
-**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`, `persist`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
+**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
 
-**Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `bgp-persist`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
+**Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
 
 ## Configuration in the Ze tree
 

@@ -1,8 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The point of this page is one thing: how to replace the binary, reload the config, or restart the daemon without dropping your BGP sessions or black-holing traffic. There are three pieces and you should know which one is doing what when something goes wrong.
+This page explains how to reload configuration, replace the binary, and restart the daemon. A daemon restart ends BGP sessions; negotiated restart support can let peers retain routes for forwarding while sessions reconnect.
 
-The three pieces are Graceful Restart (RFC 4724) on the wire, Long-Lived Graceful Restart (RFC 9494) for extended outages, and the `bgp-persist` plugin that puts the RIB on disk so it survives a process restart.
+Graceful Restart (RFC 4724) and Long-Lived Graceful Restart (RFC 9494) govern that stale-route retention. The mandatory `bgp-rib` has a separate process-memory sent-history replay mechanism for peer reconnects. Its history does not survive a daemon or RIB plugin restart.
 
 ## Reload without restart
 
@@ -33,12 +33,12 @@ peer upstream {
             }
         }
     }
-    attach process gr  { receive [ state eor ]; }
-    attach process rib { receive [ state ]; send [ update ]; }
+    attach process gr { receive [ open-received state eor ]; send [ update ]; }
+    attach process bgp-rib { receive [ update state refresh ]; send [ update ]; }
 }
 ```
 
-The `bgp-gr` plugin and the `bgp-rib` plugin must both be loaded; `bgp-gr` declares the dependency, so the engine starts `bgp-rib` first. If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
+Load `bgp-gr` as an internal plugin named `gr` for the example above. BGP loads the mandatory `bgp-rib` automatically; `bgp-gr` also declares the dependency, so the engine starts the RIB first. Loading alone does not grant event delivery or sends: the peer bindings above are required. If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
 
 ## Long-Lived Graceful Restart
 
@@ -55,14 +55,16 @@ capability {
 
 LLGR only activates when both peers negotiate it. Routes carrying NO_LLGR (`0xFFFF0007`) are deleted on entry. Routes that survive get LLGR_STALE (`0xFFFF0006`) attached. If you want to skip standard GR entirely and go straight to LLGR, set `restart-time 0` and a non-zero `long-lived-stale-time`.
 
-## Persisting the RIB across a binary upgrade
+## Binary upgrades do not restore a stored RIB
 
-The `bgp-persist` plugin writes the RIB to disk so it can be reloaded on the next start. Combined with GR, this is what lets you replace the binary without dropping forwarding state. The shape of the workflow is the same as a normal restart: stop the daemon with the GR marker, replace the binary, start it again, and the RIB comes back with the persisted state while the peers reconnect.
+Ze does not persist BGP sent history to disk for a binary upgrade. After a daemon restart, routes must come from the current configuration, peers and other live producers. GR or LLGR helpers can retain stale routes within the negotiated restart window while sessions reconnect; this is not restoration of Ze's old process-memory RIB.
+
+The removed `bgp-persist` plugin is not a configuration option or an alias for `bgp-rib`. Remove its instance and replace its peer attachments with explicit RIB receive/send grants. See [RIB migration](bgp-rib#migrating-from-bgp-persist).
 
 ```bash
 ze signal restart                # Stop with GR marker (writes the marker file)
 # replace /usr/local/bin/ze
-ze start                         # Reload state, peers reconnect, GR completes
+ze start                         # Load config and rebuild routes as peers reconnect
 ```
 
 `ze signal stop` is the no-marker variant: it tears down with NOTIFICATION Cease and does not arm the GR side. Use it when you want a clean shutdown rather than a restart.
@@ -81,7 +83,7 @@ If you are doing a real upgrade in front of customers, the order is this.
 ## See also
 
 - [Configuration overview](overview) for hot reload and the commit workflow.
-- [Plugins](plugins) for `bgp-gr`, `bgp-rib`, and `bgp-persist`.
+- [Plugins](plugins) for `bgp-gr` and `bgp-rib`.
 - [Monitoring](monitoring) to watch the restart in real time.
 - [Backup and Restore](backup-and-restore) to take and restore a backup of the store.
 

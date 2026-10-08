@@ -76,7 +76,6 @@ The BGP plugins live in `internal/component/bgp/plugins/`. Each plugin is a self
 ```text
 internal/component/bgp/plugins/
 ├── rib/                  # bgp-rib
-├── persist/              # bgp-persist
 ├── adj_rib_in/           # bgp-adj-rib-in
 ├── rs/                   # bgp-rs (route server)
 ├── gr/                   # bgp-gr (Graceful Restart, LLGR)

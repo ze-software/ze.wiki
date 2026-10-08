@@ -122,7 +122,7 @@ The list of built-in plugins, grouped by category. Full reference in [plugins](p
 
 | Category | Plugins |
 |---|---|
-| Storage | `bgp-rib` (N-way multipath best-path, multi-source protocol IDs), `bgp-adj-rib-in`, `bgp-persist`. |
+| Storage | `bgp-rib` (mandatory RIB, N-way multipath best-path, multi-source protocol IDs, eligible process-memory sent-history replay on reconnect), `bgp-adj-rib-in`. No durable BGP sent-history store across daemon or RIB plugin restarts. |
 | Link state | `bgp-ls-export` (RFC 9552 origination of native IS-IS, OSPF and EPE state), `bgp-epe` (RFC 9086 PeerNode SIDs, MPLS label install). |
 | Policy | `bgp-rs` (with dynamic peers, RS-client, control-community forwarding policy with full multi-community strip and withdrawal delivery to excluded clients), `bgp-rr` (RFC 4456), `bgp-watchdog`, `bgp-healthcheck`, `bgp-filter-community` (tag/strip plus RFC 7454 own-GA scrub, RFC 8195 relation tag, RFC 7999 propagation guard), `bgp-filter-community-match`, `bgp-filter-prefix`, `bgp-filter-aspath`, `bgp-filter-aspath-length`, `bgp-filter-modify` (set/inc/dec local-pref/MED/AIGP, community add/remove), `bgp-filter-remove-private-as`, `bgp-filter-path-asn` (named `reject-asn` lists), `bgp-filter-irr` (IRR-based prefix filtering with AS-SET expansion and periodic refresh), `bgp-redistribute`, `loop`, `bgp-role`, `policy-routes`. |
 | Resilience | `bgp-gr`, `bgp-route-refresh`. |
