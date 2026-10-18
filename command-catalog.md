@@ -4,26 +4,21 @@
 
 ## Contents
 
-- [clear](#clear) (23)
+- [clear](#clear) (30)
 - [create](#create) (10)
 - [debug](#debug) (4)
 - [delete](#delete) (6)
 - [doctor](#doctor) (1)
-- [explain](#explain) (1)
-- [generate](#generate) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (54)
+- [request](#request) (56)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (299)
-- [skills](#skills) (1)
-- [support](#support) (1)
+- [show](#show) (303)
 - [system](#system) (8)
 - [update](#update) (16)
-- [validate](#validate) (1)
 
 ## clear
 
@@ -32,26 +27,33 @@
 | `clear bgp healthcheck` | daemon | Reset healthcheck probe to INIT |
 | `clear bgp rib in` | daemon | Remove all routes received from a peer\. |
 | `clear bgp rib out` | daemon | Re\-advertise all routes to a peer\. |
+| `clear cymru cache address` | daemon | Remove the cached Cymru origin of one IP address\. |
+| `clear cymru cache all` | daemon | Remove every cached Cymru answer\. |
 | `clear debug` | daemon | Clear the default debug profile\. |
-| `clear dns cache` | daemon | Flush all DNS cache entries and reset all DNS cache counters\. |
+| `clear dns cache all` | daemon | Flush all DNS cache entries and reset all DNS cache counters\. |
 | `clear dns cache record` | daemon | Evict DNS cache entries for one record name\, or one name and type when a type is provided\. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit\, miss\, eviction\, and expiry counters without removing cached entries\. |
 | `clear firewall domain-group` | daemon | Remove the addresses Ze cached for a domain group\. |
 | `clear firewall irr as-set` | daemon | Remove the cached IRR prefix\-list for an AS\-SET\. |
 | `clear firewall irr asn` | daemon | Remove the cached IRR prefix\-list for an ASN\. |
-| `clear interface counters` | daemon | Zero the Rx\/Tx counters for every managed interface\. |
+| `clear interface counters all` | daemon | Zero the Rx\/Tx counters for every managed interface\. |
 | `clear interface name counters` | daemon | Zero the Rx\/Tx counters for one interface\. |
-| `clear isis adjacency` | daemon | Tear down every IS\-IS adjacency so neighbors re\-form\. |
+| `clear irr cache all` | daemon | Remove every cached IRR answer\. |
+| `clear irr cache as-set` | daemon | Remove the cached IRR answers of one AS\-SET\. |
+| `clear isis adjacency all` | daemon | Tear down every IS\-IS adjacency so neighbors re\-form\. |
 | `clear isis counters` | daemon | Reset IS\-IS observational counters and the SPF log\. |
 | `clear l2tp session all` | daemon | Disconnect every L2TP session on this box\. |
 | `clear l2tp session id` | daemon | Disconnect one subscriber session\. |
 | `clear l2tp tunnel all` | daemon | Tear down every L2TP tunnel on this box\. |
 | `clear l2tp tunnel id` | daemon | Gracefully tear down one L2TP tunnel\. |
 | `clear ospf counters` | daemon | Reset the OSPF SPF\-run history\. |
-| `clear ospf neighbor` | daemon | Tear down every OSPF adjacency so neighbors re\-form\. |
-| `clear ospf process` | daemon | Full OSPF reset\: tear down every adjacency and re\-run SPF\. |
-| `clear vpn ipsec sa` | daemon | Tear down IKE Security Associations\. |
-| `clear vrrp statistics` | daemon | Reset every VRRP virtual router\'s counters to zero\. |
+| `clear ospf neighbor all` | daemon | Tear down every OSPF adjacency so neighbors re\-form\. |
+| `clear ospf process all` | daemon | Full OSPF reset\: tear down every adjacency and re\-run SPF\. |
+| `clear peeringdb cache all` | daemon | Remove every cached PeeringDB answer\. |
+| `clear peeringdb cache asn` | daemon | Remove the cached PeeringDB answers of one AS number\. |
+| `clear vpn ipsec sa all` | daemon | Tear down every IKE Security Association\. |
+| `clear vpn ipsec sa peer` | daemon | Tear down one peer\'s IKE Security Associations\. |
+| `clear vrrp statistics all` | daemon | Reset every VRRP virtual router\'s counters to zero\. |
 
 ### `clear bgp healthcheck`
 
@@ -68,12 +70,18 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `clear bgp rib in`
 
-Wipes the Adj\-RIB\-In for matched peers\. They will need to
-re\-advertise everything \(or you can send a route\-refresh\)\.
-Selector\: IP\, name\, AS pattern\, glob\, or \*\.
+Wipes the Adj\-RIB\-In for the peers the selector matches\. They will
+need to re\-advertise everything \(or you can send a route\-refresh\)\. The selector is
+mandatory\: clear bgp rib in alone is refused\, and \* is the explicit form for every peer\.
 
 Mode: daemon | Wire: `ze-bgp:rib-clear-in`
 **Task support:** forbidden
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The Adj\-RIB\-In of each peer it matches is wiped\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -87,11 +95,60 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `clear bgp rib out`
 
 Triggers a full Adj\-RIB\-Out replay to the selected peers\. Useful
-after a policy change to push updated attributes without tearing
-down the session\. Selector\: IP\, name\, AS pattern\, glob\, or \*\.
+after a policy change to push updated attributes without tearing down the session\. The
+selector is mandatory\: clear bgp rib out alone is refused\, and \* is the explicit form for
+every peer\. A family typed after its keyword\, as family ipv4\/unicast\, limits the replay to
+that family\.
 
 Mode: daemon | Wire: `ze-bgp:rib-clear-out`
 **Task support:** forbidden
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The Adj\-RIB\-Out of each peer it matches is replayed\. |
+| `family` | `string` |  |  | Address family to replay\, such as ipv4\/unicast | An address family such as ipv4\/unicast\. Absent\, every family the session negotiated is replayed\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear cymru cache address`
+
+Removes the origin of one address\. The name of the AS it pointed
+at stays cached\, because it belongs to the AS\. The answer reports found true when any owner
+held it\, removed\, and the owners rows\.
+
+Mode: daemon | Wire: `ze-resolve:clear-cymru-cache-address`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `ip-address` | `union` | yes |  | IP address to clear\. | An IPv4 or IPv6 address\. Any spelling of the address finds the entry\, so 2001\:DB8\:\:1 and 2001\:db8\:0\:\:1 are the same key\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear cymru cache all`
+
+Removes the address origins and the AS names\. The answer gives
+removed\, the entries removed in total\, and owners\, one row per owner\. The next lookup asks
+DNS again\.
+
+Mode: daemon | Wire: `ze-resolve:clear-cymru-cache-all`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -111,7 +168,7 @@ Mode: daemon | Wire: `ze-debug:clear-debug`
 
 **Pipes:** not available
 
-### `clear dns cache`
+### `clear dns cache all`
 
 The entries and the four counters go together\. Use clear dns cache
 stats to zero the counters and keep the entries\, or clear dns cache record to evict one
@@ -127,8 +184,6 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-**Subcommands:** `record`, `stats`
 
 ### `clear dns cache record`
 
@@ -239,7 +294,7 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear interface counters`
+### `clear interface counters all`
 
 One call resets every interface the backend manages\, and the answer
 reports the scope as all\. Nothing else about the interfaces changes\.
@@ -266,7 +321,7 @@ Mode: daemon | Wire: `ze-iface:clear-interface-counters`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface whose counters are reset\. The answer names it as the scope cleared\, where the form without a name reports all\. |
+| `name` | `string` | yes |  | Interface name | The interface whose counters are reset\. The answer names it as the scope cleared\, where clear interface counters all reports all\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -277,7 +332,48 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear isis adjacency`
+### `clear irr cache all`
+
+The answer gives removed\, the entries removed in total\, and
+owners\, one row per owner with the entries it removed\. The next lookup of each AS\-SET
+queries the whois server again\. An owner that does not answer makes the command an error
+naming it\.
+
+Mode: daemon | Wire: `ze-resolve:clear-irr-cache-all`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear irr cache as-set`
+
+Removes the members and the prefix list of one AS\-SET and keeps
+the other entries\, at every owner\. The answer reports found true when any owner held one\,
+removed\, and the owners rows\.
+
+Mode: daemon | Wire: `ze-resolve:clear-irr-cache-as-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | AS\-SET name to clear\. | The AS\-SET name\, compared as an exact string\: give it as it was looked up\, for example AS\-EXAMPLE\. A name with a control character is refused\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear isis adjacency all`
 
 Adjacencies re\-learn from the next Hello\; the circuit is not closed and the
 configuration is unchanged\.
@@ -389,7 +485,7 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear ospf neighbor`
+### `clear ospf neighbor all`
 
 Adjacencies re\-learn from the next Hello\.
 
@@ -404,9 +500,11 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear ospf process`
+### `clear ospf process all`
 
-Adjacencies re\-form from the next Hello\; the configuration is unchanged\.
+Every adjacency\, in every configured instance\, is torn down and SPF
+re\-runs over every area\. Adjacencies re\-form from the next Hello\; the configuration is
+unchanged\.
 
 Mode: daemon | Wire: `ze-ospf:clear-process`
 
@@ -419,11 +517,51 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear vpn ipsec sa`
+### `clear peeringdb cache all`
 
-Without arguments\, terminates all SAs\. Use
-\'peer \<name\>\' to clear just one peer\. The tunnel WILL renegotiate
-automatically if the config is still active\.
+The answer gives removed\, the entries removed in total\, and
+owners\, one row per owner with the entries it removed\. The next lookup of each AS number
+queries PeeringDB again\. An owner that does not answer makes the command an error naming
+it\.
+
+Mode: daemon | Wire: `ze-resolve:clear-peeringdb-cache-all`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear peeringdb cache asn`
+
+Removes the prefix counts and the AS\-SET names of one AS
+number at every owner and keeps the other entries\. The answer reports found true when any
+owner held one\, removed\, and the owners rows\.
+
+Mode: daemon | Wire: `ze-resolve:clear-peeringdb-cache-asn`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `as-number` | `union` | yes |  | AS number to clear\. | The AS number in plain decimal or in asdot notation\, which Ze parses to one 32\-bit value\. A spelling that parses to no AS number is refused\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear vpn ipsec sa all`
+
+Every IKE SA and its Child SAs are terminated\, and the answer
+counts them\. Each tunnel whose config is still active WILL renegotiate\.
 
 Mode: daemon | Wire: `ze-ike:clear-vpn-ipsec-sa`
 
@@ -436,7 +574,29 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear vrrp statistics`
+### `clear vpn ipsec sa peer`
+
+Only the named peer\'s SAs are terminated\. A name that matches
+no configured peer is refused\.
+
+Mode: daemon | Wire: `ze-ike:clear-vpn-ipsec-sa-peer`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Peer name\. | The peer name as configured under the IPsec connection\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear vrrp statistics all`
 
 Protocol state is untouched\: clearing counters never triggers a failover\.
 
@@ -835,7 +995,7 @@ Mode: daemon | Wire: `ze-bgp:peer-delete`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Ze tears down and deletes each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Ze tears down and deletes each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -965,42 +1125,6 @@ Mode: offline
 **Pipes:** not available
 
 This command runs offline.
-
-## explain
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `explain` | daemon | Explain one diagnostic code Ze printed\. |
-
-### `explain`
-
-The answer gives the meaning of the code\, its likely cause and the recommended
-fix\. It is read from the diagnostic catalog this binary carries and asks no daemon\.
-
-Mode: daemon | Wire: `ze-explain:explain`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `code` | `string` | yes |  | Diagnostic code\. | A diagnostic code as a log line or an error message printed it\. An unknown code is refused\. |
-
-**Pipes:** not available
-
-## generate
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `generate wireguard keypair` | daemon | Generate a WireGuard keypair with the system wg binary\. |
-
-### `generate wireguard keypair`
-
-The private key is written on the first line and the public key on the
-second\. The wg binary must be installed on this host\.
-
-Mode: daemon | Wire: `ze-diag:generate-wireguard-keypair`
-
-**Pipes:** not available
 
 ## help
 
@@ -1423,7 +1547,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request config archive` | daemon | Save a snapshot of the current running configuration\. |
 | `request data backup` | daemon | Write a backup of the whole store to a file on the daemon\'s host\. |
 | `request data restore` | daemon | Restore a config from a backup file on the daemon\'s host\. |
-| `request halt` | daemon | Dump goroutine stacks to stderr and terminate immediately\. |
+| `request halt` | daemon | Dump goroutine stacks to stderr\, then shut down as \'request shutdown\' does\. |
 | `request interface down` | daemon | Shut down an interface\. |
 | `request interface mac` | daemon | Set the MAC address on an interface\. |
 | `request interface migrate` | daemon | Move IP addresses between interfaces with minimal downtime\. |
@@ -1447,7 +1571,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request reload` | daemon | Reload the configuration without restarting\. |
 | `request shutdown` | daemon | Gracefully shutdown\: drain connections\, close peers\, exit\. |
 | `request subscribe` | daemon | Start receiving events of one or more types\. |
+| `request support archive` | daemon | Collect logs\, config\, state and diagnostics into one archive\. |
 | `request unsubscribe` | daemon | Stop receiving events you previously subscribed to\. |
+| `request wireguard keypair` | daemon | Generate a WireGuard keypair with the system wg binary\. |
 
 ### `request as112 healthcheck`
 
@@ -1926,8 +2052,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request halt`
 
 Ze writes every goroutine stack through the daemon logger at warning
-level\, with a 1 MB buffer\, and then stops\. Use it where a daemon is stuck
-and the stacks are the evidence\.
+level\, with a 1 MB buffer\, and then stops the way \'request shutdown\' does\,
+stop drain included\. Use it where a daemon is stuck and the stacks are the
+evidence\.
 
 Mode: daemon | Wire: `ze-plugin:system-daemon-quit`
 
@@ -2139,7 +2266,7 @@ Mode: daemon | Wire: `ze-bgp:peer-borr`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2161,7 +2288,7 @@ Mode: daemon | Wire: `ze-bgp:peer-clear-soft`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2183,7 +2310,7 @@ Mode: daemon | Wire: `ze-bgp:peer-eorr`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2206,7 +2333,7 @@ Mode: daemon | Wire: `ze-bgp:peer-flush`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2230,7 +2357,7 @@ Mode: daemon | Wire: `ze-bgp:peer-pause`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2255,7 +2382,7 @@ Mode: daemon | Wire: `ze-bgp:plugin-session-peer-ready`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 | `session` | `string` |  |  | Captured peer\-UP initial\-replay token\. | The opaque nonzero uint64 initial\-replay token captured from the peer\-UP event whose replay this process finished\. Never fetch a new token to finish old replay work\. |
 
 **Pipes:**
@@ -2278,7 +2405,7 @@ Mode: daemon | Wire: `ze-bgp:peer-refresh`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2301,7 +2428,7 @@ Mode: daemon | Wire: `ze-bgp:peer-resume`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2326,7 +2453,7 @@ Mode: daemon | Wire: `ze-bgp:peer-teardown`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
 | `cease-subcode` | `uint` | yes |  | BGP cease NOTIFICATION subcode | The value is a whole number from 0 to 255\, and a value outside that range is refused\. Ze puts it in the Cease NOTIFICATION it sends before it closes the session\. |
 
 **Pipes:**
@@ -2423,6 +2550,16 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `request support archive`
+
+The archive holds logs\, config\, state and diagnostics\, and is what to send
+when you report an issue\. Secrets are redacted unless asked for\. Modules can be selected
+or excluded\, and a time window narrows the logs the archive holds\.
+
+Mode: daemon | Wire: `ze-support:request-support-archive`
+
+**Pipes:** not available
+
 ### `request unsubscribe`
 
 Removes the subscription for the specified event type from your
@@ -2438,6 +2575,15 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request wireguard keypair`
+
+The private key is written on the first line and the public key on the
+second\. The wg binary must be installed on this host\.
+
+Mode: daemon | Wire: `ze-diag:request-wireguard-keypair`
+
+**Pipes:** not available
 
 ## resolve
 
@@ -2723,7 +2869,7 @@ Mode: daemon | Wire: `ze-bgp:announce-blackhole`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `prefix` | `string` | yes |  | Prefix to blackhole\, in CIDR form | The value is an IPv4 or IPv6 prefix with its length\, such as 192\.0\.2\.1\/32\. The address family of the route follows from the prefix\. A value that is not a prefix is refused\. |
 
 **Pipes:**
@@ -2749,7 +2895,7 @@ Mode: daemon | Wire: `ze-bgp:cache-forward`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `id` | `string` | yes |  | Cache entry ID\, or a comma\-separated list of IDs\. | One decimal cache entry ID\, as show cache lists it\, or several joined by commas\. A comma\-separated value runs the action once for each ID and reports a failure for each ID that is not in the cache\. A value that is not a decimal number is refused as an invalid cache id\. |
 
 **Pipes:**
@@ -2775,7 +2921,7 @@ Mode: daemon | Wire: `ze-bgp:announce-flowspec`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2802,7 +2948,7 @@ Mode: daemon | Wire: `ze-bgp:peer-raw`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `encoding` | `enum` | yes | `hex`, `b64` | How the data below is encoded\. | The word is required and it is typed before the data\. Ze decodes the data with it\, and data the decoder refuses is an error\. |
 | `data` | `string` | yes |  | The bytes to send\, in the encoding above\. | The value is one token\, the octets in the encoding named before it\. With a type keyword after it\, the octets are the message body alone\. Without one\, they are the whole packet\, marker and header included\. |
 | `type` | `enum` |  | `open`, `update`, `notification`, `keepalive`, `route-refresh` | The BGP message type ze writes a header for\. | The word is optional and any other word there is refused\. With it\, Ze writes the 16\-byte marker and the length and type fields\, and the data is the body\. Absent\, the data is sent as it is\. |
@@ -2827,7 +2973,7 @@ Mode: daemon | Wire: `ze-bgp:announce-unicast`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `prefix` | `string` | yes |  | Prefix to originate\, in CIDR form | The value is an IPv4 or IPv6 prefix with its length\, such as 192\.0\.2\.0\/24\. The address family of the route follows from the prefix\. A value that is not a prefix is refused\. |
 
 **Pipes:**
@@ -2855,7 +3001,7 @@ Mode: daemon | Wire: `ze-bgp:peer-update`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `encoding` | `enum` | yes | `text`, `hex`, `b64`, `cursor` | How the tokens after this word are read\. | The word is required and any other word there is refused before the handler runs\. hex and b64 keep the structure of text with the octets in place of the words\. cursor keeps the attributes of the last command per process and peer\, so a later command names only what changed\, and \'cursor done\' clears them\. |
 
 **Pipes:**
@@ -2878,7 +3024,7 @@ Mode: daemon | Wire: `ze-bgp:withdraw-all`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2901,7 +3047,7 @@ Mode: daemon | Wire: `ze-bgp:withdraw-id`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `id` | `string` | yes |  | Announcement id\, as show announcements reports it | The value is the whole number show announcements reports in its id column\. A value that is not a number is refused\, and an id that names no announcement of the selector answers \'not found\'\. |
 
 **Pipes:**
@@ -2924,7 +3070,7 @@ Mode: daemon | Wire: `ze-bgp:withdraw-tag`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. The message goes to each session the selector matches\. |
 | `key` | `string` | yes |  | Tag key\, or \* for every tagged announcement | The value is the key an announcement was made with\, compared as text\. Ze withdraws each announcement made to the selector that carries it\. A key of \* withdraws every tagged announcement made to the selector\. |
 | `value` | `string` |  |  | Tag value\, or every value of the key when absent | The value is the tag value an announcement was made with\, compared as text\. With it\, Ze withdraws the announcements under the key that carry this value alone\. Absent\, or \*\, every value of the key is withdrawn\. |
 
@@ -3119,6 +3265,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show config graph` | read-only | Show how components and peers depend on each other\, as JSON\. |
 | `show config history` | read-only | List available configuration rollback points\. |
 | `show config list` | read-only | List all configuration files stored in the database\. |
+| `show config validation` | read-only | Check a config for errors without applying it\. |
 | `show crashes` | read-only | View saved crash reports\, and whether kernel capture is armed\. |
 | `show data cat` | read-only | Print the value of a storage key\. |
 | `show data list` | read-only | List the keys in the selected store\. |
@@ -3129,6 +3276,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show ddos status` | read-only | Show the DDoS observation status\. |
 | `show debug` | read-only | Show live debug state from the running daemon\. |
 | `show debug profile` | read-only | Show stored debug profiles\, one by name\, or one filtered to a module subtree\. |
+| `show diagnostic` | read-only | Explain one diagnostic code Ze printed\. |
 | `show dns cache list` | read-only | List all non\-expired DNS cache entries\, sorted by shortest TTL first\. |
 | `show dns cache record` | read-only | Show DNS cache entries for one record name\. |
 | `show dns cache stats` | read-only | Show the DNS cache hit\, miss\, eviction\, expiry\, and hit\-rate counters\. |
@@ -3299,6 +3447,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show schema list` | read-only | List all YANG schemas loaded by the daemon\. |
 | `show schema methods` | read-only | List all RPC methods defined in YANG API modules\. |
 | `show schema protocol` | read-only | Show the wire protocol version and format details\. |
+| `show skill` | read-only | Fetch one bundled agent skill by name\. |
+| `show skills` | read-only | List the agent skills this binary carries\. |
 | `show static` | read-only | Show static routes defined in the configuration\. |
 | `show status` | read-only | Show process status\, uptime\, and resource usage\. |
 | `show storage smart` | read-only | Show disk health via SMART data\. |
@@ -3761,7 +3911,7 @@ Address fields: `peer`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -3790,7 +3940,7 @@ Address fields: `local-ip`, `next-hop-address`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -3813,7 +3963,7 @@ Answer shape: `tab`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -3851,7 +4001,7 @@ Address fields: `peer`, `next-hop`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -3875,7 +4025,7 @@ Address fields: `address`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -4588,6 +4738,28 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show config validation`
+
+Both the grammar of the file and the meaning of its values are checked\,
+and each problem is reported with the diagnostic code that explains it\. Nothing is
+applied\.
+
+Mode: read-only | Wire: `ze-config-cli:show-config-validation`
+Answer shape: `doc`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `file` | `string` | yes |  | Config file path\, or \- for stdin\. | The config file to check\, or \- to read it on stdin\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `show crashes`
 
 Without arguments\, lists every stored report with its kind\: \'panic\' for a Go
@@ -4755,6 +4927,21 @@ Mode: read-only | Wire: `ze-debug:show-profile`
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` |  |  | Profile name\. | The stored profile to print\. Absent\, the command lists the profile names\. |
 | `module` | `string` |  |  | Subsystem subtree to keep\. | A subsystem prefix\. Only the rows at or under that subtree are printed\, and the keyword is read only after name\. |
+
+**Pipes:** not available
+
+### `show diagnostic`
+
+The answer gives the meaning of the code\, its likely cause and the recommended
+fix\. It is read from the diagnostic catalog this binary carries and asks no daemon\.
+
+Mode: read-only | Wire: `ze-explain:show-diagnostic`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `code` | `string` | yes |  | Diagnostic code\. | A diagnostic code as a log line or an error message printed it\. An unknown code is refused\. |
 
 **Pipes:** not available
 
@@ -7794,6 +7981,29 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show skill`
+
+Prints the named skill\'s Markdown document\.
+
+Mode: read-only | Wire: `ze-skills:show-skill`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Skill name\. | A skill name as show skills prints it\. An unknown name is refused\. |
+
+**Pipes:** not available
+
+### `show skills`
+
+Each skill is a Markdown document bundled with the binary\, so it always
+matches the running version\. Prints each bundled skill with its one\-line description\.
+
+Mode: read-only | Wire: `ze-skills:show-skills`
+
+**Pipes:** not available
+
 ### `show static`
 
 Lists each static route with its prefix\, next\-hop\, and interface\.
@@ -8721,39 +8931,6 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-## skills
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `skills` | daemon | List the agent skills this binary carries\, or fetch one by name\. |
-
-### `skills`
-
-Each skill is a Markdown document bundled with the binary\, so it always
-matches the running version\. list names them\, and get prints one by name\.
-
-Mode: daemon | Wire: `ze-skills:skills`
-
-**Pipes:** not available
-
-**Subcommands:** `get`, `list`
-
-## support
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `support` | daemon | Collect logs\, config\, state and diagnostics into one archive\. |
-
-### `support`
-
-The archive holds logs\, config\, state and diagnostics\, and is what to send
-when you report an issue\. Secrets are redacted unless asked for\. Modules can be selected
-or excluded\, and a time window narrows the logs the archive holds\.
-
-Mode: daemon | Wire: `ze-support:support`
-
-**Pipes:** not available
-
 ## system
 
 | Command | Mode | Description |
@@ -9031,7 +9208,7 @@ Mode: daemon | Wire: `ze-bgp:update-peer-prefix`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'prefix\' refreshes the maximums of each peer it matches\. |
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'prefix\' refreshes the maximums of each peer it matches\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9236,34 +9413,6 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-## validate
-
-| Command | Mode | Description |
-|---------|------|-------------|
-| `validate config` | read-only | Check a config for errors without applying it\. |
-
-### `validate config`
-
-Both the grammar of the file and the meaning of its values are checked\,
-and each problem is reported with the diagnostic code that explains it\. Nothing is
-applied\.
-
-Mode: read-only | Wire: `ze-config-cli:validate-config`
-Answer shape: `doc`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Config file path\, or \- for stdin\. | The config file to check\, or \- to read it on stdin\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
 ---
 
-*473 commands total.*
+*481 commands total.*
