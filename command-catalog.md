@@ -4,7 +4,7 @@
 
 ## Contents
 
-- [clear](#clear) (30)
+- [clear](#clear) (31)
 - [create](#create) (10)
 - [debug](#debug) (4)
 - [delete](#delete) (6)
@@ -12,7 +12,7 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (56)
+- [request](#request) (61)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
@@ -25,6 +25,7 @@
 | Command | Mode | Description |
 |---------|------|-------------|
 | `clear bgp healthcheck` | daemon | Reset healthcheck probe to INIT |
+| `clear bgp rib advertised` | daemon | Withdraw every route advertised to a peer\. |
 | `clear bgp rib in` | daemon | Remove all routes received from a peer\. |
 | `clear bgp rib out` | daemon | Re\-advertise all routes to a peer\. |
 | `clear cymru cache address` | daemon | Remove the cached Cymru origin of one IP address\. |
@@ -58,6 +59,34 @@
 ### `clear bgp healthcheck`
 
 Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear bgp rib advertised`
+
+Withdraws every route the selected peers\' sessions hold in their Adj\-RIB\-Out\,
+configured routes included\, and the peers are left with nothing from Ze until
+routes are announced again\. clear bgp rib out resends the same table instead\.
+The selector is mandatory\: clear bgp rib advertised alone is refused\, and \* is
+the explicit form for every peer\. A family typed after its keyword\, as family
+ipv4\/unicast\, limits the withdrawal to that family\.
+
+Mode: daemon | Wire: `ze-bgp:rib-clear-advertised`
+**Task support:** forbidden
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, a comma\-separated list of those\, or \* for every peer\. A selector that matches no peer is refused\. |
+| `family` | `string` |  |  | Address family to withdraw\, such as ipv4\/unicast | An address family such as ipv4\/unicast\. Absent\, every family is withdrawn\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1539,6 +1568,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request bgp rib withdraw-router` | daemon | Withdraw all routes for a router under a protocol |
 | `request bgp rpki validate` | daemon | Validate a prefix against the ROA cache |
 | `request bgp watchdog announce` | daemon | Announce routes in watchdog group |
+| `request bgp watchdog forget` | daemon | Withdraw and forget the routes an owner gave watchdog groups |
+| `request bgp watchdog give` | daemon | Give a route to a watchdog group\, sent now or held |
 | `request bgp watchdog withdraw` | daemon | Withdraw routes in watchdog group |
 | `request cache expire` | daemon | Remove a cached message immediately\. |
 | `request cache release` | daemon | Ack without forwarding \(cache consumer\) or undo retain \(API\)\. |
@@ -1559,8 +1590,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request ospf graceful-restart` | daemon | Trigger a planned OSPFv2 graceful restart \(RFC 3623 section 2\.1\)\. |
 | `request peer borr` | daemon | Start an Enhanced Route Refresh cycle \(RFC 7313\)\. |
 | `request peer clear soft` | daemon | Soft\-clear a peer without dropping the session\. |
+| `request peer disable` | daemon | Hold a peer administratively down\. |
+| `request peer enable` | daemon | Release a peer\'s administrative hold\. |
 | `request peer eorr` | daemon | Finish an Enhanced Route Refresh cycle \(RFC 7313\)\. |
 | `request peer flush` | daemon | Wait until all queued updates for a peer are sent\. |
+| `request peer notify` | daemon | Close a peer session with a NOTIFICATION of any code and subcode\. |
 | `request peer pause` | daemon | Pause reading from a peer\'s TCP socket\. |
 | `request peer plugin session ready` | daemon | Signal that per\-peer plugin setup is complete\. |
 | `request peer refresh` | daemon | Ask a peer to re\-send all routes \(RFC 2918\)\. |
@@ -1866,6 +1900,32 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request bgp watchdog announce`
+
+Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request bgp watchdog forget`
+
+Mode: daemon
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request bgp watchdog give`
 
 Mode: daemon
 
@@ -2299,6 +2359,53 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `request peer disable`
+
+Ze closes a running session with Cease subcode 2\, Administrative Shutdown\,
+and opens none until \'request peer \<selector\> enable\'\. The words after disable
+are the RFC 9003 Shutdown Communication\, and the answer echoes the text that
+fits on the wire\.
+
+Mode: daemon | Wire: `ze-bgp:peer-disable`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `message` | `string` |  |  | Shutdown communication | Every word after disable\, joined by one space\. Absent\, the Cease carries no communication\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request peer enable`
+
+Ze releases the hold of \'request peer \<selector\> disable\' or of the peer
+shutdown container\, and the peer connects straight away\. It takes no argument\.
+
+Mode: daemon | Wire: `ze-bgp:peer-enable`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `request peer eorr`
 
 The peer purges any routes not re\-advertised since the matching
@@ -2334,6 +2441,41 @@ Mode: daemon | Wire: `ze-bgp:peer-flush`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request peer notify`
+
+Ze closes the session with a NOTIFICATION carrying the error code and error
+subcode given\, any value from 0 to 255\. Under Cease \(6\)\, subcode 2 or 4\, the
+words after the subcode are the RFC 9003 Shutdown Communication\; under every
+other pair they are the Data field\. Both are sent as UTF\-8\. With no words the
+Data field is empty\. A text that does not fit is refused and the session stays
+up\: more than 128 octets under Cease 2 or 4 \(RFC 9003 Section 3\)\, more than
+4075 octets otherwise\, or text that is not UTF\-8\. With the word hex after the
+subcode\, the next word is the Data field itself in hexadecimal\, sent octet for
+octet with no encoding\, and refused over 4075 octets\. teardown is the Cease\-only
+form\; notify is the form for testing another implementation\, and the hex form
+is the one the ExaBGP bridge sends for teardown with a code\.
+
+Mode: daemon | Wire: `ze-bgp:peer-notify`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `code` | `uint` | yes |  | NOTIFICATION error code | The NOTIFICATION error code\, a whole number from 0 to 255\. |
+| `subcode` | `uint` | yes |  | NOTIFICATION error subcode | The NOTIFICATION error subcode\, a whole number from 0 to 255\. |
+| `hex` | `string` |  |  | Data field octets in hexadecimal | The Data field in hexadecimal\, two digits for each octet\, as one word typed after the keyword hex in place of a text\. It is sent as it is\, so it can carry octets that are not UTF\-8 or a Shutdown Communication whose length octet is wrong\. More than 4075 octets\, an odd number of digits\, or a character other than 0\-9\, a\-f or A\-F is refused\. |
+| `text` | `string` |  |  | Data field text | Every word after the subcode\, or after the keyword text\, joined by one space\. No word in it is read as a keyword\, so a text can hold the words code\, subcode\, text or hex\. Absent\, the Data field is empty\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3923,6 +4065,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show bgp peer detail`
 
 Each peer row carries the remote and local ASN\, the router ID\, the peer type\,
+\'state\' \(the peer\'s lifecycle\) and \'fsm\-state\' \(the session\'s RFC 4271 Section 8\.2\.2
+state\, IDLE\, ACTIVE\, CONNECT\, OPENSENT\, OPENCONFIRM or ESTABLISHED\)\,
 and four timers\: receive hold time\, send hold time\, keepalive\, and connect
 retry\. The \'connect\' and \'accept\' flags say which directions this session opens\.
 A \'messages\' map counts OPEN\, UPDATE\, NOTIFICATION\, KEEPALIVE\, ROUTE\-REFRESH and
@@ -9415,4 +9559,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*481 commands total.*
+*487 commands total.*
