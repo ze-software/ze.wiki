@@ -1024,7 +1024,7 @@ Mode: daemon | Wire: `ze-bgp:peer-delete`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Ze tears down and deletes each peer it matches\. |
+| `selector` | `string` | yes |  | One peer\: its address or peer name | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\. It names one peer\: \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer are refused\, and a pattern or glob that matches exactly one peer is accepted\. Ze tears down and deletes that peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1567,10 +1567,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request bgp rib withdraw-protocol` | daemon | Withdraw all routes for a peer under a protocol |
 | `request bgp rib withdraw-router` | daemon | Withdraw all routes for a router under a protocol |
 | `request bgp rpki validate` | daemon | Validate a prefix against the ROA cache |
-| `request bgp watchdog announce` | daemon | Announce routes in watchdog group |
-| `request bgp watchdog forget` | daemon | Withdraw and forget the routes an owner gave watchdog groups |
-| `request bgp watchdog give` | daemon | Give a route to a watchdog group\, sent now or held |
-| `request bgp watchdog withdraw` | daemon | Withdraw routes in watchdog group |
+| `request bgp watchdog announce` | daemon | Announce the routes of a watchdog\. |
+| `request bgp watchdog forget` | daemon | Withdraw and forget the routes an owner gave watchdogs\. |
+| `request bgp watchdog give` | daemon | Give a route to a watchdog\, sent now or held\. |
+| `request bgp watchdog withdraw` | daemon | Withdraw the routes of a watchdog\. |
 | `request cache expire` | daemon | Remove a cached message immediately\. |
 | `request cache release` | daemon | Ack without forwarding \(cache consumer\) or undo retain \(API\)\. |
 | `request cache retain` | daemon | Prevent eviction of a cached message\. |
@@ -1901,7 +1901,21 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request bgp watchdog announce`
 
-Mode: daemon
+Ze announces every route of the watchdog to each peer that carries it\, and
+the routes stay announced across a reconnect\. The peer is every peer\, \*\, or
+the one address typed after the name\. A watchdog whose routes a process gave
+refuses med\, because Ze cannot change the MED of an update text it did not
+write\.
+
+Mode: daemon | Wire: `ze-bgp:watchdog-announce`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Watchdog name | The watchdog\'s name\. med is refused as a name\, because it is the keyword of the MED override\. |
+| `med` | `uint` |  |  | MED override | The MED the configured routes are announced with\, in place of their own\. Absent\, each route keeps its configured MED\. |
+| `peer` | `string` |  |  | Peer address\, or \* for every peer | The peer the routes are announced to\, or \* for every peer that carries the watchdog\. Absent\, the peer the command was sent for\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1914,7 +1928,17 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request bgp watchdog forget`
 
-Mode: daemon
+Ze takes every route the owner gave any watchdog off it\, and withdraws the
+ones it holds announced\. A later announce does not bring them back\. The ExaBGP
+bridge sends it when the process that gave the routes exits\.
+
+Mode: daemon | Wire: `ze-bgp:watchdog-forget`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `owner` | `string` | yes |  | Owner of the given routes | The owner named when the routes were given\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1927,7 +1951,23 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request bgp watchdog give`
 
-Mode: daemon
+A process gives one route to a watchdog\. The ExaBGP bridge sends it for an
+announce that names a watchdog\. The route is sent now\, or with withdraw held
+until \'request bgp watchdog announce \<name\>\'\. The same route given again
+replaces the first\. The command reads\:
+give \<name\> owner \<owner\> selector \<selector\> \[withdraw\]
+announce \<n\> \<update text\> withdrawal \<update text\>
+where n counts the words of the announce text\, because update text has no word
+that cannot appear in it\. A route the engine refuses to send is not kept\.
+
+Mode: daemon | Wire: `ze-bgp:watchdog-give`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Watchdog name | The watchdog the route is given to\. med is refused as a name\. |
+| `owner` | `string` | yes |  | Owner\, selector\, announce and withdrawal of the route | The owner\, then selector \<selector\>\, an optional withdraw\, announce \<n\> \<update text\> and withdrawal \<update text\>\. The owner names the process that gave the route\, so \'request bgp watchdog forget \<owner\>\' takes it back\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1940,7 +1980,17 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request bgp watchdog withdraw`
 
-Mode: daemon
+Ze withdraws every route of the watchdog from each peer that carries it\, and
+holds them withdrawn across a reconnect until the next announce\.
+
+Mode: daemon | Wire: `ze-bgp:watchdog-withdraw`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Watchdog name | The watchdog\'s name\. med is refused as a name\. |
+| `peer` | `string` |  |  | Peer address\, or \* for every peer | The peer the routes are withdrawn from\, or \* for every peer that carries the watchdog\. Absent\, the peer the command was sent for\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2326,7 +2376,7 @@ Mode: daemon | Wire: `ze-bgp:peer-borr`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2340,7 +2390,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request peer clear soft`
 
 Sends ROUTE\-REFRESH for every negotiated AFI\/SAFI\, causing the peer
-to re\-send all routes\. No session bounce\, no traffic impact\.
+to re\-send all routes\. No session bounce\, no traffic impact\. The selector names
+one peer\: \*\, an exclusion and a selector matching several peers are refused\.
+refresh\, borr and eorr act on every peer the selector matches\.
 
 Mode: daemon | Wire: `ze-bgp:peer-clear-soft`
 
@@ -2348,7 +2400,7 @@ Mode: daemon | Wire: `ze-bgp:peer-clear-soft`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2372,8 +2424,8 @@ Mode: daemon | Wire: `ze-bgp:peer-disable`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
-| `message` | `string` |  |  | Shutdown communication | Every word after disable\, joined by one space\. Absent\, the Cease carries no communication\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
+| `message` | `string` |  |  | Shutdown communication | Every word after disable\, joined by one space\. Absent\, the Cease carries Administrative Shutdown as its communication\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2395,7 +2447,7 @@ Mode: daemon | Wire: `ze-bgp:peer-enable`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2417,7 +2469,7 @@ Mode: daemon | Wire: `ze-bgp:peer-eorr`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2440,7 +2492,7 @@ Mode: daemon | Wire: `ze-bgp:peer-flush`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2471,7 +2523,7 @@ Mode: daemon | Wire: `ze-bgp:peer-notify`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 | `code` | `uint` | yes |  | NOTIFICATION error code | The NOTIFICATION error code\, a whole number from 0 to 255\. |
 | `subcode` | `uint` | yes |  | NOTIFICATION error subcode | The NOTIFICATION error subcode\, a whole number from 0 to 255\. |
 | `hex` | `string` |  |  | Data field octets in hexadecimal | The Data field in hexadecimal\, two digits for each octet\, as one word typed after the keyword hex in place of a text\. It is sent as it is\, so it can carry octets that are not UTF\-8 or a Shutdown Communication whose length octet is wrong\. More than 4075 octets\, an odd number of digits\, or a character other than 0\-9\, a\-f or A\-F is refused\. |
@@ -2499,7 +2551,7 @@ Mode: daemon | Wire: `ze-bgp:peer-pause`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2524,7 +2576,7 @@ Mode: daemon | Wire: `ze-bgp:plugin-session-peer-ready`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 | `session` | `string` |  |  | Captured peer\-UP initial\-replay token\. | The opaque nonzero uint64 initial\-replay token captured from the peer\-UP event whose replay this process finished\. Never fetch a new token to finish old replay work\. |
 
 **Pipes:**
@@ -2547,7 +2599,7 @@ Mode: daemon | Wire: `ze-bgp:peer-refresh`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2570,7 +2622,7 @@ Mode: daemon | Wire: `ze-bgp:peer-resume`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2584,10 +2636,12 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request peer teardown`
 
 The subcode is the NOTIFICATION subcode for error code 6 and it takes 0 to 255\.
-Ze sends an RFC 8203 shutdown communication message with subcode 2\,
-administrative shutdown\, and with subcode 4\, administrative reset\, and with no
-other subcode\. The message follows the subcode on the command line\, and the
-answer echoes the truncated text that went on the wire\.
+Ze sends an RFC 9003 Shutdown Communication with subcode 2\, Administrative
+Shutdown\, and with subcode 4\, Administrative Reset\, and with no other subcode\.
+The message follows the subcode on the command line\, and the answer echoes the
+truncated text that went on the wire\. With no message\, Ze sends the subcode\'s
+name\, such as Administrative Shutdown\, as the communication\. The selector names
+one peer\: \*\, an exclusion and a selector matching several peers are refused\.
 
 Mode: daemon | Wire: `ze-bgp:peer-teardown`
 
@@ -2595,7 +2649,7 @@ Mode: daemon | Wire: `ze-bgp:peer-teardown`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'pause\' and \'resume\' refuse a selector that matches more than one peer\, and the other commands act on each peer it matches\. |
+| `selector` | `string` | yes |  | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
 | `cease-subcode` | `uint` | yes |  | BGP cease NOTIFICATION subcode | The value is a whole number from 0 to 255\, and a value outside that range is refused\. Ze puts it in the Cease NOTIFICATION it sends before it closes the session\. |
 
 **Pipes:**
