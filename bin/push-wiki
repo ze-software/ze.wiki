@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -e
 
-echo "Pushing to GitHub (github branch → master)..."
-git push origin github:master
+# The wiki is a worktree of the ze repository: "wiki" is the remote for
+# ze.wiki.git, and the local "wiki" branch tracks its master.
+echo "Pushing to GitHub (wiki branch → wiki master)..."
+git push wiki wiki:master
 
 echo "Done."
