@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (303)
+- [show](#show) (304)
 - [system](#system) (8)
 - [update](#update) (16)
 
@@ -3456,11 +3456,12 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show command list` | read-only | List every command the daemon knows about\. |
 | `show config cat` | read-only | Print the full text of a stored configuration snapshot\. |
 | `show config diff` | read-only | Compare two configuration versions side by side\. |
-| `show config dump` | read-only | Show the fully resolved configuration tree\. |
+| `show config dump` | read-only | Show the fully resolved configuration tree of a file\. |
 | `show config fmt` | read-only | Pretty\-print the configuration with consistent formatting\. |
 | `show config graph` | read-only | Show how components and peers depend on each other\, as JSON\. |
 | `show config history` | read-only | List available configuration rollback points\. |
 | `show config list` | read-only | List all configuration files stored in the database\. |
+| `show config running` | read-only | Show the configuration the running daemon applied\. |
 | `show config validation` | read-only | Check a config for errors without applying it\. |
 | `show crashes` | read-only | View saved crash reports\, and whether kernel capture is armed\. |
 | `show data cat` | read-only | Print the value of a storage key\. |
@@ -4870,8 +4871,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show config dump`
 
 Parses the config and outputs it after includes\, defaults\, and group
-inheritance have been applied\. What you see here is exactly what the daemon is
-using\.
+inheritance have been applied\. It reads the file you name\, so it shows what the
+daemon would load from it\. To see what a running daemon applied\, use
+show config running\.
 
 Mode: read-only | Wire: `ze-config-cli:show-config-dump`
 Answer shape: `doc`
@@ -4931,6 +4933,24 @@ Answer shape: `tab`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show config running`
+
+The running daemon answers with the configuration it applied\, from
+memory\, not from a file\. A reload the daemon refused leaves this answer
+unchanged\, while the config file already holds the refused text\. Secret values
+are replaced with a placeholder\.
+
+Mode: read-only | Wire: `ze-config:show-config-running`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -9613,4 +9633,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*487 commands total.*
+*488 commands total.*
