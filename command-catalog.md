@@ -4,7 +4,7 @@
 
 ## Contents
 
-- [clear](#clear) (31)
+- [clear](#clear) (32)
 - [create](#create) (10)
 - [debug](#debug) (4)
 - [delete](#delete) (6)
@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (304)
+- [show](#show) (305)
 - [system](#system) (8)
 - [update](#update) (16)
 
@@ -34,6 +34,7 @@
 | `clear dns cache all` | daemon | Flush all DNS cache entries and reset all DNS cache counters\. |
 | `clear dns cache record` | daemon | Evict DNS cache entries for one record name\, or one name and type when a type is provided\. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit\, miss\, eviction\, and expiry counters without removing cached entries\. |
+| `clear dns-resolver cache all` | daemon | Empty every LAN DNS resolver cache\. |
 | `clear firewall domain-group` | daemon | Remove the addresses Ze cached for a domain group\. |
 | `clear firewall irr as-set` | daemon | Remove the cached IRR prefix\-list for an AS\-SET\. |
 | `clear firewall irr asn` | daemon | Remove the cached IRR prefix\-list for an ASN\. |
@@ -243,6 +244,22 @@ The cached entries stay\, so the next lookup is still served
 from the cache\. Only the hit\, miss\, eviction and expiry counters go to zero\.
 
 Mode: daemon | Wire: `ze-resolve:clear-dns-cache-stats`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear dns-resolver cache all`
+
+Empties the answer and the negative cache\, so the next query for any
+name goes upstream\. The counters are kept\.
+
+Mode: daemon | Wire: `ze-dnsresolver:clear-dns-resolver-cache`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3478,6 +3495,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show dns cache record` | read-only | Show DNS cache entries for one record name\. |
 | `show dns cache stats` | read-only | Show the DNS cache hit\, miss\, eviction\, expiry\, and hit\-rate counters\. |
 | `show dns lookup` | read-only | Look up a DNS name from the router\. |
+| `show dns-resolver` | read-only | LAN DNS resolver status\, cache and counters\. |
 | `show doctor` | read-only | Check if this box is ready to run Ze\. |
 | `show ecmp-groups` | read-only | Show each prefix the system RIB holds equal\-cost paths for\, whether or not Ze programs them\. |
 | `show env get` | read-only | Show one environment variable in detail\. |
@@ -5232,6 +5250,23 @@ Mode: read-only | Wire: `ze-resolve:show-dns-lookup`
 |------|------|----------|--------|---------|-------------|
 | `hostname` | `string` | yes |  | Hostname to resolve\. | A DNS name of at most 253 characters\. The first word that is not the type keyword is taken as the name\, and a call with no name is refused\. |
 | `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` | DNS record type\. | The record type to query\, written after the type keyword\. The default is A\. Ze upper\-cases the value\, and a type outside this list is refused with the list of accepted ones\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show dns-resolver`
+
+Enabled\, mode\, listeners\, allow\-from count\, upstreams\, limits\, the
+answer and negative cache entry counts\, cache hits\, misses and hit rate\, the queries
+refused \(by reason\)\, rate\-limited and dropped\, and the upstream exchanges by result\.
+
+Mode: read-only | Wire: `ze-dnsresolver:show-dns-resolver`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -8070,8 +8105,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show rsvp-te lsp`
 
-Returns state\, role \(ingress\/transit\/egress\)\, reserved bandwidth\, and in\/out
-labels for each LSP\.
+Returns state\, role \(ingress\/transit\/egress\, or unspecified while the message or
+configuration that created the LSP is still being handled\)\, reserved bandwidth\, and in\/out labels for each LSP\.
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-lsp`
 
@@ -9633,4 +9668,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*488 commands total.*
+*490 commands total.*
