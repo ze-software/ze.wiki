@@ -53,6 +53,11 @@ peer upstream {
 
 `show` without arguments prints the whole tree. `show <path>` prints one subtree. It prints the committed tree plus your draft changes applied, which is usually what you want: you see what the config would look like if you committed right now.
 
+List entries print in the order the configuration records, not alphabetical key
+order. `show`, the set view, annotated and blame views, `ze config fmt`, and the
+web CLI use the same order. Copying an entry places the copy immediately after
+its source; renaming an entry keeps its position.
+
 ### `diff`
 
 ```text
@@ -66,6 +71,14 @@ ze# diff
 `diff` and `show changes` include the structural operations of the draft: a deleted list entry, a deleted container, a deleted list, a rename, an `insert` at a position, and a `deactivate` or `activate`. These live only in the per-user change file, not in the value tree, and on a blob-backed store they were previously invisible: the diff read empty while the operation still applied at commit. Both surfaces now read the same change file whichever backend holds it.
 
 A leaf the schema marks as holding a secret is masked wherever it is displayed. `diff` reports a rotated credential as changed and shows neither the old value nor the new one. `ze config show`, `ze config dump`, the annotated view, the search results, and the blame view all mask the same set. One predicate answers the question for every surface, so a value one command hides is never published by another.
+
+`show | compare` omits unchanged entries, except for context within a reordered
+`ordered-by user` list. A reorder alone is ignored for a plain list. For a list declared
+`ordered-by user`, such as firewall terms, moving an entry is a change: compare
+shows a removal at its old position and an addition at its new position.
+`ze config diff` also reports these ordered-list changes, including in files
+without a BGP block. Committing a plain-list reorder still saves the new display
+order even though compare is empty.
 
 ### `commit`
 
