@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (305)
+- [show](#show) (306)
 - [system](#system) (8)
 - [update](#update) (16)
 
@@ -34,7 +34,7 @@
 | `clear dns cache all` | daemon | Flush all DNS cache entries and reset all DNS cache counters\. |
 | `clear dns cache record` | daemon | Evict DNS cache entries for one record name\, or one name and type when a type is provided\. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit\, miss\, eviction\, and expiry counters without removing cached entries\. |
-| `clear dns-resolver cache all` | daemon | Empty every LAN DNS resolver cache\. |
+| `clear dns resolver cache all` | daemon | Empty every LAN DNS resolver cache\. |
 | `clear firewall domain-group` | daemon | Remove the addresses Ze cached for a domain group\. |
 | `clear firewall irr as-set` | daemon | Remove the cached IRR prefix\-list for an AS\-SET\. |
 | `clear firewall irr asn` | daemon | Remove the cached IRR prefix\-list for an ASN\. |
@@ -254,7 +254,7 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear dns-resolver cache all`
+### `clear dns resolver cache all`
 
 Empties the answer and the negative cache\, so the next query for any
 name goes upstream\. The counters are kept\.
@@ -3495,7 +3495,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show dns cache record` | read-only | Show DNS cache entries for one record name\. |
 | `show dns cache stats` | read-only | Show the DNS cache hit\, miss\, eviction\, expiry\, and hit\-rate counters\. |
 | `show dns lookup` | read-only | Look up a DNS name from the router\. |
-| `show dns-resolver` | read-only | LAN DNS resolver status\, cache and counters\. |
+| `show dns resolver` | read-only | LAN DNS resolver status\, cache and counters\. |
 | `show doctor` | read-only | Check if this box is ready to run Ze\. |
 | `show ecmp-groups` | read-only | Show each prefix the system RIB holds equal\-cost paths for\, whether or not Ze programs them\. |
 | `show env get` | read-only | Show one environment variable in detail\. |
@@ -3647,6 +3647,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show reload-status` | read-only | Show how many config reloads the daemon has processed\. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number\. |
 | `show rib` | read-only | Show each route the system RIB holds\, with its family\, next hop\, protocol and equal\-cost paths\. |
+| `show rib candidates` | read-only | Show every path each protocol offered the Loc\-RIB\, hidden ones included\, with the import chain that hid each\. |
 | `show route` | read-only | Show the kernel routing table\. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP\. |
 | `show rr peers` | read-only | Show route reflector client peers\. |
@@ -5260,7 +5261,7 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show dns-resolver`
+### `show dns resolver`
 
 Enabled\, mode\, listeners\, allow\-from count\, upstreams\, limits\, the
 answer and negative cache entry counts\, cache hits\, misses and hit rate\, the queries
@@ -7793,10 +7794,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show policy test peer`
 
-Feed a hex\-encoded BGP UPDATE through a peer\'s filter chain and see
-the accept\/reject result plus attribute modifications at each stage\.
-Read\-only\: no routes are actually forwarded\. Great for validating
-policy changes before you commit\.
+Feed a hex\-encoded BGP UPDATE through a peer\'s external policy chain and
+see its final decision and attribute modifications\. Named in\-process protocol
+checks are marked not\-evaluated\, not simulated\; the result does not establish
+that those checks would accept a live UPDATE\. Selecting one as a single\-filter
+override is refused\. Read\-only\: no routes are actually forwarded\.
 The selector and the direction\, filter\, update and source\-asn4 tokens are
 parsed by the handler\, so the peer selector can be a free\-form name or
 address and the tokens can arrive in any order\.
@@ -7980,6 +7982,21 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show rib`
+
+Mode: read-only
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show rib candidates`
+
+Lists\, per prefix\, every path a protocol offered\: the selected one\, the ones standing by\, and the ones an import chain hid\. Each path shows its source\, next hop\, distance and metric\, its tag\, IS\-IS level or OSPF route type when it carries one\, and for a hidden path the chain that hid it\: \`source\` \(the protocol\'s own \`filter import\`\) or \`central\` \(\`rib filter import\`\)\. \`prefix \<prefix\>\` limits the answer to one prefix\.
 
 Mode: read-only
 
@@ -9668,4 +9685,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*490 commands total.*
+*491 commands total.*
