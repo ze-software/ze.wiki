@@ -1,14 +1,17 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze is self-documenting. Every plugin, every environment variable, every RPC, every event type, and every CLI command is registered at startup and discoverable at runtime. Nothing exists unregistered: the system enforces this with compile-time `init()` registration and a runtime abort on unregistered access. The result is that the binary describes itself, and the description does not go out of sync with the code because it is generated from the code.
+Ze uses shared registrations to describe commands, plugins, environment variables and YANG schemas. Discovery commands read the metadata carried by this binary or by the running daemon. This avoids maintaining separate lists for each interface, but generated descriptions are only as accurate as their registrations, and authored guidance can still become outdated.
 
-This is the surface that makes Ze genuinely AI-first, and it is also the one that saves human operators from reading stale man pages.
+This is useful both to AI assistants discovering commands and to human operators inspecting the system.
+<!-- source: internal/component/aihelp/aihelp.go -- Build -->
+<!-- source: internal/plugins/env/env.go -- showAll -->
 
 ## The CLI is the API
 
-The design principle is short. Every command available through `ze cli` (interactive or `ze cli -c`) is exposed programmatically through the MCP `ze_execute` tool. The REST API reaches the same handlers through the web server, and the Looking Glass reaches the read-only subset of them. There is no separate "API surface". The CLI and the programmatic surface are the same thing.
+The CLI and MCP use the same command catalog and daemon dispatcher. Availability depends on each command's registration: offline commands can have a different daemon path, interactive views require a terminal, and streaming-only commands are not offered on one-shot surfaces. Sharing a registry does not mean every CLI interaction has an equivalent MCP or HTTP operation.
 
-This means no command is CLI-only or API-only. There is no translation layer between a human and a machine interface. Any new CLI command is automatically available to AI assistants and to HTTP clients the moment the registration lands in the binary.
+The shared availability rule is [`AnswerSurface`](https://github.com/ze-software/ze/blob/main/internal/component/command/surface.go). Registering a daemon command can make it available through the supported interfaces without adding a separate MCP tool implementation.
+<!-- source: internal/component/command/surface.go -- AnswerSurface -->
 
 ## Generating the machine-readable reference
 
@@ -16,20 +19,24 @@ This means no command is CLI-only or API-only. There is no translation layer bet
 ze help ai --json > ze-commands.json
 ```
 
-`ze help ai` generates a machine-readable command reference from the live binary. The output is assembled from the plugin registry, the YANG schemas, and the RPC registrations. It cannot go stale because it is generated from the code, not written by hand. Feed the file to an AI assistant as context and the assistant can pick the right command without trial and error.
+`ze help ai --json` assembles a machine-readable reference from the binary's plugin registry, YANG schemas and command registrations. Without `--json`, `ze help ai` prints an AI-oriented summary; `ze help ai all` includes the detailed listings, recipes and guidance. Generation removes a separately maintained list of definitions, not the possibility of incorrect descriptions or stale hand-written examples.
+<!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, renderAIHelpDocument -->
+<!-- source: internal/component/aihelp/aihelp.go -- Build -->
 
-`ai` is the canonical subcommand. The older `ze help --ai` flag form is still accepted. An assistant already connected over [MCP](mcp) does not need the file at all: the `ze_reference` tool returns the same JSON.
+`ai` is the canonical subcommand. The older `ze help --ai` flag form is still accepted. An assistant connected over [MCP](mcp) can call `ze_reference` for the same reference data. The MCP result is a `content` array containing a `type: "text"` item whose `text` is JSON, not a native structured result object.
+<!-- source: internal/plugins/help/help_ai.go -- renderAIHelpDocument -->
+<!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
 
 ## Runtime introspection commands
 
-The full introspection surface is a set of `ze schema` and `ze env` subcommands, plus `show plugin list`, `show plugin declarations` and `ze help ai`.
+The discovery commands below inspect schemas, environment variables, plugins and the AI reference.
 
 | Command | What it shows |
 |---|---|
 | `ze schema list` | Every registered YANG module. |
 | `ze schema show <module>` | The full YANG content of a module. |
-| `ze schema methods [module]` | Every RPC, with its parameters, parsed out of the YANG. |
-| `ze schema events` | Every notification and event type defined in the YANG. |
+| `ze schema methods [module]` | Registered YANG RPC names, modules and summaries. |
+| `ze schema events [module]` | Notifications declared by the registered YANG schemas, not an event subscription. |
 | `ze schema handlers` | Which handler serves which YANG module. |
 | `ze schema protocol` | Protocol version and wire format info. |
 | `ze env list` | Every registered environment variable with its type and default. |
@@ -37,11 +44,25 @@ The full introspection surface is a set of `ze schema` and `ze env` subcommands,
 | `ze env get <key>` | Full details of one environment variable. |
 | `show plugin list` | Every plugin compiled into this binary: what it does, its address families, RFCs and capability codes, and the setup outcome its own `init()` recorded (`succeeded`, `soft-failure`, `hard-failure` or `unknown`) with the reason it gave. A plugin that recorded nothing is listed as `unknown`, never omitted. `show plugins` is gone. |
 | `show plugin declarations [config <path>]` | What each plugin declares about its command surface: the commands it serves and the pipe aliases on them, and whether its code is in this binary. With `config <path>`, external plugins that file declares are asked too, without running them. A plugin whose declaration could not be read keeps its row, with the reason. |
-| `ze help ai` | The machine-readable command reference. Add `--json` for JSON, or `api` for the daemon API endpoints. |
+| `ze help ai` | AI-oriented summary. Use `all` for detailed authored guidance and registry listings, `--json` for the machine-readable reference, or `api` for daemon API endpoints. |
 
-Inside a running `ze cli`, the same information is available through `command-list` and `command-help <name>`.
+The schema and environment commands above are registered by their [schema owner](https://github.com/ze-software/ze/blob/main/internal/component/config/schema/cli/register.go) and [environment owner](https://github.com/ze-software/ze/blob/main/internal/plugins/env/register.go). Their local producers determine the output shown here.
+<!-- source: internal/component/config/schema/cli/main.go -- cmdList, cmdShow, cmdMethods, cmdEvents, cmdHandlers, cmdProtocol -->
+<!-- source: internal/plugins/env/env.go -- Run, cmdList, showAll, showOne -->
+<!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, renderAIHelpDocument -->
 
-One flag removes a command from all of it. A plugin command registered with `Hidden` true is absent from completion, from help, from `/api/v1/commands`, and from the MCP tool list, because one function builds the metadata every one of those surfaces reads.
+Inside a running `ze cli`, use `system command list` to query the daemon's command registry and `system command help name "<name>"` for a command's help.
+<!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- container command -->
+<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, handleSystemCommandHelp -->
+
+`show command list` is another registered discovery command: its producer lists the dispatcher's builtin commands, rather than also walking the plugin-declared command registry. `show command help` looks up a named command in both registries. These paths use the historical `ze-meta:bgp-command-*` wire methods, but the handlers do not filter their lookups to BGP commands.
+<!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- container command -->
+<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandList, handleBgpCommandHelp -->
+<!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- rpc command-list, rpc command-help -->
+
+A plugin command declared `Hidden: true` is not offered in the completion, help and command lists governed by `AnswerSurface`. This is a discovery rule, not access control: a hidden command can still run when typed in full. Registry inventories can include hidden declarations.
+<!-- source: internal/component/command/surface.go -- AnswerSurface, CommandRegistration -->
+<!-- source: internal/le/cli/list/commandlist.go -- Collect -->
 
 ## Build-time verification
 
@@ -49,27 +70,37 @@ The same registration machinery powers a set of `./le` commands that keep the do
 
 | Command | What it does |
 |---|---|
-| `./le inventory` | Full project inventory: plugins, YANG modules, RPCs, families, tests, packages. |
-| `./le inventory \| json` | The same, in machine-readable JSON. |
-| `./le command list` | Every CLI command with its wire method, help text, read-only flag, and source location. |
-| `./le docvalid command-contract` | Cross-check the YANG command tree against the registered handlers. |
-| `./le docvalid doc-drift` | Detect documentation that has drifted from the code. |
+| `./le repo inventory` | Project inventory covering plugins, YANG modules, RPCs, families, tests and package sizes. |
+| `./le repo inventory \| json` | The same report rendered as JSON. |
+| `./le cli list` | Registered commands grouped by verb, with paths, wire methods, registration sources and declared answer metadata. |
+| `./le doc yang-contract command-contract` | Check that YANG command nodes and handlers are paired. |
+| `./le doc yang-contract doc-drift` | Check the documentation claims covered by the drift gate against the registries, tree and operator catalog. |
+<!-- source: internal/le/repo/inventory/register.go -- init -->
+<!-- source: internal/le/cli/list/register.go -- init -->
+<!-- source: internal/le/cli/list/commandlist.go -- Collect -->
+<!-- source: internal/le/doc/yangcontract/actions.go -- actions, runContract, runDrift -->
 
-`./le docvalid doc-drift` is the one that pays for itself. It catches every case where the in-tree documentation says a flag exists that no longer exists, a command takes a parameter it no longer takes, or a plugin has a family that has moved.
+The drift gate runs specific checks over named documents, published command surfaces and the pipe operator reference. It is useful evidence, not a guarantee that every flag, parameter, family claim or prose example in the documentation is correct. Its current coverage is in [`checker.run`](https://github.com/ze-software/ze/blob/main/internal/le/doc/yangcontract/drift.go).
+<!-- source: internal/le/doc/yangcontract/drift.go -- run -->
 
 ## How the registration works
 
-The self-documenting property emerges from one design rule: nothing exists unregistered.
+The self-describing reference is assembled from the registrations available to the binary. [`aihelp.Build`](https://github.com/ze-software/ze/blob/main/internal/component/aihelp/aihelp.go) collects CLI roots, YANG RPCs and notifications, builtin RPCs, dispatch keys, plugin metadata, families and configuration services. It returns an error if schema loading or reference assembly fails rather than publishing a partial reference as complete.
+<!-- source: internal/component/aihelp/aihelp.go -- Build -->
 
-Plugins register via `registry.Register()` in `init()`, declaring their name, families, capabilities, YANG schema, dependencies, event types, send types, and features. Environment variables register via `env.MustRegister()`, and calling `env.Get()` with an unregistered key aborts the process. RPCs are defined in YANG, so no command handler exists without a schema definition. CLI dispatch is auto-generated from the registrations, with no hand-wired dispatch tables. Tab completion is driven by the same schemas, so new config leaves appear automatically. The web UI forms are generated from the YANG, so new fields appear there too.
-
-Add a plugin with a YANG schema and the CLI, the web UI, tab completion, schema discovery, the inventory, and the environment variable listing all update at once. No manual wiring.
+Shared metadata can feed several interfaces, but it does not establish that every schema node has a working handler or that every description matches its behavior. The command-contract check tests node/handler pairing; interface availability follows the command's registration.
+<!-- source: internal/le/doc/yangcontract/actions.go -- actions -->
+<!-- source: internal/component/command/surface.go -- AnswerSurface -->
 
 ## Why this matters
 
-Most network daemons add an API endpoint and hope someone wraps it for the use case in front of them. Ze exposes its entire command surface through a self-describing interface that an AI assistant or a script can discover and use without external documentation. `ze help ai` is generated from code. The MCP tools have typed parameters. The command list is queryable at runtime.
+Ze exposes a command surface that an AI assistant or script can discover at runtime. `ze help ai` combines registry-derived listings with authored context. MCP builds generated command-group tools from the live command list at `tools/list` time. YANG RPC input metadata supplies typed parameters where available; a group without typed parameters exposes a generic `arguments` string. Clients should discover the current tool inventory rather than assume fixed route tools exist.
+<!-- source: internal/component/mcp/tools.go -- CommandLister, groupCommands, buildToolDef -->
+<!-- source: internal/component/mcp/streamable_tools.go -- allTools -->
 
-No other open-source network daemon is built this way.
+The fixed daemon tools are `ze_execute` and `ze_reference`. Generated command results, like the reference, are returned in MCP text content; that text can contain JSON. Shared registrations reduce duplicate interface definitions, but do not prove that every operator workflow is supported through MCP.
+<!-- source: internal/component/mcp/tools.go -- toolHandlers, dispatchGenerated, run, answerResult, TextResult -->
+<!-- source: internal/component/command/surface.go -- AnswerSurface -->
 
 ## See also
 

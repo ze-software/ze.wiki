@@ -102,11 +102,11 @@
 - [CLI](https://github.com/ze-software/ze/wiki/cli): The CLI is a network OS shell, not a Unix wrapper.
 - [Web UI](https://github.com/ze-software/ze/wiki/web-ui): The web UI is the same engine as the CLI with a different surface.
 - [Looking Glass](https://github.com/ze-software/ze/wiki/looking-glass): The Looking Glass is the public, read-only side of Ze.
-- [MCP](https://github.com/ze-software/ze/wiki/mcp): The MCP server is the surface you use when an AI assistant should drive Ze.
+- [MCP](https://github.com/ze-software/ze/wiki/mcp): The MCP server lets an assistant invoke Ze's daemon commands through the Model Context Protocol.
 - [REST API](https://github.com/ze-software/ze/wiki/rest-api): The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON.
 - [gRPC API](https://github.com/ze-software/ze/wiki/grpc-api): The gRPC API is the typed-RPC counterpart to the REST API.
 - [gNMI](https://github.com/ze-software/ze/wiki/gnmi): Ze includes a gNMI (gRPC Network Management Interface) server that exposes the YANG-modeled configuration over the industry-standard gNMI protocol.
-- [Introspection](https://github.com/ze-software/ze/wiki/introspection): Ze is self-documenting.
+- [Introspection](https://github.com/ze-software/ze/wiki/introspection): Ze uses shared registrations to describe commands, plugins, environment variables and YANG schemas.
 
 ## Plugins
 

@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The MCP server is the surface you use when an AI assistant should drive Ze. It speaks the [Model Context Protocol](https://modelcontextprotocol.io), exposes typed tools with structured parameters, and gives any MCP-compatible client (Claude, GPT, custom agents) the same control surface a human gets at the CLI. The point of MCP, as opposed to "scrape the CLI output", is that the assistant gets typed inputs and structured outputs, so it does not have to parse text it might misread.
+The MCP server lets an assistant invoke Ze's daemon commands through the [Model Context Protocol](https://modelcontextprotocol.io). Clients discover tools from the running daemon. Typed inputs are available where command metadata supplies them; other generated groups take an `arguments` string. The caller's permissions and the command's supported surface still apply, so an interactive CLI view is not automatically a one-shot MCP operation.
 
 ## Starting the server
 
@@ -42,43 +42,41 @@ A reload can move MCP listen addresses. Authentication, OAuth discovery settings
 
 ## The tools
 
-Two tools are hand-written: `ze_execute` and `ze_reference`. Every other tool is auto-generated from the command registry at runtime, so any new YANG command or plugin command appears as a typed MCP tool with no code changes. A command prefix becomes the tool name, with `-` and space mapped to `_`: `show bgp rib` becomes `ze_show_bgp_rib`.
+Two tools are fixed: `ze_execute` and `ze_reference`. Generated tool groups read the live command list at `tools/list` time. Groups with named actions expose an `action` enum; YANG RPC input metadata supplies typed parameters where available. Discover the current names and schemas rather than assuming a route-specific tool exists.
 
 | Tool | Description |
 |---|---|
-| `ze_execute` | Run any CLI command. The escape hatch. Hand-written. |
-| `ze_reference` | The full machine-readable reference for this daemon: commands, RPC endpoints, dispatch keys, plugins, families, services. Same JSON as `ze help ai --json`. Call it first. Hand-written. |
-| `ze_announce` | Announce routes with typed parameters: origin, next-hop, communities, prefixes. Auto-generated. |
-| `ze_withdraw` | Withdraw routes. Auto-generated. |
-| `ze_show_bgp` | Peer state, ASN, uptime, and summary views. Auto-generated from `show bgp ...`. |
-| `ze_request_peer` | Teardown, pause, resume, flush a peer. Auto-generated from `request peer ...`. |
+| `ze_execute` | Dispatch a supported daemon command string with the caller's permissions. |
+| `ze_reference` | Reference assembled from this binary's registries and schemas; the same JSON data as `ze help ai --json`. |
+| Generated groups | Names, actions and input schemas discovered through `tools/list`. |
 
 A plugin command registered with `Hidden` true reaches no tool list. The flag already removed the command from completion and from help, and one function builds the metadata both the MCP tool list and the [REST](rest-api) command list read, so the flag now means one thing on every surface.
 
-`ze_execute` is the part that turns "structured tools for the common cases" into "full daemon control": anything you can do at `ze cli` or `ze cli -c`, the assistant can do here. Route management, RIB queries, peer lifecycle, configuration commits, cache operations, event subscription, schema discovery: all of it.
+`ze_execute` uses the daemon command grammar. Offline commands may have a different daemon path, and interactive or streaming-only operations are not automatically equivalent MCP calls. Notification metadata in `ze_reference` describes the schema; it does not itself provide an event subscription.
 
 ## A typical flow
 
-An assistant connected through MCP can do something like this without ever touching plain text.
+An assistant connected through MCP can:
 
-1. Call `ze_reference` once to learn what this daemon exposes.
-2. Call `ze_show_bgp` to get every peer's state as structured JSON.
-3. Call `ze_announce` with `origin=igp`, `next-hop=10.0.0.1`, `prefixes=[10.0.0.0/24]`.
-4. Call `ze_execute` with `show bgp rib sent peer peer1 family ipv4/unicast` to verify propagation.
-5. Call `ze_withdraw` if it needs to roll back.
+1. Read `tools/list` and call `ze_reference` to discover this daemon's commands.
+2. Call `ze_execute` with `show bgp peer list` to inspect configured peers.
+3. Call `ze_execute` with `send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24` to announce a route.
+4. Call `ze_execute` with `show bgp rib sent peer peer1 family ipv4/unicast` to inspect that peer's sent routes.
+5. If withdrawal is needed, use the current `send bgp` withdrawal grammar through `ze_execute`, rather than assuming a `ze_withdraw` tool exists.
 
-Each call returns structured data, not text the assistant has to scan.
+Current tool results use MCP text-content envelopes. JSON references and rendered command data are carried in that text; clients should not assume every tool returns a separate typed result object.
 
 ## Generating an AI command reference
 
-The tool registry is auto-generated, but the command catalogue is too. `ze help ai` produces a machine-readable command reference from the code, suitable for feeding to an assistant as context. It lists every command, parameter, description, and example.
+`ze help ai` prints a summary. Use `all` for detailed listings and maintained guidance, or `--json` for the registry-derived reference:
 
 ```bash
+ze help ai all
 ze help ai --json > ze-commands.json
-ze help ai api                      # daemon API endpoints (ze-show:*, ze-set:*, ...)
+ze help ai api                      # daemon RPCs, update syntax, families and plugins
 ```
 
-The legacy `ze help --ai` flag form is still accepted. Drop the file into the assistant's context and the assistant can pick the right command without trial and error.
+Listings read this binary's registrations and schemas. Descriptions can still be wrong, and recipes need maintenance when command behavior changes. `ze_reference` returns the JSON reference inside MCP text content. The legacy `ze help --ai` flag form is still accepted.
 
 ## Testing and CI
 
