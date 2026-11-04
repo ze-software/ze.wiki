@@ -146,7 +146,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 
 | Plugin | Description |
 |---|---|
-| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
+| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation with configurable LNS MRU (64..1500) and `authentication { allow [...] }`, kernel dataplane. See [L2TP](l2tp). |
 | `l2tp-auth-local` | Static local user list for L2TP and PPPoE PPP authentication. |
 | `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP and PPPoE PPP sessions. See [RADIUS](radius). |
 | `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. |
@@ -163,7 +163,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
-| `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `allow-no-auth`), AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
+| `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `authentication-allow`, `allow-no-auth`), a fixed 1492-octet MRU ceiling, AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
 | `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |

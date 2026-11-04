@@ -160,6 +160,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **LSP.** Overloaded acronym: in MPLS/RSVP-TE context, a Label-Switched Path (the path a labeled packet follows); in IS-IS context, a Link State PDU (the advertisement a router floods).
 
+**MRU.** Maximum Receive Unit. The largest PPP Information field, in octets, that a receiver asks its peer to send (RFC 1661 Section 6.1). A local receive MRU constrains the peer's transmissions; the peer's receive MRU constrains local transmissions. It excludes PPP framing and the Protocol field. See [L2TP](l2tp) and [PPPoE](pppoe).
+
 **NET.** Network Entity Title. The IS-IS router address: area address, 6-octet System ID, and NSEL. Source of the System ID.
 
 **NSSA.** Not-So-Stubby Area. RFC 3101. A stub-like OSPF area that permits local external redistribution via Type 7 LSAs, with election-based Type 7 to Type 5 translation. See [OSPF](ospf).

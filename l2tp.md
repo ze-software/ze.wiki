@@ -12,6 +12,8 @@ l2tp {
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
     auth-method chap-md5;          // PPP Auth-Protocol first advertised
     allow-no-auth false;           // explicit opt-in required for no-auth
+    mru 1500;                     // requested receive MRU, 64 to 1500 octets
+    authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
     hello-interval 60;             // seconds of peer silence before HELLO
     max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
     max-sessions 1024;             // per-tunnel, 0 = unbounded
@@ -28,6 +30,8 @@ environment {
 ```
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
+
+`mru` counts PPP Information-field octets, defaults to 1500, and caps the receive MRU Ze requests in LCP. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field. The peer's independently negotiated receive MRU limits Ze's sends.
 
 ## Originating tunnels (LAC / initiator)
 
@@ -107,7 +111,13 @@ PPP negotiation proceeds through these phases:
 
 Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
+LCP authentication fallback stays within `authentication { allow [ ... ]; }`. Without an explicit list, `chap-md5` permits only CHAP-MD5, `ms-chap-v2` only MS-CHAPv2, `pap` permits CHAP-MD5 then PAP, and `none` permits no method. An explicit list must include `auth-method`, cannot contain `none`, and cannot accompany `auth-method none`; malformed policy is refused. `none` still requires `allow-no-auth true`.
+
+CHAP is offered before PAP. A valid Configure-Nak advances through untried allowed methods; a valid Configure-Reject removes Auth-Protocol rather than trying another method. Required authentication closes LCP before Opened on rejection or exhaustion; with `allow-no-auth true`, negotiation can continue without authentication. **Migration:** CHAP configurations no longer silently fall back to PAP. Permit PAP intentionally with `authentication { allow [ chap-md5 pap ]; }`, or configure the peer to accept CHAP.
+
+Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy.
+
+Periodic re-auth is configurable via `reauth-interval` under `l2tp > authentication`. NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 
@@ -248,6 +258,7 @@ LCP echo probes measure RTT. Each 100s bucket is closed and appended to the samp
 | `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
 | `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
 | `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
+| `ze_ppp_auth_failures_total{reason="auth-method-refused"}` | counter | Shared L2TP/PPPoE authentication-policy refusals |
 
 ### RADIUS metrics
 
@@ -283,10 +294,12 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 | `show l2tp tunnels` | Array of tunnel summaries. |
 | `show l2tp tunnel <id>` | One tunnel's detail (AVPs, capabilities, session list). |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
-| `show l2tp session <id>` | One session's detail (PPP state, assigned IP, speeds). |
+| `show l2tp session id <id>` | One session's detail (PPP state, assigned IP, speeds, negotiated MRU and authentication method). |
 | `show l2tp statistics` | Protocol counters. |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
+
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU) and `auth-method`, not configured preferences. Both keys are JSON `null` until known; negotiated no-auth is the string `"none"`.
 
 ### Destructive commands
 
@@ -327,6 +340,7 @@ redistribute {
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |
 | `allow-no-auth` | Hot-apply to new PPP sessions. |
+| `mru`, `authentication allow` | Hot-apply to new PPP sessions only; existing sessions retain their policy. |
 | `enabled` flip | Rejected with WARN. Restart required. |
 | Listener endpoint change | Rejected with WARN. Restart required. |
 

@@ -146,6 +146,10 @@ ze show errors  | json
 
 The login banner reads from the same bus and surfaces the active warnings when you connect.
 
+## show l2tp config and sessions
+
+`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions; `ze show l2tp session id <id>` selects one local session ID. Both session responses include actual negotiated `mru` (the peer's receive MRU) and `auth-method`. These keys are JSON `null` until negotiation is known; negotiated no-auth is `"none"`, not `null`. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
+
 ## Diagnostics
 
 Production debugging commands, all available from the CLI shell.

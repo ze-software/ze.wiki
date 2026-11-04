@@ -18,6 +18,7 @@ pppoe {
     ac-name "my-bng";
     service-name "internet";
     auth-method chap-md5;
+    authentication-allow [chap-md5];
     cookie-timeout 5;
     max-sessions 65535;
     padi-rate-limit 100;
@@ -35,14 +36,21 @@ The subsystem starts only when `enabled` is true and the block lists at least on
 
 ## Subscriber authentication
 
-`auth-method` is the PPP Auth-Protocol the access concentrator puts in its own LCP Configure-Request.
+`auth-method` selects the initial PPP Auth-Protocol in the access concentrator's LCP Configure-Request, subject to CHAP-before-PAP ordering.
 
 | Leaf | Default | Values | Description |
 |---|---|---|---|
 | `auth-method` | `chap-md5` | `none`, `pap`, `chap-md5`, `ms-chap-v2` | Auth-Protocol advertised in the AC's LCP Configure-Request (RFC 1661 Section 6.2) |
+| `authentication-allow` | Derived from `auth-method` | ordered set of `pap`, `chap-md5`, `ms-chap-v2` | Permitted methods; must include `auth-method`, cannot include `none` or accompany `auth-method none` |
 | `allow-no-auth` | `false` | boolean | Admit a subscriber whose LCP ends with no Auth-Protocol negotiated |
 
-`auth-method none` requires `allow-no-auth true` beside it: an access concentrator that asks nobody who they are is a decision, not a default. That combination, and a value the PPP driver does not know, are both refused when the daemon starts. The default matches the L2TP LNS default, so a credential configured for one transport is treated the same way on the other.
+`auth-method none` requires `allow-no-auth true` beside it. Without that opt-in, Ze refuses the configuration. Unknown methods and malformed allow-lists are also refused, rather than replaced with defaults.
+
+An absent or empty `authentication-allow` derives `[chap-md5]` for `chap-md5`, `[ms-chap-v2]` for `ms-chap-v2`, `[chap-md5 pap]` for `pap`, and no methods for `none`. The flat leaf sits beside `auth-method` and `allow-no-auth`; it is not an `authentication { allow ... }` block as on L2TP.
+
+Ze offers a permitted CHAP variant before PAP. A Configure-Nak advances to an untried permitted method, with CHAP variants before PAP. A valid Configure-Reject removes Auth-Protocol instead of trying another method. With the default `allow-no-auth false`, rejection or exhaustion closes LCP before the link opens. With `allow-no-auth true`, negotiation can continue without authentication when no method remains; this opt-in does not permit a method outside the allow-list.
+
+Authentication policy changes on reload apply only to new sessions. Existing sessions keep their admitted policy. PPPoE's MRU ceiling stays fixed at 1492 octets; there is no PPPoE `mru` setting.
 
 The credential comes from the same auth plugins the L2TP LNS uses. `l2tp-auth-local` verifies it and `l2tp-pool` supplies the IPCP address, so a PPPoE-only BNG configures those two under `l2tp {}` and needs neither `l2tp enabled` nor an L2TP listener.
 
@@ -69,14 +77,16 @@ The PPP auth handler slot holds one handler, and configuration decides its owner
 
 ## Interoperability
 
-Two Docker lab scenarios run Ze in each PPPoE role. `./le deployment docker-pppoe-accel-test` runs both.
+The Docker lab includes scenarios for both PPPoE roles. `./le test deployment docker-pppoe-accel` runs the suite; the table lists its two original scenarios and their assertion scope, not a new runtime result.
 
 | Scenario | Ze role | Peer | Proves |
 |---|---|---|---|
 | `01-pppoe-chap-ipv4` | client | accel-ppp | Discovery, LCP, CHAP-MD5, the IPCP address on a kernel `pppN` interface, a ping to the AC gateway through the session, and a clean teardown |
-| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.1 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
+| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.5 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
 
-`./le qemu pppoe-accel-test` runs the client half in QEMU, and `./le qemu pppoe-test` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
+The client image pins the official ppp 2.5.5 tag archive by SHA256 and uses upstream `autogen.sh` to generate its build system. Native runs on 2026-11-04 passed `02-ze-ac-pppd-client`, `pppoe-pap-ze-ac` and `pppoe-chap-only-pap-client`: CHAP success and wrong-password refusal, PAP success and replay handling, and CHAP-only refusal before authentication. The refusal scenario failed with the old broad authentication default restored in a rebuilt daemon, then passed again with the policy fix.
+
+`./le test qemu pppoe-accel` runs the client half in QEMU, and `./le test qemu pppoe` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
 
 ## CLI
 

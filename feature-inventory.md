@@ -223,6 +223,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Roles | LNS (answering) and LAC (initiator): dials tunnels, drives the SCCRQ/SCCRP handshake with mutual CHAP-MD5, adopts the peer Assigned Tunnel ID, and places incoming and outgoing calls. |
 | PPPoE relay | Relays a PPPoE subscriber into an L2TP incoming call (LAC role) via a kernel channel bridge instead of terminating PPP locally. xl2tpd interop. |
 | PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
+| PPP negotiation policy | L2TP `mru` 64..1500 (default 1500) requests/caps receive MRU without reducing 1500-octet receive capacity. `authentication allow` restricts fallback and proxy admission; CHAP defaults are CHAP-only, PAP defaults to CHAP-MD5 then PAP. Changes affect new sessions only. |
 | Kernel data plane | `l2tp_ppp` via netlink. |
 | RADIUS | Authentication and accounting. Every Accounting-Request carries Framed-IP-Address (the IPCP-assigned address, RFC 2866 Section 4.1) and NAS-Port-Id from a `{nas-id}`/`{tunnel-id}`/`{session-id}` template resolved once per session. CoA/DM listener. Configurable source address. Event-Timestamp, Calling-Station-Id and Acct-Terminate-Cause are sent, and an attribute `exclude` list drops attributes a server rejects. |
 | Upload policer | `upload-rate` polices subscriber ingress. |
@@ -231,6 +232,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | CQM | Firebrick-style per-session event ring and 24h sample buckets. |
 | Session observer | Event namespace, CQM sampler. |
 | Prometheus metrics | L2TP session, CQM, and RADIUS counters. |
+| Negotiated session output | Session list/detail JSON reports actual `mru` and `auth-method`, `null` while unknown, and `"none"` for negotiated no-auth. Policy refusals increment `ze_ppp_auth_failures_total{reason="auth-method-refused"}`. |
 | Web management UI | Sessions, CQM chart, event timeline, disconnect. |
 | Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
 | Control message priority | Priority queue in the reliable engine send queue for time-sensitive control messages. |
@@ -243,7 +245,8 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Feature | Detail |
 |---|---|
 | Discovery | PADI/PADO/PADR/PADS/PADT with AC-Cookie, service-name filtering. |
-| Subscriber authentication | `auth-method` (`none`, `pap`, `chap-md5` default, `ms-chap-v2`) advertised in the AC's own LCP Configure-Request; `allow-no-auth` is the explicit opt-in for `none`. Credential verified by the shared `l2tp-auth-local` or `l2tp-auth-radius` handler. Interop-tested in both roles: Ze client against accel-ppp, Ze AC against pppd 2.5.1 with rp-pppoe. |
+| Subscriber authentication | `auth-method` (`none`, `pap`, `chap-md5` default, `ms-chap-v2`) advertised in the AC's own LCP Configure-Request; `allow-no-auth` is the explicit opt-in for `none`. Credential verified by the shared `l2tp-auth-local` or `l2tp-auth-radius` handler. Historical interop passed in both roles: Ze client against accel-ppp, Ze AC against pppd with rp-pppoe. Current AC runs against pppd 2.5.5 passed CHAP success, wrong-password refusal, PAP success and replay handling. |
+| Authentication allow-list | Flat `authentication-allow [ ... ]` restricts the shared PPP negotiation policy. CHAP defaults no longer fall back to PAP; explicitly allow PAP if required. Required rejection/exhaustion terminates LCP; optional no-auth can continue. New sessions take reload changes; PPPoE MRU remains fixed at 1492. |
 | PPP driver | Shared with L2TP: LCP, auth, IPCP/IPv6CP, pool, shaper. |
 | Security | HMAC-SHA256 AC-Cookie, PADI rate limiting, MAC binding, `max-sessions-per-mac`. |
 | Concurrent | Runs alongside L2TP on the same daemon. |

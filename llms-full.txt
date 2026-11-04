@@ -509,7 +509,8 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Subsystem | Status |
 |-----------|--------|
 | L2TP/PPP (RFC 2661, BNG) | Working. Both LNS (answering) and LAC (initiator) roles: originates tunnels and calls with the SCCRQ/SCCRP handshake and mutual CHAP-MD5, plus PPPoE-to-L2TP relay via a kernel channel bridge. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. xl2tpd interop tested. RADIUS accounting reports Framed-IP-Address and a templated NAS-Port-Id. A zero Assigned Tunnel ID in SCCRQ draws a rate-bounded StopCCN. |
-| PPPoE (RFC 2516) | Working. Access concentrator with subscriber authentication (`auth-method` chap-md5 by default, `allow-no-auth` opt-in), AC-Cookie, PADI rate limiting, shared PPP driver, auth handlers and IP pool with L2TP. Interop-tested in both roles against accel-ppp and pppd 2.5.1 with rp-pppoe. |
+| PPPoE (RFC 2516) | Working. Access concentrator with subscriber authentication (`auth-method` chap-md5 by default, `allow-no-auth` opt-in), AC-Cookie, PADI rate limiting, shared PPP driver, auth handlers and IP pool with L2TP. Historical interop passed in both roles against accel-ppp and pppd with rp-pppoe. Current AC interop against pppd 2.5.5 passed CHAP success, wrong-password refusal, PAP success and replay handling. |
+| L2TP MRU and L2TP/PPPoE authentication policy | Implemented with scoped race and functional proof. L2TP `mru` 64..1500 requests/caps receive MRU while retaining 1500-octet receive capacity; PPPoE MRU stays 1492. L2TP `authentication allow` and PPPoE `authentication-allow` restrict fallback; CHAP defaults are CHAP-only. Proxy policy checks, new-session-only reload, negotiated session output and refusal metrics are implemented. The `l2tp-lns-mru-xl2tpd`, `l2tp-lns-chap-only-xl2tpd` and `pppoe-chap-only-pap-client` scenarios passed against pppd 2.5.5, failed under their rebuilt wrong-MRU or broad-authentication-policy producers, and passed after restoration. |
 | Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Firewall reconcile deadline | Working. nft and VPP backends both bound at 10s (1s to 60s), with `ze_firewall_apply_duration_seconds` and `ze_firewall_apply_timeout_total`. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. The tc backend snapshots and restores the original root qdisc, including `noqueue`, the default on virtual interfaces. |
@@ -7257,6 +7258,8 @@ l2tp {
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
     auth-method chap-md5;          // PPP Auth-Protocol first advertised
     allow-no-auth false;           // explicit opt-in required for no-auth
+    mru 1500;                     // requested receive MRU, 64 to 1500 octets
+    authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
     hello-interval 60;             // seconds of peer silence before HELLO
     max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
     max-sessions 1024;             // per-tunnel, 0 = unbounded
@@ -7273,6 +7276,8 @@ environment {
 ```
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
+
+`mru` counts PPP Information-field octets, defaults to 1500, and caps the receive MRU Ze requests in LCP. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field. The peer's independently negotiated receive MRU limits Ze's sends.
 
 ## Originating tunnels (LAC / initiator)
 
@@ -7352,7 +7357,13 @@ PPP negotiation proceeds through these phases:
 
 Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
+LCP authentication fallback stays within `authentication { allow [ ... ]; }`. Without an explicit list, `chap-md5` permits only CHAP-MD5, `ms-chap-v2` only MS-CHAPv2, `pap` permits CHAP-MD5 then PAP, and `none` permits no method. An explicit list must include `auth-method`, cannot contain `none`, and cannot accompany `auth-method none`; malformed policy is refused. `none` still requires `allow-no-auth true`.
+
+CHAP is offered before PAP. A valid Configure-Nak advances through untried allowed methods; a valid Configure-Reject removes Auth-Protocol rather than trying another method. Required authentication closes LCP before Opened on rejection or exhaustion; with `allow-no-auth true`, negotiation can continue without authentication. **Migration:** CHAP configurations no longer silently fall back to PAP. Permit PAP intentionally with `authentication { allow [ chap-md5 pap ]; }`, or configure the peer to accept CHAP.
+
+Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy.
+
+Periodic re-auth is configurable via `reauth-interval` under `l2tp > authentication`. NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 
@@ -7493,6 +7504,7 @@ LCP echo probes measure RTT. Each 100s bucket is closed and appended to the samp
 | `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
 | `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
 | `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
+| `ze_ppp_auth_failures_total{reason="auth-method-refused"}` | counter | Shared L2TP/PPPoE authentication-policy refusals |
 
 ### RADIUS metrics
 
@@ -7528,10 +7540,12 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 | `show l2tp tunnels` | Array of tunnel summaries. |
 | `show l2tp tunnel <id>` | One tunnel's detail (AVPs, capabilities, session list). |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
-| `show l2tp session <id>` | One session's detail (PPP state, assigned IP, speeds). |
+| `show l2tp session id <id>` | One session's detail (PPP state, assigned IP, speeds, negotiated MRU and authentication method). |
 | `show l2tp statistics` | Protocol counters. |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
+
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU) and `auth-method`, not configured preferences. Both keys are JSON `null` until known; negotiated no-auth is the string `"none"`.
 
 ### Destructive commands
 
@@ -7572,6 +7586,7 @@ redistribute {
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |
 | `allow-no-auth` | Hot-apply to new PPP sessions. |
+| `mru`, `authentication allow` | Hot-apply to new PPP sessions only; existing sessions retain their policy. |
 | `enabled` flip | Rejected with WARN. Restart required. |
 | Listener endpoint change | Rejected with WARN. Restart required. |
 
@@ -7606,6 +7621,7 @@ pppoe {
     ac-name "my-bng";
     service-name "internet";
     auth-method chap-md5;
+    authentication-allow [chap-md5];
     cookie-timeout 5;
     max-sessions 65535;
     padi-rate-limit 100;
@@ -7623,14 +7639,21 @@ The subsystem starts only when `enabled` is true and the block lists at least on
 
 ## Subscriber authentication
 
-`auth-method` is the PPP Auth-Protocol the access concentrator puts in its own LCP Configure-Request.
+`auth-method` selects the initial PPP Auth-Protocol in the access concentrator's LCP Configure-Request, subject to CHAP-before-PAP ordering.
 
 | Leaf | Default | Values | Description |
 |---|---|---|---|
 | `auth-method` | `chap-md5` | `none`, `pap`, `chap-md5`, `ms-chap-v2` | Auth-Protocol advertised in the AC's LCP Configure-Request (RFC 1661 Section 6.2) |
+| `authentication-allow` | Derived from `auth-method` | ordered set of `pap`, `chap-md5`, `ms-chap-v2` | Permitted methods; must include `auth-method`, cannot include `none` or accompany `auth-method none` |
 | `allow-no-auth` | `false` | boolean | Admit a subscriber whose LCP ends with no Auth-Protocol negotiated |
 
-`auth-method none` requires `allow-no-auth true` beside it: an access concentrator that asks nobody who they are is a decision, not a default. That combination, and a value the PPP driver does not know, are both refused when the daemon starts. The default matches the L2TP LNS default, so a credential configured for one transport is treated the same way on the other.
+`auth-method none` requires `allow-no-auth true` beside it. Without that opt-in, Ze refuses the configuration. Unknown methods and malformed allow-lists are also refused, rather than replaced with defaults.
+
+An absent or empty `authentication-allow` derives `[chap-md5]` for `chap-md5`, `[ms-chap-v2]` for `ms-chap-v2`, `[chap-md5 pap]` for `pap`, and no methods for `none`. The flat leaf sits beside `auth-method` and `allow-no-auth`; it is not an `authentication { allow ... }` block as on L2TP.
+
+Ze offers a permitted CHAP variant before PAP. A Configure-Nak advances to an untried permitted method, with CHAP variants before PAP. A valid Configure-Reject removes Auth-Protocol instead of trying another method. With the default `allow-no-auth false`, rejection or exhaustion closes LCP before the link opens. With `allow-no-auth true`, negotiation can continue without authentication when no method remains; this opt-in does not permit a method outside the allow-list.
+
+Authentication policy changes on reload apply only to new sessions. Existing sessions keep their admitted policy. PPPoE's MRU ceiling stays fixed at 1492 octets; there is no PPPoE `mru` setting.
 
 The credential comes from the same auth plugins the L2TP LNS uses. `l2tp-auth-local` verifies it and `l2tp-pool` supplies the IPCP address, so a PPPoE-only BNG configures those two under `l2tp {}` and needs neither `l2tp enabled` nor an L2TP listener.
 
@@ -7657,14 +7680,16 @@ The PPP auth handler slot holds one handler, and configuration decides its owner
 
 ## Interoperability
 
-Two Docker lab scenarios run Ze in each PPPoE role. `./le deployment docker-pppoe-accel-test` runs both.
+The Docker lab includes scenarios for both PPPoE roles. `./le test deployment docker-pppoe-accel` runs the suite; the table lists its two original scenarios and their assertion scope, not a new runtime result.
 
 | Scenario | Ze role | Peer | Proves |
 |---|---|---|---|
 | `01-pppoe-chap-ipv4` | client | accel-ppp | Discovery, LCP, CHAP-MD5, the IPCP address on a kernel `pppN` interface, a ping to the AC gateway through the session, and a clean teardown |
-| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.1 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
+| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.5 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
 
-`./le qemu pppoe-accel-test` runs the client half in QEMU, and `./le qemu pppoe-test` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
+The client image pins the official ppp 2.5.5 tag archive by SHA256 and uses upstream `autogen.sh` to generate its build system. Native runs on 2026-11-04 passed `02-ze-ac-pppd-client`, `pppoe-pap-ze-ac` and `pppoe-chap-only-pap-client`: CHAP success and wrong-password refusal, PAP success and replay handling, and CHAP-only refusal before authentication. The refusal scenario failed with the old broad authentication default restored in a rebuilt daemon, then passed again with the policy fix.
+
+`./le test qemu pppoe-accel` runs the client half in QEMU, and `./le test qemu pppoe` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
 
 ## CLI
 
@@ -10899,14 +10924,30 @@ Plain, `loop-detection:<name>`, and canonical `loop:<name>` references bind the
 same instance. The canonical reference stays in the policy, but its check runs
 once at the in-process protocol stage, never as a second external filter RPC.
 An automatically inserted reference leaves the operator policy's final absent.
+It therefore does not permit EBGP route exchange: RFC 8212 Section 3 requires an
+explicit policy in each direction. An absent IBGP direction still accepts.
 Active named internal refs on export are refused, not silently accepted.
-Remove the export reference or deactivate it to record a no-check decision.
+The refusal names the layer where the reference was written and prints its exact
+editor deactivation command, preserving the written alias and quoting. Run its
+`top`, `deactivate`, and `commit now` commands in the configuration editor, or
+remove the reference at that original location. Correct an inherited global or
+group reference there, not at the affected peer. Deactivation preserves the
+member as a no-check decision without changing other filters or the final.
 
 The `show policy test` command covers the external-policy stage only. It marks
 an active named in-process check `not-evaluated` in the trace, so an accepting
 overall action is not proof that the loop check would accept. A single-filter
 override selecting an in-process check is refused; test it on the live peer
 session instead.
+
+Raw injection is not an export-policy bypass. Both full-packet and UPDATE-body
+forms of `send bgp <peer> raw` suppress announcements without an EBGP export
+policy; absent IBGP policy still accepts. A rejecting final preserves raw
+explicit withdrawals and EOR and keeps only the withdrawals of a mixed UPDATE.
+Complete non-UPDATE control packets remain available. Opaque diagnostics,
+including a control packet followed by an UPDATE, require an accepting export
+final. With acceptance, raw AS_SET testing and opaque flush-then-retire behavior
+remain unchanged.
 
 ## The Role plugin enforces RFC 9234
 
@@ -10927,8 +10968,8 @@ bgp {
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
         filter {
-            import [ community:scrub ];
-            export [ community:mark-customer ];
+            import { filters [ community:scrub ]; final accept; }
+            export { filters [ community:mark-customer ]; final accept; }
         }
     }
 }
@@ -10945,7 +10986,7 @@ Beyond loop detection, several filter and modifier plugins define their instance
 | Plugin | Filter type | Policy block | Decision |
 |---|---|---|---|
 | `bgp-filter-modify` | `modify` | `modify <name> { match/set/increment/decrement/del }` | Modify (set/inc/dec attributes, community add/remove, MED removal). A definition with a `match` block modifies only the routes that meet the condition and passes the rest through unchanged. See [route attribute modifier](bgp-route-modify). |
-| `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with strip\|peer-as }` | Modify (strips RFC 6996 private ASNs from AS_PATH, or replaces them with the peer AS). |
+| `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with peer-as; }` | Modify (omit `replace-with` to strip RFC 6996 private ASNs from AS_PATH; `peer-as` replaces them with the peer AS). |
 | `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N }` | Accept or reject based on AS_PATH hop count. |
 | `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <community> { type standard\|large\|extended; action accept\|reject } }` | Accept or reject on first matching entry; implicit reject if none match. |
 
@@ -10955,13 +10996,13 @@ A small example combining a match filter with a modifier:
 bgp {
     policy {
         as-path-length too-long { max 50; }
-        remove-private-as scrub { replace-with strip; }
+        remove-private-as scrub { }
         modify set-pref { set { local-preference 150; } }
     }
     peer upstream {
         filter {
-            import [ too-long set-pref ];
-            export [ scrub ];
+            import { filters [ too-long set-pref ]; final accept; }
+            export { filters [ scrub ]; final accept; }
         }
     }
 }
@@ -10982,7 +11023,9 @@ bgp {
         }
     }
     peer customer {
-        filter { import [ blackhole-to-discard ]; }
+        filter {
+            import { filters [ blackhole-to-discard ]; final accept; }
+        }
     }
 }
 ```
@@ -11009,7 +11052,13 @@ show policy test peer upstream export filter scrub update <HEX>
 
 `<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
 
-Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+
+For an unresolved remote AS, `reason` tells you to wait for the session to
+establish and repeat `show policy test`. No filters execute, even with a
+single-filter override. Trace and text are empty, and no wire changes are
+returned. Known sessions omit `reason` and use the same final as live policy:
+an absent EBGP direction rejects, while an absent IBGP direction accepts.
 
 ## Rejecting a path by the ASNs it carries: `reject-asn`
 
@@ -11024,7 +11073,9 @@ bgp {
         }
     }
     peer customer-a {
-        filter { import [ NO-TRANSIT ]; }
+        filter {
+            import { filters [ NO-TRANSIT ]; final accept; }
+        }
     }
 }
 ```
@@ -13309,6 +13360,10 @@ ze show errors  | json
 ```
 
 The login banner reads from the same bus and surfaces the active warnings when you connect.
+
+## show l2tp config and sessions
+
+`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions; `ze show l2tp session id <id>` selects one local session ID. Both session responses include actual negotiated `mru` (the peer's receive MRU) and `auth-method`. These keys are JSON `null` until negotiation is known; negotiated no-auth is `"none"`, not `null`. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
 
 ## Diagnostics
 
@@ -17948,7 +18003,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 
 | Plugin | Description |
 |---|---|
-| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation, kernel data plane. See [L2TP](l2tp). |
+| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation with configurable LNS MRU (64..1500) and `authentication { allow [...] }`, kernel dataplane. See [L2TP](l2tp). |
 | `l2tp-auth-local` | Static local user list for L2TP and PPPoE PPP authentication. |
 | `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP and PPPoE PPP sessions. See [RADIUS](radius). |
 | `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. |
@@ -17965,7 +18020,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
-| `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `allow-no-auth`), AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
+| `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `authentication-allow`, `allow-no-auth`), a fixed 1492-octet MRU ceiling, AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
 | `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
@@ -19318,8 +19373,16 @@ reference remains visible in the policy, but runs only through the registered
 protocol-stage hook, not through an external plugin named after the instance.
 Automatic references do not create an operator `final` decision or an export
 policy. Static peers and dynamic group templates use the same binding.
+They do not bypass RFC 8212: without explicit operator policy, EBGP rejects
+routes in that direction. IBGP keeps its accepting default.
 An active named internal reference on export is refused because no named
-export execution is provided. Remove it or deactivate that reference.
+export execution is provided. The refusal prints the original configuration
+location and an exact `deactivate ... filter export filters <reference>` command.
+In the configuration editor, run the printed `top`, `deactivate`, and `commit now`
+commands. They use the reference's original spelling, quoting identifiers when
+needed. An inherited global or group reference must be corrected at that layer,
+not at the affected peer. Deactivation retains the member and leaves other
+filters and the final unchanged; removing the original reference is also valid.
 
 `show policy test` evaluates the external policy stage, not this protocol hook.
 Its trace marks an active loop reference `not-evaluated`, without claiming that
@@ -21046,6 +21109,8 @@ l2tp {
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
     auth-method chap-md5;          // PPP Auth-Protocol first advertised
     allow-no-auth false;           // explicit opt-in required for no-auth
+    mru 1500;                     // requested receive MRU, 64 to 1500 octets
+    authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
     hello-interval 60;             // seconds of peer silence before HELLO
     max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
     max-sessions 1024;             // per-tunnel, 0 = unbounded
@@ -21062,6 +21127,8 @@ environment {
 ```
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
+
+`mru` counts PPP Information-field octets, defaults to 1500, and caps the receive MRU Ze requests in LCP. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field. The peer's independently negotiated receive MRU limits Ze's sends.
 
 ## Originating tunnels (LAC / initiator)
 
@@ -21141,7 +21208,13 @@ PPP negotiation proceeds through these phases:
 
 Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
 
-LCP Auth-Protocol Nak/Reject fallback is supported. Periodic re-auth is configurable via the `reauth-interval` YANG leaf under `l2tp > auth` (the former `ze.l2tp.auth.reauth-interval` env var has been promoted to YANG config). NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
+LCP authentication fallback stays within `authentication { allow [ ... ]; }`. Without an explicit list, `chap-md5` permits only CHAP-MD5, `ms-chap-v2` only MS-CHAPv2, `pap` permits CHAP-MD5 then PAP, and `none` permits no method. An explicit list must include `auth-method`, cannot contain `none`, and cannot accompany `auth-method none`; malformed policy is refused. `none` still requires `allow-no-auth true`.
+
+CHAP is offered before PAP. A valid Configure-Nak advances through untried allowed methods; a valid Configure-Reject removes Auth-Protocol rather than trying another method. Required authentication closes LCP before Opened on rejection or exhaustion; with `allow-no-auth true`, negotiation can continue without authentication. **Migration:** CHAP configurations no longer silently fall back to PAP. Permit PAP intentionally with `authentication { allow [ chap-md5 pap ]; }`, or configure the peer to accept CHAP.
+
+Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy.
+
+Periodic re-auth is configurable via `reauth-interval` under `l2tp > authentication`. NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
 ## Authentication
 
@@ -21282,6 +21355,7 @@ LCP echo probes measure RTT. Each 100s bucket is closed and appended to the samp
 | `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
 | `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
 | `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
+| `ze_ppp_auth_failures_total{reason="auth-method-refused"}` | counter | Shared L2TP/PPPoE authentication-policy refusals |
 
 ### RADIUS metrics
 
@@ -21317,10 +21391,12 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 | `show l2tp tunnels` | Array of tunnel summaries. |
 | `show l2tp tunnel <id>` | One tunnel's detail (AVPs, capabilities, session list). |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
-| `show l2tp session <id>` | One session's detail (PPP state, assigned IP, speeds). |
+| `show l2tp session id <id>` | One session's detail (PPP state, assigned IP, speeds, negotiated MRU and authentication method). |
 | `show l2tp statistics` | Protocol counters. |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
+
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU) and `auth-method`, not configured preferences. Both keys are JSON `null` until known; negotiated no-auth is the string `"none"`.
 
 ### Destructive commands
 
@@ -21361,6 +21437,7 @@ redistribute {
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |
 | `allow-no-auth` | Hot-apply to new PPP sessions. |
+| `mru`, `authentication allow` | Hot-apply to new PPP sessions only; existing sessions retain their policy. |
 | `enabled` flip | Rejected with WARN. Restart required. |
 | Listener endpoint change | Rejected with WARN. Restart required. |
 
@@ -21395,6 +21472,7 @@ pppoe {
     ac-name "my-bng";
     service-name "internet";
     auth-method chap-md5;
+    authentication-allow [chap-md5];
     cookie-timeout 5;
     max-sessions 65535;
     padi-rate-limit 100;
@@ -21412,14 +21490,21 @@ The subsystem starts only when `enabled` is true and the block lists at least on
 
 ## Subscriber authentication
 
-`auth-method` is the PPP Auth-Protocol the access concentrator puts in its own LCP Configure-Request.
+`auth-method` selects the initial PPP Auth-Protocol in the access concentrator's LCP Configure-Request, subject to CHAP-before-PAP ordering.
 
 | Leaf | Default | Values | Description |
 |---|---|---|---|
 | `auth-method` | `chap-md5` | `none`, `pap`, `chap-md5`, `ms-chap-v2` | Auth-Protocol advertised in the AC's LCP Configure-Request (RFC 1661 Section 6.2) |
+| `authentication-allow` | Derived from `auth-method` | ordered set of `pap`, `chap-md5`, `ms-chap-v2` | Permitted methods; must include `auth-method`, cannot include `none` or accompany `auth-method none` |
 | `allow-no-auth` | `false` | boolean | Admit a subscriber whose LCP ends with no Auth-Protocol negotiated |
 
-`auth-method none` requires `allow-no-auth true` beside it: an access concentrator that asks nobody who they are is a decision, not a default. That combination, and a value the PPP driver does not know, are both refused when the daemon starts. The default matches the L2TP LNS default, so a credential configured for one transport is treated the same way on the other.
+`auth-method none` requires `allow-no-auth true` beside it. Without that opt-in, Ze refuses the configuration. Unknown methods and malformed allow-lists are also refused, rather than replaced with defaults.
+
+An absent or empty `authentication-allow` derives `[chap-md5]` for `chap-md5`, `[ms-chap-v2]` for `ms-chap-v2`, `[chap-md5 pap]` for `pap`, and no methods for `none`. The flat leaf sits beside `auth-method` and `allow-no-auth`; it is not an `authentication { allow ... }` block as on L2TP.
+
+Ze offers a permitted CHAP variant before PAP. A Configure-Nak advances to an untried permitted method, with CHAP variants before PAP. A valid Configure-Reject removes Auth-Protocol instead of trying another method. With the default `allow-no-auth false`, rejection or exhaustion closes LCP before the link opens. With `allow-no-auth true`, negotiation can continue without authentication when no method remains; this opt-in does not permit a method outside the allow-list.
+
+Authentication policy changes on reload apply only to new sessions. Existing sessions keep their admitted policy. PPPoE's MRU ceiling stays fixed at 1492 octets; there is no PPPoE `mru` setting.
 
 The credential comes from the same auth plugins the L2TP LNS uses. `l2tp-auth-local` verifies it and `l2tp-pool` supplies the IPCP address, so a PPPoE-only BNG configures those two under `l2tp {}` and needs neither `l2tp enabled` nor an L2TP listener.
 
@@ -21446,14 +21531,16 @@ The PPP auth handler slot holds one handler, and configuration decides its owner
 
 ## Interoperability
 
-Two Docker lab scenarios run Ze in each PPPoE role. `./le deployment docker-pppoe-accel-test` runs both.
+The Docker lab includes scenarios for both PPPoE roles. `./le test deployment docker-pppoe-accel` runs the suite; the table lists its two original scenarios and their assertion scope, not a new runtime result.
 
 | Scenario | Ze role | Peer | Proves |
 |---|---|---|---|
 | `01-pppoe-chap-ipv4` | client | accel-ppp | Discovery, LCP, CHAP-MD5, the IPCP address on a kernel `pppN` interface, a ping to the AC gateway through the session, and a clean teardown |
-| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.1 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
+| `02-ze-ac-pppd-client` | access concentrator | pppd 2.5.5 with the rp-pppoe plugin | Discovery, LCP demanding CHAP-MD5, the credential accepted, an IPCP pool address, ICMP across the session, and a wrong password refused before IPCP |
 
-`./le qemu pppoe-accel-test` runs the client half in QEMU, and `./le qemu pppoe-test` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
+The client image pins the official ppp 2.5.5 tag archive by SHA256 and uses upstream `autogen.sh` to generate its build system. Native runs on 2026-11-04 passed `02-ze-ac-pppd-client`, `pppoe-pap-ze-ac` and `pppoe-chap-only-pap-client`: CHAP success and wrong-password refusal, PAP success and replay handling, and CHAP-only refusal before authentication. The refusal scenario failed with the old broad authentication default restored in a rebuilt daemon, then passed again with the policy fix.
+
+`./le test qemu pppoe-accel` runs the client half in QEMU, and `./le test qemu pppoe` runs the access concentrator's own functional suite on Ze's runtime kernel, because a stock Alpine kernel has no `CONFIG_PPPOE`.
 
 ## CLI
 
@@ -29858,6 +29945,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | Roles | LNS (answering) and LAC (initiator): dials tunnels, drives the SCCRQ/SCCRP handshake with mutual CHAP-MD5, adopts the peer Assigned Tunnel ID, and places incoming and outgoing calls. |
 | PPPoE relay | Relays a PPPoE subscriber into an L2TP incoming call (LAC role) via a kernel channel bridge instead of terminating PPP locally. xl2tpd interop. |
 | PPP | LCP, PAP, CHAP-MD5, MS-CHAPv2, IPCP, IPv6CP. Periodic re-auth. |
+| PPP negotiation policy | L2TP `mru` 64..1500 (default 1500) requests/caps receive MRU without reducing 1500-octet receive capacity. `authentication allow` restricts fallback and proxy admission; CHAP defaults are CHAP-only, PAP defaults to CHAP-MD5 then PAP. Changes affect new sessions only. |
 | Kernel data plane | `l2tp_ppp` via netlink. |
 | RADIUS | Authentication and accounting. Every Accounting-Request carries Framed-IP-Address (the IPCP-assigned address, RFC 2866 Section 4.1) and NAS-Port-Id from a `{nas-id}`/`{tunnel-id}`/`{session-id}` template resolved once per session. CoA/DM listener. Configurable source address. Event-Timestamp, Calling-Station-Id and Acct-Terminate-Cause are sent, and an attribute `exclude` list drops attributes a server rejects. |
 | Upload policer | `upload-rate` polices subscriber ingress. |
@@ -29866,6 +29954,7 @@ Native L2TPv2 (RFC 2661) BNG subsystem.
 | CQM | Firebrick-style per-session event ring and 24h sample buckets. |
 | Session observer | Event namespace, CQM sampler. |
 | Prometheus metrics | L2TP session, CQM, and RADIUS counters. |
+| Negotiated session output | Session list/detail JSON reports actual `mru` and `auth-method`, `null` while unknown, and `"none"` for negotiated no-auth. Policy refusals increment `ze_ppp_auth_failures_total{reason="auth-method-refused"}`. |
 | Web management UI | Sessions, CQM chart, event timeline, disconnect. |
 | Redistribute | Subscriber /32 and /128 routes into BGP via `bgp-redistribute`. |
 | Control message priority | Priority queue in the reliable engine send queue for time-sensitive control messages. |
@@ -29878,7 +29967,8 @@ RFC 2516 PPPoE access concentrator (alternative to L2TP for direct-attach subscr
 | Feature | Detail |
 |---|---|
 | Discovery | PADI/PADO/PADR/PADS/PADT with AC-Cookie, service-name filtering. |
-| Subscriber authentication | `auth-method` (`none`, `pap`, `chap-md5` default, `ms-chap-v2`) advertised in the AC's own LCP Configure-Request; `allow-no-auth` is the explicit opt-in for `none`. Credential verified by the shared `l2tp-auth-local` or `l2tp-auth-radius` handler. Interop-tested in both roles: Ze client against accel-ppp, Ze AC against pppd 2.5.1 with rp-pppoe. |
+| Subscriber authentication | `auth-method` (`none`, `pap`, `chap-md5` default, `ms-chap-v2`) advertised in the AC's own LCP Configure-Request; `allow-no-auth` is the explicit opt-in for `none`. Credential verified by the shared `l2tp-auth-local` or `l2tp-auth-radius` handler. Historical interop passed in both roles: Ze client against accel-ppp, Ze AC against pppd with rp-pppoe. Current AC runs against pppd 2.5.5 passed CHAP success, wrong-password refusal, PAP success and replay handling. |
+| Authentication allow-list | Flat `authentication-allow [ ... ]` restricts the shared PPP negotiation policy. CHAP defaults no longer fall back to PAP; explicitly allow PAP if required. Required rejection/exhaustion terminates LCP; optional no-auth can continue. New sessions take reload changes; PPPoE MRU remains fixed at 1492. |
 | PPP driver | Shared with L2TP: LCP, auth, IPCP/IPv6CP, pool, shaper. |
 | Security | HMAC-SHA256 AC-Cookie, PADI rate limiting, MAC binding, `max-sessions-per-mac`. |
 | Concurrent | Runs alongside L2TP on the same daemon. |
@@ -30691,6 +30781,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **LSDB.** Link State Database. The synchronised store of LSAs (OSPF) or LSPs (IS-IS) that feeds the SPF computation.
 
 **LSP.** Overloaded acronym: in MPLS/RSVP-TE context, a Label-Switched Path (the path a labeled packet follows); in IS-IS context, a Link State PDU (the advertisement a router floods).
+
+**MRU.** Maximum Receive Unit. The largest PPP Information field, in octets, that a receiver asks its peer to send (RFC 1661 Section 6.1). A local receive MRU constrains the peer's transmissions; the peer's receive MRU constrains local transmissions. It excludes PPP framing and the Protocol field. See [L2TP](l2tp) and [PPPoE](pppoe).
 
 **NET.** Network Entity Title. The IS-IS router address: area address, 6-octet System ID, and NSEL. Source of the System ID.
 
