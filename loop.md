@@ -25,6 +25,28 @@ bgp {
 
 The instance name is auto-populated at the front of every peer's import filter chain and can be suppressed on a specific peer with `inactive:<name>` or the CLI editor `deactivate` verb. See [route filters](redistribution#the-default-chain) for the chain mechanics and the [`loop-detection` filter type reference](redistribution#built-in-filter-types) for the leaves.
 
+The plain `no-self-as`, type-qualified `loop-detection:no-self-as`, and canonical
+`loop:no-self-as` forms select the same configured instance. Its canonical
+reference remains visible in the policy, but runs only through the registered
+protocol-stage hook, not through an external plugin named after the instance.
+Automatic references do not create an operator `final` decision or an export
+policy. Static peers and dynamic group templates use the same binding.
+They do not bypass RFC 8212: without explicit operator policy, EBGP rejects
+routes in that direction. IBGP keeps its accepting default.
+An active named internal reference on export is refused because no named
+export execution is provided. The refusal prints the original configuration
+location and an exact `deactivate ... filter export filters <reference>` command.
+In the configuration editor, run the printed `top`, `deactivate`, and `commit now`
+commands. They use the reference's original spelling, quoting identifiers when
+needed. An inherited global or group reference must be corrected at that layer,
+not at the affected peer. Deactivation retains the member and leaves other
+filters and the final unchanged; removing the original reference is also valid.
+
+`show policy test` evaluates the external policy stage, not this protocol hook.
+Its trace marks an active loop reference `not-evaluated`, without claiming that
+it passed. A single-filter override selecting the loop check is refused; use an
+UPDATE on the peer session to exercise the check.
+
 ## Behaviour
 
 The filter walks the path attributes of each incoming UPDATE once and performs three checks:

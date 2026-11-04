@@ -12,7 +12,7 @@ Ze always runs loop detection on ingress. Without any config, you get:
 - Local Router ID as `ORIGINATOR_ID` on iBGP sessions, per RFC 4456 Section 8.
 - Local Router ID in `CLUSTER_LIST` on iBGP sessions, per RFC 4456 Section 8.
 
-Routes that fail any check are treated as withdrawn. No NOTIFICATION, the session stays up, the route never enters the RIB.
+An UPDATE that fails a loop check is dropped before RIB dispatch. No NOTIFICATION is sent and the session stays up; this is not a synthesized withdrawal.
 
 To tune the check (`allow-own-as` count, custom `cluster-id`), define a `loop-detection` filter instance under `bgp/policy`:
 
@@ -25,6 +25,35 @@ bgp {
 ```
 
 The instance name is then auto-populated at the front of every peer's import chain. To suppress loop detection on a specific peer, use `inactive:<name>` or `deactivate` in the CLI editor. See [route filters](redistribution#the-default-chain) for the mechanics.
+
+Plain, `loop-detection:<name>`, and canonical `loop:<name>` references bind the
+same instance. The canonical reference stays in the policy, but its check runs
+once at the in-process protocol stage, never as a second external filter RPC.
+An automatically inserted reference leaves the operator policy's final absent.
+It therefore does not permit EBGP route exchange: RFC 8212 Section 3 requires an
+explicit policy in each direction. An absent IBGP direction still accepts.
+Active named internal refs on export are refused, not silently accepted.
+The refusal names the layer where the reference was written and prints its exact
+editor deactivation command, preserving the written alias and quoting. Run its
+`top`, `deactivate`, and `commit now` commands in the configuration editor, or
+remove the reference at that original location. Correct an inherited global or
+group reference there, not at the affected peer. Deactivation preserves the
+member as a no-check decision without changing other filters or the final.
+
+The `show policy test` command covers the external-policy stage only. It marks
+an active named in-process check `not-evaluated` in the trace, so an accepting
+overall action is not proof that the loop check would accept. A single-filter
+override selecting an in-process check is refused; test it on the live peer
+session instead.
+
+Raw injection is not an export-policy bypass. Both full-packet and UPDATE-body
+forms of `send bgp <peer> raw` suppress announcements without an EBGP export
+policy; absent IBGP policy still accepts. A rejecting final preserves raw
+explicit withdrawals and EOR and keeps only the withdrawals of a mixed UPDATE.
+Complete non-UPDATE control packets remain available. Opaque diagnostics,
+including a control packet followed by an UPDATE, require an accepting export
+final. With acceptance, raw AS_SET testing and opaque flush-then-retire behavior
+remain unchanged.
 
 ## The Role plugin enforces RFC 9234
 
@@ -45,8 +74,8 @@ bgp {
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
         filter {
-            import [ community:scrub ];
-            export [ community:mark-customer ];
+            import { filters [ community:scrub ]; final accept; }
+            export { filters [ community:mark-customer ]; final accept; }
         }
     }
 }
@@ -63,7 +92,7 @@ Beyond loop detection, several filter and modifier plugins define their instance
 | Plugin | Filter type | Policy block | Decision |
 |---|---|---|---|
 | `bgp-filter-modify` | `modify` | `modify <name> { match/set/increment/decrement/del }` | Modify (set/inc/dec attributes, community add/remove, MED removal). A definition with a `match` block modifies only the routes that meet the condition and passes the rest through unchanged. See [route attribute modifier](bgp-route-modify). |
-| `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with strip\|peer-as }` | Modify (strips RFC 6996 private ASNs from AS_PATH, or replaces them with the peer AS). |
+| `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with peer-as; }` | Modify (omit `replace-with` to strip RFC 6996 private ASNs from AS_PATH; `peer-as` replaces them with the peer AS). |
 | `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N }` | Accept or reject based on AS_PATH hop count. |
 | `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <community> { type standard\|large\|extended; action accept\|reject } }` | Accept or reject on first matching entry; implicit reject if none match. |
 
@@ -73,13 +102,13 @@ A small example combining a match filter with a modifier:
 bgp {
     policy {
         as-path-length too-long { max 50; }
-        remove-private-as scrub { replace-with strip; }
+        remove-private-as scrub { }
         modify set-pref { set { local-preference 150; } }
     }
     peer upstream {
         filter {
-            import [ too-long set-pref ];
-            export [ scrub ];
+            import { filters [ too-long set-pref ]; final accept; }
+            export { filters [ scrub ]; final accept; }
         }
     }
 }
@@ -100,7 +129,9 @@ bgp {
         }
     }
     peer customer {
-        filter { import [ blackhole-to-discard ]; }
+        filter {
+            import { filters [ blackhole-to-discard ]; final accept; }
+        }
     }
 }
 ```
@@ -127,7 +158,13 @@ show policy test peer upstream export filter scrub update <HEX>
 
 `<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
 
-Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+
+For an unresolved remote AS, `reason` tells you to wait for the session to
+establish and repeat `show policy test`. No filters execute, even with a
+single-filter override. Trace and text are empty, and no wire changes are
+returned. Known sessions omit `reason` and use the same final as live policy:
+an absent EBGP direction rejects, while an absent IBGP direction accepts.
 
 ## Rejecting a path by the ASNs it carries: `reject-asn`
 
@@ -142,7 +179,9 @@ bgp {
         }
     }
     peer customer-a {
-        filter { import [ NO-TRANSIT ]; }
+        filter {
+            import { filters [ NO-TRANSIT ]; final accept; }
+        }
     }
 }
 ```
