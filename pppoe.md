@@ -50,7 +50,9 @@ An absent or empty `authentication-allow` derives `[chap-md5]` for `chap-md5`, `
 
 Ze offers a permitted CHAP variant before PAP. A Configure-Nak advances to an untried permitted method, with CHAP variants before PAP. A valid Configure-Reject removes Auth-Protocol instead of trying another method. With the default `allow-no-auth false`, rejection or exhaustion closes LCP before the link opens. With `allow-no-auth true`, negotiation can continue without authentication when no method remains; this opt-in does not permit a method outside the allow-list.
 
-Authentication policy changes on reload apply only to new sessions. Existing sessions keep their admitted policy. PPPoE's MRU ceiling stays fixed at 1492 octets; there is no PPPoE `mru` setting.
+Authentication policy changes on reload apply only to new sessions. Existing sessions keep their admitted policy. PPPoE's transmit ceiling is 1492 octets, including when the peer omits its MRU option; a smaller peer receive MRU remains binding. There is no PPPoE `mru` setting, and the local cap does not replace the peer's factual negotiated receive MRU in session state.
+
+Refusals print only PPPoE repair commands. Editor leaf-lists take one member per command: to intentionally permit PAP while retaining CHAP-MD5, run `set pppoe authentication-allow chap-md5` followed by `set pppoe authentication-allow pap`. Invalid-policy errors also offer deletion of the explicit list to restore the method-derived default. Neither repair enables no-auth.
 
 The credential comes from the same auth plugins the L2TP LNS uses. `l2tp-auth-local` verifies it and `l2tp-pool` supplies the IPCP address, so a PPPoE-only BNG configures those two under `l2tp {}` and needs neither `l2tp enabled` nor an L2TP listener.
 

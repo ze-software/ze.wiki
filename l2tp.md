@@ -12,7 +12,7 @@ l2tp {
     shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
     auth-method chap-md5;          // PPP Auth-Protocol first advertised
     allow-no-auth false;           // explicit opt-in required for no-auth
-    mru 1500;                     // requested receive MRU, 64 to 1500 octets
+    mru 1500;                     // session limit, 68 to 1500; IPv6 needs 1280
     authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
     hello-interval 60;             // seconds of peer silence before HELLO
     max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
@@ -31,7 +31,9 @@ environment {
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
 
-`mru` counts PPP Information-field octets, defaults to 1500, and caps the receive MRU Ze requests in LCP. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field. The peer's independently negotiated receive MRU limits Ze's sends.
+`mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
+
+The supported configuration range is 68..1500. IPv6CP is enabled by default and requires a configured MRU of at least 1280. For an IPv4-only MRU smaller than 1280, explicitly set `l2tp ncp enable-ipv6cp false`. If the peer negotiates a receive MRU below 1280, Ze retains supported IPv4 service but withholds IPv6 negotiation and addresses; an IPv6-only session with an unsupported size fails.
 
 ## Originating tunnels (LAC / initiator)
 
@@ -104,7 +106,7 @@ When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates k
 
 PPP negotiation proceeds through these phases:
 
-1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 S18) is supported.
+1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 Section 4.4.5) is supported.
 2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler.
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
@@ -115,7 +117,9 @@ LCP authentication fallback stays within `authentication { allow [ ... ]; }`. Wi
 
 CHAP is offered before PAP. A valid Configure-Nak advances through untried allowed methods; a valid Configure-Reject removes Auth-Protocol rather than trying another method. Required authentication closes LCP before Opened on rejection or exhaustion; with `allow-no-auth true`, negotiation can continue without authentication. **Migration:** CHAP configurations no longer silently fall back to PAP. Permit PAP intentionally with `authentication { allow [ chap-md5 pap ]; }`, or configure the peer to accept CHAP.
 
-Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy.
+Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy. A larger peer receive MRU can remain admitted, while Ze's installed transmit MTU still respects the session cap.
+
+Authentication refusals name only the affected transport's repair. Editor leaf-lists take one member per command: to intentionally permit PAP while retaining CHAP-MD5, run `set l2tp authentication allow chap-md5` followed by `set l2tp authentication allow pap`. The warning does not change policy automatically.
 
 Periodic re-auth is configurable via `reauth-interval` under `l2tp > authentication`. NCP-related env vars (`ze.l2tp.ncp.*`) have also been promoted to YANG config leaves.
 
