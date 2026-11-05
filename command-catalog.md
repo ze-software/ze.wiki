@@ -16,9 +16,9 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (306)
+- [show](#show) (308)
 - [system](#system) (8)
-- [update](#update) (16)
+- [update](#update) (19)
 
 ## clear
 
@@ -30,7 +30,7 @@
 | `clear bgp rib out` | daemon | Re\-advertise all routes to a peer\. |
 | `clear cymru cache address` | daemon | Remove the cached Cymru origin of one IP address\. |
 | `clear cymru cache all` | daemon | Remove every cached Cymru answer\. |
-| `clear debug` | daemon | Clear the default debug profile\. |
+| `clear debug` | daemon, offline | Clear the default debug profile\. |
 | `clear dns cache all` | daemon | Flush all DNS cache entries and reset all DNS cache counters\. |
 | `clear dns cache record` | daemon | Evict DNS cache entries for one record name\, or one name and type when a type is provided\. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit\, miss\, eviction\, and expiry counters without removing cached entries\. |
@@ -194,9 +194,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 It writes an empty profile into the default slot and applies it\, so the
 stored default and the running daemon both stop\. A named profile is not touched\.
 
-Mode: daemon | Wire: `ze-debug:clear-debug`
+Mode: daemon, offline | Wire: `ze-debug:clear-debug`
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `clear dns cache all`
 
@@ -1024,8 +1031,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | Command | Mode | Description |
 |---------|------|-------------|
 | `delete bgp peer` | daemon | Remove a peer from the running config\. |
-| `delete debug module` | daemon | Disable debug for a subsystem\, or remove one of its flags or scopes\. |
-| `delete debug profile name` | daemon | Delete a named debug profile\. |
+| `delete debug module` | daemon, offline | Disable debug for a subsystem\, or remove one of its flags or scopes\. |
+| `delete debug profile name` | daemon, offline | Delete a named debug profile\. |
 | `delete interface name` | daemon | Delete an interface from the kernel\. |
 | `delete interface name address` | daemon | Remove an IP address from an interface\. |
 | `delete interface name unit` | daemon | Remove a VLAN sub\-interface\. |
@@ -1058,7 +1065,7 @@ The module name alone removes the whole module\. Naming a flag or a scope
 removes that one and leaves the module enabled\. Deleting a module the profile does not
 hold succeeds and changes nothing\, so a repeated command is safe\.
 
-Mode: daemon | Wire: `ze-debug:delete-module`
+Mode: daemon, offline | Wire: `ze-debug:delete-module`
 
 **Arguments:**
 
@@ -1067,7 +1074,14 @@ Mode: daemon | Wire: `ze-debug:delete-module`
 | `module-name` | `string` | yes |  | Subsystem name\. | The subsystem name\, as show debug lists it\. |
 | `flag` | `string` |  |  | Debug flag to remove\. | The flag to remove\. The module stays enabled\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 **Subcommands:** `scope`
 
@@ -1076,7 +1090,7 @@ Mode: daemon | Wire: `ze-debug:delete-module`
 It removes the stored slot and nothing else\. The running daemon keeps
 whatever it is writing\, so deleting the profile that is live does not turn its output off\.
 
-Mode: daemon | Wire: `ze-debug:delete-profile-name`
+Mode: daemon, offline | Wire: `ze-debug:delete-profile-name`
 
 **Arguments:**
 
@@ -1084,7 +1098,14 @@ Mode: daemon | Wire: `ze-debug:delete-profile-name`
 |------|------|----------|--------|---------|-------------|
 | `profile-name` | `string` | yes |  | Profile name\. | A stored profile\, as show debug profile lists it\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `delete interface name`
 
@@ -1222,9 +1243,9 @@ This command runs offline.
 | `monitor bgp` | read-only | Live BGP peer dashboard that refreshes automatically\. |
 | `monitor event` | read-only | Stream live events as they happen\. |
 | `monitor interface rate` | read-only | Stream per\-second traffic rates for your interfaces\. |
-| `monitor ping` | read-only | Continuous ping with live loss and RTT statistics\. |
+| `monitor ping` | read-only, offline | Continuous ping with live loss and RTT statistics\. |
 | `monitor system netlink` | read-only | Watch kernel networking changes in real time\. |
-| `monitor traceroute` | read-only | Live mtr\-style traceroute that updates continuously\. |
+| `monitor traceroute` | read-only, offline | Live mtr\-style traceroute that updates continuously\. |
 | `monitor traffic stat` | read-only | Start streaming traffic monitor \(per\-second snapshots\)\. |
 | `monitor vpn ipsec` | read-only | Watch IPsec SA events as they happen\. |
 
@@ -1284,10 +1305,20 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Pings \<target\> until you stop it\. Adjust interval and timeout as needed\. Shows
 running min\/avg\/max RTT and packet loss\.
 
-Mode: read-only | Wire: `ze-ping:monitor-ping`
+Mode: read-only, offline | Wire: `ze-ping:monitor-ping`
 Answer shape: `tab`
 Address fields: `target`
 **Task support:** required
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `destination` | `string` | yes |  | Host or IP address to ping\. | The value is the first bare word of the command\, or follows the destination keyword\. A host name is resolved in either address family\, and the family of the answer selects ICMPv4 or ICMPv6\. |
+| `interval` | `string` |  |  | Time between two echo requests\. | The value is the time between two echo requests\, in Go duration syntax\, 100ms to 30s\. Absent\, the value is 1s\. |
+| `timeout` | `string` |  |  | Time to wait for each reply\. | The value is the time Ze waits for each reply\, in Go duration syntax\, 1s to 30s\. Absent\, the value is 5s\. |
+| `count` | `uint` |  |  | Number of echo requests before the stream stops\. | Ze sends this many echo requests and stops\. Absent\, the stream runs until you stop it\, and the one\-shot answer of the API surfaces sends 5\. |
+| `size` | `uint` |  |  | ICMP echo payload size in bytes\. | Ze fills the payload to exactly this many bytes\, with its marker copied into the front\. Absent\, Ze sends the small default payload\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -1319,10 +1350,20 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Shows each hop with running RTT statistics\. Keeps probing so you can watch
 path changes and latency shifts over time\.
 
-Mode: read-only | Wire: `ze-traceroute:monitor-traceroute`
+Mode: read-only, offline | Wire: `ze-traceroute:monitor-traceroute`
 Answer shape: `tab`
 Address fields: `addr`
 **Task support:** required
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `destination` | `string` | yes |  | Host or IP address to trace\. | The value is the first bare word of the command\, or follows the destination keyword\. A host name is resolved in either address family\, and the family of the answer selects ICMPv4 or ICMPv6\. |
+| `max-hops` | `uint` |  |  | Maximum number of hops\. | The value is the largest time\-to\-live the stream probes\. Absent\, the stream probes 30 hops\, and the one\-shot round of the API surfaces probes 16\. |
+| `timeout` | `string` |  |  | Timeout duration\, accepted and not read\. | The value is accepted in Go duration syntax\, 1s to 30s\, and then not read\: each probe round waits one second for every answer\. |
+| `probes` | `uint` |  |  | Number of probes per hop\, accepted and not read\. | The value is accepted in the range 1 to 10 and then not read\: a probe round sends one probe at each time\-to\-live\. |
+| `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Don\'t Fragment mode\, accepted and not read\. | The keyword takes one of two values\, honor\-cache or bypass\-cache\, as on show traceroute\, and then neither is read\: a probe round sends every probe with the Don\'t Fragment bit off\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -1622,9 +1663,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request reload` | daemon | Reload the configuration without restarting\. |
 | `request shutdown` | daemon | Gracefully shutdown\: drain connections\, close peers\, exit\. |
 | `request subscribe` | daemon | Start receiving events of one or more types\. |
-| `request support archive` | daemon | Collect logs\, config\, state and diagnostics into one archive\. |
+| `request support archive` | daemon, offline | Collect logs\, config\, state and diagnostics into one archive\. |
 | `request unsubscribe` | daemon | Stop receiving events you previously subscribed to\. |
-| `request wireguard keypair` | daemon | Generate a WireGuard keypair with the system wg binary\. |
+| `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair with the system wg binary\. |
 
 ### `request as112 healthcheck`
 
@@ -2769,9 +2810,25 @@ The archive holds logs\, config\, state and diagnostics\, and is what to send
 when you report an issue\. Secrets are redacted unless asked for\. Modules can be selected
 or excluded\, and a time window narrows the logs the archive holds\.
 
-Mode: daemon | Wire: `ze-support:request-support-archive`
+Mode: daemon, offline | Wire: `ze-support:request-support-archive`
 
-**Pipes:** not available
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `module` | `string` |  |  | Collect only these modules \(comma\-separated\)\. | Only the named modules are collected\, given as a comma\-separated list of module names\. Not given together with exclude\. |
+| `exclude` | `string` |  |  | Collect every module except these \(comma\-separated\)\. | Every module except the named ones is collected\, given as a comma\-separated list of module names\. Not given together with module\. |
+| `since` | `string` |  |  | Start the logs at this time or this long ago\. | The logs the archive holds start at this time\: a duration back from now \(2h\, 30m\) or a date or time \(2026\-05\-25\, 2026\-05\-25T14\:00\:00Z\)\. |
+| `reason` | `string` |  |  | Why the archive was collected\, recorded in its manifest\. | Free text recorded in the archive\'s manifest\, cut at 256 characters\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `request unsubscribe`
 
@@ -2794,9 +2851,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 The private key is written on the first line and the public key on the
 second\. The wg binary must be installed on this host\.
 
-Mode: daemon | Wire: `ze-diag:request-wireguard-keypair`
+Mode: daemon, offline | Wire: `ze-diag:request-wireguard-keypair`
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ## resolve
 
@@ -3300,10 +3364,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `set debug active name` | daemon | Load a named debug profile and apply it to the running daemon\. |
-| `set debug module` | daemon | Enable debug output for one subsystem\. |
-| `set debug profile name` | daemon | Save the current debug state as a named profile\. |
-| `set debug timeout` | daemon | Set how long debug output stays enabled\. |
+| `set debug active name` | daemon, offline | Load a named debug profile and apply it to the running daemon\. |
+| `set debug module` | daemon, offline | Enable debug output for one subsystem\. |
+| `set debug profile name` | daemon, offline | Save the current debug state as a named profile\. |
+| `set debug timeout` | daemon, offline | Set how long debug output stays enabled\. |
 | `set sysctl` | daemon | Set a transient sysctl value |
 | `set system file-descriptors` | daemon | Raise the file descriptor limit for the daemon process\. |
 
@@ -3312,7 +3376,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 The named profile becomes the live state and the default slot is not
 overwritten\, so a restart returns the daemon to the default profile rather than to this one\.
 
-Mode: daemon | Wire: `ze-debug:set-active-name`
+Mode: daemon, offline | Wire: `ze-debug:set-active-name`
 
 **Arguments:**
 
@@ -3320,14 +3384,21 @@ Mode: daemon | Wire: `ze-debug:set-active-name`
 |------|------|----------|--------|---------|-------------|
 | `profile-name` | `string` | yes |  | Profile name\. | A stored profile\, as show debug profile lists it\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `set debug module`
 
 The bare command enables the subsystem at its default level\. A level\, a
 flag or a scope narrows what the subsystem writes\. The profile is saved and applied\.
 
-Mode: daemon | Wire: `ze-debug:set-module`
+Mode: daemon, offline | Wire: `ze-debug:set-module`
 
 **Arguments:**
 
@@ -3337,7 +3408,14 @@ Mode: daemon | Wire: `ze-debug:set-module`
 | `level` | `string` |  |  | Log level for the subsystem\. | One of disabled\, debug\, info\, warn or error\. Any other word is refused\. |
 | `flag` | `string` |  |  | Debug flag to enable\. | A flag the subsystem declares\. A flag it does not declare is refused and the valid flags are listed\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 **Subcommands:** `scope`
 
@@ -3346,7 +3424,7 @@ Mode: daemon | Wire: `ze-debug:set-module`
 It copies what the daemon is writing now into a named slot\. The default
 slot is left as it is\, so saving a profile does not change what the running daemon logs\.
 
-Mode: daemon | Wire: `ze-debug:set-profile-name`
+Mode: daemon, offline | Wire: `ze-debug:set-profile-name`
 
 **Arguments:**
 
@@ -3354,14 +3432,21 @@ Mode: daemon | Wire: `ze-debug:set-profile-name`
 |------|------|----------|--------|---------|-------------|
 | `profile-name` | `string` | yes |  | Profile name\. | The slot the current state is saved under\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `set debug timeout`
 
 The duration is written as 30m\, 1h or 90s\. Seconds are rounded up to
 minutes\, the longest accepted value is 24h\, and zero disables the timer\.
 
-Mode: daemon | Wire: `ze-debug:set-timeout`
+Mode: daemon, offline | Wire: `ze-debug:set-timeout`
 
 **Arguments:**
 
@@ -3369,7 +3454,14 @@ Mode: daemon | Wire: `ze-debug:set-timeout`
 |------|------|----------|--------|---------|-------------|
 | `duration` | `string` | yes |  | How long debug stays enabled\. | A duration such as 30m\, 1h\, 90s or 0\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `set sysctl`
 
@@ -3425,8 +3517,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show bgp` | read-only | BGP peers\, sessions\, RIB\, and protocol tools\. |
 | `show bgp adj-rib-in` | read-only | Show the routes held for each peer\, with the wire bytes and validation state of each\. |
 | `show bgp adj-rib-in status` | read-only | Show whether the Adj\-RIB\-In runs\, its total route count\, and the count for each peer\. |
-| `show bgp decode` | read-only | Decode a hex\-encoded BGP message into readable JSON\. |
-| `show bgp encode` | read-only | Turn a route announcement into wire\-format hex\. |
+| `show bgp decode` | read-only, offline | Decode a hex\-encoded BGP message into readable JSON\. |
+| `show bgp encode` | read-only, offline | Turn a route announcement into wire\-format hex\. |
 | `show bgp health` | read-only | Quick health check for all your BGP peers\. |
 | `show bgp healthcheck` | read-only | Show healthcheck probe status |
 | `show bgp irr` | read-only | Show IRR filter status per ASN\. |
@@ -3468,29 +3560,31 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show capture interface` | read-only | Capture live packets on an interface \(like tcpdump\)\. |
 | `show capture raw` | read-only | Control raw byte capture for protocol debugging\. |
 | `show class-of-service` | read-only | Show each class\-of\-service profile with its ingress and egress marking maps\. |
+| `show command catalog` | read-only | List every command this binary carries with its summary\. |
 | `show command complete` | read-only | Get tab\-completion candidates for a partial command\. |
 | `show command help` | read-only | Show usage and arguments for a specific command\. |
 | `show command list` | read-only | List every command the daemon knows about\. |
-| `show config cat` | read-only | Print the full text of a stored configuration snapshot\. |
-| `show config diff` | read-only | Compare two configuration versions side by side\. |
-| `show config dump` | read-only | Show the fully resolved configuration tree of a file\. |
-| `show config fmt` | read-only | Pretty\-print the configuration with consistent formatting\. |
-| `show config graph` | read-only | Show how components and peers depend on each other\, as JSON\. |
-| `show config history` | read-only | List available configuration rollback points\. |
-| `show config list` | read-only | List all configuration files stored in the database\. |
+| `show command reference` | read-only | Print the agent reference this binary builds from its own registries\. |
+| `show config cat` | read-only, offline | Print the full text of a stored configuration snapshot\. |
+| `show config diff` | read-only, offline | Compare two configuration versions side by side\. |
+| `show config dump` | read-only, offline | Show the fully resolved configuration tree of a file\. |
+| `show config fmt` | read-only, offline | Pretty\-print the configuration with consistent formatting\. |
+| `show config graph` | read-only, offline | Show how components and peers depend on each other\, as JSON\. |
+| `show config history` | read-only, offline | List available configuration rollback points\. |
+| `show config list` | read-only, offline | List all configuration files stored in the database\. |
 | `show config running` | read-only | Show the configuration the running daemon applied\. |
-| `show config validation` | read-only | Check a config for errors without applying it\. |
+| `show config validation` | read-only, offline | Check a config for errors without applying it\. |
 | `show crashes` | read-only | View saved crash reports\, and whether kernel capture is armed\. |
-| `show data cat` | read-only | Print the value of a storage key\. |
-| `show data list` | read-only | List the keys in the selected store\. |
-| `show data registered` | read-only | List the key patterns registered by all subsystems\. |
+| `show data cat` | read-only, offline | Print the value of a storage key\. |
+| `show data list` | read-only, offline | List the keys in the selected store\. |
+| `show data registered` | read-only, offline | List the key patterns registered by all subsystems\. |
 | `show ddos flowspec` | read-only | Show the upstream FlowSpec and RTBH DDoS mitigation status\. |
 | `show ddos incidents` | read-only | Show the recent DDoS incident ring \(newest first\)\. |
 | `show ddos local` | read-only | Show the on\-host DDoS mitigation status\. |
 | `show ddos status` | read-only | Show the DDoS observation status\. |
 | `show debug` | read-only | Show live debug state from the running daemon\. |
-| `show debug profile` | read-only | Show stored debug profiles\, one by name\, or one filtered to a module subtree\. |
-| `show diagnostic` | read-only | Explain one diagnostic code Ze printed\. |
+| `show debug profile` | read-only, offline | Show stored debug profiles\, one by name\, or one filtered to a module subtree\. |
+| `show diagnostic` | read-only, offline | Explain one diagnostic code Ze printed\. |
 | `show dns cache list` | read-only | List all non\-expired DNS cache entries\, sorted by shortest TTL first\. |
 | `show dns cache record` | read-only | Show DNS cache entries for one record name\. |
 | `show dns cache stats` | read-only | Show the DNS cache hit\, miss\, eviction\, expiry\, and hit\-rate counters\. |
@@ -3498,9 +3592,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show dns resolver` | read-only | LAN DNS resolver status\, cache and counters\. |
 | `show doctor` | read-only | Check if this box is ready to run Ze\. |
 | `show ecmp-groups` | read-only | Show each prefix the system RIB holds equal\-cost paths for\, whether or not Ze programs them\. |
-| `show env get` | read-only | Show one environment variable in detail\. |
-| `show env list` | read-only | List all Ze environment variables with their current values\. |
-| `show env registered` | read-only | List every registered environment variable with metadata\. |
+| `show env get` | read-only, offline | Show one environment variable in detail\. |
+| `show env list` | read-only, offline | List all Ze environment variables with their current values\. |
+| `show env registered` | read-only, offline | List every registered environment variable with metadata\. |
 | `show errors` | read-only | Show recent errors across all subsystems\, newest first\. |
 | `show event delivery` | read-only | Show which peers feed which attached processes\. |
 | `show event list` | read-only | List every event type you can subscribe to\. |
@@ -3529,7 +3623,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show host platform` | read-only | Show platform capabilities and constraints\. |
 | `show host storage` | read-only | Show storage devices attached to this box\. |
 | `show host thermal` | read-only | Show temperature sensors and thermal throttle events\. |
-| `show interface` | read-only | Show network interfaces on this box\. |
+| `show interface` | read-only, offline | Show network interfaces on this box\. |
 | `show interface brief` | read-only | One\-line summary per interface\: name\, state\, IP\, and MTU\. |
 | `show interface errors` | read-only | Show interfaces that have errors or drops\. |
 | `show interface name counters` | read-only | Show counters for one interface\. |
@@ -3624,16 +3718,16 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show ospf spf detail` | read-only | Explain why each route won the SPF calculation \(spec\-ospf\-ext\-14\)\. |
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database \(RFC 3630 \/ RFC 5392\)\. |
 | `show ospf virtual-links` | read-only | Show OSPF virtual links \(RFC 2328 section 15\)\. |
-| `show ping` | read-only | Ping a target from the router itself\. |
+| `show ping` | read-only, offline | Ping a target from the router itself\. |
 | `show pki certificate name` | read-only | Inspect a specific certificate in detail\. |
 | `show pki certificate name bundle pem` | read-only | Export the certificate\, its intermediates and its private key as one PEM stream\. |
 | `show pki certificate name fingerprint` | read-only | Show the hash of the certificate\, to verify its identity against the one another system reports\. |
 | `show pki certificate name pem` | read-only | Export the certificate\, and any intermediate it carries\, as PEM\. |
 | `show pki certificates` | read-only | List all loaded certificates with expiry dates\. |
 | `show pki local-ca pem` | read-only | Export the root certificate of the local certificate authority as PEM\. |
-| `show plugin declarations` | read-only | Show what each plugin declares about its command surface\. |
-| `show plugin declarations config` | read-only | Read the plugin blocks of a config file as well\. |
-| `show plugin list` | read-only | List the plugins compiled into this binary\. |
+| `show plugin declarations` | read-only, offline | Show what each plugin declares about its command surface\. |
+| `show plugin declarations config` | read-only, offline | Read the plugin blocks of a config file as well\. |
+| `show plugin list` | read-only, offline | List the plugins compiled into this binary\. |
 | `show policy chain peer` | read-only | Show the import\/export filter chain applied to a peer\. |
 | `show policy list` | read-only | List all available filter types and named instances\. |
 | `show policy routes` | read-only | Show policy\-based routing rules\. |
@@ -3658,13 +3752,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show rsvp-te session` | read-only | Show each signaling session with its LSP state\, role\, bandwidth and labels\. |
 | `show rsvp-te tunnel` | read-only | Show configured RSVP\-TE tunnels and their current state\. |
 | `show runtime memory` | read-only | Show the Go runtime allocator memory stats\. |
-| `show schema events` | read-only | List all notification types defined in YANG API modules\. |
-| `show schema handlers` | read-only | Show which handler serves each YANG module\. |
-| `show schema list` | read-only | List all YANG schemas loaded by the daemon\. |
-| `show schema methods` | read-only | List all RPC methods defined in YANG API modules\. |
-| `show schema protocol` | read-only | Show the wire protocol version and format details\. |
-| `show skill` | read-only | Fetch one bundled agent skill by name\. |
-| `show skills` | read-only | List the agent skills this binary carries\. |
+| `show schema events` | read-only, offline | List all notification types defined in YANG API modules\. |
+| `show schema handlers` | read-only, offline | Show which handler serves each YANG module\. |
+| `show schema list` | read-only, offline | List all YANG schemas loaded by the daemon\. |
+| `show schema methods` | read-only, offline | List all RPC methods defined in YANG API modules\. |
+| `show schema protocol` | read-only, offline | Show the wire protocol version and format details\. |
+| `show skill` | read-only, offline | Fetch one bundled agent skill by name\. |
+| `show skills` | read-only, offline | List the agent skills this binary carries\. |
 | `show static` | read-only | Show static routes defined in the configuration\. |
 | `show status` | read-only | Show process status\, uptime\, and resource usage\. |
 | `show storage smart` | read-only | Show disk health via SMART data\. |
@@ -3691,13 +3785,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show system update` | read-only | Check if a firmware update is available\. |
 | `show system update history` | read-only | Show recent firmware update activity\. |
 | `show tcp-check` | read-only | Test TCP connectivity to a remote host and port\. |
-| `show traceroute` | read-only | Trace the network path from this router to a target\. |
+| `show traceroute` | read-only, offline | Trace the network path from this router to a target\. |
 | `show traffic control` | read-only | Show traffic control \(QoS\) configuration per interface\. |
 | `show traffic feature` | read-only | Show neutral per\-source traffic feature signals\. |
 | `show traffic stat` | read-only | Show aggregated traffic snapshot \(interface rates\, top talkers\, top ports\, severity\)\. |
 | `show traffic usage` | read-only | Show per\-interface traffic byte counters captured by eBPF TCX\. |
 | `show uptime` | read-only | Show how long the daemon has been running\. |
-| `show version` | read-only | Show the running Ze version and build date\. |
+| `show version` | read-only, offline | Show the running Ze version and build date\. |
 | `show vpn ipsec dataplane drift` | read-only | Compare what the IKE engine believes against what the kernel holds\. |
 | `show vpn ipsec dataplane policy` | read-only | Show the Security Policy Database the kernel holds\. |
 | `show vpn ipsec dataplane sa` | read-only | Show the Security Association Database the kernel holds\. |
@@ -3713,9 +3807,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show vrrp interface name` | read-only | Show the VRRP virtual routers on one parent interface\. |
 | `show vrrp statistics` | read-only | Show per\-virtual\-router counters\. |
 | `show warnings` | read-only | Show active warnings across all subsystems\. |
-| `show yang completion` | read-only | Show YANG paths available for tab completion\. |
-| `show yang doc` | read-only | Generate command reference docs from YANG schemas\. |
-| `show yang tree` | read-only | Print the YANG tree for a module in a readable hierarchy\. |
+| `show yang completion` | read-only, offline | Show YANG paths available for tab completion\. |
+| `show yang doc` | read-only, offline | Generate command reference docs from YANG schemas\. |
+| `show yang tree` | read-only, offline | Print the YANG tree for a module in a readable hierarchy\. |
 
 ### `show aaa accounting`
 
@@ -4004,9 +4098,27 @@ Paste a hex BGP UPDATE and get back parsed attributes\,
 NLRI\, and withdrawn prefixes\. Use it to read pcap captures or to debug wire
 issues\. The web UI carries the same tool under tools\.
 
-Mode: read-only | Wire: `ze-bgp:show-decode`
+Mode: read-only, offline | Wire: `ze-bgp:show-decode`
 
-**Pipes:** not available
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `type` | `enum` |  | `open`, `update`, `notification`, `keepalive` | Message type to decode as | Reads the message as this type\. Without it\, a message with a BGP header is read as the type its header names\, and one without a header as an UPDATE body\. |
+| `nlri` | `string` |  |  | Decode as NLRI of this family | Reads the payload as NLRI alone\, of this address family \(afi\/safi\)\. |
+| `family` | `string` |  |  | Address family of an UPDATE | The address family an UPDATE body is decoded under \(afi\/safi\)\. |
+| `pcap` | `string` |  |  | Capture file to decode | A packet capture to read every BGP message from\, in the order the messages completed on the wire\. |
+| `plugin` | `string` |  |  | Plugin that decodes first | A registered plugin that decodes capabilities and NLRI before the other registered decoders\. The name alone forks the plugin\, ze\.\<name\> runs it in a goroutine and ze\-\<name\> calls it in\-process\. A name no registered plugin decodes under is refused\. A program path is taken only by the local ze bgp decode command\'s own option\, since it names a program on the host the decode runs on\. |
+| `message` | `string` |  |  | Hexadecimal message | The message in hexadecimal\. Colons and spaces between the digits are stripped\, so it may span several words\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show bgp encode`
 
@@ -4014,9 +4126,28 @@ Takes a route in API syntax and returns the BGP UPDATE
 as a hex string\. Use it to build a test payload\, to feed ze\-test\, or to verify
 that an announcement encodes correctly\.
 
-Mode: read-only | Wire: `ze-bgp:show-encode`
+Mode: read-only, offline | Wire: `ze-bgp:show-encode`
 
-**Pipes:** not available
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `family` | `string` |  |  | Address family of the route | The address family the route is encoded for \(afi\/safi\)\. Without it\, ipv4\/unicast\. |
+| `local-as` | `uint` |  |  | Local AS number | The local AS number the UPDATE is built for\. Without it\, 65533\. |
+| `peer-as` | `uint` |  |  | Peer AS number | The peer AS number\. Equal to local\-as\, the UPDATE is built for an iBGP session\. Without it\, 65533\. |
+| `path-id` | `enum` |  | `include`, `omit` | ADD\-PATH path identifier | Whether each NLRI carries an ADD\-PATH path identifier \(RFC 7911\)\. Without it\, omit\. |
+| `part` | `enum` |  | `message`, `body`, `nlri` | Part of the UPDATE to answer | Which part of the UPDATE the answer carries\: the whole message with its 19\-octet header\, the body without the header\, or the NLRI alone\. Without it\, message\. |
+| `asn-width` | `enum` |  | `two-octet`, `four-octet` | AS number encoding width | How AS numbers are encoded\: in two octets \(RFC 4271\) or in four \(RFC 6793\)\. Without it\, four\-octet\. |
+| `announcement` | `string` |  |  | Route to encode | The route in the API announcement syntax\, such as route 10\.0\.0\.0\/24 next\-hop 192\.0\.2\.1\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show bgp health`
 
@@ -4810,6 +4941,27 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show command catalog`
+
+Walks the YANG command tree and the local command registry\, and prints one row
+per command with its summary\.
+
+Mode: read-only | Wire: `ze-help:show-command-catalog`
+Answer shape: `map`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `filter` | `string` |  |  | Text a command\'s path or description must hold\. | Keep only the commands whose path or description holds this text\. A bare first word is the filter too\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `show command complete`
 
 Returns possible completions for the given input\. Used internally by the CLI
@@ -4858,11 +5010,37 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show command reference`
+
+The reference is generated from the registries of this binary\, so it always
+matches the running version\. With no section it prints a summary with counts\.
+
+Mode: read-only | Wire: `ze-help:show-command-reference`
+Answer shape: `blob`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `cli` | `flag` |  |  | CLI subcommands\. | Print the cli section\: CLI subcommands\. Sections combine\. |
+| `api` | `flag` |  |  | Daemon API commands with parameters\, update syntax\, families and plugins\. | Print the api section\: Daemon API commands with parameters\, update syntax\, families and plugins\. Sections combine\. |
+| `mcp` | `flag` |  |  | MCP tools with parameters and examples\. | Print the mcp section\: MCP tools with parameters and examples\. Sections combine\. |
+| `dispatch` | `flag` |  |  | Dispatch keys for daemon commands\. | Print the dispatch section\: Dispatch keys for daemon commands\. Sections combine\. |
+| `all` | `flag` |  |  | Every section combined\. | Print the all section\: Every section combined\. Sections combine\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `show config cat`
 
 Outputs the config as\-is\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-cat`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-cat`
+Answer shape: `blob`
 
 **Arguments:**
 
@@ -4870,14 +5048,19 @@ Mode: read-only | Wire: `ze-config-cli:show-config-cat`
 |------|------|----------|--------|---------|-------------|
 | `id` | `string` | yes |  | Stored configuration snapshot id\. | The value is a key that show config list prints\. Ze reads that file from the configuration store and writes its bytes unchanged\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show config diff`
 
 Shows what was added\, removed\, or changed\. Commonly used with rollback
 revisions to review what changed before you roll back\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-diff`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-diff`
 Answer shape: `doc`
 
 **Pipes:**
@@ -4894,8 +5077,14 @@ inheritance have been applied\. It reads the file you name\, so it shows what th
 daemon would load from it\. To see what a running daemon applied\, use
 show config running\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-dump`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-dump`
 Answer shape: `doc`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `strip-private` | `flag` |  |  | Replace sensitive values with a marker\. | Replace every sensitive value in the answer with a marker\, so the tree can be shared without its secrets\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4909,16 +5098,30 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Normalizes indentation and ordering\. Output goes to stdout \(read\-only\)\. To
 rewrite the file in place\, use \'ze config fmt \-w\' from the CLI\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-fmt`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-fmt`
+Answer shape: `blob`
 
-**Pipes:** not available
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `check` | `flag` |  |  | Report whether formatting is needed | Answers whether the file needs formatting instead of the formatted text\: exit 0 when it is formatted\, 1 with the file named when it is not\. |
+| `diff` | `flag` |  |  | Show what formatting would change | Answers the unified diff formatting would apply instead of the formatted text\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show config graph`
 
 Prints the dependency graph of a config file as JSON\. Inactive blocks
 are left out\, so the graph is the one the daemon would build\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-graph`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-graph`
+Answer shape: `blob`
 
 **Arguments:**
 
@@ -4926,14 +5129,19 @@ Mode: read-only | Wire: `ze-config-cli:show-config-graph`
 |------|------|----------|--------|---------|-------------|
 | `file` | `string` | yes |  | Config file path\, or \- for stdin\. | The config file to read\, or \- to read it on stdin\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show config history`
 
 Shows revisions with timestamps and commit metadata\. Pair with \'show config
 diff\' to review changes before rolling back\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-history`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-history`
 Answer shape: `tab`
 
 **Pipes:**
@@ -4947,7 +5155,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Shows archived snapshots and the active config\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-list`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-list`
 Answer shape: `tab`
 
 **Pipes:**
@@ -4981,7 +5189,7 @@ Both the grammar of the file and the meaning of its values are checked\,
 and each problem is reported with the diagnostic code that explains it\. Nothing is
 applied\.
 
-Mode: read-only | Wire: `ze-config-cli:show-config-validation`
+Mode: read-only, offline | Wire: `ze-config-cli:show-config-validation`
 Answer shape: `doc`
 
 **Arguments:**
@@ -5028,7 +5236,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Outputs the decoded value for the given storage key\.
 
-Mode: read-only | Wire: `ze-config-storage:show-data-cat`
+Mode: read-only, offline | Wire: `ze-config-storage:show-data-cat`
+Answer shape: `blob`
 
 **Arguments:**
 
@@ -5036,13 +5245,18 @@ Mode: read-only | Wire: `ze-config-storage:show-data-cat`
 |------|------|----------|--------|---------|-------------|
 | `key` | `string` | yes |  | Storage key to print | The key of one entry\, as show data list prints it\. The bytes stored under it are written out unchanged\, and a key the store does not hold is an error\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show data list`
 
 Lists the keys in the selected store\. Use \'show data cat \<key\>\' to read one value\.
 
-Mode: read-only | Wire: `ze-config-storage:show-data-list`
+Mode: read-only, offline | Wire: `ze-config-storage:show-data-list`
 Answer shape: `tab`
 
 **Pipes:**
@@ -5056,7 +5270,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Lists the storage key patterns registered by subsystems\.
 
-Mode: read-only | Wire: `ze-config-storage:show-data-registered`
+Mode: read-only, offline | Wire: `ze-config-storage:show-data-registered`
 Answer shape: `tab`
 
 **Pipes:**
@@ -5156,7 +5370,7 @@ profile names\. name \<name\> prints that profile as a table of module\, level\,
 scopes\, and module \<prefix\> then keeps the rows under one subsystem subtree\. Any other
 trailing word is refused rather than ignored\.
 
-Mode: read-only | Wire: `ze-debug:show-profile`
+Mode: read-only, offline | Wire: `ze-debug:show-profile`
 
 **Arguments:**
 
@@ -5165,14 +5379,21 @@ Mode: read-only | Wire: `ze-debug:show-profile`
 | `name` | `string` |  |  | Profile name\. | The stored profile to print\. Absent\, the command lists the profile names\. |
 | `module` | `string` |  |  | Subsystem subtree to keep\. | A subsystem prefix\. Only the rows at or under that subtree are printed\, and the keyword is read only after name\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show diagnostic`
 
 The answer gives the meaning of the code\, its likely cause and the recommended
 fix\. It is read from the diagnostic catalog this binary carries and asks no daemon\.
 
-Mode: read-only | Wire: `ze-explain:show-diagnostic`
+Mode: read-only, offline | Wire: `ze-explain:show-diagnostic`
 
 **Arguments:**
 
@@ -5180,7 +5401,14 @@ Mode: read-only | Wire: `ze-explain:show-diagnostic`
 |------|------|----------|--------|---------|-------------|
 | `code` | `string` | yes |  | Diagnostic code\. | A diagnostic code as a log line or an error message printed it\. An unknown code is refused\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show dns cache list`
 
@@ -5280,11 +5508,19 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show doctor`
 
-Verifies runtime dependencies\: required files\, sockets\,
-ports\, and kernel modules\. Each check reports pass or fail with a reason\. Run
-this before first start or after changing the platform setup\.
+Verifies runtime dependencies\: required files\, sockets\, ports\, and kernel
+modules\, and the checks the daemon\'s plugins declare\. Each check reports pass
+or fail with a reason\. ze doctor runs the same checks with no daemon\, before
+first start or after changing the platform setup\.
 
 Mode: read-only | Wire: `ze-doctor:show-doctor`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `config` | `string` |  |  | Config file to check instead of the active config\. | Check this config file instead of the active config in the store\. On the daemon the file must lie in a config directory of the daemon\'s host\. |
+| `kernel-capabilities` | `flag` |  |  | Probe every kernel feature Ze enrolls\. | Probe every kernel feature Ze enrolls\, whatever the configuration uses\. The answer is ready only when every feature is present\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -5312,7 +5548,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Returns the variable name\, current value\, default\, and what it controls\.
 
-Mode: read-only | Wire: `ze-env:show-get`
+Mode: read-only, offline | Wire: `ze-env:show-get`
 Answer shape: `tab`
 
 **Arguments:**
@@ -5332,7 +5568,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Shows which env vars are set and their defaults\.
 
-Mode: read-only | Wire: `ze-env:show-list`
+Mode: read-only, offline | Wire: `ze-env:show-list`
 Answer shape: `tab`
 
 **Pipes:**
@@ -5346,7 +5582,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Includes type\, default\, description\, and whether it is currently set\.
 
-Mode: read-only | Wire: `ze-env:show-registered`
+Mode: read-only, offline | Wire: `ze-env:show-registered`
 Answer shape: `tab`
 
 **Pipes:**
@@ -5862,7 +6098,7 @@ Without arguments\, returns all interfaces with full detail\.
 Subcommands\: brief\, type \<t\>\, errors\, rate \[\<name\>\]\, name \<name\> detail\,
 name \<name\> counters\.
 
-Mode: read-only | Wire: `ze-iface:show-interface`
+Mode: read-only, offline | Wire: `ze-iface:show-interface`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -7528,7 +7764,7 @@ Sends ICMP echo requests to \<dest\> \(IP or hostname\)\. Default count is 5\.
 Timeout uses Go duration syntax \(e\.g\. 3s\, 500ms\)\. Confirms reachability from
 this box\, not from your workstation\.
 
-Mode: read-only | Wire: `ze-ping:show-ping`
+Mode: read-only, offline | Wire: `ze-ping:show-ping`
 
 **Arguments:**
 
@@ -7679,7 +7915,7 @@ the state field\, so a plugin is never missing from the answer\.
 \'show plugin list\' answers the other question\, which plugins this binary
 carries and what each plugin\'s own init\(\) recorded\.
 
-Mode: read-only | Wire: `ze-plugin:show-declarations`
+Mode: read-only, offline | Wire: `ze-plugin:show-declarations`
 Answer shape: `tab`
 
 **Pipes:**
@@ -7698,7 +7934,7 @@ command line knows the token is a config file and not a plugin name\. The file i
 read with the daemon\'s own loader\, so the answer covers the plugins the daemon
 would start from it\.
 
-Mode: read-only | Wire: `ze-plugin:show-declarations-config`
+Mode: read-only, offline | Wire: `ze-plugin:show-declarations-config`
 Answer shape: `tab`
 
 **Arguments:**
@@ -7727,7 +7963,7 @@ and this command reads it back\. \'show health\' answers the other question\,
 by running a probe now and reporting what the daemon is doing at this
 moment\.
 
-Mode: read-only | Wire: `ze-plugin:show-list`
+Mode: read-only, offline | Wire: `ze-plugin:show-list`
 Answer shape: `tab`
 
 **Pipes:**
@@ -8185,7 +8421,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Shows which events a plugin can subscribe to\.
 
-Mode: read-only | Wire: `ze-config-schema:show-schema-events`
+Mode: read-only, offline | Wire: `ze-config-schema:show-schema-events`
 Answer shape: `tab`
 
 **Pipes:**
@@ -8199,7 +8435,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Maps module names to their implementing Go handler\.
 
-Mode: read-only | Wire: `ze-config-schema:show-schema-handlers`
+Mode: read-only, offline | Wire: `ze-config-schema:show-schema-handlers`
 Answer shape: `tab`
 
 **Pipes:**
@@ -8213,7 +8449,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Shows module name\, namespace\, and revision for each schema\.
 
-Mode: read-only | Wire: `ze-config-schema:show-schema-list`
+Mode: read-only, offline | Wire: `ze-config-schema:show-schema-list`
 Answer shape: `tab`
 
 **Pipes:**
@@ -8227,7 +8463,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Useful for plugin developers to discover available operations\.
 
-Mode: read-only | Wire: `ze-config-schema:show-schema-methods`
+Mode: read-only, offline | Wire: `ze-config-schema:show-schema-methods`
 Answer shape: `tab`
 
 **Pipes:**
@@ -8241,7 +8477,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Useful for checking compatibility between Ze versions\.
 
-Mode: read-only | Wire: `ze-config-schema:show-schema-protocol`
+Mode: read-only, offline | Wire: `ze-config-schema:show-schema-protocol`
 Answer shape: `doc`
 
 **Pipes:**
@@ -8255,24 +8491,39 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Prints the named skill\'s Markdown document\.
 
-Mode: read-only | Wire: `ze-skills:show-skill`
+Mode: read-only, offline | Wire: `ze-skills:show-skill`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Skill name\. | A skill name as show skills prints it\. An unknown name is refused\. |
+| `full` | `flag` |  |  | Return expanded content \(with examples and patterns\)\. | Print the expanded document\, with examples and patterns\, where the skill carries one\. |
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show skills`
 
 Each skill is a Markdown document bundled with the binary\, so it always
 matches the running version\. Prints each bundled skill with its one\-line description\.
 
-Mode: read-only | Wire: `ze-skills:show-skills`
+Mode: read-only, offline | Wire: `ze-skills:show-skills`
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show static`
 
@@ -8751,7 +9002,7 @@ Shows each hop with its IP and round\-trip time\. Dest can be an IP or hostname\
 Defaults\: 30 max hops\, 3 probes per hop\. Increase probes for more reliable RTT
 measurements\.
 
-Mode: read-only | Wire: `ze-traceroute:show-traceroute`
+Mode: read-only, offline | Wire: `ze-traceroute:show-traceroute`
 
 **Arguments:**
 
@@ -8879,7 +9130,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 You can verify which release is deployed on this box\.
 
-Mode: read-only | Wire: `ze-cmd:show-version`
+Mode: read-only, offline | Wire: `ze-cmd:show-version`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9167,8 +9418,14 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Lists every valid completion point in the command tree\.
 
-Mode: read-only | Wire: `ze-config-yang:show-yang-completion`
+Mode: read-only, offline | Wire: `ze-config-yang:show-yang-completion`
 Answer shape: `tab`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `min-prefix` | `uint` |  |  | Minimum disambiguation depth to report | The shortest disambiguation depth a collision is reported at\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -9182,17 +9439,37 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Produces structured documentation with descriptions\, arguments\, and usage
 patterns for every registered command\.
 
-Mode: read-only | Wire: `ze-config-yang:show-yang-doc`
+Mode: read-only, offline | Wire: `ze-config-yang:show-yang-doc`
+Answer shape: `blob`
 
-**Pipes:** not available
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `list` | `flag` |  |  | List every documented command | Answers the list of every documented command instead of one command\'s page\. |
+| `command` | `string` |  |  | Command to document | The command whose page is answered\, as its words are typed\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `show yang tree`
 
 Shows node types\, data types\, and config\-vs\-state annotations\. Similar to
 \'pyang \-f tree\'\. Useful for understanding the config or command structure\.
 
-Mode: read-only | Wire: `ze-config-yang:show-yang-tree`
+Mode: read-only, offline | Wire: `ze-config-yang:show-yang-tree`
 Answer shape: `tab`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `commands` | `flag` |  |  | Show only the command nodes | Answers only the command nodes of the tree\. Giving it with config is refused\. |
+| `config` | `flag` |  |  | Show only the config nodes | Answers only the config nodes of the tree\. Giving it with commands is refused\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -9376,7 +9653,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `update firewall irr as-set` | daemon | Fetch or refresh IRR prefix\-list for an AS\-SET\. |
 | `update firewall irr asn` | daemon | Fetch or refresh IRR prefix\-list for an ASN\. |
 | `update resolve rir` | daemon | Refresh the RIR delegation table from the five registry delegation files\. |
-| `update serve` | offline | Serve this binary and its version manifest for update checks\. |
+| `update serve` | daemon, offline | Show the update server\'s status\, or start\, stop and pause it\. |
+| `update serve pause` | daemon | Toggle the update server\'s pause\. |
+| `update serve start` | daemon | Start the update server and answer its listen address\. |
+| `update serve stop` | daemon | Stop the update server\. |
 | `update system firmware apply` | daemon | Full upgrade\: download\, verify\, stage\, and restart\. |
 | `update system firmware check` | daemon | Check for a new firmware version right now\. |
 | `update system firmware download` | daemon | Download the latest firmware image right now\. |
@@ -9594,13 +9874,81 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update serve`
 
-The server answers a version manifest\, the running binary and its SHA\-256 digest\. It is meant for build infrastructure rather than for a router in production\.
+The daemon serves its running binary and a version manifest for update checks\,
+until it is told to stop\. A daemon runs one such server at a time\. Through the daemon\,
+\'update serve\' alone answers that server\'s status\: whether it runs\, the address it
+listens on and whether it is paused\. The foreground \'ze update serve\'\, given the
+address to listen on\, runs the same server in the operator\'s own process instead\.
 
-Mode: offline
+Mode: daemon, offline | Wire: `ze-update:update-serve`
 
-**Pipes:** not available
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
-This command runs offline.
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Subcommands:** `pause`, `start`, `stop`
+
+### `update serve pause`
+
+Each call toggles the pause\, and the answer says which state it left\. A paused
+server still answers\, and its manifest says paused\, so update clients hold off\. The
+update\-paused file beside the binary pauses it too\, whatever this state says\.
+
+Mode: daemon | Wire: `ze-update:update-serve-pause`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `update serve start`
+
+The answer names the address the server listens on\, the bound port included
+when the listen leaf asked for port 0\. A second start while one server runs is refused\:
+stop it first with \'update serve stop\'\. Meant for build infrastructure rather than for a
+router in production\.
+
+Mode: daemon | Wire: `ze-update:update-serve-start`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `listen` | `string` |  |  | Listen on this host\:port \(default \:8080\)\. | The address the server listens on\, as host\:port\, an IPv6 host in brackets\. An empty host listens on every address\. Without it\, the server listens on \:8080\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `update serve stop`
+
+Requests in flight get five seconds to finish before their connections are
+closed\. The command answers once the server has ended\.
+
+Mode: daemon | Wire: `ze-update:update-serve-stop`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `update system firmware apply`
 
@@ -9685,4 +10033,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*491 commands total.*
+*496 commands total.*
