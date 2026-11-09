@@ -61,6 +61,8 @@ Runtime changes are the highest precedence. They last for the life of the proces
 
 `show log recent` reads the daemon's in-memory ring of recent log entries. `level <debug|info|warn|err>`, `component <name>` and `count <n>` narrow it. The level filter used to match nothing at all, so every filtered query answered an empty list that read as an empty ring; it now selects the entries it names.
 
+Each entry carries `timestamp`, `level`, `component` and `message`, with the record's structured fields in `attributes` (an object, or null when there are none). Logger-bound attributes, nested groups and resolved values are kept, JSON scalars stay typed, and redaction is preserved, so the reason for an error or a protocol rejection is in the same entry as its message rather than inferred from another line.
+
 ### Credentials stay out of the log
 
 A password typed on a command line is not written to the CLI transcript on disk, and a URL carrying a username and password (a `ze init --from` source, for example) is logged with the credentials redacted. That includes the console of a machine being installed. A command that sets a secret leaf answers `set <leaf> /* SECRET-DATA */` rather than echoing the value back.

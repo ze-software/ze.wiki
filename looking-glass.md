@@ -61,7 +61,11 @@ Per-peer routes are reachable at `/lg/peer/{address}`, route detail at `/lg/rout
 
 Every page and fragment is written in a `.templ` source and compiled to Go, and each view takes a typed struct rather than a `map[string]any`. A renamed field is a compile error, where the old engine rendered a blank panel and answered 200. The two SVG graph builders keep their markup in Go, because every attribute they write is a coordinate the layout pass computed.
 
-htmx 4.0.0-beta6 is embedded, and the peers page also loads `hx-sse.min.js`, htmx 4's SSE extension. The peers stream sends unnamed messages: htmx 4 swaps an unnamed message and dispatches a named one as a DOM event that swaps nothing. An engine that cannot answer therefore reports in the table body, as its only row, because one stream carries one kind of message.
+htmx 4.0.0 is embedded, and the peers page also loads `hx-sse.min.js`, htmx 4's SSE extension. The peers stream sends unnamed messages: htmx 4 swaps an unnamed message and dispatches a named one as a DOM event that swaps nothing. An engine that cannot answer therefore reports in the table body, as its only row, because one stream carries one kind of message.
+
+### When the engine cannot answer
+
+A page says so rather than showing an empty result. The peers and search pages show a banner. The per-peer page, its download, the route detail and the graph answer 502 (the command failed) or 503 (the engine answered nothing usable) instead of a "not found" or an empty table. The message names the command and the kind of failure; the full reason is in the daemon log.
 
 ## The AS path topology graph
 
@@ -115,6 +119,14 @@ The surface has a written specification: [Birdwatcher compatibility](https://git
 
 Route counts are present only when the `bgp-rib` plugin is loaded.
 
+### Protocol ids
+
+Each protocol's id is the session's configured name, or its address when it has none. The per-protocol routes and count endpoints accept that id or the session's address, and query the RIB by address. An id that matches no session answers 404, `no BGP session is named "<id>"`, pointing at `GET /api/looking-glass/protocols/bgp` for the names. A session the engine lists with no address answers 502.
+
+### Errors
+
+An endpoint whose command fails answers 502, or 503 when the engine answered nothing usable, with a JSON `error` naming the command, for example `{"error":"show bmp peers: engine error"}` from `/protocols/bmp` on a daemon that runs no BMP. It never answers 200 with an empty result. The full reason is in the daemon log.
+
 Point Alice-LG at this API and you have a turn-key looking glass with no extra software in the path.
 
 ```yaml
@@ -129,7 +141,7 @@ sources:
 
 When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
 
-BMP routes are kept separate from real BGP routes. `ze bgp rib show` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+BMP routes are kept separate from real BGP routes. `ze show bgp rib` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes, and `ze show bgp rib protocol bmp peer <key>` shows one monitored peer's routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
 
 The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
 

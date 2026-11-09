@@ -39,6 +39,7 @@ The validators run at every commit, every CLI submit, every web UI save, and eve
 A few of the rules worth knowing about up front:
 
 - Required fields must be present after inheritance is resolved (`ze:required`). For a BGP peer that means the remote IP, the remote AS, and the local AS, any of which can be inherited from a group or from the global BGP block.
+- A missing YANG mandatory node refuses the same way on every surface, including one below a non-presence container the file leaves out (RFC 7950 Section 7.6.5), in every top-level section the file writes. In `bgp`, a global `router-id` or `session asn local` that every peer resolves counts as present, and a `bgp` section with no `peer` and no `group` needs neither. A mandatory node missing inside a `peer` or `group` entry is refused, even when a group would supply its value at run time.
 - Every negotiated address family must have a `prefix { maximum }`. Ze refuses to start without it. This is RFC 4486 and it exists because nobody actually wants what happens when you forget.
 - Unknown keys are rejected with a suggestion for the closest valid one. Typos do not silently disappear.
 

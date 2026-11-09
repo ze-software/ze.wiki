@@ -26,7 +26,7 @@ Each `server` entry is keyed by a name you choose, and its `address` is an IPv4 
 | `slew-threshold` | `128` | Offset in milliseconds up to which Ze slews the clock gradually (Adjtimex); a larger offset steps it (Settimeofday). `0` always steps. |
 | `persist-path` | `/perm/ze/timefile` | Ze writes the current time here at shutdown and reads it at startup, so the clock has a sane value before the first NTP answer. |
 
-The plugin synchronizes the system clock on startup and every `interval` thereafter. `show system ntp peers` lists the servers with offset, round-trip time, stratum and reachability.
+The plugin synchronizes the system clock on startup and every `interval` thereafter. A server that reports itself unsynchronized (leap indicator 3, stratum 0 on the wire, RFC 5905 Section 11.1) is rejected: the clock is not stepped and the error is recorded. The client is tested against a real chrony server for both outcomes. `show system ntp peers` lists the servers with offset, round-trip time, stratum and reachability.
 
 ## Clock readiness gate
 

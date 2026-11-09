@@ -8,22 +8,23 @@ Policy.
 
 ## Configuration
 
-Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+Defined under the top-level `policy { }` root and referenced by name in peer filter chains:
 
 ```text
-bgp {
-    policy {
-        as-path-list no-transit {
-            entry ".*65000.*" {
-                action reject;
-            }
-            entry ".*" {
-                action accept;
-            }
+policy {
+    as-path-list no-transit {
+        entry ".*65000.*" {
+            action reject;
+        }
+        entry ".*" {
+            action accept;
         }
     }
+}
+
+bgp {
     filter {
-        import [ no-transit ];
+        import { filters [ no-transit ]; final accept; }
     }
 }
 ```

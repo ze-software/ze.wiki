@@ -15,6 +15,8 @@ firewall {
 }
 ```
 
+`backend vpp` needs the VPP component, which only a build with the `ze_vpp` tag carries. Selecting it starts that component with the firewall and orders the firewall after it. In a build without `ze_vpp`, `ze config validate`, a commit and daemon boot all refuse `firewall backend vpp` before anything is applied, naming the leaf and the tag.
+
 The `ze:backend` YANG extension provides commit-time rejection of unsupported features. If a feature is not supported by the configured backend, the commit fails with a descriptive error.
 
 ## Tables and chains
@@ -101,6 +103,8 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
+A PPPoE client is matched by its configured name: the session device of `pppoe-client pppoe0` is the kernel device `pppoe0` on every session and reconnect, so `output-interface "pppoe0"` matches the WAN, as in a masquerade rule. Do not write `ppp*` for the client: the kernel names `pppN` only the subscriber sessions of an L2TP LNS or a PPPoE access concentrator, so on such a box `ppp*` matches the subscribers and never the client.
+
 ## Action types
 
 | Config key | Action | Example |
@@ -108,22 +112,54 @@ A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l
 | `accept` | Accept packet | `accept;` |
 | `drop` | Drop packet | `drop;` |
 | `reject` | Reject with ICMP | `reject { with icmp; code 3; }` |
-| `jump` / `goto` | Chain transfer | `jump helper;` |
+| `jump` | Jump to a chain of the same table; the editor completes the table's chains and a commit naming another is refused | `jump helper;` |
+| `goto` | Goto a chain of the same table, checked like `jump` | `goto cleanup;` |
 | `return` | Return from chain | `return;` |
 | `snat` | Source NAT | `snat { to "10.0.0.1"; }` |
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
 | `masquerade` | Masquerade | `masquerade;` or `masquerade { port-range "1024-65535"; }` or `masquerade { random; }` |
-| `redirect` | Redirect to port | `redirect { port 8080; }` |
+| `redirect` | Redirect to port | `redirect { to 8080; }` |
 | `notrack` | Disable conntrack | `notrack;` |
-| `flow-offload` | Hardware offload | `flow-offload ft0;` |
-| `mark` | Set packet mark | `mark { value 0x10; }` |
-| `connection-mark` | Set connmark | `connection-mark { value 0x20; mask 0xff; }` |
-| `dscp` | Set DSCP | `dscp { value 46; }` |
-| `tcp-mss` | Clamp TCP MSS | `tcp-mss { size 1400; }` |
-| `counter` | Count packets/bytes | `counter my-counter;` |
+| `flow-offload` | Hardware offload | `flow-offload { flowtable ft0; }` |
+| `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
+| `connection-mark-set` | Set connmark | `connection-mark-set { value 0x20/0xff; }` |
+| `dscp-set` | Set DSCP | `dscp-set 46;` |
+| `tcp-mss-set` | Clamp TCP MSS to at most the value | `tcp-mss-set 1400;` |
+| `tcp-mss-clamp-to-pmtu` | Clamp TCP MSS to the route MTU less the IP and TCP headers | `tcp-mss-clamp-to-pmtu;` |
+| `counter` | Count packets/bytes | `counter;` |
 | `log` | Log packet | `log { prefix "DROPPED"; }` |
-| `limit` | Rate limit | `limit { rate 10/second; burst 5; }` |
+| `limit-rate` | Rate limit | `limit-rate { rate 10/second; burst 5; }` |
 | `exclude` | Skip NAT (Return) | `exclude;` |
+
+### TCP MSS clamping
+
+`tcp-mss-set` writes a fixed upper bound. `tcp-mss-clamp-to-pmtu` takes the bound from the route: the kernel computes it per packet as the smaller of the MTU of the route the packet takes and of the route back to its source, less the fixed headers (40 bytes for IPv4, 60 for IPv6, RFC 6691). It is nftables `tcp option maxseg size set rt mtu`, and what VyOS writes for `adjust-mss clamp-mss-to-pmtu`.
+
+Both are clamps: an MSS already at or below the bound is left alone, and a SYN without the option is not changed. A term carries one of the two, never both. The kernel computes the route MSS only at the forward, output and postrouting hooks, so verify refuses `tcp-mss-clamp-to-pmtu` in a chain of another hook, or in a regular chain such a chain reaches by `jump` or `goto`. The table family must be `ip`, `ip6` or `inet`. The `vpp` backend refuses both actions.
+
+A home CPE behind PPPoE clamps every SYN it forwards onto the session. With the session MTU at 1492, a SYN offering 1460 leaves with 1452 over IPv4 and 1432 over IPv6:
+
+```text
+firewall {
+    backend nft;
+    table cpe {
+        family inet;
+        chain forward {
+            type filter;
+            hook forward;
+            priority 0;
+            policy accept;
+            term clamp {
+                from {
+                    output-interface "pppoe*";
+                    protocol tcp;
+                }
+                then { tcp-mss-clamp-to-pmtu; }
+            }
+        }
+    }
+}
+```
 
 ### NAT
 
@@ -241,6 +277,30 @@ Each name and family keeps its own schedule, so one short TTL does not pull the 
 | `clear firewall domain-group <name>` | Remove the addresses Ze cached for a group |
 
 Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
+
+## Tables other features install
+
+`system conntrack module <helper>` publishes `ze_conntrack_helpers` (family `inet`) or `ze_conntrack_helpers_ip` (family `ip`, for helpers the kernel registers for IPv4 only), with one `ct helper` object per kernel helper and transport, and `prerouting` and `output` chains at priority -5 that assign it by destination port. The assignment runs before your own chains at priority 0; a chain of yours below -5 sees the connection before the helper is attached.
+
+GTSM (BGP `ttl` security) owns a `ze_gtsm` table with two kinds of term per peer: `dangerous-<peer>-listen` drops TCP from the peer to the listen port below the peer's TTL or hop-limit floor, so a spoofed SYN never costs a SYN-ACK, and `dangerous-<peer>-type<N>-quoted-<side>` (IPv4 only) drops an ICMP error that quotes the peer's BGP session and arrives below the floor (RFC 5082 Section 6.1). A GTSM dynamic group gets one listen term per range. A session source inside a wider GTSM range on the same port gets a `claimed-<source>-listen` accept term, so the range never judges it by the range's floor. Every term carries a counter, so `show firewall ruleset gtsm` shows how many below-floor SYNs each term dropped. The table goes with the last GTSM peer.
+
+## Control-plane protection (CoPP)
+
+`control-plane-protection bgp` builds its own table, `inet ze_copp`, an access list on TCP to the protected ports (179 unless `protected-port` says otherwise), as RFC 7454 Section 4 recommends:
+
+- an established or related connection is accepted;
+- a connection from a `trusted-source` prefix is accepted;
+- a connection from a configured BGP neighbor is accepted: each static peer's `remote ip` and each dynamic group's `range`, so adding or removing a peer updates the list on reload;
+- TCP to a protected port from any other source is counted and dropped.
+
+```text
+set control-plane-protection bgp rate 100/second
+set control-plane-protection bgp trusted-source 203.0.113.10/32
+```
+
+`rate` is optional and limits new connections from the neighbors only. `over-limit-policy` defaults to `drop`; set `accept` to observe a new rate before enforcing it. Neither admits an unknown source. Without the container no access list is built. The chain policy stays `accept`, so SSH, ICMP and every port the table does not name stay reachable. `ze doctor` names any part of `ze_copp` the kernel does not hold.
+
+Changed from earlier builds: `rate` was mandatory; `over-limit-policy` defaulted to `accept`; a trusted term's name carried the prefix as written (`trusted-192.0.2.0/24`) and is now `trusted-192.0.2.0-24`; and any source could open a connection to a protected port.
 
 ## Global options
 

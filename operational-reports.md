@@ -22,7 +22,7 @@ ze show warnings                    # Active warnings, newest-updated first
 ze show errors                      # Recent error events, newest first
 ```
 
-Both return JSON and take no arguments.
+Both return JSON. Both take an optional `source <name>` filter (`ze show warnings source bgp`), and `ze show errors` also takes `count <N>` to keep only the newest N events.
 
 ```json
 {
@@ -62,9 +62,9 @@ Every entry, regardless of severity or source, has the same shape.
 | `raised` | RFC 3339 UTC timestamp of the first observation. |
 | `updated` | For warnings, the most recent re-raise. For errors, equals `raised`. |
 
-## Day-one BGP vocabulary
+## BGP vocabulary
 
-The BGP subsystem ships with five codes. Any subsystem can add its own by calling the push API documented in the architecture reference.
+The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-failure`, `firewall-drift`, `plugin-crash`, `iface-errors` and more): the full list is in [Health checks](health-checks). Any subsystem can add its own by calling the push API documented in the architecture reference. The `bgp/` prefix below is the `source` field; the `code` field holds the rest.
 
 ### Warnings
 
@@ -72,6 +72,11 @@ The BGP subsystem ships with five codes. Any subsystem can add its own by callin
 |---|---|---|
 | `bgp/prefix-threshold` | Per-family received prefix count crosses the configured warning threshold upward. | Count drops back below the threshold. |
 | `bgp/prefix-stale` | The peer config's `prefix { updated ... }` date is older than 180 days (checked at peer-add time). | Peer is removed, or peer is re-added with a fresher date. |
+| `bgp/prefix-hold` | A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts. The message names the family. | The peer stops or is recreated. |
+| `bgp/session-stuck` | The peer has not reached Established for 5 minutes. | The peer reaches Established, stops, or is held down. |
+| `bgp/session-flap` | The session left Established 3 times within 5 minutes. | A later transition finds the last 3 older than 5 minutes, or the peer stops. |
+| `bgp/eor-timeout` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established. | The last End-of-RIB arrives, the session leaves Established, or the peer stops. |
+| `bgp/op-queue-full` | The peer's route operation queue reached its cap: routes for the peer are dropped, not delayed. | The reactor holds no clear for this code today. |
 
 ### Errors
 
@@ -79,7 +84,8 @@ The BGP subsystem ships with five codes. Any subsystem can add its own by callin
 |---|---|
 | `bgp/notification-sent` | Ze sends any BGP NOTIFICATION to a peer. Includes operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
 | `bgp/notification-received` | A peer sends a NOTIFICATION to Ze. |
-| `bgp/session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). |
+| `bgp/session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). `detail.reason` is `tcp-failure` when the transport ended, `local-close` when Ze closed the session and no NOTIFICATION reached the peer, or `adj-rib-in-invalid` when Ze could not publish an UPDATE the peer sent. |
+| `bgp/route-count-anomaly` | A peer's prefix count drops by more than half in a single UPDATE. |
 
 `session-dropped` is suppressed when a `notification-sent` or `notification-received` was already raised in the same session, so you do not see both.
 

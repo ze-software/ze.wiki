@@ -83,10 +83,11 @@ A device that already runs Ze can take the same seed without reinstalling:
 
 ```bash
 ze init --from http://<server>/install/database.zefs --sha256 <hex>
+ze init --from tftp://<server>/install/database.zefs --sha256 <hex>
 ze init --from ./backup.zefs
 ```
 
-With a URL, Ze fetches the file, checks it against `--sha256` and checks every entry before a key is written, imports it into `database/`, and removes the fetched copy. A local path is imported in place and the file is retired as `.replaced-<stamp>`. See [Backup and restore](backup-and-restore).
+With a URL, Ze fetches the file, checks it against `--sha256` and checks every entry before a key is written, imports it into `database/`, and removes the fetched copy. A `tftp://<server>[:port]/...` source is fetched with Ze's own TFTP client in octet mode, from port 69 unless you name another; TFTP authenticates nothing, so always give `--sha256` with it. A local path is imported in place and the file is retired as `.replaced-<stamp>`. See [Backup and restore](backup-and-restore).
 
 ## Installer initrd
 
@@ -157,15 +158,26 @@ SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which s
 - Installer kernel and initrd: pass `--kernel`/`--initrd` on first run, or pre-stage them in `/var/lib/ze/install/boot/`.
 - iPXE binaries: bundled in `tools/ipxe-binaries/`, auto-staged if not present.
 
-## End-to-end QEMU verification
+## Building the image and the installer kernel
 
-`./le qemu install-test` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
+The image's ze compiles only against Ze's patched Go standard library, so `ze appliance build` refuses unless its environment selects the patched GOROOT:
 
 ```bash
-ZE_INSTALL_KERNEL=$PWD/build/kernel/Image ./le qemu install-test
+GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+ze appliance build prod
 ```
 
-`./le qemu install-iso-test` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.
+A kernel is built only on a host of its own architecture: an arm64 kernel on an arm64 machine (a Mac), an amd64 kernel on an amd64 machine. A request for the other architecture is refused before any backend starts, because a build under CPU emulation runs for hours and fails late. For the same reason the QEMU backend runs only under a hardware accelerator (`hvf` on macOS, `kvm` on Linux) and never falls back to `tcg`. On Linux `/dev/kvm` must open for your user (on a permission error, `sudo usermod -aG kvm $USER` and log in again); on macOS `sysctl kern.hv_support` must print `1`. Each check is bounded at fifteen seconds, so a hung QEMU or Docker daemon is reported, not waited on, and `ze doctor` reports the same condition.
+
+## End-to-end QEMU verification
+
+`./le test qemu installer` exercises the whole PXE chain in QEMU with no hardware: it builds the initrd, builds a real appliance image, boots the installer kernel + initrd against a blank virtio disk, has the initrd download and write the image and zefs over HTTP, then boots the written disk and logs in over SSH as the provisioned power user.
+
+```bash
+ZE_INSTALL_KERNEL=$PWD/build/kernel/Image ./le test qemu installer
+```
+
+`./le test qemu installer-iso` does the same for the ISO transport. Both self-skip (do not fail) when `ZE_INSTALL_KERNEL` is unset or QEMU is unavailable, because there is no safe default installer kernel.
 
 ## See also
 

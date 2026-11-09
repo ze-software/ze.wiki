@@ -6,13 +6,14 @@ There are two paths and you should pick one before you start writing code.
 
 ## Go plugins
 
-A Go plugin lives in the Ze repo and is compiled into the binary. Infrastructure plugins (such as `fib-kernel`, `fib-p4`, `iface-dhcp`, and `sysrib`) register in `internal/plugins/`, while BGP plugins register in `internal/component/bgp/plugins/`. The engine wires it up directly. Latency is the lowest of any path, the type system catches most mistakes at compile time, and it has access to the in-process Go SDK without going through a serialisation layer.
+A Go plugin lives in the Ze repo and is compiled into the binary. System plugins (such as `fib-kernel`, `fib-p4` and `iface-dhcp`) register in `internal/plugins/`, while BGP plugins register in `internal/component/bgp/plugins/`. The engine discovers it through its `init()` registration rather than a direct import, because any plugin, in-tree ones included, may run as an external process: a direct Go call from another component into a plugin does nothing when that plugin runs out of process. Latency is the lowest of any path, the type system catches most mistakes at compile time, and it has access to the in-process Go SDK without going through a serialisation layer.
 
 You write a Go plugin when:
 
 - You are extending Ze's BGP behaviour and want the plugin shipped with the binary.
 - You need the lowest latency possible (`fib-kernel`, the RIB, the route selection policy).
 - You want compile-time type checking.
+- You want a filter type that runs in a Loc-RIB import chain (`isis`, `ospf`, `static`, `connected`, `rib`). Those chains call in-process route evaluators registered with `policy.MustRegisterRouteEvaluator`; a chain naming a type with no evaluator is refused at load. A protocol with a filter attachment lists the `policy` plugin in its `Dependencies`, which is what auto-loads it.
 
 [Go plugins](go-plugins) is the next page.
 
@@ -37,7 +38,8 @@ Whichever path you pick, the capabilities are the same.
 - Provide commands callable from the CLI, the API, MCP, and other plugins.
 - Encode and decode NLRI for custom address families.
 - Extend the configuration tree with their own YANG schemas.
-- Verify or apply config diffs at reload time.
+- Verify or apply config diffs at reload time. A plugin that reads config registers an apply handler (`OnConfigApply` in the Go SDK) or declares that it applies nothing (`DeclareAppliesNothing`). With neither, every reload that changes a section it reads is refused, naming the plugin and the restart that delivers the change.
+- Answer each reload with the OPEN capabilities the new config declares, which the engine installs when the reload commits.
 - Inject capabilities into outgoing OPEN messages.
 - Validate incoming OPEN messages.
 - Emit events that other plugins consume.
@@ -57,9 +59,13 @@ Whichever surface a plugin uses, the startup is the same five-stage handshake.
 4. **share-registry**: the engine shares the full command registry with the plugin.
 5. **ready**: the plugin enters its runtime event loop.
 
-After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. Shutdown is `bye`.
+After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. `bye` means the plugin was removed live or its subsystem stopped. A daemon stop sends no `bye`: the engine closes the connection and the SDK's `Run` returns nil.
+
+Stage 1 also carries a `protocol-version`. The engine answers with the lower of its own and the plugin's, and refuses a declaration that states none. The Go SDK declares version 1.
 
 Stage 2 carries more than config. It is the last point in the sequential handshake at which the engine can tell a plugin something that must be settled before peers start, so it also delivers the union of the [exclusive role claims](go-plugins#exclusive-roles) declared by the startup set. A decision that must not race session establishment belongs there and not in a post-startup callback.
+
+In Go the declaration is passed by pointer: `p.Run(ctx, &sdk.Registration{...})`. `Run` copies it at entry and refuses `nil`. The same value feeds `sdk.RunOrDeclare`, which answers query mode (`ZE_PLUGIN_MODE=declare`) by printing the declaration without starting the plugin.
 
 Each stage is bounded by progress rather than by a flat per-tier budget: the engine fails a stage only when the whole tier goes `ze.plugin.stage.timeout` (default 5s) with no plugin completing one. See [Go plugins](go-plugins#startup-timing).
 

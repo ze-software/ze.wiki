@@ -68,6 +68,8 @@ The attack-target prefix is pulled from live on-box traffic stats. The detector 
 
 Without a reachable flow source the detector still fires but emits a generic signal with no target, and the coarse destination-prefix drop is used. If characterization is enabled with neither source configured, `ze doctor` reports `doctor-ddos-detect-no-flow-source`.
 
+The flow sources are the `traffic-usage` plugin (build tag `ze_trafficusage`) and `flow-export` (`ze_flowexport`). A build that carries neither refuses `ddos detect enabled true` at `ze config validate`, at commit, at daemon start and at reload, naming both tags in its fix line. `ddos flowspec response-level enforce` announces through BGP, so a build without `ze_bgp` refuses it the same way; `response-level alert` announces nothing and is accepted in every build.
+
 ### Conntrack dump on attack detect
 
 The recent-flow ring is normally refreshed only at each conntrack dump (every `flow-export` `active-timeout` seconds, default 60s). To avoid classifying against a pre-attack ring, detection forces the refresh: `ddos-detect` emits `AttackDetected`, `flow-export` responds with an immediate out-of-band conntrack dump, and the classifier polls the ring for up to `characterize-timeout` until it reflects the attack. A just-started flood is therefore characterized promptly regardless of `active-timeout`.
@@ -151,7 +153,7 @@ Earlier builds parsed `max-mitigation-duration` and enforced nothing, so an atta
 
 ## Upstream FlowSpec mitigation
 
-Once the attack is characterized, `ddos-flowspec` announces a surgical BGP FlowSpec rule to the configured upstream, matching the attack protocol, ports, and flags. The `action` is mandatory (no default, because neither choice is universally safe): `rate-limit` announces an RFC 8955 traffic-rate of `rate-limit-bytes` bytes per second, while `discard` drops the whole characterized flow. A `rate-limit-bytes` of `0` is valid and equals `discard`.
+Once the attack is characterized, `ddos-flowspec` announces a surgical BGP FlowSpec rule to the configured upstream, matching the attack protocol, ports, and flags. Once a `flowspec` block is present, its `action` is mandatory (no default, because neither choice is universally safe; a `ddos` block without `flowspec` needs none): `rate-limit` announces an RFC 8955 traffic-rate of `rate-limit-bytes` bytes per second, while `discard` drops the whole characterized flow. A `rate-limit-bytes` of `0` is valid and equals `discard`.
 
 ```text
 ddos {

@@ -4,16 +4,22 @@ Ze keeps a local structured audit log for operator actions that change state or 
 
 ## What is recorded
 
-The audit trail covers config commit and discard, daemon reload, and failed authentication across SSH, web, REST, gRPC, MCP, CLI, and system surfaces.
+The audit trail covers config commit, discard, download and upload, daemon reload, and failed authentication across SSH, web, REST, gRPC, MCP, CLI, and system surfaces.
 
 | Action | Surfaces |
 |--------|----------|
 | `config-commit` | SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions |
-| `config-discard` | SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions |
+| `config-discard` | SSH/CLI config editor, web config editor (the Discard button, the web terminal and the CLI bar, `discard <path>` included), REST config sessions, gRPC config sessions. A `rollback` in the SSH editor or the web terminal also writes one |
+| `config-download` | web `GET /config/download` |
+| `config-upload` | web `POST /config/upload`, once the uploaded config is applied |
 | `daemon-reload` | SIGHUP and `daemon reload` command dispatch |
 | `auth-fail` | SSH, web, REST, gRPC, MCP |
 
 Each entry carries `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. The `detail` field carries the config diff for commit and discard records when Ze has one.
+
+A discard record's `detail` lists only the changes that discard dropped. `discard <path>` keeps your changes outside that path, so they are not in its record; they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact.
+
+A discard with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
 
 Secrets never reach a record. A command that assigns a leaf the schema marks as secret is masked before it is written to an audit record, to command accounting, to the dispatcher's refusal message, or to the CLI session transcript on disk: the whole value becomes `/* SECRET-DATA */`, quoted words included. A `set` whose path the schema cannot resolve is masked in full after `set`, so an unknown path cannot leak a value either. Only the recorded copy changes; the command itself runs with the original arguments.
 

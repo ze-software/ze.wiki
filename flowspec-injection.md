@@ -8,7 +8,7 @@ FlowSpec (RFC 8955) is the part of BGP that distributes traffic filtering rules 
 
 The `bgp-nlri-flowspec` plugin encodes and decodes IPv4 and IPv6 FlowSpec NLRIs, including the VPN variants. It is a normal nlri plugin, so you load it like any other family plugin and enable the families under `peer { family { } }`.
 
-Two paths reach the wire. `announce flowspec` builds the rule from named match components. The `update text` and `update hex` commands take a hand-constructed NLRI, and this page covers both.
+Two paths reach the wire. `send bgp <selector> flowspec` builds the rule from named match components. The `update text` and `update hex` commands take a hand-constructed NLRI, and this page covers both.
 
 ## Configuration
 
@@ -72,7 +72,7 @@ From the CLI:
 ze cli -c "send bgp upstream-flowspec update text \
     origin igp \
     nhop self \
-    nlri ipv4/flow add <flowspec-nlri>"
+    mp ipv4/flow add <flowspec-nlri>"
 ```
 
 The `<flowspec-nlri>` is the hex-encoded FlowSpec NLRI for the rule you want to advertise. Use `send bgp <selector> flowspec` when you want Ze to build the NLRI from keywords instead. See the [in-tree FlowSpec notes](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding format and the tests for examples.
@@ -91,7 +91,7 @@ def send_flowspec(peer, hex_nlri):
     cmd = (
         f"peer {peer} update text "
         f"origin igp nhop self "
-        f"nlri ipv4/flow add {hex_nlri}"
+        f"mp ipv4/flow add {hex_nlri}"
     )
     sys.stdout.write(cmd + "\n")
     sys.stdout.flush()
@@ -106,7 +106,7 @@ The script reads events from stdin (the bridge delivers them as JSON), and write
 
 ```bash
 ze cli -c "send bgp upstream-flowspec update text \
-    nlri ipv4/flow del <flowspec-nlri>"
+    mp ipv4/flow del <flowspec-nlri>"
 ```
 
 `del` uses the same NLRI format as `add`. The rule is withdrawn from the peer and the upstream removes the filter.
@@ -136,7 +136,7 @@ Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work 
 
 **Rule that matches too much.** FlowSpec rules affect production traffic the moment they are accepted upstream. A rule that matches more flows than you intended can black-hole legitimate traffic. Always test a rule against a small subset first, and always have a withdrawal path ready.
 
-**Hand-built NLRIs.** Constructing a FlowSpec NLRI by hand is error-prone. Use `announce flowspec` where you can. On the `update text` path, use canned rules with parameter substitution, and test every variation before you use it in production.
+**Hand-built NLRIs.** Constructing a FlowSpec NLRI by hand is error-prone. Use `send bgp <selector> flowspec` where you can. On the `update text` path, use canned rules with parameter substitution, and test every variation before you use it in production.
 
 **Available traffic actions.** A FlowSpec traffic action rides in the EXTENDED_COMMUNITIES attribute. `drop` (discard matching traffic), `redirect` (steer to a VRF), and `rate-limit:N:bytes` (cap matching traffic to N bytes per second, per RFC 8955). The rate-limit action is useful when you want to throttle rather than blackhole an attack.
 
@@ -152,7 +152,7 @@ Three actions are written as a single word with no colon, and `update text` acce
 ze cli -c "send bgp upstream-flowspec update text \
     origin igp nhop self \
     extended-community [ discard ] \
-    nlri ipv4/flow add <flowspec-nlri>"
+    mp ipv4/flow add <flowspec-nlri>"
 ```
 
 `copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep. An unknown keyword is refused with an error naming the keywords Ze accepts.

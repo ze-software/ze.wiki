@@ -134,7 +134,7 @@ Config changes go through explicit sessions, same model as the CLI editor: enter
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/v1/config/running` | Current running config. |
+| `GET` | `/api/v1/config/running` | The configuration the daemon applied, from memory (`show config running`). After a refused reload it still answers the config in force, not the file. Secret values are replaced with a placeholder. |
 | `POST` | `/api/v1/config/sessions` | Start a candidate session. Returns `{"session-id": "..."}`. |
 | `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":"bgp.router-id","value":"10.0.0.1"}`. |
 | `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path. |
@@ -143,6 +143,10 @@ Config changes go through explicit sessions, same model as the CLI editor: enter
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard the session. |
 
 Sessions are owned by the authenticated user. A different user cannot touch a session they did not create (the server returns 403). Idle sessions expire after 30 minutes.
+
+While a `commit confirmed` window is open, a session commit is refused for every user with the window's refusal naming its owner and the seconds left, and the session stays open for a retry once the window is accepted or aborted.
+
+Session commits apply one at a time. A commit that arrives while another is being applied waits its turn, then applies as its own commit with its own version in the config history, so two commits land in arrival order and both answer `{"status":"committed"}`. Each session commits the whole candidate it built, so the later commit replaces what the earlier one changed wherever the two sessions edited the same value.
 
 ## OpenAPI and Swagger UI
 

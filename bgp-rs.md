@@ -19,12 +19,20 @@ plugin {
 bgp {
     peer client-a {
         connection { remote { ip 10.0.0.1; } }
-        session    { asn { remote 65001; } }
-        attach process rs         { receive [ update ]; send [ update ]; }
-        attach process adj-rib-in { receive [ update state ]; }
+        session    { asn { remote 65001; } rs-client true; }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
+        attach process rs         { receive [ update-received state open-received refresh ]; send [ update ]; }
+        attach process adj-rib-in { receive [ update-received state ]; }
     }
 }
 ```
+
+A plain `receive [ update ]` also feeds the UPDATEs Ze sends; `update-received` restricts the grant to what the peer sends, which is all the route server needs.
+
+A route-server client is an external peer, so RFC 8212 applies: without an explicit import and export policy (a `final` verdict on each chain, or a role), the session exchanges no routes. The `filter` block above is the smallest explicit policy; real deployments put IRR, RPKI and community filters in it.
 
 See [route reflection](route-reflection) for the full reference.
 
@@ -34,23 +42,56 @@ For IXP deployments, the route server supports dynamic peers. Instead of configu
 
 ```text
 bgp {
-    peer-group ixp-clients {
+    group ixp-clients {
+        connection {
+            remote { ip dynamic; connect false; range 192.0.2.0/24; }
+        }
         session {
+            asn { local 65000; }
+            router-id 192.0.2.254;
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 100000; } } }
         }
-        attach process rs         { receive [ update ]; send [ update ]; }
-        attach process adj-rib-in { receive [ update state ]; }
+        attach process rs         { receive [ update-received state open-received refresh ]; send [ update ]; }
+        attach process adj-rib-in { receive [ update-received state ]; }
     }
 }
 ```
 
-Dynamic peers inherit configuration from the peer group and are created on first connection. RS-client role and community filtering apply per peer.
+`ip dynamic` is valid at the group level alone: a connection from an address inside one of the `range` prefixes creates a peer, which inherits the group's configuration (filters, families, role capability). A dynamic group must set its own `router-id`. RS-client role and community filtering apply per peer.
 
 ## Behaviour
 
 The plugin receives every UPDATE from every peer and forwards it to every other peer, with no best-path selection. When two peers share a `ContextID` (same ADD-PATH mode, same ASN format, same extended message support), the wire bytes go out unchanged. When contexts differ, the reactor walks the cached attributes and re-encodes for the destination.
 
-A peer that reconnects triggers a three-phase replay from `bgp-adj-rib-in`: snapshot, delta, End-of-RIB.
+A peer that comes up gets a convergent replay of the other peers' routes: a snapshot of non-FlowSpec routes from `bgp-adj-rib-in`, a delta loop for routes received during the replay, the authorized FlowSpec rules from `bgp-rib`, then End-of-RIB. Replayed routes still pass authorization and export policy. While the replay runs, the engine holds that peer's live forwards and validation changes in its forward queue and releases them, in arrival order, after the replay's End-of-RIB; other peers are not held.
+
+### Attribute transparency
+
+For a session marked `rs-client true`, received optional attributes keep their received flags and values for transparent redistribution (RFC 7947 Section 2.2), unknown transitive and unknown non-transitive attributes included, and no Partial bit is added. Forwarding from a client to an ordinary peer applies the ordinary rules (Partial on unknown transitive, unknown non-transitive dropped) to a separate outgoing copy, never to the bytes shared with other clients.
+
+Transparency is a step in the destination's export chain: `bgp-rs` declares an export filter, `bgp-rs:transparency`, and inserts it on every `rs-client` peer's export list, where it shows like any other member. The same step serves the route server whether it runs in process or forked.
+
+### Fast path
+
+`behavior { rs-fast-path true; }` forwards a client's UPDATE inside the reactor, bypassing the plugin dispatch chain, for lower latency. The fast path runs the export chain itself and obeys the route server's attach grants: it forwards only from a peer that attaches the route server with `receive [ update-received ]`, and only to a peer that attaches it with `send [ update ]`. A peer missing either grant is handed back to the normal path and logged once with a warning naming the missing grant.
+
+```text
+peer client-a {
+    behavior { rs-fast-path true; }
+    attach process rs { receive [ update-received state open-received refresh ]; send [ update ]; }
+}
+```
+
+### Reload
+
+Adding, removing or changing a receive-only `attach process` block on a peer whose session is up does not reset it. The process gets a `state up` with reason `attached`, and when its grant covers routes the peer sent, Ze sends one ROUTE-REFRESH per negotiated family so it learns them. When the detached process is `bgp-rs`, the other peers lose the routes it forwarded from that peer (each replaced by the best remaining route, or withdrawn) though the session stays up.
+
+### Departures
+
+When a source peer leaves, the route server withdraws only that session's routes, deciding each prefix by the same `bgp-rib` election as an owner withdrawal, so a surviving route replaces the departed best where one exists. Departures run on a fixed pool of workers, never one goroutine per peer-down. ADD-PATH unicast paths are keyed by prefix and Path Identifier, so a departure withdraws the identifier that was advertised.
+
+`bgp-rs` runs in process or forked (as an external process); Graceful Restart retention verdicts reach it as the `bgp-gr/retention` event on both transports.
 
 Community filtering is applied per peer when configured, allowing selective route filtering based on standard, large, or extended communities.
 

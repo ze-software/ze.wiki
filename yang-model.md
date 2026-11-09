@@ -142,7 +142,7 @@ error: leaf 'receive-hold-time': value 2 out of range (expected 0 or 3..65535)
 ze# set bgp peer upstream remote ip 300.0.0.1
 error: leaf 'ip': '300.0.0.1' is not a valid IPv4 address
 
-ze# commit
+ze# commit now
 error: bgp/peer[name='new-peer']: required field 'remote/as' is missing
 ```
 

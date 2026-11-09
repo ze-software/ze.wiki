@@ -38,7 +38,17 @@ Each measurement row names its `prober`: `icmp`, or `ike` when the live SA confi
 
 ### Tunnel sizing
 
-The ESP overhead is derived from the Child SA as installed: the outer header (20 octets for an IPv4 endpoint, 40 for IPv6), 8 more when the SA is UDP-encapsulated, the ESP header, the cipher's IV, ICV and block, and the 2-octet trailer. Nothing is assumed from the configuration. A transform the table does not hold is reported as not sized, never computed from a default.
+The ESP overhead is derived from the Child SA as installed: the outer header (20 octets for an IPv4 endpoint, 40 for IPv6), 8 more when the SA is UDP-encapsulated, the ESP header, the cipher's IV, ICV and block, and the 2-octet trailer. Nothing is assumed from the configuration, and the sizes come from the same cipher metadata that decides which ESP transforms the config accepts, so MTU advice and config admission cover the same set.
+
+| Cipher | IV | ICV | Alignment block |
+|---|---|---|---|
+| AES-GCM | 8 | 16 | 4 |
+| ChaCha20-Poly1305 | 8 | 16 | 4 |
+| AES-CBC | 16 | integrity MAC | 16 |
+| 3DES | 8 | integrity MAC | 8 |
+| NULL (integrity only) | none | integrity MAC | 4 |
+
+The integrity MAC is truncated to 12, 16, 24 or 32 octets for HMAC-SHA-1, -256, -384 and -512. ChaCha20's four-byte salt belongs to the SA's key material and is not counted. A transform with no installable ESP framing (AES-CCM, for example), or one the engine could not resolve, is reported as not sized, never computed from a default.
 
 | Figure | Meaning |
 |---|---|
@@ -73,7 +83,15 @@ environment {
 }
 ```
 
-The default is `1.1.1.1`, and the environment variable `ze.mtu.reference-address` overrides the leaf.
+The leaf has no default, because a fixed public address is unreachable from a host with no internet access. The reference is chosen in this order:
+
+| Order | Source |
+|-------|--------|
+| 1 | The `reference-address` leaf, or the environment key `ze.mtu.reference-address`, which wins over it |
+| 2 | The first `system { name-server }` of the running config: an address the operator configured and the host must already reach |
+| 3 | Neither: a default run is refused before any probe, naming both leaves to set |
+
+Only a default run needs the reference: `show mtu host <address>` is never refused for want of one.
 
 | Underlay advice | When | Command |
 |---|---|---|

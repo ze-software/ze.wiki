@@ -41,7 +41,9 @@ On startup the plugin loads a backend (netlink on Linux by default), applies the
 - `interface/addr/added` and `interface/addr/removed` for IP address changes.
 - `interface/dhcp/lease-acquired`, `interface/dhcp/lease-renewed`, and `interface/dhcp/lease-expired` for DHCP events.
 
-Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface-rollback` event if the transaction is rolled back.
+Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface-rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
+
+Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
 
 Link and address events fan out to every subscriber: the BGP reactor, `iface-dhcp`, `iface-ra`, VRRP, and the routing protocol transports. A subscriber that falls behind under a burst of events never loses the interface's final state: the fan-out discards its OLDEST buffered event to make room, never the newest, so a subscriber that catches up sees the state the interface actually ended in. Each discard is counted in `ze_iface_resolver_events_dropped_total`, labelled by the logical interface name.
 

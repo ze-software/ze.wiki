@@ -109,13 +109,17 @@ TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
 
 The `then` block specifies what to do with matched traffic. Only one terminal action (`accept`, `drop`, `table`, or `next-hop`) is allowed per rule. `tcp-mss` is a modifier that can be combined with a terminal action.
 
+`tcp-mss N` is an upper bound, never a value written over the one a host offered: a SYN offering a larger MSS leaves with N, one offering N or less leaves unchanged, and a SYN with no MSS option gains none. Only a SYN carries the option, so match `tcp-flags syn`. RFC 6691 Section 2 sets N as the path MTU less the fixed headers (40 bytes for IPv4, 60 for IPv6), so a 1492-byte PPPoE link takes 1452 for IPv4 and 1432 for IPv6, and 1436 fits a 1476-byte GRE tunnel.
+
+The policy-routes plugin loads only when the config holds at least one `policy route` entry: its config root is the list path `policy/route`, not the whole `policy` block. The `policy` block is shared with the route filters (`prefix-list`, `modify` and the other filter types, see [Policies](policies)); a filter chain cannot name a `policy route` entry, and a `policy {}` block holding only filters loads neither policy routing nor the firewall.
+
 | Keyword | Description |
 |---|---|
 | `accept` | Skip this policy, packet routes normally |
 | `drop` | Drop the packet |
 | `table N` | Route via kernel table N (user must populate the table) |
 | `next-hop IP` | Route via the specified next-hop (table auto-managed) |
-| `tcp-mss N` | Clamp TCP MSS to N bytes |
+| `tcp-mss N` | Clamp TCP MSS to at most N bytes |
 
 The `table` action internally allocates an fwmark from the reserved range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and creates a kernel ip rule mapping that fwmark to the table. The user must populate the target table (e.g., via [static routes](static-routes)).
 

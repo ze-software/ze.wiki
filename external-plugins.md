@@ -16,9 +16,10 @@ Every message between the engine and the plugin is a single newline-terminated l
 - `<method>` uses YANG-style `<module>:<rpc-name>` naming (`ze-plugin-engine:declare-registration`, `ze-plugin-callback:configure`).
 - JSON payloads are optional, omitted when empty or null.
 - Responses use `ok` or `error` as the verb. Requests use the method name.
-- Two methods are the exception: `ze-plugin-callback:execute-command` (engine to
-  plugin) and `ze-plugin-engine:dispatch-command` (plugin to engine) answer with
-  a head, zero or more records, and a terminator, never a single `ok` line. See
+- Three methods are the exception: `ze-plugin-callback:execute-command` (engine to
+  plugin), and `ze-plugin-engine:dispatch-command` and
+  `ze-plugin-engine:dispatch-command-args` (plugin to engine) answer with a head,
+  zero or more records, and a terminator, never a single `ok` line. See
   "The record-answer sequence" below.
 
 A single connection carries every RPC in both directions. `MuxConn` multiplexes the connection so plugin requests to the engine and engine requests to the plugin do not block each other. A background reader routes incoming lines by verb: `ok` and `error` go to the waiting `CallRPC` caller by id, method-name requests go to the plugin's request handler.
@@ -32,10 +33,10 @@ The engine starts the plugin process with a fixed set of environment variables.
 | `ZE_PLUGIN_HUB_HOST` | TLS host. Default `127.0.0.1`. |
 | `ZE_PLUGIN_HUB_PORT` | TLS port. Default `12700`. |
 | `ZE_PLUGIN_HUB_TOKEN` | Per-plugin auth token. Cleared from the environment after the SDK reads it. |
-| `ZE_PLUGIN_CERT_FP` | SHA-256 fingerprint of the engine's TLS certificate, for pinning. |
+| `ZE_PLUGIN_CA_PEM` | PEM root of the certificate authority that issued the engine's TLS certificate. Required. |
 | `ZE_PLUGIN_NAME` | The plugin name as configured in Ze. |
 
-The plugin opens a TLS connection to `<HOST>:<PORT>`, verifies the engine's certificate fingerprint against `ZE_PLUGIN_CERT_FP`, and authenticates with `ZE_PLUGIN_HUB_TOKEN`. The token is bound to the plugin name: a plugin cannot authenticate as a different plugin with its own token.
+The plugin opens a TLS connection to `<HOST>:<PORT>`, validates the engine's certificate chain against the root in `ZE_PLUGIN_CA_PEM` and nothing else, and only then authenticates with `#0 auth {"token":"...","name":"..."}`. An absent or unparsable root is an error before the dial, never a connection with verification turned off. Because the anchor is the issuing authority rather than one certificate, a plugin that reconnects after the engine reissued its certificate still validates. The token is bound to the plugin name: a plugin cannot authenticate as a different plugin with its own token.
 
 There is a standalone mode where the plugin uses stdin and stdout with inline MuxConn framing instead of TLS. That mode exists for debugging, for the ExaBGP bridge, and for running a plugin under `ze exabgp plugin` from the command line.
 
@@ -43,21 +44,23 @@ There is a standalone mode where the plugin uses stdin and stdout with inline Mu
 
 Every plugin goes through five stages before it enters the runtime event loop. The Go SDK handles the flow for you through `Plugin.Run()`. For a non-Go external plugin, you implement the stages yourself.
 
-1. **`declare-registration`** (plugin → engine). The plugin declares its families, commands, dependencies, config roots it wants to receive, its YANG schema, and optionally its `failure-policy` (`restart`, `ignore` or `fatal`; see [Go plugins](go-plugins#when-your-plugin-fails)). The engine validates the declaration and replies `ok`.
+1. **`declare-registration`** (plugin → engine). The plugin declares its `protocol-version`, families, commands, dependencies, config roots it wants to receive, its YANG schema, any named route filters (with the route fields each reads and sets), any show enrichers, and optionally its `failure-policy` (`restart`, `ignore` or `fatal`, `ignore` when omitted; see [Go plugins](go-plugins#when-your-plugin-fails)). The engine validates the declaration and replies `ok` with the protocol version both sides speak from then on: the lower of the two. A declaration with no `protocol-version` is refused with an error naming the version to declare. Version `1` is the current contract.
 2. **`configure`** (engine → plugin). The engine delivers the plugin's config sections as a list of `{root, data}` pairs. The plugin parses them and replies `ok`, or rejects the config with an error (which aborts startup).
 3. **`declare-capabilities`** (plugin → engine). The plugin declares any BGP capabilities it wants the engine to inject into OPEN messages to specific peers. Encoding is `hex`, `b64`, or `text`.
 4. **`share-registry`** (engine → plugin). The engine sends the full command registry from every other loaded plugin. Informational: the plugin uses it to route command dispatches.
 5. **`ready`** (plugin → engine). The plugin signals readiness with any startup subscriptions (event types, peer filters, format preference). The subscription is attached atomically to the ready signal so no event is lost in the race.
 
-After stage 5, the engine can send `deliver-event` and `execute-command` requests at runtime. The plugin can send `update-route`, `emit-event`, `subscribe-events`, `dispatch-command`, and a handful of codec helpers back. Shutdown is a single `bye` request from the engine with a reason string.
+After stage 5, the engine can send `deliver-event` and `execute-command` requests at runtime, and `config-verify` and `config-apply` on a reload. The plugin can send `update-route`, `emit-event`, `subscribe-events`, `dispatch-command`, and a handful of codec helpers back.
+
+`bye` (with a reason string) is sent only when the plugin is removed live from the config or its subsystem stops. A daemon stop sends no `bye`: the engine closes the connection, and the plugin must treat EOF as a clean shutdown.
 
 ## A wire-level example
 
 Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 
 ```text
-#1 ze-plugin-engine:declare-registration {"families":[{"name":"ipv4/flow","mode":"both"}],"commands":[{"name":"flowspec status","description":"Show FlowSpec status"}],"wants-config":["bgp"]}
-#1 ok
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"commands":[{"name":"flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
+#1 ok {"protocol-version":1}
 
 #1 ze-plugin-callback:configure {"sections":[{"root":"bgp","data":"{\"bgp\":{\"peer\":{...}}}"}]}
 #1 ok
@@ -81,6 +84,8 @@ what the line is:
 | `row` | one record the command produced |
 | `bad` | one record it rejected; the walk goes on |
 | `end` | the terminator, which ends the answer |
+| `wrn` | the terminator of a command that completed and states a warning |
+| `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read: `doc`
 for one document (the whole answer is that one value), `map` for one map of
@@ -106,7 +111,11 @@ here).
 A plugin that reads `execute-command` or `dispatch-command` with a
 single-line RPC helper reads only the head's tail and misses the rest. Read
 the full sequence: wait for `top`, collect `row`/`bad` lines until `end`, and
-take the terminator's counts and message as the answer's outcome.
+take the terminator's counts and message as the answer's outcome. Neither line
+states a verdict; it is derived: no rejected row and no message is `done`, a
+`wrn` terminator is `warning`, records plus rejected rows is `partial`, a
+message over no record is `error`, a message over records is `aborted`, and no
+terminator at all is `truncated`.
 <!-- source: pkg/plugin/rpc/answer_write.go -- WriteRecordAnswer, WriteDocumentAnswer -->
 <!-- source: pkg/plugin/rpc/collapse.go -- CollapseAnswer, CollapseRecords -->
 
@@ -118,11 +127,16 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Declare and serve commands (`execute-command`).
 - Encode and decode NLRI for a registered address family.
 - Extend the config tree with a YANG schema.
-- Verify and apply config diffs at reload time.
+- Verify and apply config diffs at reload time. A plugin that reads config must answer `config-apply`, or declare that it applies nothing; one that does neither refuses every reload that changes a section it reads, so the commit fails rather than being accepted and ignored.
+- Re-declare its OPEN capabilities on each reload, which the engine installs when the reload commits.
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine.
+
+## Query mode
+
+Ze can start a plugin only to ask what it declares, with no daemon and no hub. It sets `ZE_PLUGIN_MODE=declare`; the plugin writes its stage-1 `declare-registration` line to stdout and exits 0, without opening files, dialing, binding or starting timers. The Go SDK does this through `sdk.RunOrDeclare(declaration, start)`, which never calls `start` in that mode. A non-Go plugin implements the same check itself.
 
 ## Show enricher callbacks
 
@@ -138,7 +152,9 @@ The moving parts to get right:
 - Correlation: maintain a monotonic id counter for outgoing requests and route incoming `ok`/`error` back to the caller.
 - Multiplexing: the same connection carries requests in both directions. Your reader must distinguish method-name verbs (which are incoming requests) from `ok`/`error` (which are responses to your outgoing requests).
 - The 5-stage startup flow, in order.
-- Cert pinning in the TLS handshake.
+- Chain validation against `ZE_PLUGIN_CA_PEM` in the TLS handshake, before the token is sent.
+- `protocol-version` in the stage-1 declaration.
+- EOF as a clean shutdown: a daemon stop closes the connection without `bye`.
 
 A Python implementation that mirrors the ExaBGP programmable model would read events from the connection, write update commands back, and use `execute-command` as the point where it extends the CLI with its own subcommands. A Rust implementation would use `tokio` for the async reader. A Ruby implementation would work through `OpenSSL::SSL::SSLSocket`. None of this requires generated stubs.
 

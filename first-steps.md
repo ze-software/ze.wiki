@@ -6,7 +6,7 @@ This section takes you from an empty Linux box to a Ze daemon with its first BGP
 
 - [Install](install). Build Ze from source, check the binary works, understand the prerequisites.
 - [Quick Start](quick-start). Set up credentials, write a minimal config, start the daemon, verify the peer.
-- [ExaBGP Migration](exabgp-migration). Convert an existing ExaBGP config with `ze config migrate` and run unconverted process scripts through the bridge.
+- [ExaBGP Migration](exabgp-migration). Convert an existing ExaBGP config with `ze exabgp migrate` and run unconverted process scripts through the bridge.
 - [CLI Tour](cli-tour). Five minutes with the interactive config editor: edit, diff, commit, rollback.
 - [Web UI Tour](web-ui-tour). Five minutes with the browser editor: login, navigate the column view, commit a change.
 

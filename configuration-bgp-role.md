@@ -168,6 +168,48 @@ Three decisions take that route: the Section 5 OTC gates, the Section 4.2 OPEN p
 
 A learned role survives a configuration reload while the configuration still names the peer, or still names the group the member belongs to. An established session sends no second OPEN, so a dropped learned role could never be written back.
 
+## Filter-list members a role inserts
+
+A role puts its procedures into the peer's filter lists, with nothing for you to write.
+
+| Member | Where | Required | What it does |
+|---|---|---|---|
+| `bgp-role:otc-ingress` | head of the import list of each peer that sets `role import` | yes | RFC 9234 Section 5 receive procedures: a leaked route or a malformed OTC is withdrawn, and a route that must carry OTC gets it |
+| `bgp-role:otc-egress` | every peer's export list while any peer or dynamic group declares a role | yes | RFC 9234 Section 5 send procedures: a route that must not reach the peer is not sent, and one that must carry OTC gets the local AS |
+| `bgp-role:upstream-asn` | import or export, by role (table below) | no | RFC 7454 Section 9 upstream check: rejects a route whose AS path carries the ASN of one of your transit providers, at any position, an AS_SET member included |
+
+The OTC members run the same way whether `bgp-role` runs inside Ze or as its own process. RFC 9234 Section 5 says "The operator MUST NOT have the ability to modify the procedures defined in this section", so a chain that names either OTC member, plain or `inactive:`, is refused at load with that sentence, naming the peer, the list and the member.
+
+### The upstream check
+
+| Your `role import` | The session is to | The check runs on |
+|---|---|---|
+| `provider` | a customer | import |
+| `peer` | a peer | import and export |
+| `rs` | an RS-client | import |
+| `rs-client` | a route server | export |
+| `customer` | a provider | nowhere: every route a provider sends carries its own ASN |
+
+The providers are derived from the config you already wrote: the remote ASN of every peer whose `role import` is `customer`. A provider this router does not peer with goes in a `policy asn-set`, named by `role transit-asns` on any peer or group. The check compares the union of the two, never the session's own remote ASN.
+
+```text
+policy {
+    asn-set far-transit {
+        asn [ 64700 64701 ];
+    }
+}
+bgp {
+    group customers {
+        role {
+            import provider;
+            transit-asns far-transit;
+        }
+    }
+}
+```
+
+With no provider peer and no `transit-asns`, the set is empty and the member rejects nothing. Adding or removing a provider peer, or editing the asn-set, takes effect on the next route with no session reset. A `transit-asns` naming no asn-set is refused. The member is not required, because RFC 7454 is a Best Current Practice: name it as `inactive:bgp-role:upstream-asn` in a chain to run that session without it.
+
 ## Strict mode
 
 `strict true` is the right default for new deployments. When set, Ze requires the peer to advertise the Role capability in its OPEN message. If the peer does not advertise it, Ze sends a Role Mismatch NOTIFICATION and rejects the session.
@@ -177,6 +219,8 @@ When strict is off (the default), Ze proceeds even if the peer does not advertis
 ## Without role
 
 When `role` is not configured for a peer, and that peer advertised no Role capability, no OTC rule fires for it. Routes it sends are not checked and routes sent to it are neither suppressed nor stamped. The engine does not invent a default role: you either declare one or you do not.
+
+Ze says so rather than passing in silence. The role plugin writes one warning naming how many peers and dynamic groups declare no role and the first few by name, each time it installs a config (at start and at every reload) and when `ze config validate` checks one. `ze doctor` reports every one of them under `doctor-bgp-peer-no-role`.
 
 The source side is different, and deliberately so. A route whose SOURCE has no role configuration still reaches a Customer, Peer or RS-Client destination with OTC, because check 4 above conditions the stamp on the destination alone. That covers an iBGP peer, a route reflector client, a locally originated route and an API-injected route.
 

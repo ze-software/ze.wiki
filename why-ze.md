@@ -22,7 +22,7 @@ For IX operators who need policy that goes beyond prefix lists and AS-path regex
 
 ### ExaBGP migration
 
-`ze config migrate` converts ExaBGP configuration files. `ze exabgp plugin` runs existing ExaBGP processes with Ze as the BGP engine. If you have ExaBGP deployments today and you want multithreading, broader address-family support, or the plugin ecosystem, Ze is a migration path that does not require rewriting your scripts. The [ExaBGP migration guide](exabgp-migration) is the operational entry point.
+`ze exabgp migrate` converts ExaBGP configuration files. `ze exabgp plugin` runs existing ExaBGP processes with Ze as the BGP engine. If you have ExaBGP deployments today and you want multithreading, broader address-family support, or the plugin ecosystem, Ze is a migration path that does not require rewriting your scripts. The [ExaBGP migration guide](exabgp-migration) is the operational entry point.
 
 ### Wire-level protocol tooling
 
@@ -36,7 +36,7 @@ Ze now has a FIB pipeline, static routes, connected and kernel route redistribut
 
 ### You need a full routing suite
 
-Ze does BGP, BFD, LDP, RSVP-TE, static routes, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. It does not implement OSPF, IS-IS, or PIM today. If you need a mature multi-protocol routing suite, FRR is the open-source option with the broadest coverage.
+Ze does BGP, OSPFv2/OSPFv3, IS-IS, BFD, LDP, RSVP-TE, static routes, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. Its OSPF and IS-IS are still partial, and it does not implement PIM. If you need a mature multi-protocol routing suite, FRR is the open-source option with the broadest coverage.
 
 ### You need proven production stability
 
@@ -48,8 +48,7 @@ See the [comparison page](comparison) for the full matrix.
 
 | Missing feature | Impact | Alternative |
 |---|---|---|
-| MRT dump writing (RFC 6396) | No route archival in the standard format. Reading works via `ze-analyse`. | rustbgpd, BIRD 3, FRR, GoBGP. |
-| Mature OSPF / IS-IS | No IGP suite in Ze today. | FRR, BIRD. |
+| Mature OSPF / IS-IS | Ze ships native OSPFv2/OSPFv3 and IS-IS, but both are young and still partial. | FRR, BIRD. |
 | Full BGP confederation behavior | AS path segment parsing exists, but full confederation deployment is not listed as supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
 | PIM multicast routing | Not implemented. | FRR. |
 | Embeddable library | Ze is not importable as a Go library. | GoBGP. |

@@ -22,18 +22,18 @@ Having a remote ASN is not enough. The plugin's config root is `bgp`, so it auto
 
 ## Configuration
 
-Global IRR settings go under `bgp { policy { irr { ... } } }`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
+Global IRR settings go under the top-level `policy { irr { ... } }` root. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
 
 ```text
-bgp {
-    policy {
-        irr {
-            server whois.radb.net;
-            peeringdb-url "https://www.peeringdb.com";
-            refresh-interval 3600;
-        }
+policy {
+    irr {
+        server whois.radb.net;
+        peeringdb-url "https://www.peeringdb.com";
+        refresh-interval 3600;
     }
+}
 
+bgp {
     peer upstream {
         connection { remote { ip 10.0.0.1; } }
         session {
@@ -44,7 +44,12 @@ bgp {
             family {
                 ipv4/unicast { prefix { maximum 1000000; } }
             }
+            capability { route-refresh enable; }
         }
+        filter {
+            import { filters [ bgp-filter-irr:65001 ]; final accept; }
+        }
+        attach process bgp-filter-irr { send [ refresh ]; }
     }
 }
 ```
@@ -72,7 +77,19 @@ bgp {
 
 The plugin operates as an import filter. It runs in the per-prefix modify path, which means it evaluates each prefix in a multi-prefix UPDATE independently. A single UPDATE with ten prefixes might accept seven and reject three.
 
-When the IRR data changes on refresh, sessions are not reset. The new prefix list takes effect on the next incoming UPDATE. To force re-evaluation, use `update bgp irr all` followed by a route refresh for the affected families.
+An UPDATE that announces some authorized and some unauthorized routes keeps the authorized ones and drops the rest, in the IPv4 NLRI field and in multiprotocol IPv4 or IPv6 unicast, multicast or labeled unicast alike. An UPDATE's withdrawals always apply, even when every route it announces is rejected.
+
+When the IRR data changes on refresh, sessions are not reset. A route rejected because its ASN had no list yet, or because the list did not hold it, is kept for another evaluation. When a list arrives or a refresh changes it, the filter checks what it kept, and for each peer with a route the new list authorizes it sends a ROUTE-REFRESH for that family, so the peer sends its routes again. That needs Route Refresh negotiated with the peer (`capability { route-refresh enable; }` on the peer or its group) and the `refresh` permission in the peer's `send` list for the filter (`attach process bgp-filter-irr { send [ refresh ]; }`). A peer `send` list replaces the group's. Without either piece the route stays rejected until the peer sends it again, and the filter logs one warning naming the missing piece.
+
+### After a restart
+
+The BGP filter keeps its prefix-lists in memory only and writes nothing to disk, so a restarted Ze starts with no list and resolves every enrolled ASN again. A configuration reload keeps the lists already resolved, except for an ASN whose AS-SET changed. Until an ASN's first resolution completes, its peer's announced routes are rejected at once and kept for another evaluation; `show bgp irr` reports the ASN `pending`. When the IRR server cannot be reached at startup, the filter retries every minute while it holds a rejected route.
+
+### Changing IRR settings on a running router
+
+A commit that changes a peer's `as-set`, the IRR `server`, or a peer's `filter import filters` reference takes effect on the running filter. A changed as-set does not inherit the old one's list. Deleting the `as-set` counts as a change: Ze asks PeeringDB again, and if PeeringDB does not answer, queries `AS<asn>` itself. PeeringDB answers are cached for an hour, so a registered AS-SET change is followed within about two hours at the default `refresh-interval`; `clear peeringdb cache asn <asn>` empties the cached answer without a reload.
+
+A refresh that returns more than 500000 prefixes across both families is refused whole, keeping the last known good list, and `show bgp irr` records the IPv4 and IPv6 counts. Narrow the AS-SET.
 
 ## Metrics
 
@@ -80,7 +97,7 @@ The plugin registers Prometheus metrics for prefix list sizes and refresh timing
 
 ## Shared prefix store
 
-IRR expansion and the on-disk prefix cache live in a shared store (the `resolve` IRR client plus its cache file). The firewall's `firewall-irr` plugin reuses the same store, so a prefix list fetched for BGP import filtering is also available to firewall rules and vice versa. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
+IRR expansion lives in a shared store (the `resolve` IRR client). The firewall's `firewall-irr` plugin reuses the same store and also writes its lists to ZeFS; the BGP filter does not persist its lists. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
 
 ### Forced refresh reaches the server
 

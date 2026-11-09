@@ -19,16 +19,18 @@ The IPsec stack is split across several packages:
 
 ## Configuration
 
-IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes; each `site-to-site` peer references a group pair, sets its authentication, and binds to a VTI (XFRM) interface for route-based forwarding.
+IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes; each `site-to-site` peer references a group pair, sets its authentication, and binds to a VTI (XFRM) interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are references: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
 
 ```text
 pki {
-    certificate my-cert {
-        certificate-file /etc/ze/certs/router.pem;
-        private-key-file /etc/ze/certs/router-key.pem;
+    ca my-ca {
+        certificate "-----BEGIN CERTIFICATE-----...";
     }
-    ca-certificate my-ca {
-        certificate-file /etc/ze/certs/ca.pem;
+    certificate my-cert {
+        certificate "-----BEGIN CERTIFICATE-----...";
+        private {
+            key "-----BEGIN PRIVATE KEY-----...";
+        }
     }
 }
 
@@ -72,7 +74,9 @@ vpn {
 }
 ```
 
-Traffic selectors are not listed per tunnel: route-based IPsec sends whatever the routing table forwards through the bound VTI (see [Interfaces: XFRM](configuration-interfaces#xfrm-interfaces)).
+Traffic selectors constrain which protected networks a peer negotiates, and route-based forwarding also needs a route through the bound VTI (see [Interfaces: XFRM](configuration-interfaces#xfrm-interfaces)), for example `route 10.78.2.0/24 { next { interface vpn-xfrm {} } }`. The empty next-hop entry selects the XFRM interface with no gateway. Established IKE, installed SAs and an up XFRM interface do not substitute for that route: a protected ping answered by `Destination Net Unreachable` from the local router means the route is missing.
+
+On Linux a tunnel needs a `fwd` PROTECT policy as well as `in` and `out`, using the inbound protected prefixes, tunnel endpoints and XFRM `if-id`. Ze installs and removes the three together. A receiving SA whose packet count rises while `XfrmInNoPols` in `/proc/net/xfrm_stat` rises too has decrypted packets rejected by a later policy lookup; compare with `show vpn ipsec dataplane policy`.
 
 ## Which edits restart a tunnel
 
@@ -81,6 +85,8 @@ Committing a change to any leaf inside a `peer` block restarts that peer, and so
 Rotating a cipher is the case worth naming, because it edits no peer block at all. A peer holds the name of its groups and none of the crypto, so an edit to `ike-group IKE-1 { proposal 1 { encryption ...` restarts every peer that names `IKE-1` and no other.
 
 A commit that leaves a peer's block and its two groups unchanged does not touch that peer, whatever else in the configuration moved.
+
+One edit does not restart the tunnel. When a peer's IKE SA is up with no Child SA, because the two sides could not agree on ESP, a commit that changes only that peer's `esp-group` keeps the IKE SA: the new `esp-group` applies when the Child SA is created, with no reconnect.
 
 Three consequences are worth planning around:
 
@@ -98,7 +104,7 @@ At daemon start the same configuration is applied and the condition is logged in
 |---|---|
 | IKEv2 (RFC 7296) | Full IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, INFORMATIONAL exchange support. |
 | Role | Initiator or responder, per peer (`connection-type initiate` / `respond`). See IKEv2 responder role below. |
-| Proposals | AES-CBC and AES-GCM (128/256) for the IKE SA and ESP. AES-CCM (128/256, 8, 12 or 16 octet ICV) for the IKE SA only. DH groups: 14 (MODP 2048), 19 (ECP 256), 20 (ECP 384). PRF: SHA-256/384/512. The schema also names `chacha20poly1305` and `3des`, and no build implements them: a proposal naming one is refused at commit. |
+| Proposals | AES-CBC and AES-GCM (128/256) for the IKE SA and ESP. AES-CCM (128/256, 8, 12 or 16 octet ICV) for the IKE SA only. ESP-only: `chacha20poly1305` with no hash, legacy `3des` with `hash sha1`, and NULL encryption with an integrity algorithm (integrity-only ESP, RFC 4303 Section 1), each refused at commit in an `ike-group`. DH groups: 14 (MODP 2048), 19 (ECP 256), 20 (ECP 384). PRF: SHA-256/384/512. |
 | Authentication | Pre-shared key, X.509 certificates, EAP-MSCHAPv2, EAP-TLS, EAP MD5-Challenge. As responder, Ze is the EAP authenticator. |
 | NAT-T (RFC 3948) | Automatic NAT detection, UDP encapsulation on port 4500, keepalive. Per peer, `nat-traversal prohibit` refuses a translated path. See MOBIKE and NAT policy below. |
 | DPD | Dead Peer Detection via INFORMATIONAL exchange. Configurable interval and timeout. Ze declares a peer dead only after a repeated probe goes unanswered (RFC 7296 Section 2.4), never on a single unanswered attempt. |
@@ -110,14 +116,20 @@ At daemon start the same configuration is applied and the condition is logged in
 | Denial of service | COOKIE challenge before a half-open slot is committed, and the INVALID_KE_PAYLOAD group retry. See Denial-of-service protection below. |
 | Dataplane read-back | `show vpn ipsec dataplane` reads the kernel SAD and SPD, and a drift check compares them against what the engine believes. |
 | MOBIKE (RFC 4555) | IPv4 tunnel-mode endpoint movement, as initiator or responder, with authenticated return-routability checks. Needs the Linux 7.2 atomic XFRM state-migration API. See MOBIKE and NAT policy below. |
-| Unmatched traffic | `vpn ipsec unmatched` sets the disposition of the catch-all SPD entry: `bypass` (default) or `discard` (RFC 4301 Section 5). See Security Policy Database entries below. |
+| Unmatched traffic | `vpn ipsec unmatched` sets the disposition of the catch-all SPD entry: `discard` (default) or `bypass` (RFC 4301 Section 4.4.1). See Security Policy Database entries below. |
+| Application overrides | `vpn ipsec application-override deny` (default) stops other processes from exempting their sockets from the SPD. See below. |
+| Second authentication round (RFC 4739) | `second-round` adds one more PSK or X.509 round in each direction. See below. |
 | Path MTU | `show mtu` measures the path to every IPsec peer and names the XFRM interface MTU each tunnel should carry. See [Path MTU](path-mtu). |
-| Virtual IP pool | Not wired. The `remote-access` container parses, and no session reads it, so a `pool` assigns no address and an `eap-user` list authenticates nobody. |
+| Virtual IP pool | A `respond` peer with `virtual-ip-pool` is leased a unique inner address from the named `remote-access pool` in IKE_AUTH (RFC 7296 Section 2.19). The `eap-user` list is not served yet. |
 | Byte-based rekeying | Not implemented. An SA is rekeyed on the time-based `lifetime` alone, and the kernel state carries no byte limit. |
 
 ### AES-CCM for the IKE SA
 
 `encryption aes128ccm8`, `aes256ccm8`, `aes128ccm12`, `aes256ccm12`, `aes128ccm16` and `aes256ccm16` protect the IKEv2 Encrypted payload (RFC 5282). They belong under `vpn ipsec ike-group <name> proposal <n>`. Neither dataplane backend can install an AES-CCM ESP state, so an `esp-group` proposal that names one is refused at commit, and the error lists the ESP algorithms this build can install. The `ike-aes-ccm16` interop scenario checks the IKE form against strongSwan.
+
+### ChaCha20, 3DES and integrity-only ESP
+
+Prefer AES-GCM or ChaCha20-Poly1305 for new ESP deployments. `3des` and `sha1` are explicit legacy interoperability choices, not defaults. ChaCha20-Poly1305 uses a 32-byte key plus a four-byte salt and a 16-byte tag; 3DES uses a 24-byte key including DES parity, and SHA-1 integrity a 20-byte key and a 12-byte ICV. The fixed-size ciphers send no Key Length attribute. Linux XFRM and VPP have explicit algorithm mappings: an unavailable backend algorithm fails installation, never falls back to AES. Interop proof for the ChaCha20 and 3DES combinations is still pending. ChaCha20, 3DES and SHA-1 stay unavailable for the IKE control channel.
 
 ## MOBIKE and NAT policy
 
@@ -172,13 +184,31 @@ vpn {
 
 For a road-warrior EAP server, set `authentication { mode eap-mschapv2 }` (or `eap-tls`, or `eap-md5`) and reference a device `certificate` and `ca-certificate` from the PKI store. Configure the client as a `site-to-site` peer.
 
-The `remote-access` container is not wired. It parses, and no session reads it, so a `pool` assigns no address and an `eap-user` list authenticates nobody.
+### Virtual IP pools
+
+A `remote-access pool` serves the `site-to-site` peers whose `virtual-ip-pool` leaf names it. Such a peer must use `connection-type respond` and send a CFG_REQUEST in IKE_AUTH. Ze leases it an inner address no other live peer holds (RFC 3948 Section 5.1), answers with a CFG_REPLY carrying the address and the pool's DNS servers, and narrows every Child SA to that address, rekeys included. The peer's proposed inner selector must contain the address (strongSwan's `0.0.0.0/0` does), or the Child SA gets TS_UNACCEPTABLE. A bound peer that asks for no address gets FAILED_CP_REQUIRED, and one Ze cannot serve INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the pool when the IKE SA ends, and the same peer gets it back on reconnect while it is free. `show vpn ipsec sa` lists it under `virtual-ip`, `ze_ipsec_virtual_ip_leases{pool}` counts leases, and `ze doctor` warns (`ipsec-virtual-ip-pool`) when one family of a pool is at least 90% held.
+
+Admission of clients from unconfigured sources and the `eap-user` list are not served yet, so an `eap-user` authenticates nobody.
+
+### Overlapping inner addresses
+
+Ze never gives two peers tunnels that one packet could be sent into (RFC 3948 Section 5.1). When a peer proposes inner selectors that overlap a live tunnel of another peer, those selectors are left out of the answer; when nothing is left the peer gets TS_UNACCEPTABLE, keeps its IKE SA with no Child SA, and Ze logs a warning naming both peers, both selector pairs and the fix. The first peer to hold the address keeps it. Fixes: disjoint remote prefixes, a pool (`virtual-ip-pool`), or, for an overlap configured on purpose, different `policy-priority` values. Remote prefixes configured on two peers and negotiated exactly as written may overlap only at different priorities; an overlap a peer chose by narrowing is refused at any priority. Route-based peers on distinct XFRM interfaces never conflict.
+
+When Ze is the initiator and the answer overlaps another peer's tunnel, Ze deletes the Child SA pair it just negotiated, keeps the IKE SA, and asks again after 30 seconds, doubling up to 300 seconds. A tunnel keeps its selectors reserved until its kernel policies are gone; if a policy cannot be removed, the warning lists the `ip xfrm policy delete ...` command for each one left.
+
+The same rule covers a transport-mode peer, whose connection is held from its own address to Ze's: a tunnel another peer negotiates around that address is refused, and so is a transport-mode connection inside another peer's tunnel. Different `policy-priority` values order the two only when the tunnel is exactly a traffic selector configured on the tunnel peer and the transport connection runs exactly between the peer's configured addresses.
+
+### Gateway reauthentication
+
+A replacement IKE SA takes over only once its Child SA is installed. If Ze refuses that Child SA, the new IKE SA is held beside the old one and the old tunnel keeps carrying traffic; the log names the refusal and its fix.
+
+A gateway can also reauthenticate a tunnel Ze started (RFC 7296 Section 2.8.3). An `initiate` peer accepts a new IKE_SA_INIT while its IKE SA is established, only from the address that SA talks to, authenticates it with the same peer configuration, and moves the tunnel onto it without reconnecting. A peer that authenticates with EAP refuses it, because RFC 7296 then requires reauthentication from the original initiator: set `reauth_time = 0s` on a strongSwan gateway for such a peer. When gateway reauthentication crosses Ze's own rekey or reconnect, Ze keeps the IKE SA the gateway started.
 
 ### Replacing a stale SA
 
 A new inbound `IKE_SA_INIT` is allowed to proceed while an older established SA for the same peer is still being maintained. Once the replacement authenticates, its `INITIAL_CONTACT` notification tells the remote endpoint to discard the stale SA. A responder therefore recovers straight after an operator clear or a peer restart instead of waiting out Dead Peer Detection.
 
-`clear vpn ipsec sa` sends a best-effort encrypted IKE Delete before dropping local state, so initiator peers re-establish immediately. If that UDP Delete is lost, the ordinary DPD path still removes the stale remote SA.
+Both `clear vpn ipsec sa` forms (`all`, `peer <name>`) send a best-effort encrypted IKE Delete before dropping local state, so initiator peers re-establish immediately. If that UDP Delete is lost, the ordinary DPD path still removes the stale remote SA.
 
 ## Authentication
 
@@ -255,7 +285,7 @@ When the far end asks for a method other than the configured `mode`, Ze answers 
 
 RFC 5216 Section 2.3 derives the EAP-TLS MSK from a TLS key material export, and Go refuses that export on a TLS 1.2 session that did not negotiate the RFC 7627 extended master secret. Ze cannot authenticate such a peer. It reports the refusal instead of failing silently: the log line names the peer, the negotiated TLS version, RFC 7627, and the answers below.
 
-strongSwan 5.9.14 is such a peer by default, not by limitation. charon ships `version_max = 1.2` and negotiates no extended master secret. Setting `charon.tls.version_max = 1.3` on the same build reaches an established SA.
+strongSwan 6.1.0, the lab's peer, is such a peer by default, not by limitation: its libtls caps at TLS 1.2 when `charon.tls.version_max` is unset and implements no extended master secret. Setting `charon.tls.version_max = 1.3` on the same build reaches an established SA.
 
 | Answer | What to change |
 |---|---|
@@ -313,6 +343,70 @@ Use `certificate-url-allow` to permit a destination the deny list refuses. Run `
 `pre-shared-secret-encoding` reads the secret as `ascii`, the default, or as `hex`. RFC 7296 Section 2.15 requires the management interface to accept both. Use `hex` for a secret that holds non-printable octets.
 
 The encoding is stated and never guessed from the value. A secret such as `abcdef0123456789` is valid ASCII and valid hex, so a daemon that read the value to decide would silently reinterpret a deployed secret. A `hex` value with an odd length or a non-hexadecimal character is refused at commit. The at-rest `$9$` obfuscation is unwrapped first, so a hex secret can also be stored obfuscated.
+
+### Intermediate certificates for EAP-TLS clients
+
+An `eap-tls` peer whose client sends its certificate without the issuing intermediate can still authenticate. Store the intermediate as a PKI `ca` entry and name it in the `intermediate-certificate` list. As EAP-TLS authenticator, Ze builds the client's path from the certificates the client sent plus this list, anchored at `ca-certificate` only: an intermediate completes a path and never ends one. On TLS 1.3 give the intermediate entry its own `crl`. Ze does not fetch intermediates from the Authority Information Access URL (an RFC 5216 Section 5.3 SHOULD it does not meet); this list is the pre-configuration that section names.
+
+```text
+pki {
+    ca corp-root { certificate "<pem>"; crl "<pem>"; }
+    ca corp-sub  { certificate "<pem>"; crl "<pem>"; }
+}
+vpn ipsec site-to-site peer branch authentication {
+    mode eap-tls
+    certificate ze-server
+    ca-certificate corp-root
+    intermediate-certificate corp-sub
+}
+```
+
+Commit, reload and `ze config validate` refuse a name that is not a PKI `ca` entry, an entry holding no CA certificate, and the list on a peer whose mode is not `eap-tls`.
+
+As authenticator, Ze resumes TLS 1.3 sessions only. A TLS 1.2 handshake runs with session tickets off, because RFC 5216 Section 2.1.2 allows nothing but change_cipher_spec and finished after a resuming TLS 1.2 server_hello.
+
+### Signature methods
+
+Ze announces RFC 7427 signature authentication in every IKE_SA_INIT, and a peer that announces it too gets an RFC 7427 Digital Signature (method 14). A peer that does not (strongSwan with `charon.signature_authentication = no`) gets the method that fits Ze's key: RSA (method 1, SHA-1), or ECDSA-256, -384 or -521 (methods 9, 10, 11).
+
+An Ed25519 or Ed448 key signs under RFC 7427 only, as RFC 8420 defines it: Ze announces the Identity hash, and when the peer announces it too, signs the AUTH octets with pure EdDSA. A peer that does not announce Identity cannot be signed for with an EdDSA key, and IKE_AUTH fails with a message naming the peer. Ze verifies all of these methods from the peer. An Ed448 certificate must be issued by an RSA, ECDSA or Ed25519 CA. A Ze started with `GODEBUG=fips140=only` refuses method 1.
+
+## A second authentication round (RFC 4739)
+
+A site-to-site peer can authenticate twice in each direction, for example a device certificate first, then a pre-shared key that belongs to a user behind the gateway:
+
+```text
+vpn ipsec site-to-site peer branch-1 authentication {
+    mode x509
+    local-id ze-device.example.com
+    remote-id 192.0.2.1
+    certificate ze-device
+    ca-certificate site-ca
+    second-round {
+        local {
+            mode pre-shared-secret
+            pre-shared-secret <secret>
+            id ze-user.example.com
+        }
+        remote {
+            mode pre-shared-secret
+            pre-shared-secret <secret>
+            id gateway-user.example.com
+        }
+    }
+}
+```
+
+`local` is the credential Ze proves in its second round, and `remote` the one it requires from the peer; either can be left out. Each round runs in its own IKE_AUTH exchange, and the tunnel comes up only once every configured round has succeeded. A round is `mode pre-shared-secret` or `mode x509`.
+
+| Situation | What Ze does |
+|-----------|--------------|
+| The peer asks for a round `second-round remote` does not configure | Refuses with AUTHENTICATION_FAILED |
+| `second-round remote` is set and the peer finishes without it | Refuses with AUTHENTICATION_FAILED; the log names the leaf |
+| The peer asks for a third round | Refuses with AUTHENTICATION_FAILED |
+| `second-round local` is set and the peer does not announce RFC 4739 | Completes with the first round alone, and logs one warning |
+
+Commit refuses a second round on a peer whose first round is EAP, a PSK round with no secret, an x509 round with no `certificate` (local) or `ca-certificate` (remote), and a `local` round with no `id`. `hash-and-url` applies to the first round only. Ze announces MULTIPLE_AUTH_SUPPORTED only to a peer that configures a second round. As the RFC says, when the initiator authenticates more than once, the responder reveals its identity before all the initiator's rounds complete (RFC 4739 Section 5).
 
 ## Denial-of-service protection
 
@@ -403,10 +497,61 @@ set vpn ipsec unmatched discard
 
 | Value | Meaning |
 |---|---|
-| `bypass` (default) | Traffic no entry matches crosses in the clear, as before |
-| `discard` | Traffic no entry matches is dropped, the disposition Section 5 names |
+| `discard` (default) | Traffic no entry matches is dropped, the disposition Section 5 names |
+| `bypass` | Traffic no entry matches crosses in the clear |
 
-The default is `bypass` because the router's own control plane (BGP, SSH, DNS) crosses the IPsec boundary in the clear, and `discard` would cut it off the moment `vpn ipsec` is configured. With `discard`, write a `bypass` entry under `policy` for every flow that must still cross in the clear. The IKE control-plane bypass at order 100 stays either way, so tunnels can still negotiate.
+The default is `discard`, the nominal final entry RFC 4301 Section 4.4.1 asks for. It also drops the router's own traffic wherever it crosses in the clear: BGP, SSH and web logins, DNS and NTP; ICMP, including ping, traceroute, `show mtu` probes and path-MTU errors; and IPv6 neighbor discovery. Only IKE (the control-plane bypass at order 100), the negotiated tunnels and your `policy` entries stay open. Write a `bypass` entry for every flow that must cross in the clear, for example a BGP neighbor and ICMP:
+
+```text
+set vpn ipsec policy frr-bgp action bypass
+set vpn ipsec policy frr-bgp local prefix 172.28.0.2/32
+set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
+set vpn ipsec policy icmp4 action bypass
+set vpn ipsec policy icmp4 protocol 1
+set vpn ipsec policy icmp4 order 3000
+set vpn ipsec policy icmp4 local prefix 0.0.0.0/0
+set vpn ipsec policy icmp4 remote prefix 0.0.0.0/0
+set vpn ipsec policy icmp6 action bypass
+set vpn ipsec policy icmp6 protocol 58
+set vpn ipsec policy icmp6 order 3000
+set vpn ipsec policy icmp6 local prefix ::/0
+set vpn ipsec policy icmp6 remote prefix ::/0
+```
+
+Order 3000 ranks the ICMP entries after a tunnel's default 2000, so ICMP a tunnel covers still goes through it. Or write `set vpn ipsec unmatched bypass` to pass all of that traffic.
+
+**A commit that would turn the discard on while `unmatched` is unset is refused**, so configuring `vpn ipsec` over SSH cannot cut your own session by default. The refusal names what stays open and the two commands that settle it. A written `unmatched` leaf, either value, always passes. The check runs on commit only: a daemon starting with `unmatched` unset applies the discard and logs it at error level with the same facts and commands. A box with no `vpn ipsec` block keeps a `bypass` catch-all.
+
+To turn `discard` on without a gap, commit the `bypass` entries while `unmatched` is still `bypass`, then set `unmatched discard` in a later commit: the catch-all is installed before the `policy` entries of the same configuration, so entries added in the same commit leave a short window where their traffic is dropped.
+
+A catch-all that cannot be installed (the VPP backend, a kernel without XFRM, a daemon without `CAP_NET_ADMIN`) is never reported as applied: the commit or the start fails with the fix. When the engine stops, tunnels go first, then the IKE bypass and your `policy` entries, and the catch-all last; an entry that cannot be removed is logged with the exact `ip xfrm policy delete` (or `vppctl ipsec policy del`) command.
+
+### Route-based tunnels under `discard`
+
+Linux keeps one policy database per XFRM `if_id`, and the catch-all lives at `if_id` 0, which a packet routed into an XFRM interface meets first. So for every XFRM interface a peer binds, Ze installs `bypass` entries at `if_id` 0, ranked just above the catch-all: out and fwd for any address leaving through the interface, and out for each IPv6 address the interface holds as source. None is installed under `unmatched bypass`.
+
+Each bound XFRM interface's own database also gets a final `discard` (in, out and fwd, both families), ranked last, under both values of `unmatched`: a packet routed into the interface that no Child SA covers is dropped there and counted in `XfrmOutPolBlock`. If it cannot be installed, the apply fails. The entries follow the interface's index, addresses and `if_id` as they change.
+
+The IPv6 source entry is wider than the interface it stands for, so under `discard` Ze guards each such address: a `from <address>/128` rule into a routing table Ze owns (tables 3000 to 3999, routes marked `ze-ipsec-guard`, ending in `unreachable ::/0`), and the nft table `ze_ipsec_source_guard`, which drops IPv6 from the address leaving any other interface. Routing table IDs 1000 to 3999 are therefore reserved. A peer whose `local-address` belongs to an interface some peer binds with `vti bind` is refused at commit; use a WAN address.
+
+### Application overrides
+
+RFC 4301 Section 4.4.1 says the administrator "MUST be able to specify whether or not a user or application can override (default) system policies." On Linux a process holding `CAP_NET_ADMIN` overrides the SPD with a per-socket policy (`IP_XFRM_POLICY`, `IPV6_XFRM_POLICY`, `IP_IPSEC_POLICY`, `IPV6_IPSEC_POLICY`), which the kernel consults before any entry.
+
+| `vpn ipsec application-override` | Meaning |
+|---|---|
+| `deny` (default) | Ze attaches a cgroup BPF program to the cgroup2 root that refuses those four options with `EPERM` to every process in Ze's network namespace except Ze itself |
+| `allow` | No program; Linux's `CAP_NET_ADMIN` check is the only gate |
+
+`deny` needs `CAP_BPF` and `CAP_NET_ADMIN`, a cgroup2 mount, and a kernel with `CONFIG_CGROUP_BPF`, Linux 6.10 or later; Ze's kernel carries both. When any is missing the apply fails rather than run without the guard, and `ze doctor` reports `doctor-ipsec-override-guard`. A reload moves between the two values with no restart.
+
+| Limit | Doctor |
+|---|---|
+| A socket policy set before the guard attached stays until its socket closes | `doctor-ipsec-socket-policy` |
+| A `CAP_NET_ADMIN` holder can still write the SPD over netlink | `doctor-ipsec-spd-writer` |
+| A process holding `CAP_SYS_ADMIN` or `CAP_BPF` can detach the program | `doctor-ipsec-override-guard` |
+
+`show vpn ipsec dataplane policy` lists every socket policy with SPD `socket` and role `esp-form-socket` (Ze's own ESP form reader) or `socket-override`.
 
 ## Traffic selectors and narrowing
 
@@ -425,6 +570,8 @@ vpn { ipsec { site-to-site { peer branch-1 {
     }
 } } } }
 ```
+
+A Child SA carries every combination of its local and remote selectors (RFC 7296 Section 3.13), so the list must name every combination it uses. An IPv4 selector is never combined with an IPv6 one. A list such as local 10.1.0.0/16 with remote 10.2.0.0/16, then local 10.3.0.0/16 with remote 10.4.0.0/16, would also offer 10.1.0.0/16 with 10.4.0.0/16, so `ze config verify` refuses it and names the missing combination. As responder, when the pairs Ze accepts are not every combination of their own selectors, it answers the largest part that is.
 
 When the list is absent the peer accepts whatever the remote endpoint proposes. That is the behavior of every configuration written before the list existed, so adding the list is what restricts a peer, never omitting it.
 
@@ -445,6 +592,31 @@ The same floor applies to a rekey Ze starts. Ze installs the selectors the peer 
 
 A port other than `any` needs `protocol` to name a protocol that defines ports, such as 6 for TCP or 17 for UDP. Section 3.13.1 requires the port fields to be 0 and 65535 whenever the protocol is 0, so the combination is refused at commit rather than widened silently. Opaque ports are refused for the same reason: no dataplane backend can express an exact match on port 0.
 
+### IPv6 inside an IPv4 tunnel
+
+The inner family need not match the outer one (RFC 4301 Section 5.1.2). Ze's IKE sockets are IPv4 only, so a tunnel has an IPv4 outer pair and carries IPv4 or IPv6 inside it. A route-based peer that carries both families writes one entry per family; a peer with no list proposes the wildcard of its outer family alone.
+
+```text
+interface {
+    xfrm vti0 {
+        if-id 7;
+        unit 0 { ipv6 { address [ fd00:db8:1::1/128 ]; } }
+    }
+}
+static {
+    table default {
+        route fd00:db8:1::/112 { next { interface vti0 { } } }
+    }
+}
+vpn { ipsec { site-to-site { peer hq {
+    vti { bind vti0; }
+    traffic-selector 1 { local { prefix 0.0.0.0/0; } remote { prefix 0.0.0.0/0; } }
+    traffic-selector 2 { local { prefix ::/0; } remote { prefix ::/0; } }
+} } } }
+```
+
+A responder that names IPv6 alone (strongSwan with `local_ts = remote_ts = ::/0`) answers `::/0`; Ze installs only the IPv6 policies, so its own IPv4 traffic never enters vti0. The `vti-ipv6-inner-ipv4-outer` interop scenario and the `mgmt-tunnel` and `mgmt-tunnel-ed25519` topology scenarios run this shape.
+
 ## Transport mode
 
 `mode transport` asks the peer for transport mode with the `USE_TRANSPORT_MODE` notification of RFC 7296 Section 1.3.1. Tunnel mode is the default, and it is the RFC's own default.
@@ -460,7 +632,7 @@ vpn { ipsec { site-to-site { peer host-1 {
 } } } }
 ```
 
-Transport mode constrains the selectors. RFC 7296 Section 2.23.1 requires exactly one IP address in TSi and in TSr, so every prefix must be a single host, and a `vti` binding is refused because an XFRM interface carries tunnel encapsulation. Several selectors are still allowed when they share that one address, for example to negotiate several ports.
+Transport mode constrains the selectors. RFC 7296 Section 2.23.1 requires exactly one IP address in TSi and in TSr, so every prefix must be a single host, and a `vti` binding is refused because an XFRM interface carries tunnel encapsulation. A transport-mode Child SA also carries exactly one selector pair, because the kernel's transport-mode SA holds one selector, so commit refuses a transport-mode peer with more than one `traffic-selector` entry. As responder Ze answers a proposal of several pairs with the first one; as initiator it refuses an answer of several pairs.
 
 A peer that declines the request establishes the Child SA in tunnel mode. Set `transport-required true` when that downgrade is unacceptable: Ze then deletes the SA instead, which is what Section 1.3.1 asks of an initiator. It defaults to false, so a peer without transport mode keeps a working tunnel.
 
@@ -512,7 +684,7 @@ XFRM is the default backend and the production path. A VPP backend exists behind
 
 ## PKI certificate store
 
-The `pki { }` block stores X.509 certificates, private keys, and CA certificates. Certificates are loaded from PEM files and validated at commit time. The PKI store also serves TLS certificates for the web UI and the gRPC API.
+The `pki { }` block stores X.509 certificates, private keys, CA certificates, and the certificate revocation lists each CA published. A `ca` entry holds a CA `certificate` and its `crl` list; a `certificate` entry holds its `certificate`, its `intermediate` list and an optional `private { key }`. Each value is written inline in the config as PEM, not read from a file, and is validated at commit time. The key accepts PKCS8, SEC1 and PKCS1 encodings, and IKEv2 signs with RSA, ECDSA, Ed25519 and Ed448 keys (EdDSA only for a peer that announces RFC 8420's Identity hash). The PKI store also serves TLS certificates for the web UI and the gRPC API.
 
 Health monitoring reports certificate expiry as warnings (30 days) and errors (expired). Prometheus metrics: `ze_pki_certificate_expiry_seconds`, `ze_pki_certificate_valid`.
 
@@ -530,7 +702,7 @@ XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM inter
 | `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane. |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds. |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift. |
-| `clear vpn ipsec sa [peer <name>]` | Tear down and re-establish SAs, optionally for one peer. |
+| `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused. |
 | `monitor vpn ipsec` | Stream SA and child lifecycle events (`sa-up`, `sa-down`, `child-up`, `child-down`, `child-rekey`). |
 | `show pki certificates` | List loaded certificates with expiry. |
 | `show mtu` | Measure the path to each IPsec peer and size each tunnel. See [Path MTU](path-mtu). |
@@ -544,6 +716,7 @@ The IPsec component registers with the health registry. It reports `healthy` whe
 | Metric | What it reports |
 |---|---|
 | `ze_ipsec_sa_count` | Active IKE SAs. |
+| `ze_ipsec_virtual_ip_leases{pool}` | Virtual IP addresses live IKE SAs hold in each `remote-access pool`. |
 | `ze_ipsec_tunnel_up{peer}` | 1 only when the IKE SA is established AND the Child SA is installed in the dataplane. |
 | `ze_ipsec_tunnel_degraded{peer}` | 1 for a tunnel with a live control plane whose ESP install the kernel refused. Alert on this one: with `tunnel_up` it separates a lost session from a session with no ESP. |
 | `ze_ipsec_rekey_total{peer}` | Child SA and IKE SA rekeys. |
@@ -555,7 +728,7 @@ The IPsec component registers with the health registry. It reports `healthy` whe
 
 ## Interop testing
 
-The IKE implementation includes interop tests against strongSwan, from the Alpine 3.21 test image. The infrastructure lives in `test/interop-ipsec/` and drives Docker containers running strongSwan as the remote IKE peer. Thirty-seven scenarios exist today, including:
+The IKE implementation includes interop tests against strongSwan 6.1.0, built from the upstream release (`test/interop-ipsec/Dockerfile.strongswan`). The infrastructure lives in `test/interop-ipsec/` and drives Docker containers running strongSwan as the remote IKE peer. Thirty-seven scenarios exist today, including:
 
 | Area | Scenarios |
 |---|---|
@@ -563,13 +736,26 @@ The IKE implementation includes interop tests against strongSwan, from the Alpin
 | Ze as responder | PSK, EAP-MSCHAPv2, EAP-TLS over TLS 1.3, IKE SA rekey started by strongSwan, and a fresh IKE_SA_INIT accepted beside an established SA. |
 | Rekey and teardown | Child SA rekey with make-before-break, `clear vpn ipsec sa` and re-establishment, and a Delete sent while the one request window is held. |
 | Negotiation | The INVALID_KE_PAYLOAD retry and the COOKIE challenge. |
-| Dataplane | A live Child SA whose peer changes ESP form mid-session, the kernel read-back, and BGP routes exchanged with FRR over the tunnel. |
+| Dataplane | A live Child SA whose peer changes ESP form mid-session, the kernel read-back, BGP routes exchanged with FRR over the tunnel, and IPv6 inside an IPv4 Child SA on an XFRM interface (`vti-ipv6-inner-ipv4-outer`). |
 | NAT traversal | Transport and tunnel mode with ESP in UDP 4500, and transport mode through a real NAT with Ze as initiator and as responder. |
 | MOBIKE | `mobike-initiator` and `mobike-responder`: the mobile peer loses its original address and traffic resumes on the same SPIs. |
 | Algorithms and EAP | AES-CCM for the IKE SA, EAP Nak method negotiation, and an EAP-TLS 1.3 client refused for a revoked certificate. |
 | Path MTU | Tunnel sizing, the negotiated transform, a NAT-installed endpoint, and the padded IKE probe. |
 
 There is no certificate-only (`mode x509`) scenario. The certificate paths are proven by unit tests and by the EAP-TLS scenarios, which authenticate both ends with certificates.
+
+## A WAN address that comes and goes
+
+A CPE often dials its tunnel from a PPPoE or DHCP WAN whose address does not exist at boot and can change on every reconnect. Ze follows it:
+
+| You write | Local address of a peer with no `local-address` |
+|-----------|--------------------------------------------------|
+| `vpn ipsec interface <name>` | The interface's first IPv4 address, followed as it changes |
+| Neither `interface` nor `local-address` | The source address the route to the remote selects, at the start of every connection attempt |
+
+With `interface` set, peers without their own `local-address` wait at boot until the address appears (`ze doctor` reports them under `ipsec-interface-address`), restart from a new address when it changes, and stop and wait when it leaves or the interface is deleted (as `ppp0` is when a PPPoE session ends). A peer with its own `local-address` is never restarted by any of this. `local-address` takes an IP address only; `local-address any` is refused.
+
+`remote-address` may be a DNS name, resolved at the start of every connection attempt and retried with the reconnect backoff (1 s doubling to 60 s) until it resolves. A `respond` peer configured by name accepts an initiation from any address the name resolved to at the last refresh (every 60 s and after each commit); an incoming packet never causes a DNS query.
 
 ## RFC 7296 conformance
 

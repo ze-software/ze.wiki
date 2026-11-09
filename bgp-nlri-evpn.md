@@ -32,6 +32,11 @@ EVPN is what you use for L2VPN services over a BGP control plane. Pair with the 
 
 RFC 7432 is enrolled in the requirement gate with 82 gated MUST-level obligations: 3 proven by tagged tests, 13 recorded as gaps, and 66 not applicable because they bind PE roles Ze does not play. The [RFC status ledger](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) names each one.
 
+### Origination checks
+
+- An IP Prefix route names its Overlay Index with `overlay-index none|esi|gateway-ip`, in native config, the route command and `update text` (RFC 9136 Section 3.1). The ESI must be non-zero only when `esi` is the index, and the GW IP only when `gateway-ip` is; without the keyword both must be zero. Each refusal names the field, the reason and the fix.
+- An Ethernet A-D per ES route takes `redundancy-mode all-active|single-active`. Origination refuses an ESI Label extended community whose Single-Active flag contradicts the mode, and an All-Active ESI Label whose MPLS label is reserved (0 to 15) (RFC 7432 Section 8.2.1). Each refusal names the community to use instead.
+
 On decode, the MAC/IP Advertisement and Ethernet Segment route types reject a malformed IP Address Length rather than accepting it. Only 0, 32, and 128 are valid; anything else is an error, not a value to work around.
 
 ## Interactions

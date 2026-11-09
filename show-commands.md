@@ -104,9 +104,11 @@ ze show interface errors                # only interfaces with a non-zero error 
 ze show interface rate [<name>]         # per-second rx/tx rates
 ze show interface name eth0 detail      # full detail for one interface
 ze show interface name eth0 counters    # counters for one interface
+ze show interface pppoe-client          # each PPPoE client: state, session, addresses, DNS, delegated prefixes
+ze show interface delegated-prefix      # each LAN unit's DHCPv6 delegated-prefix entry and its state
 ```
 
-Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other seven go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
+Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other forms go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
 
 ## Connectivity tests: resolve ping, resolve traceroute
 
@@ -141,7 +143,9 @@ ze show bgp rib rpf ipv4/unicast 10.0.1.5
 
 ```bash
 ze show warnings | json
+ze show warnings source bgp            # only warnings from one subsystem
 ze show errors  | json
+ze show errors source l2tp count 5     # the last 5 errors from one subsystem
 ```
 
 The login banner reads from the same bus and surfaces the active warnings when you connect.
@@ -193,15 +197,22 @@ ze show isis neighbor             # IS-IS adjacencies (also: database, route, in
 ze show isis database [detail]    # LSDB; every row carries own
 ze show vrrp                      # VRRP groups, with effective-priority and tracked-down
 ze show vrrp statistics           # Per-group counters, including the owner, owner-conflict and address-list reasons
+ze show bgp adj-rib-in            # Routes each peer sent that passed the import chain
+ze show bgp adj-rib-in status     # Adj-RIB-In summary
+ze show bgp healthcheck [<name>]  # Healthcheck probes: name, group, state (one probe in full)
+ze show bfd sessions              # BFD sessions
+ze show bfd session address <peer>  # One BFD session
 ze show bgp update-delay          # Startup update-delay hold state
 ze show bgp reject-asn [name <name>]   # reject-asn lists
 ze show bgp reject-asn known transit-free
 ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy routes             # Policy-based routing rules (PBR)
 ze show policy test peer <peer> ...  # Dry-run a policy against routes, no apply
+ze show policy chain peer <peer> [import|export]  # Effective filters and final per direction
+ze show rib candidates [prefix <prefix>]  # Every Loc-RIB path offered, selected, standing by or hidden
 ```
 
-`show rib` reports `route-type` for a discard route: `blackhole`, `unreachable`, or `prohibit`. The key is omitted for an ordinary route, so its presence is the signal. `show isis database` reports `own`, true for an LSP this node originated, on every row.
+`show rib` reports `route-type` for a discard route: `blackhole`, `unreachable`, or `prohibit`. The key is omitted for an ordinary route, so its presence is the signal. `show isis database` reports `own`, true for an LSP this node originated, on every row. `show rib candidates` names, on a hidden path, the import chain that hid it (`hidden-by`, `chain`), so a route missing from `show rib` can be traced to its policy.
 
 ## Subsystem status
 
@@ -210,6 +221,7 @@ ze show flow export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
 ze show storage smart             # Per-device SMART health and self-tests
 ze show gnmi                      # gNMI server status and subscriptions
 ze show audit                     # Local audit log (action/actor/surface/time filters)
+ze show aaa accounting            # TACACS+ accounting queue drops
 ze show pki certificates          # Certificate store
 ze show pki certificate name <name> pem        # Export a certificate as PEM
 ze show pki certificate name <name> bundle pem # Export the full chain as PEM
@@ -217,6 +229,22 @@ ze show pki certificate name <name> fingerprint
 ze show pki local-ca pem          # The local CA certificate for hub and plugin TLS
 ze show firewall domain-group [<name>]  # DNS-sourced firewall address groups
 ```
+
+## Config, DNS, and discovery
+
+```bash
+ze show config running            # The configuration the daemon applied, from memory, secrets masked
+ze show config list               # Configs in the configuration directories
+ze show diagnostic <code>         # Explain a diagnostic code and the command that fixes it
+ze show skills                    # Bundled agent skills
+ze show system dns                # Learned resolver records and each dns-source consumer's selection
+ze show dns resolver              # LAN DNS resolver: config, listeners, cache, hit rate, upstream results
+ze show as112                     # AS112 node status
+ze show geodns                    # GeoDNS server status
+ze show resolve rir <asn>         # Which Regional Internet Registry holds an ASN
+```
+
+`show config running` answers what the daemon applied, so after a refused reload it still shows the config in force, where `ze config dump` parses a file. `show dns resolver` answers `running false` while the resolver plugin is not running.
 
 ## IPsec
 
@@ -227,7 +255,8 @@ ze show vpn ipsec peer name <name>        # One peer, full detail
 ze show vpn ipsec dataplane sa [spi <spi>]  # Kernel SAD read back
 ze show vpn ipsec dataplane policy        # Kernel SPD read back
 ze show vpn ipsec dataplane drift         # Child SAs the kernel does not hold
-ze clear vpn ipsec sa
+ze clear vpn ipsec sa all                 # Terminate every SA (the bare form is refused)
+ze clear vpn ipsec sa peer <name>         # Terminate one peer's SAs
 ze monitor vpn ipsec
 ```
 
@@ -244,6 +273,7 @@ ze show traffic stat              # Aggregated snapshot: rates, top talkers, top
 ze show traffic usage             # Per-interface eBPF byte accounting
 ze show traffic feature           # Neutral per-source traffic feature signals (facts, not verdicts)
 ze show anomaly detect            # Recent behavioral anomaly incidents (report-only)
+ze show anomaly observe           # Anomaly incident lifecycle store
 ze show anomaly shape             # Anomaly responder mode and armed sources
 ze show ddos status               # DDoS observation status
 ze show ddos incidents            # Recent DDoS incident ring (newest first)

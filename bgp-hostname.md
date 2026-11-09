@@ -9,35 +9,32 @@ Capabilities.
 ## Configuration
 
 ```text
-plugin {
-    internal hostname { use bgp-hostname }
-}
-
-system {
-    host   router1;
-    domain dc1.example.com;
-}
-
 bgp {
     peer upstream {
-        capability {
-            hostname;
+        session {
+            capability {
+                hostname {
+                    host   router1;
+                    domain dc1.example.com;
+                }
+            }
         }
     }
 }
 ```
 
-The hostname and domain come from the `system { host; domain; }` block.
+The capability carries `host` and `domain` as two separate strings, each up to 255 bytes (each is written with a 1-byte length). Ze does not read the box's own hostname or the `system { host; }` leaf for this: an empty `host` sends an empty string, and with both leaves empty no capability is sent. The container is also accepted on a group; a container on the peer replaces the group's rather than adding to it.
 
 ## Behaviour
 
-During OPEN negotiation, the plugin injects the Hostname capability (code 73, draft) with the local hostname and FQDN. Peers that receive the capability see the operator-chosen hostname and can surface it in their operator tools. Ze exposes received hostnames through the `peer <name> capabilities` command.
+During OPEN negotiation, the plugin injects the FQDN capability (code 73, draft-walton-bgp-hostname) with the configured host and domain. Peers that receive the capability see the operator-chosen hostname and can surface it in their operator tools. Ze exposes received hostnames through the `peer <name> capabilities` command.
 
 The capability is informational only. It does not affect routing or session behaviour.
 
+A reload that changes the capability restarts a running session whose peer advertised code 73; otherwise the session keeps running and sends the new value in its next OPEN.
+
 ## Interactions
 
-- Reads `system { host; domain; }` at startup.
 - `bgp-role`, `bgp-llnh`, and other capability plugins can be enabled independently and compose cleanly with this one.
 
 ## Source

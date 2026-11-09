@@ -60,6 +60,28 @@ Write `update-received`, never `update`. Both directions of `update` deadlock th
 
 Routes from clients are reflected to all other clients and non-clients. Routes from non-clients are reflected only to clients. ORIGINATOR_ID is set on reflection; CLUSTER_LIST is prepended. Loop detection drops routes where the local cluster-id appears in CLUSTER_LIST.
 
+`bgp-rr` runs in process or forked (as an external process): the Graceful Restart retention verdict, the validation gate and the FlowSpec gate all cross the plugin transport.
+
+## Destination election
+
+With `bgp-rib` loaded, a client without ADD-PATH holds the route the `bgp-rib` election picks, on an announcement as on a withdrawal. When another source announces a prefix the client already holds, the election decides, not the newest arrival. When the owner withdraws its route, the client receives the best remaining route from another source, or the withdrawal when none remains: if B announces a prefix, then A announces it, then A withdraws it, the client keeps B's route. Without `bgp-rib` the bare withdrawal is sent and a warning names the missing plugin.
+
+Each destination session remembers which source and path last advertised each route (and each outgoing ADD-PATH identifier). A received withdrawal removes only that owner's route, and a policy-generated withdrawal goes only to a client that was advertised the route (RFC 4271 Section 3.1).
+
+## Departures and Graceful Restart
+
+When a source peer leaves, each client whose route it owned receives the best remaining route or the withdrawal; a client holding another source's route is sent nothing for that prefix. A candidate the reflector may not send to that client (a non-client's route toward a non-client, RFC 4456 Section 6) is stepped past for the next in election order. ADD-PATH destinations keep the surviving paths and withdraw only the departed source's identifiers, under the identifier Ze sent that destination (RFC 7911 Section 2). A labeled or VPN route that carried a label stack is withdrawn with the single Compatibility field 0x800000 (RFC 8277 Section 2.4). If the RIB cannot establish which routes were sent, the affected destination session is reset rather than left with routes that should have been withdrawn.
+
+When `bgp-gr` retains a departed source's address family, the reflector leaves that family's routes in place through the restart (RFC 4724 Section 4.2). They leave when `bgp-rib` purges them, at the restart-time expiry, at the source's End-of-RIB, or on `release-routes`, and that purge is decided like an owner withdrawal.
+
+## Validation
+
+When receive validation (RPKI) is enabled, pending and rejected paths are withheld. An UPDATE whose paths have different verdicts forwards only its eligible NLRIs. A later validation change withdraws an advertised path that became ineligible, and replays a path that became eligible with its received attributes, without waiting for another UPDATE.
+
+## Replay on peer up
+
+A peer that comes up gets the stored routes from `bgp-adj-rib-in`, then the authorized FlowSpec rules from `bgp-rib`, then End-of-RIB; the reflector claims the peer-up replay role, so `bgp-adj-rib-in` does not replay as well. Replayed routes pass the ordinary reflection rules and export policy. The reflector reports the peer ready even when the store's replay returns an error, after attempting the FlowSpec replay.
+
 ## CLI
 
 | Command | Description |
@@ -69,7 +91,7 @@ Routes from clients are reflected to all other clients and non-clients. Routes f
 
 ## Interactions
 
-- Depends on `bgp-adj-rib-in` for route replay on reconnect.
+- Depends on `bgp-adj-rib-in` for route replay on reconnect, and on `bgp-rib` for destination election.
 - Works alongside `bgp-rs` for combined reflector + route server deployments.
 
 ## Source

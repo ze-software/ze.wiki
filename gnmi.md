@@ -35,11 +35,21 @@ environment {
 
 | RPC | Description |
 |-----|-------------|
-| Capabilities | Returns supported YANG models, encodings (JSON_IETF), and gNMI version. |
+| Capabilities | Returns supported YANG models, encodings (JSON and JSON_IETF), and gNMI version. |
 | Get | Reads config state from the running tree by path. |
 | Set | Applies config modifications atomically (update, replace, delete). Uses segment-based paths that preserve IP list keys. |
 | Subscribe ONCE | Snapshot of current config for the requested paths. |
 | Subscribe STREAM | Continuous change notifications from gNMI Set and external commits. |
+
+### Sensitive values
+
+A leaf the YANG model marks `ze:sensitive` (a BGP MD5 password, a TACACS+ or RADIUS shared key, the gNMI token) never reaches a client in clear. Get, Subscribe ONCE and the STREAM notification that echoes a Set all carry it in its reversible `$9$` form, the form `ze config fmt` and the CLI write to the config file. The echo goes to every subscriber, so the key one client sent is never shown to another.
+
+Set accepts a sensitive value either in clear or in the `$9$` form a Get returned. A `$9$` value is decoded to the key the daemon uses, and the config keeps the `$9$` text exactly as written, so a value read with Get and sent back with Set leaves the config file unchanged.
+
+### When a call meets an internal defect
+
+Every call and every Subscribe stream runs behind a panic boundary. If a Ze defect is reached while one is served, only that call or stream ends, with status `Internal` and a message naming the `ze show crashes` command that finds its crash record. A Set that ends this way discards its uncommitted edits, so nothing it changed is applied. The listener and every other call keep running, and the panic is counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and `ze_gnmi_errors_total{code="Internal"}`.
 
 ## Authentication
 

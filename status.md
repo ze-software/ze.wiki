@@ -57,21 +57,21 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | EVPN | Yes | Yes | Yes |
 | FlowSpec (IPv4, IPv6, VPN) | Yes | Yes | Yes |
 | Labeled unicast | Yes | Yes | Yes |
-| BGP-LS | Yes | No | No |
+| BGP-LS, BGP-LS VPN | Yes | No | No |
 | VPLS | Yes | Yes | Yes |
-| MVPN | Yes | No | No |
-| Route Target Constraint | Yes | No | No |
+| MVPN | Yes | Yes | Partial |
+| Route Target Constraint | Yes | Yes | No |
 | Mobile User Plane | Yes | Yes | Yes |
 | SR-Policy (IPv4, IPv6) | Yes | Yes | Yes |
 
 ### Plugins
 
-The binary reports 87 registered plugins. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze show plugin list` for the current list.
+`show plugin list` reports the registered plugins in your build. The plugin lifecycle (five-stage handshake, typed IPC, event dispatch) is usable for new plugins, with the caveat that the RPC names and payloads are not stable. Run `ze show plugin list` for the current list.
 
 | Plugin | Status |
 |--------|--------|
 | bgp-rib (mandatory route storage, best-path, N-way multipath, multi-source protocol IDs, eligible process-memory sent-history replay on reconnect) | Working; no durable sent-history storage across daemon or RIB plugin restarts |
-| bgp-rs (route server, reactor-native forwarding with direct TCP write, replay/live partition at a peer-up cut) | Working |
+| bgp-rs (route server, reactor-native forwarding with direct TCP write, replay/live partition at a peer-up cut) | Working. Forwards each received UPDATE; a client without ADD-PATH whose prefix several sources contest is sent the route `bgp-rib` elects. |
 | bgp-rr (route reflector, RFC 4456) | Working |
 | bgp-gr (RFC 4724 graceful restart) | Working |
 | bgp-rpki (RTR v2 client, origin validation RFC 6811, ASPA path verification with reject/log-only/accept) | Working |
@@ -96,7 +96,9 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Conditional route modification (`modify` with `match`) | Working |
 | Configured MULTI_EXIT_DISC removal (`del { med; }`) | Working on import chains. Mutually exclusive with `set med`, `increment med` and `decrement med`. Refused on export chains with a log line. |
 | bgp-filter-remove-private-as (private ASN stripping) | Working |
-| bgp-redistribute (cross-protocol route advertising) | Working |
+| redistribute-orchestrator (cross-protocol route advertising, BGP included) | Working |
+| dnsresolver (LAN DNS resolver) | Partial. Caching forwarder for LAN clients with `allow-from`, failover, answer and negative caches and work limits; upstreams from its `forward dns-source` list (configured servers, then learned resolvers). No recursion from the root, no DNSSEC validation, no interop scenario yet. |
+| system-dns-cmd (`show system dns`) | Working. Answers the learned resolver records and every `dns-source` consumer's selection from the daemon. |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
 | bgp-filter-irr (IRR-based prefix filtering, AS-SET expansion, periodic refresh) | Working |
 | bgp-nlri-srpolicy (SR-Policy NLRI SAFI 73, Tunnel Encap) | Working |
@@ -123,7 +125,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
-| MRT analysis | Working. Standalone `ze-analyze` tool with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. Per-record AS width from the record type, RFC 8050 add-path RIB and BGP4MP subtypes, and malformed-record reporting on every analysis subcommand. |
+| MRT analysis | Working. `./le mrt`, a development command of `le` (the standalone `ze-analyze` program is gone), with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. Per-record AS width from the record type, RFC 8050 add-path RIB and BGP4MP subtypes, and malformed-record reporting on every analysis subcommand. |
 | Class of Service (802.1p QoS, named profiles, RADIUS dynamic CoS) | Working. VLAN QoS maps, named profiles via cos plugin, dynamic per-subscriber CoS via RADIUS Filter-Id/VSA, VPP qos-record/mark. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
 | NTP client | Working. System clock synchronization, clock readiness gate. |
@@ -161,7 +163,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Area | Status |
 |------|--------|
 | YANG configuration and validation | Working. Unknown keys rejected with suggestions. Backend capability gate rejects unsupported features at commit. |
-| Build-time feature gates | Working. Thirty-six subsystems compile out via `ze_<feature>` build tags, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), VPP (`ze_vpp`), every routing protocol, and every management and API surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
+| Build-time feature gates | Working. Thirty-five subsystems compile out via `ze_<feature>` build tags, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), VPP (`ze_vpp`), every routing protocol, and every management and API surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. See [Building](building#feature-gates). |
 | Web RBAC and operator auth | Working. Read-only web sessions are gated (403) from the admin console and config editor; web login runs through the AAA chain (RADIUS/TACACS admins, local fallback); config download and upload with commit-equivalent validation; French locale and a small-screen layout. |
 | Management listener exposure guard | Working. Covers web (insecure), MCP, gNMI, REST, and gRPC. Reload re-runs it against the rebuilt authentication and refuses an unsafe migration. |
 | Custom value validators at startup and reload | Working. 22 validators over 29 YANG bindings, previously bypassed on both paths. |
@@ -192,7 +194,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Component health registry | Working. `/health` endpoint, per-component status. |
 | ExaBGP config migration | Working. `ze exabgp migrate` converts a config, `--env` an env file. |
 | ExaBGP plugin bridge | Partial. The compatibility bridge exists, but not all ExaBGP behavior is equivalent. |
-| Chaos testing (ze-chaos) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
+| Chaos testing (`./le chaos run`) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
 | MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
 | MCP protocol 2026-07-28 | Working. Stateless; revisions 2024-11-05 through 2025-11-25 are dropped, not maintained alongside. |
 | Web UI rendering (templ) | Working. 58 templ sources in the web package, 9 in the Looking Glass. No Go file builds markup outside the two Looking Glass SVG drawings. |
@@ -203,12 +205,12 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Appliance management | Working. `ze install appliance init/build/run/push/config-push`, vendored `go run` builder and OTA updater, encrypted secrets, batch operations, disaster recovery export/import. |
 | Local install | Working. `ze install local` (FHS prefix, systemd auto-detect, config scaffold), `ze service install/uninstall`, `ze uninstall` (`--purge`). |
 | Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
-| System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze explain` remediation. |
+| System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze show diagnostic` remediation. |
 | Doctor config-delivery check | Working. `doctor-config-root-unclaimed` names a config subtree that commits and reaches no plugin. |
 | RFC requirement ledger | Working. One file per RFC under `rfc/requirements/`, an index at `ai/RFC-REQUIREMENTS.md`, regenerated by `./le rfc index-update` and gated for freshness. |
 | Appliance runtime kernel | Working. 59 kernel symbols pinned across two manifests and checked `=y` after every build. Covers L2TP/PPP, nftables `inet`, nine tunnel kinds, policy routing, and traffic control. |
 | QEMU functional evidence | Working. Every QEMU target boots Ze's own 7.1.4 runtime kernel, never stock Alpine, and `qemu-nightly.yml` runs three jobs on a schedule. |
-| Tech-support bundle (ze support) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
+| Tech-support bundle (`ze request support archive`) | Working. 20 pure-Go modules, sanitized config, module/time scoping, JSON manifest. |
 | Debug flags | Working. Granular debug with toggle semantics, per-module flag/direction/scope filtering, named profiles, `show debug` live state query. Stored in `debug.zefs`. |
 | Config nop keyword | Working. `nop` replaces `set` + `inactive:` in set format. |
 | ze pipe | Working. Applies the pipe operators to stdin without a running daemon. |
@@ -253,7 +255,7 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | DNS cache management | Working. List, delete, flush, stats. |
 | BGP/L2TP/BFD FSM history | Working. Global event ring and per-peer history. |
 | Active probes | Working. Internal ICMP engine for ping and traceroute (no OS shell-out), route lookup, TCP check. |
-| Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6. |
+| Netdata-compatible OS metrics | Working. CPU, memory, network, disk, conntrack, IPv6, softirqs, sockstat6, under Netdata's metric names. A scrape test asserts the names; no test compares the output with a running Netdata, so it is not a proven drop-in replacement. |
 | Health summaries and metrics query | Working. |
 
 ### Test suite
@@ -267,6 +269,176 @@ The binary reports 87 registered plugins. The plugin lifecycle (five-stage hands
 | Mutation testing | gomu integration for multi-package mutation testing |
 
 Tests run with the race detector enabled. Functional test runners support per-step trace output and unified parallel scheduling.
+
+## Declared feature status
+
+The tables above describe behaviour by area. This one is the status each feature declares for itself under [`features/`](https://github.com/ze-software/ze/tree/main/features), with the scope gaps the declaration names. Where a row above says "Working" and the declaration says Experimental, the declaration is the claim the evidence supports: tests pass, but the recorded runs Supported needs are not there yet. Status values come from each feature's declaration: **Supported** means every completion criterion its kind requires holds, including a current recorded green run of each real-path test and each counted interop scenario; **Experimental** means implemented and reachable through its real entry point, without the evidence Supported requires; **Stub-backed** means implemented, with the evidence for its external dependency coming only from a stub harness; **(partial)** means the named scope gaps are not implemented or not proven.
+
+### Protocols
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| AIGP (RFC 7311) | Experimental (partial) | next-hop-self source-cost propagation end to end, automatic origination |
+| AS112 Anycast DNS | Experimental (partial) | RFC 7858 and RFC 8484 MUST gaps for DoT and DoH, RFC 7535 is not proven, no DNS interop |
+| Authoritative DNS Answer Policy | Experimental | none declared |
+| BFD Liveness Detection | Experimental (partial) | RFC 5880 and RFC 5881 obligations the ledger marks Partial, Echo mode transport half (spec-bfd-6b-echo-transport) |
+| BGP Protocol | Experimental (partial) | RFC 4271 iBGP MED re-advertisement (plan/release/fixes/spec-rfc4271-med-ibgp-readvertisement.md), RFC 4724 RFC 6793 and RFC 8654 obligations the ledger marks Partial, RFC 7606 gap row in rfc/short/rfc7606.md |
+| BMP Delivery (RFC 7854) | Experimental (partial) | RFC 7854 obligations the ledger marks Partial |
+| DHCP Server Named Ranges | Experimental (partial) | several ranges per subnet are proven by unit tests only, no interop against a real DHCP client |
+| DHCP Server Shared Segment | Experimental (partial) | option 82 relay agent information, its link-selection sub-option (RFC 3527) and the server identifier override (RFC 5107) are not read, so a relayed request selects its segment by giaddr alone |
+| DNS Resolver | Experimental | none declared |
+| Egress attribute conformance (RFC 4271 Section 5) | Experimental (partial) | RFC 4271 iBGP MED re-advertisement (plan/release/fixes/spec-rfc4271-med-ibgp-readvertisement.md) |
+| Flow Export | Experimental | none declared |
+| GeoDNS | Experimental | none declared |
+| gNMI | Experimental | none declared |
+| IKEv2 Engine | Experimental | none declared |
+| IPsec EAP Authentication | Experimental (partial) | the RFC 5216 3DES cipher-suite MUST is not met, the RFC 5216 Section 5.3 SHOULD to retrieve missing intermediate certificates is not met (no Authority Information Access fetch; the `intermediate-certificate` list pre-configures them instead), RFC 3748 is Partial in the ledger with open defects in spec-ike-eap-rfc-defects |
+| IPsec MOBIKE | Experimental (partial) | IPv6 and transport-mode peers do not advertise MOBIKE, kernels without XFRM_MSG_MIGRATE_STATE and CONFIG_XFRM_MIGRATE do not advertise it, the RFC 4555 ledger entry is Partial |
+| IPsec NAT Traversal | Experimental (partial) | RFC 3948 Section 5.1 ESP port behind NAT is an open defect, NAT transport mode is not proven on the appliance kernel |
+| IPv6 Router Advertisements | Experimental | none declared |
+| IS-IS | Experimental (partial) | non-congruent IPv4 and IPv6 topologies (RFC 5120 Multi-Topology), SPF and LSP timers (plan/post-release/features/spec-isis-spf-lsp-timers.md) |
+| IXP Route Server Dynamic Peers | Experimental (partial) | RFC 7947 Section 2.1 Adj-RIB-In holds post-policy routes (plan/release/fixes/spec-rfc7947-adj-rib-in-accepts-filtered-updates.md) |
+| L2TPv2 BNG | Experimental (partial) | RFC 2661 MUST gaps open in the ledger, BGP announce and withdraw for subscriber routes are proven only with a synthetic producer, subscriber IPv6 remains a post-release extension |
+| LAN DNS Resolver | Experimental (partial) | forwarding only: no recursion from the root (spec-dns-resolver-recursion), no DNSSEC validation (spec-dns-resolver-dnssec-validation), no DoT or DoH listener |
+| MCP Integration | Experimental | none declared |
+| MPLS / LDP / RSVP-TE | Experimental (partial) | RSVP message validation (plan/release/validation/spec-rsvp-message-validation.md), RFC 4090 one-to-one backup (plan/post-release/features/spec-mpls-9-rsvp-te-one-to-one-backup.md), RFC 2205 gap rows in rfc/short/rfc2205.md, interop with RSVP-TE implementations other than freeRouter |
+| OSPF | Experimental (partial) | RFC 3101 NSSA single ABR default producer and its interop scenarios (plan/release/fixes/spec-ospf-nssa-single-abr-producer.md), RFC 2328 and RFC 5340 obligations the ledger marks Partial |
+| Path Identifier regeneration (RFC 7911) | Experimental | none declared |
+| PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit-04) | Experimental | none declared |
+| PPPoE Access | Experimental (partial) | PADI rate limiting and Service-Name filtering have unit coverage only |
+| RADIUS admin AAA | Experimental (partial) | admin-session accounting is not implemented, EAP-TLS is not offered, RFC 3579 MUSTs are not all proven |
+| RFC 1997 well-known community suppression | Experimental | none declared |
+| RFC 7999 BLACKHOLE | Experimental | none declared |
+| RFC 9774 AS_SET and AS_CONFED_SET deprecation | Experimental (partial) | RFC 9774 Sections 5.2 and 6.1 bind route aggregation, which Ze does not implement (feature-out-of-scope in rfc/extraction/rfc9774.json) |
+| RPKI ASPA Policy Enforcement | Stub-backed | none declared |
+| RPKI Per-Peer Action | Experimental (partial) | RFC 8210 gap row in rfc/short/rfc8210.md, invalid routes accepted under state policy (plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md) |
+| TACACS+ AAA | Experimental (partial) | PAP is the only authentication type, no interop against a third-party TACACS+ server |
+| Typed-family NLRI discard (RFC 7606 Section 5.4) | Experimental | none declared |
+| VRRP | Experimental (partial) | owner ARP RFC defects (plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md), VPP backend (plan/post-release/features/spec-vrrp-7-vpp.md), RFC 9568 obligations the ledger marks Partial |
+
+### Daemon services
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| AI-First Design | Experimental | none declared |
+| API Commands | Experimental | none declared |
+| Appliance Host Name | Experimental | none declared |
+| Archive Pruning | Supported | none declared |
+| ASN to Regional Internet Registry | Experimental | none declared |
+| Autonomous Anomaly Response | Experimental | none declared |
+| Backend-Aware CLI Completion | Experimental | none declared |
+| Backup and restore | Supported | none declared |
+| Behavioral Anomaly Detection | Experimental | none declared |
+| CLI Commands | Experimental (partial) | declared commands without leaves (plan/release/fixes/spec-declared-commands-without-leaves.md) |
+| CLI Default Output Format | Experimental | none declared |
+| CLI Session Transcript | Experimental | none declared |
+| Commit-Time Backend Capability Check | Supported | none declared |
+| Config Dependency Graph | Supported | none declared |
+| Config Schema Stamp | Supported | none declared |
+| Configuration Reload | Experimental (partial) | reload safety that depends on component-specific journals, privileged dataplane rollback evidence |
+| Configuration | Experimental (partial) | live external plugin OnConfigVerify runs only inside daemon reload and commit transactions, YANG types bits and identityref and instance-identifier and leafref (plan/pre-release/spec-config-yang-type-*.md), YANG deviation and if-feature and submodules (plan/pre-release/spec-config-yang-*.md) |
+| Connected Routes | Experimental | none declared |
+| Connection Tracking Management | Experimental | none declared |
+| Control-Plane Policing (CoPP) | Experimental | none declared |
+| Core Diagnostics | Experimental (partial) | BFD raw capture cannot be selected alone |
+| Crash Capture | Experimental | none declared |
+| Custom Value Validators at Startup and Reload | Experimental | none declared |
+| Deactivate / Activate | Experimental | none declared |
+| Don't Fragment probes | Experimental | none declared |
+| Dynamic peer groups | Experimental | none declared |
+| Environment Variables | Experimental | none declared |
+| ExaBGP Compatibility | Experimental | none declared |
+| Firewall | Experimental | none declared |
+| Fleet Management | Experimental | none declared |
+| FlowSpec-to-Firewall Bridge | Experimental (partial) | RFC 8955 and RFC 8956 predicates the ledger marks Partial |
+| Graceful Listener Migration | Supported | none declared |
+| Granular Debug | Experimental | none declared |
+| Health Registry | Experimental (partial) | l2tp health check does not probe the kernel data plane |
+| Host Inventory | Experimental | none declared |
+| Interactive Launcher | Experimental | none declared |
+| Interfaces | Experimental | none declared |
+| IPsec CLI and Diagnostics | Experimental (partial) | monitor vpn ipsec, the web page and the Prometheus gauges have no real-path test |
+| IPsec Data Model | Experimental (partial) | close-action and dead-peer-detection action values all produce the same behavior, key-exchange ikev1 still negotiates IKEv2 |
+| IRR BGP Import Filtering | Stub-backed | none declared |
+| Kernel Routes | Experimental | none declared |
+| Kernel Tunable Management | Experimental | none declared |
+| Live Credential Revocation | Experimental | none declared |
+| Local Audit Trail | Experimental | none declared |
+| Looking Glass | Experimental | none declared |
+| Management Listener Exposure Guard | Experimental | none declared |
+| Memory Lock | Experimental | none declared |
+| Modular Deployment | Experimental (partial) | BGP-off plugin functional coverage (plan/post-release/engineering/spec-fixit-bgp-off-plugin-functional.md), idempotent deferred reapply at startup (plan/release/fixes/spec-startup-deferred-reapply-idempotency.md) |
+| MRT Dump | Experimental | none declared |
+| Named Service Listeners | Experimental (partial) | parse-time conflict check over endpoints left at their YANG default |
+| Netdata-compatible OS Telemetry | Experimental | none declared |
+| Operational Report Bus | Experimental (partial) | functional coverage of most named sources, empty-bus shutdown observation (plan/release/validation/spec-finish-report-bus.md) |
+| Outbound source-address | Experimental | none declared |
+| Packet Capture and Decode | Experimental | none declared |
+| Password Weakness Warning | Supported | none declared |
+| Path MTU diagnostic for IPsec tunnels | Supported | none declared |
+| Per-protocol FIB withholding | Experimental | none declared |
+| Persistent storage | Experimental | none declared |
+| Pipe Output Limiting | Experimental | none declared |
+| PKI Certificate Store | Experimental | none declared |
+| Plugin-Declared Pipe Aliases | Experimental | none declared |
+| Plugin Setup Results | Supported | none declared |
+| Plugins | Experimental (partial) | BMP Loc-RIB, redistribution claims scoped by readiness review |
+| Policy Routing | Supported | none declared |
+| Prefix-limit counting mode | Experimental | none declared |
+| Protocol Event Capture and Replay | Experimental | none declared |
+| Resolution CLI and Pipes | Experimental | none declared |
+| REST/gRPC API | Experimental (partial) | API completion |
+| Route Installation | Experimental | none declared |
+| RPF Lookup | Experimental | none declared |
+| Runtime Diagnostics | Experimental | none declared |
+| Self-Documenting System | Experimental | none declared |
+| Self-Update | Experimental | none declared |
+| Static Routes | Experimental | none declared |
+| Storage SMART Management | Experimental | none declared |
+| Subscriber Session Model | Experimental | none declared |
+| System Readiness (`ze doctor`) | Experimental | none declared |
+| Tech-Support Bundle (`ze request support archive`) | Experimental | none declared |
+| Traffic Control Lifecycle | Experimental | none declared |
+| Traffic Feature Signals | Experimental | none declared |
+| Traffic Monitor | Experimental | none declared |
+| Traffic Usage | Experimental | none declared |
+| Volumetric DDoS Detection and Mitigation | Experimental | none declared |
+| VPP Firewall Backend | Stub-backed | none declared |
+| VPP Traffic Control Backend | Stub-backed | none declared |
+| Web Interface | Experimental | none declared |
+| XFRM Interfaces | Experimental | none declared |
+
+### Libraries
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| IKEv2 Cryptographic Primitives | Experimental | none declared |
+| IKEv2 Wire Format | Experimental | none declared |
+
+### Development tools
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| Chaos MCP | Supported | none declared |
+| Chaos MRT Recording | Experimental | none declared |
+| Development Activity | Experimental | none declared |
+| Performance Benchmarking | Experimental | none declared |
+| Published RFC conformance ledger | Experimental | none declared |
+
+### Packaging
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| Docker Support | Experimental | none declared |
+| Installation | Experimental | none declared |
+| netlab device | Experimental | none declared |
+
+### Test infrastructure
+
+| Feature | Status | Scope gaps |
+|---|---|---|
+| Interoperability Testing | Experimental | none declared |
+| IPsec Interop Testing | Experimental | none declared |
 
 ## What does not work
 
@@ -300,7 +472,7 @@ Nothing is stable. The configuration syntax, the JSON event format, the plugin I
 
 If you are coming from ExaBGP and want to try the migration story, file issues: the feedback is genuinely useful. If you need a production BGP daemon, use BIRD, FRR, or OpenBGPd. The [Why Ze](why-ze) page has a fuller discussion of the trade-offs.
 
-If you do use Ze, pin to a commit (there are no releases), run `./le verify current mode full` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
+If you do use Ze, pin to a commit (there are no releases), run `./le verify current` before deploying any build, start with monitoring rather than route injection, keep ExaBGP as a fallback, and [file issues](https://github.com/ze-software/ze/issues) for anything that bites you.
 
 ## See also
 

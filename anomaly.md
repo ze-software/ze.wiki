@@ -164,6 +164,8 @@ It answers `enabled`, `active-count` and `incidents`, newest first. Each inciden
 | `cohort-prefix-len-v4` | `24` | 8-32 | Source-prefix bucket length for v4 cohorts |
 | `cohort-prefix-len-v6` | `48` | 16-64 | Source-prefix bucket length for v6 cohorts |
 
+`anomaly detect enabled true` needs a flow source: the `traffic-usage` plugin (build tag `ze_trafficusage`) or `flow-export` (`ze_flowexport`). A build that carries neither refuses it at `ze config validate`, at commit, at daemon start and at reload, naming both tags as alternatives in its fix line.
+
 ### anomaly observe
 
 | Parameter | Default | Range | Description |

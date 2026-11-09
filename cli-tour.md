@@ -52,11 +52,11 @@ ze[bgp peer upstream]# top
 ze# diff
 + bgp peer upstream timer hold-time 180
 - bgp peer upstream timer hold-time 90
-ze# commit
+ze# commit now
 Commit successful.
 ```
 
-If you mistype, `discard` throws away the draft. If you want a safety net for a remote change you might lock yourself out of, `commit confirmed` runs a rollback timer: if you do not type `commit confirm` again within the window, Ze reverts.
+If you mistype, `discard` throws away the draft. If you want a safety net for a remote change you might lock yourself out of, `commit confirmed <seconds>` runs a rollback timer: if you do not type `commit accept` within the window, Ze reverts. `commit` always takes a subcommand (`now`, `confirmed`, `accept`, `abort`, `verify`), so a bare `commit` is refused rather than applied.
 
 ```text
 ze# commit confirmed 60

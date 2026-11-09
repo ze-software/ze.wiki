@@ -83,6 +83,25 @@ Reload writes the new config as a candidate version, and the active pointer move
 
 The daemon takes SIGHUP, SIGTERM and SIGINT before it parses the config, so a reload or a stop sent while plugins are still starting waits and runs once startup finishes, rather than killing the process with no log line. Stop and reload arrive on separate channels, so a queued SIGHUP can no longer swallow the SIGTERM that follows it. A SIGHUP that finds another config transaction in progress (a commit from the editor, for example) prints `transaction in progress, queuing SIGHUP...` and runs when that transaction ends.
 
+A SIGHUP and a commit never undo each other. The reload stages its candidate from the config source in one step, under the config lock every commit also takes. When a commit has already staged its candidate, the SIGHUP is refused with `candidate config already staged`, and a commit that starts while the reload's candidate is staged is refused the same way. Send the refused SIGHUP, or retry the refused commit, once the other has reported. A commit that finished first is already in the source the reload applies.
+
+A reload whose filter chain names a plugin filter the plugin does not declare, or whose declared reads or sets the attachment refuses, is refused before anything is applied, and the running configuration stays in force.
+
+### Moving a management listener
+
+A reload moves the web server, the looking glass, the MCP server, the REST and gRPC listeners of `api-server`, and the SSH server's `server` entries to a new address or port with no restart. Change the `ip` or `port` of a `server` entry under `environment { web }`, `environment { looking-glass }`, `environment { mcp }`, `environment { api-server }` or `environment { ssh }`, then commit or reload.
+
+| Case | What Ze does |
+|---|---|
+| New address | Binds and serves on it before it closes the old one. |
+| Old address | Stops accepting new connections. A connection already accepted is served to its end. |
+| Address already in use | The bind fails, the reload fails, and the service keeps every listener it had. |
+| One service fails after another moved | The services that moved go back to their old addresses, and the whole reload fails. |
+| One service takes an address another gives up | Those two move last, with the log line `sequenced listener migration (brief gap expected)`. |
+| A web, MCP, REST or gRPC server with no authentication | The reload is refused if it would move that server to a non-loopback address. The looking glass is public, so this does not apply to it. |
+
+Other SSH settings are read when the server is built, so a reload moves only its listeners.
+
 One window remains that ze cannot close: the first few hundred milliseconds after exec, while Go initializes packages and before any handler exists. A SIGHUP there is fatal by default. The fix belongs to the supervisor: start ze with SIGHUP ignored, and Go keeps that disposition until ze registers its own handler. `ze install systemd` writes this into the unit it generates.
 
 ### A second Ctrl+C stops the wait

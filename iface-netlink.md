@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Netlink backend for the `iface` component. Default on Linux. Handles interface lifecycle, address management, bridges, VLANs, sysctl tuning, and traffic mirroring through pure netlink (no `iproute2` shell-outs).
+Netlink backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
 
 ## Category
 
@@ -18,11 +18,27 @@ interface {
 
 ## Behaviour
 
-The plugin implements the 34-method `Backend` interface that `iface` uses to manipulate interfaces: create, delete, bring up, bring down, add address, remove address, configure a sysctl, enable STP, add a bridge member, set up traffic mirroring, and so on. Every operation goes through the Go `vishvananda/netlink` library and talks to the kernel directly.
+The plugin implements the 50-method `Backend` interface that `iface` uses to manipulate interfaces. The methods cover:
+
+| Area | Operations |
+|---|---|
+| Lifecycle | create dummy, veth, bridge, VLAN, tunnel, WireGuard, macvlan, and XFRM devices; delete; admin up and down; MTU and MAC |
+| Addresses | add and remove (also point-to-point), replace with a lifetime, ask whether an address is local |
+| Routes and neighbors | add, remove, and list routes; route lookup; list kernel routes; list and watch neighbors |
+| Bridges | add and remove a port, set STP |
+| VLAN QoS | update the 802.1p ingress and egress maps (used by [class-of-service](class-of-service)) |
+| Reverse path | install the IPv6 check as an nftables table; the IPv4 check is the `rp_filter` sysctl, so the IPv4 call installs nothing here |
+| Mirroring | set up, remove, and list mirrors |
+| Inspection | get an interface or link, list interfaces, stats, link speed and duplex, reset counters |
+| Monitor | start and stop the netlink monitor |
+
+The VPP Linux Control Plane pair methods (`SetupLCPPair`, `RemoveLCPPair`) belong to the VPP backend. Every operation goes through the Go `vishvananda/netlink` library (and `google/nftables` for the IPv6 reverse-path table) and talks to the kernel directly.
+
+Kernel tunables are not a backend operation: the `iface` component hands per-unit `ipv4` and `ipv6` leaves to the [sysctl](sysctl) component. The one sysctl the backend writes itself is `promote_secondaries`, enabled before it removes a primary IPv4 address that has same-subnet secondaries, so the kernel promotes a secondary instead of flushing them all.
 
 It also runs the netlink multicast monitor that publishes bus events for every interface and address change, which is how the BGP reactor, the DHCP plugin, and the rest of the system react to link and address transitions.
 
-The monitor asks for a 1 MiB receive buffer on each of its three netlink sockets (link, address, neighbor). The kernel drops a multicast notification it cannot queue, before Ze ever sees it, and the default `net.core.rmem_default` lost link transitions during rapid flaps. The request is not forced, so the kernel clamps it to `net.core.rmem_max`.
+The monitor asks for a 1 MiB receive buffer on each of its netlink sockets (link, address, neighbor, and the counter socket). The kernel drops a multicast notification it cannot queue, before Ze ever sees it, and the default `net.core.rmem_default` lost link transitions during rapid flaps. The request is not forced, so the kernel clamps it to `net.core.rmem_max`.
 
 ## Metrics
 
@@ -43,11 +59,9 @@ The monitor asks for a 1 MiB receive buffer on each of its three netlink sockets
 
 ## Route ownership
 
-Routes this backend installs carry `rtm_protocol` 253, and a removal matches on
-that protocol as well as on the destination, gateway, link, and metric. A DHCP
-lease expiry or a link bounce therefore cannot delete an operator static route
-that happened to share the rest of the key. A route that survives the delete under
-another protocol is logged as a warning naming that protocol.
+Every route this backend installs carries the `rtm_protocol` of the subsystem that asked for it, and an install that names no producer is refused. Routes from the interface layer itself (DHCPv4 client, IPv6 RA default route, PPPoE client, PPP NCPs) carry 253; other Ze producers carry their own values (kernel FIB 250, static routes 251, policy routing 252, GTSM 249, IPsec source guard 248). A removal matches on that protocol as well as on the destination, gateway, link, and metric, so a DHCP lease expiry or a link bounce cannot delete an operator static route that happened to share the rest of the key. A route that survives the delete under another protocol is logged as a warning naming that protocol.
+
+`ze doctor` reports `doctor-iface-macvlan` when Ze cannot create a probe macvlan device: a warning without CAP_NET_ADMIN, an error when the kernel lacks bridge-mode macvlan (`CONFIG_MACVLAN` or the `macvlan` module).
 
 ## Traffic mirroring and the shared qdisc
 

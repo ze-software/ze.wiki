@@ -145,12 +145,12 @@ The path count limit is configured under `capability { add-path }` alongside the
 capability {
     add-path {
         direction send/receive;
-        limit 10;
+        limit { receive 10; }
     }
 }
 ```
 
-The `limit` on the container is the default for all families. Per-family entries can override it:
+The `limit` container holds one path count per direction. Only `receive` exists: the number of paths per prefix Ze asks the peer to send. The container's `receive` is the default for all families, and a per-family entry can override it. The scalar spelling `limit 10;` was removed: Ze refuses a config that still carries it, and the error names the line to write instead, `limit { receive VALUE; }`.
 
 ```text
 capability {
@@ -159,11 +159,11 @@ capability {
         family {
             ipv4/unicast {
                 direction send/receive;
-                limit 10;
+                limit { receive 10; }
             }
             ipv6/unicast {
                 direction receive;
-                limit 5;
+                limit { receive 5; }
             }
         }
     }
@@ -174,8 +174,31 @@ capability {
 
 When configured:
 - The receiver advertises the PATHS-LIMIT capability during OPEN, declaring the maximum paths per prefix it wants for each family.
-- The sender enforces the limit, suppressing excess paths.
-- Route server fast-path peers suppress the PATHS-LIMIT capability (the RS forwards everything, path limiting is the client's responsibility).
+- Ze, as sender, enforces the peer's negotiated limit across batches on each destination connection, route-server fast-path forwarding included, sending the paths `bgp-rib` ranks best (below).
+- Ze, as receiver, enforces its own advertised limit on what arrives (below).
+- A `receive` limit on a family whose ADD-PATH direction does not include receive, or under `mode disable`, is neither advertised nor enforced. A family Ze holds no NLRI decoder for cannot be counted path by path, so a `receive` limit that would reach it is refused at load, naming the family and the fix.
+
+### Best paths under the peer's limit
+
+Arrival order fills the slots first, but it does not decide what the peer keeps. When a path is suppressed at the limit, or a slot of a contested prefix is released, Ze asks `bgp-rib` to rank the prefix's paths and sends the best ones in place of the first arrivals. A held path the RIB no longer ranks among the best is withdrawn, then the better path is announced under its own path ID, so the peer never holds more paths than its limit, not even for one UPDATE. A path Ze originates itself, and a path graceful restart retains, keep their slots.
+
+The election needs `bgp-rib` attached to every source peer with `receive [ update-received ]`, which a route server or reflector configuration already has. Without it, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family.
+
+### Inbound enforcement
+
+The `receive` limit Ze advertises is also the ceiling it applies to the paths it accepts, so a peer that ignores capability 76 (BIRD has no support for it) cannot grow Ze's Adj-RIB-In past the number Ze asked for.
+
+| Event | Effect |
+|---|---|
+| New path below the limit | Admit the path and count its ID |
+| New path at the limit | Drop that path only. Every other route in the same UPDATE installs normally |
+| Replacement with an admitted path ID | Accept it without consuming another slot |
+| Withdrawal of an admitted path ID | Remove the ID and free its slot |
+| Withdrawal of a refused path ID | Accept it; it frees no slot |
+| UPDATE whose only paths were all refused | Consume it without delivering anything; the session stays up |
+| Session reconnect | Start with an empty count |
+
+The check runs after RFC 7606 error handling and before the prefix limits. Selection is by arrival order: a better path that arrives later is dropped until a withdrawal frees a slot, and the peer must announce it again. Each refused path increments `ze_bgp_paths_limit_refused_total{peer,family}`, and the first refusal for a route logs one warning.
 
 ### Mode enforcement
 

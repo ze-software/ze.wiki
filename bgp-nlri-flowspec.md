@@ -44,7 +44,31 @@ A received FlowSpec rule is authorized against the best unicast route covering i
 - A more-specific unicast route from another neighbouring AS makes the rule infeasible.
 - VPN FlowSpec is checked against VPN unicast with the same Route Distinguisher.
 
-An infeasible rule stays in its peer's RIB and is re-checked whenever unicast best paths, validation states, or sessions change. The next hop is ignored, per Section 4. Authorization needs an in-process `bgp-rib`: enabling a FlowSpec family derives a `bgp-rib` receive binding (`update-received` and `state`) for every peer, and a configuration that narrows it is refused. A peer that sends FlowSpec therefore also needs the unicast family that carries the covering route. The firewall bridge installs only the rule BGP selected, and removes it when authorization is lost.
+An infeasible rule stays in its peer's RIB and is re-checked whenever unicast best paths, validation states, or sessions change. The next hop is ignored, per Section 4. Authorization needs `bgp-rib`, in process or forked (a forked RIB answers the FlowSpec gate through its command, and a missing provider fails closed): enabling a FlowSpec family derives a `bgp-rib` receive binding (`update-received` and `state`) for every peer, and a configuration that narrows it is refused. A peer that sends FlowSpec therefore also needs the unicast family that carries the covering route. The firewall bridge installs only the rule BGP selected, and removes it when authorization is lost.
+
+### Rules no packet can match
+
+A rule whose components admit no packet (an AND group such as `>100&<50`, a DSCP above 63, a port component with a protocol other than TCP or UDP, an IPv6 next header that is an extension header, a fragment combination no packet carries) is refused from config and from `update text`, with an error naming the components and the change that makes the rule match. The ExaBGP migration drops such a rule with a warning so the rest of the config still loads. A received rule no packet can match stays in the peer's RIB but never becomes feasible, so Ze neither installs nor forwards it.
+
+### Selected rules in the kernel
+
+When the [FlowSpec firewall bridge](flowspec-injection) installs a selected rule:
+
+- A traffic-rate-packets action (`0x800c`) with value zero discards every matching packet, the same as a zero byte rate (`0x8006`); it is not read as "no limiter". Other destinations are unaffected, and withdrawing the rule or replacing it with a positive rate restores delivery. A Linux test drives this from the selected-route callback through the real nftables backend and checks the drops and the rule counters. It does not cover the RIB authorization step before it.
+- Actions from more than one rule can apply to one packet. A more-specific rule can mark a packet's DSCP and continue to a covering rule that samples it, so both take effect. Clearing Terminal Action on the first rule keeps its mark but stops the later sampling action.
+
+DSCP marking uses nftables payload writes, which Linux allows only in a network namespace that belongs to the initial user namespace.
+
+To inject a rule by hand, write the family with `mp`:
+
+```text
+send bgp 192.0.2.10 update text extended-community discard mp ipv4/flow add destination-ipv4 10.0.0.0/8 protocol tcp destination-port =80
+send bgp 192.0.2.10 update text mp ipv4/flow del destination-ipv4 10.0.0.0/8 protocol tcp destination-port =80
+```
+
+### Redirect-to-IP from an EBGP peer
+
+`flowspec-redirect-check` applies the draft-simpson-idr-flowspec-redirect-02 Section 3 check to a rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action, installing and forwarding it without 0x0800 and with a zero next-hop length. The check runs by default; `flowspec-redirect-check { enabled false; }` turns it off, at the bgp, group or peer level (the most specific wins).
 
 Prefix components name their family: `destination-ipv4`, `destination-ipv6`, `source-ipv4`, `source-ipv6`. The bare `destination` and `source` keywords are gone. Port components are refused unless the protocol is TCP or UDP (RFC 8955 Sections 4.2.2.4 to 4.2.2.6).
 

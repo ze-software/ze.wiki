@@ -42,7 +42,7 @@ cp contrib/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
 cp -R contrib/netlab/ze   <netlab>/netsim/daemons/ze
 ```
 
-Or leave the netlab install alone and let a topology carry them. netlab reads a `topology-defaults.yml` beside the topology, with the contents of `ze.yml` under a `daemons: ze:` key, and a `templates/ze/` directory beside it. This second route is what `./le netlab render-check` uses.
+Or leave the netlab install alone and let a topology carry them. netlab reads a `topology-defaults.yml` beside the topology, with the contents of `ze.yml` under a `daemons: ze:` key, and a `templates/ze/` directory beside it. This second route is what `./le test netlab check` uses.
 
 ## Run the reference topology
 
@@ -117,10 +117,10 @@ Ze sends and receives no LLDP frame, so a netlab validation that reads an LLDP t
 ## Keeping the templates from drifting
 
 ```bash
-./le netlab render-check
+./le test netlab check
 ```
 
-It renders the templates with a real netlab, compares the result against `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `./le netlab render-update` rewrites the golden files, and you review the diff.
+It renders the templates with a real netlab, compares the result against `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `./le test netlab update` rewrites the golden files, and you review the diff.
 
 `test/plugin/netlab-lab-profile.ci` is the other half and needs no netlab. It starts a daemon from a golden file, logs in as the user the render declared, and parses the output of the show command netlab runs. The render check proves the templates emit what ze accepts. The functional test proves ze runs what they emitted.
 

@@ -45,7 +45,23 @@ When the VRP set changes, every tracked route is re-validated (RFC 6811 Section 
 
 Polling follows RFC 8210 Section 6: the Refresh Interval from the End Of Data PDU after a completed sync, and the Retry Interval after a failed query or before any query has ever succeeded.
 
-Cache servers are tried in increasing `preference` order, and each polling round starts with the most preferred one. A completed full synchronization replaces the previous server's data atomically, and a partial transfer replaces nothing.
+Cache servers are tried in increasing `preference` order (a lower value is preferred; equal values keep their configuration order, since `cache-server` is ordered-by-user), and each polling round starts with the most preferred one. Ze holds one server's data at a time, never the union of several. A completed full synchronization replaces the previous server's data atomically, and a partial transfer replaces nothing.
+
+A cache answering a query with Cache Reset gets one Reset Query at once, in the same attempt, and its full answer replaces the working set (RFC 8210 Section 8.3). A second Cache Reset in the same attempt counts as a failure, and Ze moves on to the next cache. While a less-preferred cache holds the data, each more-preferred cache that failed is asked again when its own Retry Interval runs out, and the first one that completes a full load takes over. No poll asks a failed cache before its Retry Interval runs out. `show bgp rpki status` reports `synced` true for exactly the cache whose set validation uses.
+
+A Ze defect reached by a cache's PDU ends that one sync and nothing else: Ze logs it at ERROR with the stack, counts it in `ze_task_panics_total{component="rpki",task="rtr-read"}`, writes a crash record (`ze show crashes`), sends the cache an Error Report with code 1 (Internal Error), closes the connection and fails over to the next cache. The validation data stays as the last completed sync left it.
+
+### Attaching to a running session
+
+The `rpki` and `adj-rib-in` bindings grant no send type and do not receive the OPEN, so adding them to a peer whose session is up does not reset it. A commit that attaches them tells each new process the session is up, then sends one ROUTE-REFRESH per negotiated family so the routes the peer already announced are validated too. A peer that did not advertise Route Refresh and has already announced routes cannot be asked again, so that peer is restarted (Cease subcode 6) instead.
+
+### ASPA and AS_TRANS
+
+A neighbor configured as AS_TRANS (23456) on a two-octet session (`asn4 disable`) is checked on the AS_PATH as received, which cannot confirm the reconstructed path's first AS, so ASPA marks such a route Invalid unless that first AS is 23456. A local `role import rs-client` is exempt.
+
+### Testing
+
+`le mock rtr` (ASPA records with `--aspa`, failover with `--address`, `--refresh`, `--retry`, `--outage-start FILE`, `--outage-release FILE`) and `le mock rpki` (VRPs generated from each /8's first octet) stand in for caches. They replaced `le test rtr-mock` and `le test rpki`. `le mock rtr help` prints every flag. For StayRTR, v0.6.4 needs both version-negotiation flags; a release with upstream pull request 167 needs neither.
 
 `show bgp rpki status` separates two states that used to look like one. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set. `sessions-synced` counts them, and each cache server entry carries its own `synced`. `validation-enabled` is true only when validation is active and an unexpired payload set is loaded. It used to be hardcoded true, so an operator whose cache was unreachable was told validation was protecting them while every route resolved NotFound.
 

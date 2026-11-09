@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The chaos dashboard is a live web UI for `ze-chaos`. It shows peers, routes, convergence, chaos events, and property verification in real time, with an interactive control panel for pausing the chaos scheduler, adjusting the rate, and triggering manual faults. It is built with htmx and Server-Sent Events, with every asset embedded in the binary via `go:embed`.
+The chaos dashboard is a live web UI for the chaos orchestrator (`./le chaos run`). It shows peers, routes, convergence, chaos events, and property verification in real time, with an interactive control panel for pausing the chaos scheduler, adjusting the rate, and triggering manual faults. It is built with htmx and Server-Sent Events, with every asset embedded in the binary via `go:embed`.
 
 The library is htmx 4.0.0-beta6, the same version the [web UI](web-ui) and the [Looking Glass](looking-glass) serve, plus `hx-sse.min.js` for the event stream. The stream sends unnamed messages, because htmx 4 swaps an unnamed message and dispatches a named one as a DOM event that swaps nothing.
 
@@ -8,11 +8,13 @@ The library is htmx 4.0.0-beta6, the same version the [web UI](web-ui) and the [
 
 ## Starting it
 
-The dashboard is built into `ze-chaos` and exposed on a local HTTP port.
+The dashboard is built into the chaos orchestrator and exposed on a local HTTP port.
 
 ```bash
-ze-chaos --web :9000 --seed 42 --peers 40 --duration 5m | ./bin/ze -
+./le chaos run --web :9000 --seed 42 --peers 40 --duration 5m
 ```
+
+By default the orchestrator forks `ze` itself; `--application frr` or `--application bird` forks FRR's bgpd or BIRD instead, and `--pipe ... | ./bin/ze -` keeps the older piped form. `--peers` takes 1 to 50 simulated peers. The address can also come from the `ze.chaos.web` environment setting.
 
 Open `http://localhost:9000/` in a browser. No authentication, no TLS. The dashboard is for local operator use during a run, not for remote exposure.
 
@@ -20,7 +22,7 @@ Open `http://localhost:9000/` in a browser. No authentication, no TLS. The dashb
 
 Three panels across a desktop monitor.
 
-**Header bar.** Run status badge (RUNNING / COMPLETED / FAILED), the current seed (copyable, so you can paste it into `--replay` later), an elapsed clock, the peer gauge ("N of M established"), and the route gauge (announced, received, and deltas). Every second via an SSE `tick` event.
+**Header bar.** Run status badge (RUNNING / COMPLETED / FAILED), the current seed (copyable, so you can paste it into `--replay` later), an elapsed clock, the peer gauge ("N of M established"), and the route gauge (announced, received, and deltas). The elapsed clock has no browser timer: it refreshes with each dirty stats message on the event stream and with the 500 ms stats poll, from the run's own clock, so a screenshot and the server agree on the time.
 
 **Left sidebar.** Summary cards, property badges, and the control panel.
 
@@ -32,7 +34,7 @@ Three panels across a desktop monitor.
 
 ## The peer table
 
-With 200 or more mock peers, showing them all at once becomes useless. The table shows an active set of at most 40 peers (configurable via `--max-visible`) and uses three categories to decide what is visible.
+With dozens of simulated peers, showing them all at once becomes useless. The table shows an active set of at most 40 peers by default (the Max control above the table changes it, up to the run's peer count) and uses three categories to decide what is visible.
 
 | Category | Behaviour | Removal |
 |---|---|---|
@@ -41,6 +43,10 @@ With 200 or more mock peers, showing them all at once becomes useless. The table
 | Manually added | You pick a peer from a search dropdown. | Manual remove, or decay if not pinned. |
 
 Auto-promotion uses event priority to decide which peers deserve a slot. Disconnects, FSM errors, and large route deltas score highest. Idle peers decay out naturally.
+
+When the set is full, the peer evicted is the non-pinned one active longest ago, and a tie goes to the lowest peer index. Removals and inserted rows arrive in ascending peer index, removals first, so a promoted peer never shows twice.
+
+Polled panels are morphed in place rather than replaced, so an unchanged row keeps its DOM node and a form control you are typing in keeps its focus and its input across a refresh.
 
 ## The visualisation tabs
 
@@ -76,6 +82,9 @@ The control panel is the difference between "watch a run" and "drive a run". Thr
 A refused action reports in its own region rather than replacing what asked for it. `#action-error` carries the message for ten seconds; a separate region reports a dropped connection. Under htmx 2 a refusal replaced the peer table body or the control that sent it.
 
 ## How it plugs in
+
+The dashboard takes its time from one run clock (`Config.Clock`, the real clock by default). Each render and each broadcast reads it once and passes that one sample to every panel it draws, so two panels of the same frame never disagree about the time. Peer events keep the timestamps they arrived with.
+
 
 The dashboard is implemented as a `report.Consumer`, the same interface used by the terminal dashboard, the JSON log, and the Prometheus exporter. It plugs into the same event fan-out. No changes to the Reporter multiplexer were needed to add it. That means every consumer sees the same events at the same time, and the dashboard is never a different view of reality.
 

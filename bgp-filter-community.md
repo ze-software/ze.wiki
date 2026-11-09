@@ -18,8 +18,8 @@ bgp {
         connection { remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
         filter {
-            import [ community:scrub ];
-            export [ community:mark-customer ];
+            import { filters [ community:scrub ]; final accept; }
+            export { filters [ community:mark-customer ]; final accept; }
         }
     }
 }

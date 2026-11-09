@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Cross-protocol route redistribution. Imports routes from non-BGP sources (static, connected, kernel, l2tp, ospf) into BGP for advertisement to peers.
+Cross-protocol route redistribution. Moves the routes one protocol holds into another: static, connected, kernel, L2TP, AS112, IPsec, IS-IS, OSPF and BGP routes into BGP, OSPF or IS-IS. It runs without BGP too: a router that runs only IS-IS or OSPF redistributes between them.
 
 ## Category
 
@@ -11,47 +11,87 @@ Policy.
 ## Configuration
 
 ```text
+policy {
+    match redistribute-bgp-l2tp {
+        family [ ipv4/unicast ipv6/unicast ];
+    }
+}
 redistribute {
     destination bgp {
-        import static { }
-        import kernel { }
+        import static
+        import kernel
         import l2tp {
-            family [ ipv4/unicast ipv6/unicast ];
+            filters [ redistribute-bgp-l2tp ];
+            final accept;
         }
-        import connected { }
+        import connected
     }
 }
 ```
 
-Each destination protocol has its own container. Each import entry names a registered source. The `family` leaf-list restricts which address families are imported (empty means all).
+A `destination <protocol>` block names the protocol that receives the routes: `bgp`, `ospf` or `isis`. Each `import <source>` under it names where they come from. A rule with no `filters` imports every route the source holds. To narrow it, name filter instances from the top-level `policy` root in `filters [ ... ]` and end the chain with `final accept` or `final reject`; `filters` without a `final` is refused. A `match` instance narrows by `family [ ... ]`, `tag [ ... ]` and its other conditions, and a `modify` instance can `set metric` or `set tag`. See [Policies](policies) and [Route policy](route-policy).
+
+The per-import `family` and `tag` leaves are gone: both conditions now live in a `match` instance.
 
 ### Available sources
 
+A source is a name a component registers at startup, so which names a build accepts depends on which components it carries. A name the build does not carry is refused at load.
+
 | Source | What it redistributes |
 |---|---|
-| `static` | Static routes configured under `static { }`. |
+| `bgp`, `ibgp`, `ebgp` | Loc-RIB best paths: all sessions, internal only, or external only. A locally originated path moves through `bgp` alone. |
+| `static` | Forward static routes in the default table. |
 | `kernel` | Externally-installed kernel routes (DHCP, PPP, manual). Filters RTPROT_KERNEL and RTPROT_REDIRECT. |
-| `connected` | Directly connected interface subnets. |
-| `l2tp` | Subscriber routes from L2TP/PPP sessions. |
+| `connected` | Interface subnets, except loopback, link-local, multicast and zero-network prefixes. |
+| `isis`, `ospf` | That protocol's SPF-selected routes. |
+| `l2tp`, `as112` | Per-session subscriber routes, and the AS112 covering prefixes. |
+| `ipsec` | Each remote traffic selector of every established Child SA. |
 
-The `kernel` source uses a shared routewatch infrastructure that subscribes to netlink route notifications. It filters out routes owned by Ze itself (identified by RTPROT_ZE), so only externally-installed routes are redistributed. Routes are tracked and withdrawn automatically when removed from the kernel table.
+A protocol is never redistributed into itself: `destination isis { import isis }` parses and moves nothing.
+
+### Metric and MED
+
+| Destination | A `set metric` becomes | With no `set metric` |
+|---|---|---|
+| `bgp` | the route's MULTI_EXIT_DISC | no MULTI_EXIT_DISC |
+| `isis` | the TLV 135 or 236 prefix metric | 100 |
+| `ospf` | the AS-external LSA metric | 20 |
+
+### Reload
+
+A reload that changes an import's `filters` or `final` judges the routes each destination already holds again, at once: a route the new chain rejects is withdrawn, a route it now accepts is dispatched, and a changed tag or metric is sent again. A route whose verdict and attributes did not change is not sent again. Changing a static route's tag re-announces it with no withdrawal first.
+
+### Refusals
+
+The daemon refuses to start on a `redistribute` block it cannot turn into rules: an unknown source, a destination with no import, a destination no protocol in the build declares, or a rule naming `bgp`, `isis` or `ospf` when the config has no block for that protocol. `ze config validate` and a commit refuse the same configs, and `ze doctor` reports them as `doctor-config-parse`.
 
 ## Architecture
 
-The redistribute system has two plugins:
+One plugin, `redistribute-orchestrator`, auto-loads when the `redistribute` root is present. It needs no `plugin` block, no `attach process` block and no `bgp` block. It discovers producers, receives their route events, runs each rule's chain, and dispatches to the destination's consumer. OSPF and IS-IS register their consumers when their plugins start; BGP declares a consumer factory the orchestrator builds over its own engine connection.
 
-- **redistribute-egress** (orchestrator): discovers producers at startup, subscribes to route events, dispatches to registered consumers.
-- **redistribute-ingress**: ingress filter with loop prevention and family filtering.
+A consumer that registers after its producers already emitted asks for a replay, and every producer re-emits its current set, so startup order does not change the outcome. The same replay serves a BGP peer that establishes after an injection.
 
-Producers (static, kernel, l2tp, connected) register themselves with the orchestrator. Consumers (bgp) subscribe to receive redistributed routes.
+Ze derives the peer bindings the rules imply: `import bgp` grants every peer `receive [ update state refresh ]` toward `bgp-rib`, and `destination bgp` grants `receive [ state ]` and `send [ update ]` toward `redistribute-orchestrator`. A peer that already names one of those processes keeps its own binding.
 
-The kernel redistribute plugin (`internal/plugins/kernel/`) registers as a routewatch consumer. The shared routewatch infrastructure (`internal/core/routewatch/`) provides netlink route subscription with synchronous fanout to all registered consumers, halving syscall and parsing cost compared to per-plugin subscriptions.
+The kernel source (`internal/plugins/kernel/`) registers as a routewatch consumer. The shared routewatch infrastructure (`internal/core/routewatch/`) provides netlink route subscription with synchronous fanout to all registered consumers.
+
+### Counters
+
+| Counter | What it counts |
+|---|---|
+| `ze_bgp_redistribute_events_received` | Route-change batches the orchestrator received |
+| `ze_bgp_redistribute_announcements` | Accepted add entries dispatched to a consumer |
+| `ze_bgp_redistribute_withdrawals` | Withdrawals dispatched, including held routes a rejection or reload removes |
+| `ze_bgp_redistribute_filtered_protocol_total` | Batches skipped by the loop guard |
+| `ze_redistribute_chain_rejected_total{destination,source}` | Routes an import rule's chain rejected |
+| `ze_bgp_redistribute_replay_total{source}` | Routes replayed to a new peer, a late consumer, or after a reload |
 
 ## See also
 
 - [Static Routes](static-routes) for static route redistribution.
 - [L2TP/PPP](l2tp) for subscriber route redistribution.
+- [Route filters](redistribution) for the filter chain syntax.
 
 ## Source
 
-`internal/component/bgp/plugins/redistribute_ingress/`, `internal/component/bgp/plugins/redistribute_egress/`, `internal/plugins/kernel/`
+`internal/plugins/redistribute/`, `internal/component/bgp/redistribute/`, `internal/component/config/redistribute/`, `internal/plugins/kernel/`

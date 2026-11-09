@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map. Policy is a composition of plugins, assembled by referencing named filters in a peer's `filter { import/export }` block and (for filters that need tuning) defining their instances under `bgp { policy { } }`. This is a deliberate design choice: plugins can be written in Go or in any external language, and the engine stays out of the policy business.
+Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map. Policy is a composition of plugins, assembled by referencing named filters in a peer's `filter { import/export }` block and (for filters that need tuning) defining their instances under the top-level `policy { }` root. This is a deliberate design choice: plugins can be written in Go or in any external language, and the engine stays out of the policy business.
 
 This page covers what the current policy surface looks like, how the chain is built, and what the shipping plugins provide. The filter API itself, including `filter` block syntax, default-filter auto-population, and the `inactive:` / `deactivate` mechanism, is documented under [route filters](redistribution); this page is for operators picking policy, not authors writing it.
 
@@ -14,13 +14,11 @@ Ze always runs loop detection on ingress. Without any config, you get:
 
 An UPDATE that fails a loop check is dropped before RIB dispatch. No NOTIFICATION is sent and the session stays up; this is not a synthesized withdrawal.
 
-To tune the check (`allow-own-as` count, custom `cluster-id`), define a `loop-detection` filter instance under `bgp/policy`:
+To tune the check (`allow-own-as` count, custom `cluster-id`), define a `loop-detection` filter instance under the top-level `policy` root:
 
 ```text
-bgp {
-    policy {
-        loop-detection no-self-as { allow-own-as 0; }
-    }
+policy {
+    loop-detection no-self-as { allow-own-as 0; }
 }
 ```
 
@@ -85,9 +83,11 @@ The exact named filters (`community:scrub`, `community:mark-customer`, and so on
 
 If you only need to stop Ze from sending standard, large, or extended communities to a specific peer, use the [`session/community/send`](peers#community-filtering) leaf instead of a filter. That is a session-level knob, not a filter.
 
-## Policy plugins under `bgp { policy { } }`
+## Policy plugins under the top-level `policy { }` root
 
-Beyond loop detection, several filter and modifier plugins define their instances under `bgp { policy { } }` and are then referenced by name in a peer's filter chain. Each plugin registers a filter type; you create named instances of that type.
+Every filter instance is defined once under the top-level `policy { }` root, which BGP shares with the Loc-RIB import chains of IS-IS, OSPF, static and connected routes, with `redistribute` rules, and with policy routing's `policy route` list. One name belongs to one filter type only. A list such as `route` that is not marked as a filter type cannot be named in a chain. The protocol-neutral `match` filter type lives there too; see [Route policy](route-policy) for its conditions and the non-BGP attachments.
+
+Beyond loop detection, several filter and modifier plugins define their instances under the top-level `policy { }` root and are then referenced by name in a peer's filter chain. Each plugin registers a filter type; you create named instances of that type.
 
 | Plugin | Filter type | Policy block | Decision |
 |---|---|---|---|
@@ -99,12 +99,13 @@ Beyond loop detection, several filter and modifier plugins define their instance
 A small example combining a match filter with a modifier:
 
 ```text
+policy {
+    as-path-length too-long { max 50; }
+    remove-private-as scrub { }
+    modify set-pref { set { local-preference 150; } }
+}
+
 bgp {
-    policy {
-        as-path-length too-long { max 50; }
-        remove-private-as scrub { }
-        modify set-pref { set { local-preference 150; } }
-    }
     peer upstream {
         filter {
             import { filters [ too-long set-pref ]; final accept; }
@@ -121,13 +122,14 @@ For `community-match`, entry order is significant: the first entry whose communi
 A chain is a pipe in which a reject drops the route, so a `community-match` placed before a modifier expresses one thing: modify these and discard everything else. When the routes the modifier does not touch must keep flowing, put the condition on the modifier itself:
 
 ```text
-bgp {
-    policy {
-        modify blackhole-to-discard {
-            match { community [ blackhole ]; }
-            set   { next-hop 192.0.2.1; }
-        }
+policy {
+    modify blackhole-to-discard {
+        match { community [ blackhole ]; }
+        set   { next-hop 192.0.2.1; }
     }
+}
+
+bgp {
     peer customer {
         filter {
             import { filters [ blackhole-to-discard ]; final accept; }
@@ -171,13 +173,14 @@ an absent EBGP direction rejects, while an absent IBGP direction accepts.
 The `bgp-filter-path-asn` plugin rejects a route when a named ASN appears at a named position of its AS_PATH. A `reject-asn` list is an unordered reject set: any keyword that matches rejects the route.
 
 ```text
-bgp {
-    policy {
-        reject-asn NO-TRANSIT {
-            indirect [ 174 3356 ];      # transit or origin, never the sending peer
-            nth 2 { asn [ 64500 ]; }    # second collapsed position from us
-        }
+policy {
+    reject-asn NO-TRANSIT {
+        indirect [ 174 3356 ];      # transit or origin, never the sending peer
+        nth 2 { asn [ 64500 ]; }    # second collapsed position from us
     }
+}
+
+bgp {
     peer customer-a {
         filter {
             import { filters [ NO-TRANSIT ]; final accept; }
@@ -200,23 +203,36 @@ A chain reaches the list as the bare name, as `reject-asn:NAME`, or as `bgp-filt
 
 ## Prefix list and AS-path regex matching
 
-Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under `bgp { policy { } }`, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.
+Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under the top-level `policy { }` root, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.
 
 ## The shape of a policy chain
 
 Every filter chain has the same shape:
 
-1. Default filters (auto-populated from `loop-detection` entries under `bgp/policy`).
+1. Default filters (auto-populated from `loop-detection` entries under the top-level `policy` root).
 2. User filters from the `bgp { filter { } }` block.
 3. User filters from the `group { filter { } }` block.
 4. User filters from the `peer { filter { } }` block.
 
 The chains are cumulative. A peer inherits the BGP-level chain plus its group's chain plus its own. Each filter in the chain sees the previous filter's output, and each one can accept, reject, or modify. A reject short-circuits the chain.
 
+Neither `accept` nor `modify` grants final acceptance. Each configured direction block lists its instances under `filters` and states `final accept;` or `final reject;`, even when it names no filter, and that decision applies after the chain completes. The most specific configured direction supplies the effective final decision; an absent direction inherits its parent's policy. With no configured policy at any level, operator policy stays absent: EBGP rejects at exhaustion (RFC 8212 Section 3), while IBGP accepts. Automatic and inactive references do not supply a policy.
+
+```text
+bgp {
+    peer upstream {
+        filter {
+            import { filters [ rpki:validate too-long ]; final accept; }
+            export { final reject; }
+        }
+    }
+}
+```
+
 To insert a filter at a specific position in the chain rather than appending, use `insert` in the CLI editor:
 
 ```text
-insert filter import reject-bogons before rpki:validate
+insert filter import filters reject-bogons before rpki:validate
 ```
 
 A filter that modifies an attribute writes into a `ModAccumulator`, which is lazy: if no modification happens, no copy of the wire bytes is allocated. This is the engine's copy-on-need story, described in [architecture](architecture).

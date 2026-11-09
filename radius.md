@@ -38,6 +38,7 @@ system {
 |------|------|---------|-------|
 | `radius.server <ip>` | list, ordered | - | IPv4 only; tried in declaration order on failure. |
 | `radius.server <ip>.port` | uint16 (1-65535) | 1812 | UDP authentication port. |
+| `radius.server <ip>.require-message-authenticator` | boolean | true | Discard an Access-Accept, Reject, Challenge or Protocol-Error from this server that carries no Message-Authenticator (BlastRADIUS). Set `false` only for a server that cannot sign. Never applies to accounting. |
 | `radius.server <ip>.key` | string (`$9$`), length 1..max | required | Shared secret, stored as ciphertext. An empty secret is refused at commit. |
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds. |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover. |
@@ -59,13 +60,31 @@ When RADIUS, TACACS+, and local users are all configured, the chain is tried in 
 The chain distinguishes two failure kinds:
 
 - **Access-Reject** (explicit rejection) stops the chain immediately. Local bcrypt is NOT tried, so a wrong password against RADIUS cannot succeed via a stale local hash.
-- **Timeout or all servers unreachable** is treated as an infrastructure error, so the chain falls through to the next backend and ultimately to local bcrypt. A dead server, a bad `source-address`, or an unreachable network never locks the operator out of SSH.
+- **No usable answer from any server** (timeout, unreachable, or every answer discarded) is treated as an infrastructure error, and the error names each server and why its answer was not used. The chain falls through to the next backend and ultimately to local bcrypt. A dead server, a bad `source-address`, or an unreachable network never locks the operator out of SSH.
 
 The total time one login spends talking to RADIUS is bounded, so a slow server falls through rather than hanging the login. If the RADIUS client cannot even start (for example an unbindable `source-address`), the backend contributes nothing and logs an error rather than failing the whole AAA bundle, so local and TACACS+ still authenticate.
 
+## Access-Request contents
+
+Each Access-Request carries User-Name, the credential `auth-method` selects, Service-Type=Login, NAS-Identifier (the hostname), NAS-Port-Id naming the access channel (`ssh` for an SSH login, `web` for a web login; a login whose caller names no channel sends none), and NAS-IP-Address when `source-address` is set. RFC 2865 and RFC 3579 permit one credential type per request, and the client refuses before the socket any Access-Request carrying two of User-Password, CHAP-Password, ARAP-Password and EAP-Message.
+
+## BlastRADIUS protection
+
+Whatever the auth method, Ze puts a Message-Authenticator as the first attribute of every Access-Request, keyed with the secret of the server it goes to (draft-ietf-radext-deprecating-radius Section 4.2, CVE-2024-3596). This is not configurable.
+
+Each server row carries `require-message-authenticator`, default `true`. An answer from that server without a Message-Authenticator is silently discarded before any authenticator is checked, counted on `ze_radius_unsigned_response_discards_total{server}`, and logged at most once a minute per server with the `set` command that accepts that server. When every retry ends that way, the error and `ze doctor` (`doctor-radius-admin-unsigned-response`) name the server and the fix. A server that predates 2024 and cannot sign needs:
+
+```
+set system authentication radius server <address> require-message-authenticator false
+```
+
 ## EAP
 
-With `eap-md5` or `eap-mschapv2`, Ze runs the whole RADIUS/EAP conversation itself, as the EAP peer. The operator types a password into SSH or the web login as usual, and Ze answers each Access-Challenge on their behalf, copying the server's State attribute back byte for byte without reading it. No EAP frame reaches the operator's client, so both methods work over every login surface. Every EAP Access-Request carries a Message-Authenticator (RFC 3579 Section 3.1), and a reply whose Message-Authenticator does not verify is discarded (RFC 2869 Section 5.14).
+With `eap-md5` or `eap-mschapv2`, Ze runs the whole RADIUS/EAP conversation itself, as the EAP peer. The operator types a password into SSH or the web login as usual, and Ze answers each Access-Challenge on their behalf, copying the server's State attribute back byte for byte without reading it. No EAP frame reaches the operator's client, so both methods work over every login surface. Every EAP Access-Request carries a Message-Authenticator (RFC 3579 Section 3.1), and a reply whose Message-Authenticator does not verify is discarded (RFC 2869 Section 5.14). The Access-Request stays outstanding and the client retransmits, so a forged packet cannot end a login.
+
+A reply that carries an EAP-Message and no Message-Authenticator is discarded the same way (RFC 3579 Section 3.1), logged with that reason and counted on `ze_radius_unsigned_eap_discards_total`. A reply with neither attribute is accepted only from a server whose `require-message-authenticator` is `false`.
+
+The EAP header is checked in both directions (RFC 3579 Section 2.2). A server packet whose Length does not fit the octets carried, or an Access-Challenge whose EAP packet is not a Request, never reaches the peer: the login ends as an infrastructure error and the chain tries the next backend. The peer's answer is forwarded only when it is a Response carrying the Identifier of the server's Request.
 
 ## Profile mapping
 
@@ -96,9 +115,29 @@ When every backend fails to build there is no chain: nothing authenticates and S
 `ze doctor` probes every configured RADIUS admin server with an Access-Request before the daemon starts. When none answers a verifiable response it emits `doctor-radius-admin-unreachable`, a warning (local fallback still works). A missing or wrong shared key counts as unreachable, because a verifiable response requires the correct shared secret. This check is distinct from the L2TP subscriber path's own `doctor-radius-unreachable` check.
 
 ```
-ze doctor --json router.conf
-ze explain doctor-radius-admin-unreachable
+ze doctor --json config router.conf
+ze show diagnostic doctor-radius-admin-unreachable
 ```
+
+## Metrics
+
+| Metric | Meaning |
+|--------|---------|
+| `ze_radius_unsigned_response_discards_total{server}` | Answers with no Message-Authenticator discarded because the server row requires one. A rising value names a server that does not sign: configure it to sign, or set `require-message-authenticator false` on its row. |
+| `ze_radius_unsigned_eap_discards_total` | Answers carrying an EAP-Message and no Message-Authenticator, discarded under RFC 3579 Section 3.1. One series serves every RADIUS client in the daemon, admin login and subscriber authentication alike. It tells a discard apart from an unreachable server. |
+| `ze_task_panics_total{component="radius",task="read"}` | Answers whose handling hit a Ze defect. The reader recovers, logs at ERROR, writes a crash record (`ze show crashes`) and reads on; the request retransmits as on a timeout. Any value above zero is a defect to report with the crash record. |
+
+## Verification
+
+Functional tests drive a RADIUS mock that behaves as a server updated for BlastRADIUS unless told otherwise (`le mock radius`, with `--require-message-authenticator` and `--sign-responses`). Because a mock built beside Ze's encoder agrees with it by construction, the same paths also run against FreeRADIUS in `./le test integration interop-radius` (one scenario at a time with `RADIUS_INTEROP_SCENARIO=<name>`):
+
+| Scenario | Proves |
+|----------|--------|
+| `radius-admin-pap-freeradius` | SSH login accepted by FreeRADIUS, the Filter-Id profile governs commands, the local password is not a fall-through |
+| `radius-admin-chap-freeradius`, `radius-admin-chap-hashed-freeradius` | FreeRADIUS reproduces Ze's CHAP digest; a hashed entry accepts PAP and refuses CHAP |
+| `radius-admin-eap-freeradius` | EAP-MSCHAPv2 completes against a server Ze did not write |
+| `radius-admin-eap-unsigned-freeradius` | An EAP answer stripped of its Message-Authenticator by a relay is discarded |
+| `radius-admin-pap-unsigned-freeradius`, `radius-admin-pap-unsigned-legacy-freeradius` | A stripped Access-Accept is discarded on a default row, and accepted on a row with `require-message-authenticator false` |
 
 ## Operational notes
 

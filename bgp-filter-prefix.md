@@ -8,25 +8,26 @@ Policy.
 
 ## Configuration
 
-Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+Defined under the top-level `policy { }` root and referenced by name in peer filter chains:
 
 ```text
-bgp {
-    policy {
-        prefix-list customers {
-            entry 10.0.0.0/8 {
-                le 24;
-                action accept;
-            }
-            entry 172.16.0.0/12 {
-                ge 16;
-                le 28;
-                action accept;
-            }
+policy {
+    prefix-list customers {
+        entry 10.0.0.0/8 {
+            le 24;
+            action accept;
+        }
+        entry 172.16.0.0/12 {
+            ge 16;
+            le 28;
+            action accept;
         }
     }
+}
+
+bgp {
     filter {
-        import [ customers ];
+        import { filters [ customers ]; final accept; }
     }
 }
 ```

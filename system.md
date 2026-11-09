@@ -24,6 +24,8 @@ system {
 
 If the environment variable is empty or unset, the literal string is kept. When `host` is not configured, it defaults to `os.Hostname()`.
 
+On the appliance build, Ze also sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host`, at start and on every reload that changes it, after checking it is an RFC 1123 host name. A refused `sethostname` logs one warning and `ze doctor` reports `doctor-system-host-not-applied`; the commit is not refused. With `system host` unset the kernel keeps the image's name. A distro build never calls `sethostname`: the operating system owns the name there.
+
 ## Users and SSH
 
 The user database and the SSH host key live in the Ze blob storage (`database.zefs`) and are created by `ze init`. `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ED25519 host key.
@@ -48,14 +50,11 @@ Users can authenticate with SSH public keys instead of (or in addition to) passw
 
 ### Static DNS nameservers
 
-The `system { nameserver { } }` block configures static DNS nameservers for the Ze daemon's own resolver:
+`system { name-server [ ... ] }` lists static DNS servers for Ze's own resolver. They are the `configured` source of the router's resolver list; `system { dns-source { ... } }` decides how they combine with servers learned by DHCP, PPPoE and Router Advertisements. See [DNS](dns#where-the-routers-servers-come-from).
 
 ```text
 system {
-    nameserver {
-        primary 8.8.8.8;
-        secondary 8.8.4.4;
-    }
+    name-server [ 8.8.8.8 8.8.4.4 ];
 }
 ```
 
@@ -190,12 +189,12 @@ environment {
 
 ## DNS resolver
 
-Ze has a built-in cached DNS resolver. Every component uses it, so there is one cache and one set of settings instead of one per subsystem.
+Ze has a built-in cached DNS resolver. Every component uses it, so there is one cache and one set of settings instead of one per subsystem. Its upstreams come from `system name-server` and the learned records (see above).
 
 ```text
-environment {
+system {
+    name-server [ 8.8.8.8 1.1.1.1 ];
     dns {
-        server     8.8.8.8:53;
         timeout    5;
         cache-size 10000;
         cache-ttl  86400;
@@ -205,12 +204,13 @@ environment {
 
 | Field | Default | Description |
 |---|---|---|
-| `server` | `""` | Upstream DNS server. Empty uses `/etc/resolv.conf`. |
-| `timeout` | `5` | Query timeout in seconds (1 to 60). |
+| `resolv-conf-path` | `/tmp/resolv.conf` | Where Ze writes the selected servers. Empty disables writing. |
+| `timeout` | `5` | Query timeout in seconds for each server asked (1 to 60). |
 | `cache-size` | `10000` | Maximum cache entries. `0` disables caching. |
 | `cache-ttl` | `86400` | Maximum cache TTL in seconds. `0` uses only the response TTL. |
+| `dnssec-validation` | `off` | `permissive` and `strict` set the EDNS0 DO bit and rely on a validating upstream (CD=0) to answer SERVFAIL on a broken chain: `strict` rejects such an answer as an error, `permissive` logs it and returns the empty result. Unsigned and insecure zones are always accepted (RFC 4035 stub model). |
 
-The cache respects DNS response TTLs: entries expire at `min(response TTL, cache-ttl)`. Records with TTL 0 are never cached (RFC 1035).
+The `dns` settings apply at startup, so changing them needs a restart. The cache respects DNS response TTLs: entries expire at `min(response TTL, cache-ttl)`. Records with TTL 0 are never cached (RFC 1035).
 
 ## TCP and reactor settings
 
@@ -420,9 +420,15 @@ system {
         table-size 262144;
         hash-size  65536;
         accounting;
+        timeout {
+            generic 600;
+            tcp {
+                established 432000;
+            }
+        }
         tcp {
-            timeout-established 7200;
-            be-liberal;
+            be-liberal false;
+            loose true;
         }
     }
 }
@@ -430,22 +436,24 @@ system {
 
 ### Helper modules
 
-Loaded via modprobe on boot. Load-only: removing a module from config stops loading on next boot but does not unload at runtime.
+Each `module` names a conntrack helper (an ALG) that Ze assigns to new connections. The list is empty by default, so no helper runs unless you list it (RFC 4787 Section 7 REQ-10). `nfs` and `sqlnet` are not accepted: no kernel module provides them.
 
-| Module | Kernel module |
-|---|---|
-| `ftp` | `nf_conntrack_ftp` |
-| `h323` | `nf_conntrack_h323` |
-| `sip` | `nf_conntrack_sip` |
-| `pptp` | `nf_conntrack_pptp` |
-| `tftp` | `nf_conntrack_tftp` |
-| `sane` | `nf_conntrack_sane` |
-| `irc` | `nf_conntrack_irc` |
-| `amanda` | `nf_conntrack_amanda` |
-| `netbios-ns` | `nf_conntrack_netbios_ns` |
-| `snmp` | `nf_conntrack_snmp` |
-| `nfs` | `nf_conntrack_nfs` |
-| `sqlnet` | `nf_conntrack_sqlnet` |
+Since Linux 6.0 the kernel never assigns a helper on its own, so loading a module is not enough. For each listed helper Ze installs a ze-owned nft table with one `ct helper` object per kernel helper and transport, and one rule per port that assigns it, in the `prerouting` and `output` hooks at priority -5, before your own chains at priority 0. A helper the kernel registers for IPv4 and IPv6 is assigned from the `inet` table `ze_conntrack_helpers`; one registered for IPv4 only from the `ip` table `ze_conntrack_helpers_ip`. Removing a module removes its assignment on the next commit.
+
+| Module | Kernel helper | Assigned on | Families |
+|---|---|---|---|
+| `amanda` | `amanda` | udp 10080 | IPv4, IPv6 |
+| `ftp` | `ftp` | tcp 21 | IPv4, IPv6 |
+| `h323` | `RAS`, `Q.931` | udp 1719, tcp 1720 | IPv4, IPv6 |
+| `irc` | `irc` | tcp 6667 | IPv4 |
+| `netbios-ns` | `netbios-ns` | udp 137 | IPv4 |
+| `pptp` | `pptp` | tcp 1723 | IPv4 |
+| `sane` | `sane` | tcp 6566 | IPv4, IPv6 |
+| `sip` | `sip` | udp and tcp 5060, 5061 | IPv4, IPv6 |
+| `snmp` | `snmp` | udp 161 | IPv4 |
+| `tftp` | `tftp` | udp 69 | IPv4, IPv6 |
+
+The helper tables belong to the firewall's config transaction, with or without a `firewall {}` block: validate and commit refuse a helper the firewall backend cannot hold (the VPP backend holds none), a failed commit or rollback puts the previous helpers back, and a clean stop removes them unless `firewall { flush-on-shutdown false; }` is set. When the kernel refuses a helper, the commit error names the `modprobe` command that loads it. Ze's own kernel builds in every helper; on a distribution kernel the `nf_conntrack_<name>` module must be loaded.
 
 ### Table sizing
 
@@ -556,12 +564,12 @@ system {
 
 SHA-256 verified download, atomic binary replacement via rename with `.prev` rollback. Manual CLI commands: `update system firmware {check,download,apply,restart,rollback}`. See [Self-Update](self-update) for the full guide.
 
-### ze update-serve
+### ze update serve
 
 Standalone update server for build infrastructure:
 
 ```bash
-ze update-serve --listen :8080
+ze update serve --listen :8080
 ```
 
 Serves an enhanced manifest at `/version.json`, binaries at `/<goos>/<goarch>`, and SHA-256 digests. Supports file-based and SIGUSR1 pause toggling.
@@ -573,28 +581,28 @@ Offline pre-start checks to verify the environment is ready.
 ```bash
 ze doctor
 ze doctor --json config.conf
-ze explain <code>
+ze show diagnostic <code>
 ```
 
 `ze doctor` detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities, then runs platform-aware coherence checks (gokrazy /perm writability, container read-only root, machine-id presence). It is config-driven: it verifies the runtime dependencies the config declares, including BGP MD5 support, the VPP API socket, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, and random-seed persistence.
 
-Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. `--json` emits stable diagnostic codes; `ze explain <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. `--json` emits stable diagnostic codes; `ze show diagnostic <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
 
 **Config nobody receives.** `doctor-config-root-unclaimed` reports a configured subtree that Ze stores and delivers to no plugin and no hub handler, so it has no effect. It fires when the owning plugin is not built into this binary, when it did not load, or when its config root is missing. The check fails closed: when no plugin in the build declares a config root at all, it reports `doctor-config-claims-unavailable` rather than flagging every root in the tree.
 
 **The listener inventory probes the transport the daemon binds.** A DNS service (as112, geodns) binds UDP and TCP on every endpoint, so both are probed. Previously only TCP was probed and the check passed while UDP was held by something else. A service whose YANG carries no listen default now registers its default from its own package, so `ze doctor` probes the address the daemon binds rather than nothing at all.
 
-## Tech-support bundle: ze support
+## Tech-support bundle: ze request support archive
 
-`ze support` generates an offline tech-support archive with 20 pure-Go collection modules (no shell-outs, gokrazy-safe), one JSON file per module.
+`ze request support archive` generates an offline tech-support archive with 20 pure-Go collection modules (no shell-outs, gokrazy-safe), one JSON file per module.
 
 ```bash
-ze support
-ze support --module config,routes
-ze support --exclude crashes
-ze support --since 1h
-ze support --sensitive --reason "ticket-1234"
-ze support --json
+ze request support archive
+ze request support archive --module config,routes
+ze request support archive --exclude crashes
+ze request support archive --since 1h
+ze request support archive --sensitive --reason "ticket-1234"
+ze request support archive --json
 ```
 
 Privacy-by-default keeps secrets out unless `--sensitive` is given. The archive is named `ze-support-<hostname>-<timestamp>.tar.gz`. See [Health Checks](health-checks) for the module list.

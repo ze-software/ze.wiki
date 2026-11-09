@@ -80,7 +80,7 @@ Listings read this binary's registrations and schemas. Descriptions can still be
 
 ## Testing and CI
 
-`ze-test mcp` provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
+`./le test mcp` (formerly `ze-test mcp`) provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
 
 It also provides a `probe-*` directive family, which drives deliberately malformed requests at the conformance surface: header mismatch, unsupported version, malformed `_meta`, GET and DELETE. Task behavior is driven by `task-call`, its twin `call-sync` (which requires a synchronous answer and no taskId), then `task-get`, `task-update`, `task-cancel` and `task-wait`. The `--tasks` flag declares the Tasks extension on every request; a run without the flag is itself a test, because the server must still serve an undeclaring client synchronously.
 

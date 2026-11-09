@@ -18,7 +18,7 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 | `show debug` | Live debug module state from the running daemon. |
 | `ze --pprof <addr:port>` | Start the pprof HTTP profiler. |
 | `ze signal quit` | Goroutine dump to stderr (kills the daemon). |
-| `ze-test --server N` / `--client N` | Interactive functional test debugging. |
+| `./le test <suite> --server N` / `--client N` | Interactive functional test debugging. |
 
 ## Turning the log up
 
@@ -135,11 +135,11 @@ When the daemon is wedged and you want the full stack trace without a running pp
 
 ## Functional test debugging
 
-Functional tests run by `ze-test` can be debugged interactively.
+Functional tests run by `./le test` can be debugged interactively.
 
 ```bash
-ze-test bgp encode --server 0         # Start server test 0, let it wait
-ze-test bgp plugin --client 3         # Start client test 3, let it wait
+./le test bgp encode --server 0         # Start server test 0, let it wait
+./le test bgp plugin --client 3         # Start client test 3, let it wait
 ```
 
 The test pauses at a known point, and you connect to it with a second shell to poke at the state. This is the right tool when a functional test is failing in CI but passing locally: run it interactively and watch the decoded messages as they go past.
@@ -149,9 +149,9 @@ The test pauses at a known point, and you connect to it with a second shell to p
 The chaos framework produces NDJSON event logs that replay deterministically.
 
 ```bash
-ze-chaos --event-log run.ndjson --seed <N>    # Record the failing run
-ze-chaos --replay  run.ndjson                 # Reproduce it
-ze-chaos --shrink  run.ndjson > minimal.ndjson  # Reduce to minimal repro
+./le chaos run --event-log run.ndjson --seed <N>    # Record the failing run
+./le chaos run --replay  run.ndjson                 # Reproduce it
+./le chaos run --shrink  run.ndjson > minimal.ndjson  # Reduce to minimal repro
 ```
 
 Commit the shrunk scenario as a test. The test stays in the suite even after you fix the bug.

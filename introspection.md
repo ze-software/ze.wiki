@@ -78,6 +78,10 @@ The same registration machinery powers a set of `./le` commands that keep the do
 <!-- source: internal/le/repo/inventory/register.go -- init -->
 <!-- source: internal/le/cli/list/register.go -- init -->
 <!-- source: internal/le/cli/list/commandlist.go -- Collect -->
+
+The inventory reads committed `HEAD` with the declared Linux feature set, so it does not depend on the host or on uncommitted edits. Each plugin row carries the package that defines its engine function and the YANG files beside its registered module; a plugin that declares no module takes its files from its package's `yang/` directory. The public plugin catalog publishes both.
+
+`./le doc yang-contract` also carries `usage-contract` (every command states its grammar in the model) and `help-shape` (every command node declares a summary).
 <!-- source: internal/le/doc/yangcontract/actions.go -- actions, runContract, runDrift -->
 
 The drift gate runs specific checks over named documents, published command surfaces and the pipe operator reference. It is useful evidence, not a guarantee that every flag, parameter, family claim or prose example in the documentation is correct. Its current coverage is in [`checker.run`](https://github.com/ze-software/ze/blob/main/internal/le/doc/yangcontract/drift.go).

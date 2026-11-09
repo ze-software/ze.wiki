@@ -25,9 +25,15 @@ bgp {
                 ipv6/unicast { prefix { maximum  200000; } }
             }
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
+
+An EBGP session can establish without policy, but it cannot exchange routes: RFC 8212 requires an explicit import policy for received routes and an explicit export policy for advertised routes. This example deliberately permits both directions with `final accept`; use that only when unrestricted exchange is intended, or add the filters your routing agreement requires. IBGP keeps accepting when policy is absent, and automatic filters do not supply operator policy.
 
 That is a complete peer. The router ID and local AS live at the BGP level and are inherited. The peer's transport settings go under `connection` (remote IP, local bind address). The peer's protocol settings go under `session` (remote AS, the address families to negotiate, their prefix maximums). Ze will not start without per-family maximums (RFC 4486), and the migration from ExaBGP fills them in with a conservative default that you should adjust before you point it at a full table.
 
@@ -330,17 +336,25 @@ Import and export filter chains live under `peer/filter/` and reference filter i
 ```text
 peer upstream {
     filter {
-        import [ rpki:validate community:scrub ];
-        export [ aspath:prepend ];
+        import { filters [ rpki:validate community:scrub ]; final accept; }
+        export { filters [ aspath:prepend ]; final accept; }
     }
 }
 ```
 
-Filter chains are cumulative from BGP globals to group to peer.
+Filter chains are cumulative from BGP globals to group to peer. Each configured direction states `final accept;` or `final reject;`; the most specific configured direction supplies the final decision, and an absent child inherits it. A global `bgp filter` policy counts as explicit policy for the peers that inherit it.
 
 ## Timers and send hold time
 
 Timers live under `timer/` at any inheritance level.
+
+### Delay sending OPEN
+
+Set `timer { delay-open 5; }` inside a peer to hold its local OPEN for up to five seconds after TCP connects. An incoming OPEN releases the wait immediately; otherwise timer expiry sends OPEN. The range is 0..240 seconds, and the default zero keeps immediate OPEN transmission. The setting is inherited from BGP and group blocks too.
+
+While the wait runs, peer detail reports Connect or Active, not OpenSent. A second connection waits for its OPEN before collision arbitration; it cannot displace the held connection merely by connecting. With BFD strict mode negotiated by both peers, an early OPEN sends Ze's OPEN but withholds KEEPALIVE until BFD permits the session; `show bgp peer detail` reports a DelayOpen BFD pending sub-state.
+
+### Timer leaves
 
 ```text
 timer {
@@ -493,7 +507,7 @@ The keyword was `process <name>` until 2026-08-15, and the daemon read neither l
 
 ### Event types carry a direction
 
-The BGP namespace registers `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, `congested`, `resumed`, `rpki`, `listener-ready`, and `update-notification`. Plugins register more, such as `update-rpki`.
+The BGP namespace registers `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, `congested`, `resumed`, `rpki`, `listener-ready`, `update-notification`, `connected` (a peer's TCP connection is up, before OPEN), `fsm` (each FSM state change), and `signal` (each operating-system signal the daemon takes, told per peer). Plugins register more, such as `update-rpki`.
 
 | Token | Grants |
 |---|---|
@@ -598,6 +612,12 @@ Seven values diverge, and only these seven.
 | Dynamic flag | Set |
 
 A dynamic group is held to the same rules as a static peer. A family with no `prefix { maximum }` is refused (RFC 4486), and a hold time RFC 4271 Section 4.2 refuses is refused here too.
+
+### Per-member filter names
+
+A filter chain on a dynamic group can name a filter per member through a variable: `$remote_as` (the AS the member announces in its OPEN), `$local_as` or `$remote_ip`. With `import { filters [ ALLOW-$remote_as ]; final accept; }`, a member that announces AS 65010 runs the filter `ALLOW-65010`. When the configuration loads, every variable must be one of the three and at least one filter under `policy` must match the pattern; a static peer naming a variable is refused. When a member establishes, and again when a reload changes its group's chain, the resolved name is judged as a static chain is: a member whose resolved name no filter has rejects every route in that direction, with an error log naming the member and the reason, until a reload defines the filter.
+
+A member that connects while Ze is still starting its plugins is held: its session opens only once every plugin is running, the same as a configured peer, so its first UPDATE meets the filters its policy names.
 
 ### The listener
 

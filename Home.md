@@ -4,7 +4,7 @@
 
 **Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, REST/gRPC). Everything beyond the engine is a plugin, in Go or any other language. A [gokrazy VM appliance](appliance) build is also available for locked-down, single-purpose deployments.
 
-Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existing ExaBGP scripts run unchanged through the bridge plugin, and `ze config migrate` converts ExaBGP config files.
+Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existing ExaBGP scripts run unchanged through the bridge plugin, and `ze exabgp migrate` converts ExaBGP config files.
 
 ## Where to start
 
@@ -13,7 +13,7 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 | **[Try Ze](quick-start)** | First peer up in five minutes. |
 | **[Install](install)** | Build from source, [Docker](docker), or binary. |
 | **[Configure](overview)** | YANG model, atomic commits, rollback, hot reload. |
-| **[Plugins](plugins)** | 65 plugins shipped in-tree, by category. |
+| **[Plugins](plugins)** | Every plugin shipped in-tree, by category. |
 | **[Automate](mcp)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
 | **[Contribute](contributing)** | Build it, test it, send a patch. |
 
@@ -33,7 +33,7 @@ The built-in Looking Glass, with live peer dashboard, route search, and a server
 
 ## Coming from ExaBGP
 
-If you run ExaBGP today, the [ExaBGP migration guide](exabgp-migration) is the right entry point. `ze config migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) is the worked example end to end.
+If you run ExaBGP today, the [ExaBGP migration guide](exabgp-migration) is the right entry point. `ze exabgp migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) is the worked example end to end.
 
 ## Why Ze exists
 

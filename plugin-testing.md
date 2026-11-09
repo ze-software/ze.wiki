@@ -57,7 +57,7 @@ func TestEventHandler(t *testing.T) {
 
     errCh := make(chan error, 1)
     go func() {
-        errCh <- p.Run(ctx, sdk.Registration{})
+        errCh <- p.Run(ctx, &sdk.Registration{})
     }()
 
     completeStartup(t, ctx, engineMux)
@@ -135,15 +135,15 @@ Things that belong in a different test layer:
 
 - The wire format of the plugin protocol. That is `pkg/plugin/rpc`'s job.
 - The 5-stage handshake itself. The SDK test suite already covers it.
-- Integration with a real daemon. Use the functional test suite (`ze-test`) for that. It spins up a real Ze and drives it through real commands.
+- Integration with a real daemon. Use the functional test suite (`./le test`) for that. It spins up a real Ze and drives it through real commands.
 
 ## Real-daemon tests
 
-When you want to test your plugin against the real engine, `ze-test` is the driver. It has a `wait-established` synchroniser that lets you write a test that does not race the FSM.
+When you want to test your plugin against the real engine, the functional test runner in `le` is the driver. It has a `wait-established` synchroniser that lets you write a test that does not race the FSM.
 
 ```bash
-ze-test mcp --wait-established ...
-ze-test functional my-plugin ...
+./le test mcp --wait-established ...
+./le test functional plugin
 ```
 
 The functional tests live under `main/test/`. They are slower than the SDK unit tests, and they test real behaviour against a compiled binary, which is exactly what you want before shipping a plugin.
@@ -161,7 +161,7 @@ func FuzzDecodeNLRI(f *testing.F) {
 }
 ```
 
-`./le fuzz run` runs every fuzz target in the tree, and `./le fuzz list` prints them.
+`./le test fuzz run` runs every fuzz target in the tree, and `./le test fuzz list` prints them.
 
 ## See also
 

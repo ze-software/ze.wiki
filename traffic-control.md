@@ -9,6 +9,8 @@ Ze programs per-interface queueing disciplines, classes, and filters from a sing
 | `tc` | Linux | yes | vishvananda/netlink tc calls (HTB, HFSC, FQ, TBF, netem, ...) |
 | `vpp` | Linux with VPP | no | GoVPP binary API (policers, QoS egress maps) |
 
+`backend vpp` needs the VPP component, which only a build with the `ze_vpp` tag carries. Selecting it starts that component with the traffic plugin. In a build without `ze_vpp`, `ze config validate`, a commit and daemon boot all refuse the config before anything is applied, and the error names the build tag or tells you to remove `traffic control backend vpp`.
+
 ## Configuration
 
 ```
@@ -29,6 +31,28 @@ traffic {
 ```
 
 A rate is a whole number followed by a unit: `bit`, `kbit`, `mbit`, `gbit`, `bps`, `kbps`, `mbps` or `gbps`. A value too large to count in bits per second is refused rather than wrapping round to a smaller rate. The same check applies to rates received from RADIUS.
+
+An interface entry with no `qdisc` block attaches no root discipline. Once a `qdisc` block is present its `type` is required. `default-class` names the class that takes the traffic no filter classifies; it is a leafref to the qdisc's classes, so a name that is not configured is refused at validate and commit, naming the classes that exist (it used to be accepted and ignored).
+
+### TBF root rate
+
+TBF is classless on Linux, so its rate belongs to the root qdisc:
+
+```
+traffic {
+    control {
+        backend tc;
+        interface eth0 {
+            qdisc {
+                type tbf;
+                rate 10mbit;
+            }
+        }
+    }
+}
+```
+
+For `backend tc`, a TBF root requires `rate` and refuses `class` and `default-class`. A root `rate` on another qdisc type is refused; HTB keeps its class `rate` and `ceil`. Rates are bits per second in config and readback; the backend divides by eight for the kernel, and TBF, HTB and the ingress policer refuse zero and fractional-byte rates rather than truncate. TBF's queue limit is one second of traffic in bytes and its burst 125 ms, each with a 2048-byte minimum; a rate above 34,359,738,360 bit/s, or a burst that does not fit the scheduler's 32-bit tick field, is refused at verify and again before a dynamic subscriber apply. `show traffic control` reports the TBF root as `rate-bps`. The VPP backend refuses the root `rate` leaf.
 
 The tc backend attaches exactly one root qdisc per link, at handle `1:0`, and hangs
 every class off it as `1:<minor>`. The major is an invariant of the backend, not a
@@ -56,7 +80,7 @@ The VPP backend rejects qdisc and filter types that cannot be represented faithf
 | `tbf` with exactly 1 class | accepted | One policer: CIR = EIR = Rate kbps (1R2C). |
 | `htb` / `tbf` with more than 1 class | accepted when every class carries a `protocol` or `dscp` steering filter | Each class steers its own traffic to its own policer. Two classes may not carry the same filter type and value. |
 | `htb` / `tbf` with more than 1 class, any class unfiltered | rejected | Two unfiltered classes stack in series on the egress arc: the effective rate becomes the smallest of them. |
-| `htb` / `tbf` with 0 classes | rejected | No rate to program. |
+| `htb` / `tbf` with 0 classes | rejected | No class policer rate to program; a root `rate` is tc-only and is refused, not ignored. |
 | `prio` | rejected | Class-index to DSCP-value mapping needs explicit design. |
 | `hfsc`, `fq`, `sfq`, `fq_codel`, `netem`, `clsact`, `ingress` | rejected | No VPP equivalent. |
 

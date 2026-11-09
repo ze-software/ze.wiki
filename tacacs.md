@@ -1,12 +1,12 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present. Local bcrypt users keep working as the fallback so an unreachable server cannot lock you out of the device.
+Ze authenticates SSH and web logins against TACACS+ servers (RFC 8907) when the `system.authentication.tacacs` block is present. Local bcrypt users keep working as the fallback so an unreachable server cannot lock you out of the device.
 
 ## What it does
 
 | Function | Status | Notes |
 |----------|--------|-------|
-| Authentication | Production | PAP (login over the SSH password callback). |
+| Authentication | Production | PAP (SSH password callback, web login form and HTTP Basic auth). |
 | Accounting | Production | START + STOP records around every dispatched CLI command. |
 | Authorization | Wired | `authorization true` switches per-command authorization on. |
 
@@ -43,12 +43,18 @@ system {
 
 ## Authentication flow
 
-1. SSH client connects with username + password.
+1. An SSH client, or a web login (form or HTTP Basic auth), supplies a username and password.
 2. AAA chain calls TACACS+ authenticator first (priority 100; local bcrypt is priority 200).
-3. Client opens TCP to the first configured server, sends a PAP AUTHEN START.
+3. Client opens TCP to the first configured server, sends a PAP AUTHEN START. Its `port` field names the access channel: `ssh` for an SSH login, `web` for a web login. A login whose caller names no channel reports `ssh`. The session authorization of step 4 carries the same port.
 4. **PASS**: priv-lvl from reply maps to `tacacs-profile`. Unmapped levels reject the login.
 5. **FAIL**: explicit rejection. Local bcrypt is NOT tried.
 6. **Connection error / ERROR**: next server tried. When all servers fail, chain falls through to local bcrypt.
+
+A shared secret that differs from the server's is not a denial. The reply's lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an ERROR, so Ze treats that server as unreachable: the next server is tried, then the local accounts. The log line `TACACS+ server unreachable` names the cause as `bad secret: body length mismatch after decryption`. Fix it by setting `tacacs.server <ip>.key` to the secret the server holds for this device.
+
+### Interop
+
+`TestTacPlusNGInterop` (build tag `docker`, run by `./le test integration docker-peers`) checks these outcomes against tac_plus-ng: a PAP login and its priv-lvl mapping, a wrong password, a wrong shared secret, command authorization in both directions, and an accounting START.
 
 ## Privilege level mapping
 

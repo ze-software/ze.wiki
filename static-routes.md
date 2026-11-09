@@ -10,7 +10,7 @@ Routes live under named tables. The `default` table maps to the kernel main rout
 static {
     table default {
         route 0.0.0.0/0 {
-            next-hop 10.0.0.1 { }
+            next { hop 10.0.0.1 { } }
         }
     }
 }
@@ -24,9 +24,11 @@ All next-hops are installed simultaneously as a multipath route:
 static {
     table default {
         route 10.0.0.0/8 {
-            next-hop 192.168.1.1 { }
-            next-hop 192.168.1.2 { }
-            next-hop 192.168.1.3 { }
+            next {
+                hop 192.168.1.1 { }
+                hop 192.168.1.2 { }
+                hop 192.168.1.3 { }
+            }
         }
     }
 }
@@ -40,11 +42,9 @@ The `weight` field controls traffic distribution. Higher weight means more traff
 static {
     table default {
         route 0.0.0.0/0 {
-            next-hop 10.0.0.1 {
-                weight 3;
-            }
-            next-hop 10.0.0.2 {
-                weight 1;
+            next {
+                hop 10.0.0.1 { weight 3; }
+                hop 10.0.0.2 { weight 1; }
             }
         }
     }
@@ -69,13 +69,15 @@ bfd {
 static {
     table default {
         route 0.0.0.0/0 {
-            next-hop 10.0.0.1 {
-                weight 3;
-                bfd-profile wan-fast;
-            }
-            next-hop 10.0.0.2 {
-                weight 1;
-                bfd-profile wan-fast;
+            next {
+                hop 10.0.0.1 {
+                    weight 3;
+                    bfd-profile wan-fast;
+                }
+                hop 10.0.0.2 {
+                    weight 1;
+                    bfd-profile wan-fast;
+                }
             }
         }
     }
@@ -84,7 +86,11 @@ static {
 
 If all BFD-tracked next-hops go down, the route is withdrawn entirely.
 
-The session to a next-hop is single-hop. The daemon at startup, a commit, a SIGHUP reload and `ze config validate` each refuse a `bfd-profile` that names no profile under `bfd { profile ... }`, or whose profile sets `passive` (RFC 5881 Section 3 requires both ends of a single-hop session to be Active). The error names the route and the next-hop.
+The session to a next-hop is single-hop. The daemon at startup, a commit, a SIGHUP reload and `ze config validate` each refuse:
+
+- a `bfd-profile` while the `bfd` section is absent or sets `enabled false`, so BFD cannot be removed from under a monitored route (remove the `bfd-profile` lines first);
+- a `bfd-profile` that names no profile under `bfd { profile ... }` (the error names the profiles that exist, and the editor completes those names);
+- a profile that sets `passive`, because RFC 5881 Section 3 requires both ends of a single-hop session to be Active. This error names the route and the next-hop.
 
 ### Blackhole and reject
 
@@ -111,11 +117,11 @@ IPv6 routes work the same way. For link-local next-hops, specify the outgoing in
 static {
     table default {
         route 2001:db8::/32 {
-            next-hop 2001:db8::1 { }
+            next { hop 2001:db8::1 { } }
         }
         route 2001:db8:1::/48 {
-            next-hop fe80::1 {
-                interface eth0;
+            next {
+                hop fe80::1 { interface eth0; }
             }
         }
     }
@@ -130,15 +136,32 @@ For point-to-point links (PPPoE, GRE) where no gateway address is available, spe
 static {
     table default {
         route 0.0.0.0/0 {
-            next-hop {
-                interface pppoe0;
+            next { interface pppoe0 { } }
+        }
+    }
+}
+```
+
+Interface-only next-hops take a `weight` for ECMP, and can be mixed with gateway next-hops in the same group:
+
+```text
+static {
+    table default {
+        route 0.0.0.0/0 {
+            next {
+                hop 10.0.0.1 { weight 3; }
+                interface pppoe0 { weight 1; }
             }
         }
     }
 }
 ```
 
-Interface-only and gateway next-hops can be mixed in the same ECMP group. BFD profiles are not supported on interface-only next-hops (there is no peer address to probe).
+BFD profiles are not supported on interface-only next-hops (there is no peer address to probe).
+
+**PPPoE next-hops follow the session.** When the interface is a `pppoe-client` the configuration declares, the route waits for the session rather than failing. It is committed while the session is down (at boot, before the access concentrator answers, or in the same commit that adds the client), and `show static` lists it with the next-hop inactive and not skipped. Once the session's device is up, the route is installed through it; when the session drops it is removed, and when it comes back it is installed again, with no reload. This holds in the main table and in a named table. In a mixed group like the one above, the route goes through `10.0.0.1` alone while the session is down and through both once it is up: it is never withdrawn while one member is active.
+
+An interface the configuration does not declare is resolved at commit: if no such device exists, the route is skipped with its reason and retried on the next commit.
 
 ### Routing tables
 
@@ -154,12 +177,12 @@ routing-table {
 static {
     table default {
         route 0.0.0.0/0 {
-            next-hop 10.0.0.1 { }
+            next { hop 10.0.0.1 { } }
         }
     }
     table custom {
         route 192.168.0.0/16 {
-            next-hop 10.0.1.1 { }
+            next { hop 10.0.1.1 { } }
         }
     }
 }
@@ -180,7 +203,7 @@ static {
             description "internal networks";
             metric 100;
             tag 42;
-            next-hop 10.0.0.1 { }
+            next { hop 10.0.0.1 { } }
         }
     }
 }
@@ -188,7 +211,12 @@ static {
 
 - `description`: operator note (not programmed to kernel).
 - `metric`: kernel route priority (lower is preferred).
-- `tag`: not programmed to the kernel (Linux has no route tag). It travels into redistribution: `redistribute { destination <proto> { import static { tag N } } }` imports only routes carrying `N`, and a tagged route reaching OSPF writes its tag into the External Route Tag of the AS-external LSA (RFC 2328 Appendix A.4.5), ahead of the per-source `tag` under `ospf { redistribute { static { ... } } }`.
+- `tag`: not programmed to the kernel (Linux has no route tag). It is matched by route policy, in three places:
+  - **Redistribution.** A `redistribute { destination <proto> { import static { filters [ T ]; final accept; } } }` rule whose `policy { match T { tag [ N ]; } }` instance reads the tag imports only the routes carrying `N`.
+  - **OSPF.** A tagged route reaching OSPF writes its tag into the External Route Tag of the AS-external LSA (RFC 2328 Appendix A.4.5), unless a `modify` instance on the `ospf filter export` chain sets another tag with `set tag`.
+  - **Loc-RIB.** The tag rides on the path the route installs in the Loc-RIB, so a `static filter import` or `rib filter import` chain can match it: a `match` instance with `action reject; tag [ 4242 ];` hides every static route tagged 4242 and leaves the others selected.
+
+  A route with no `tag` leaf carries no tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 
 ## CLI
 
@@ -210,7 +238,20 @@ Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weigh
 
 ### Administrative distance
 
-`rib { distance { static N } }` decides which route the kernel forwards on when a static route and a dynamic protocol offer the same prefix. Lower wins; the default 10 beats eBGP (20) and every IGP. At `static 250` an eBGP route at 20 takes the prefix. The value applies on the next config apply, and only to main-table routes. `show rib` reports the winner per prefix.
+`rib { distance { static N } }` decides which route the kernel forwards on when a static route and a dynamic protocol offer the same prefix. Lower wins; the default 10 beats eBGP (20) and every IGP. At `static 250` an eBGP route at 20 takes the prefix. The RIB looks the number up each time it ranks, so a commit or reload that changes only the distance re-ranks the routes already installed, and the kernel moves to the new winner. The number applies only to main-table routes: a named-table route has nothing to be ranked against. `show rib` reports the winner per prefix.
+
+One route can carry its own distance, which wins over `static N` for that route alone, and a reload that changes `rib { distance { static } }` leaves it at its own number:
+
+```text
+static {
+    table default {
+        route 10.0.0.0/8 {
+            distance 3;
+            next { hop 192.0.2.1 { } }
+        }
+    }
+}
+```
 
 ### One bad route does not take down the section
 
@@ -223,7 +264,7 @@ The isolation is visible, not silent. Skipped routes appear in `show static` mar
 ```bash
 ze cli -c "show static"        # skipped routes carry skipped + skip-reason
 ze doctor --json               # doctor-static-route-skipped when any are held back
-ze explain doctor-static-route-skipped
+ze show diagnostic doctor-static-route-skipped
 ```
 
 Running the static plugin as an external process is a related trap: interface next-hops cannot be resolved from outside the daemon process, and the plugin warns at startup when it detects that.
@@ -239,6 +280,8 @@ redistribute {
     }
 }
 ```
+
+Every route in the default table is redistributed, `blackhole` and `reject` routes included, as FRR and BIRD do. A discard route is the usual way to originate an aggregate: install `blackhole { }` for the covering prefix and import it into BGP or OSPF, and the more specific routes keep forwarding.
 
 ## See also
 

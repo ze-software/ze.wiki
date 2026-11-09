@@ -4,13 +4,13 @@ This section is for the day-2 operator. You have Ze running, a few peers up, and
 
 ## Pages
 
-- [Starting and Stopping](starting-and-stopping). `ze init`, signals, systemd, health checks.
+- [Starting and Stopping](starting-and-stopping). `ze init`, signals, the stop drain that runs before sessions close, systemd, health checks.
 - [Show commands](show-commands). The ten most-used `ze show` invocations with example output. Points at the full command reference for the long tail.
 - [Monitoring](monitoring). The live peer dashboard, the event stream, and the Prometheus metrics endpoint.
 - [Logging](logging). Levels, backends, per-subsystem overrides, and runtime changes.
 - [Operational Reports](operational-reports). `ze show warnings` and `ze show errors` from the in-process report bus.
 - [Healthcheck](healthcheck). Service probes that drive announce and withdraw through watchdog groups.
-- [MRT Analysis](mrt-analysis). The offline `ze-analyse` tool for RIPE RIS and RouteViews data.
+- [MRT Analysis](mrt-analysis). Offline analysis of RIPE RIS and RouteViews MRT data with `./le mrt` (analyse, filter, convert, replay and serve MRT files).
 - [Backup and Restore](backup-and-restore). Back up, restore, check and repair the store that holds credentials, keys and every committed config.
 - [Audit Trail](audit). Who committed, discarded or reloaded, and every failed login, with secrets masked.
 - [Upgrade and Restart](upgrade-and-restart). Replace the binary, reload the config, or restart the daemon. Covers Graceful Restart, Long-Lived GR, and the difference between process-memory reconnect replay and a daemon restart.

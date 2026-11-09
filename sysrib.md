@@ -20,7 +20,7 @@ Not bound to peers. `sysrib` sits between `bgp-rib` and `fib-kernel` in the FIB 
 
 For each prefix, `sysrib` collects the best path from every source protocol and picks the one with the lowest admin distance. Sources include BGP, OSPF, IS-IS, main-table static routes, and connected interface prefixes.
 
-`rib { distance { ... } }` is the one place every protocol's distance is declared; a BGP-level distance container no longer exists. The defaults apply even with no `rib` block, and a changed value applies on the next config apply.
+`rib { distance { ... } }` is the one place every protocol's distance is declared; a BGP-level distance container no longer exists. The defaults apply even with no `rib` block. The Loc-RIB owns the distance: producers stamp none, and the Loc-RIB looks the number up each time it ranks. A commit or reload that changes only a distance therefore re-ranks every route already installed, in every distance table, and the FIB moves to the new winner. Two things override the table for one route: a static route's own `distance` leaf, and a `set distance` from a Loc-RIB import chain (below).
 
 | Leaf | Default |
 |---|---|
@@ -54,6 +54,39 @@ After admin-distance selection, `sysrib` runs two additional phases before publi
 
 The plugin then publishes selection change events for `fib-kernel`, `fib-vpp`, or `fib-p4` to install into the actual forwarding table.
 
+## Loc-RIB import chains and hidden paths
+
+Every route entering the Loc-RIB can be judged by a filter chain. Each source has its own chain, and one central chain judges routes from every source, BGP included:
+
+| Config | Chain | Routes it judges |
+|---|---|---|
+| `connected filter import` | source | Connected routes |
+| `static filter import` | source | Static routes |
+| `ospf filter import` | source | Routes OSPF installs |
+| `isis filter import` | source | Routes IS-IS installs |
+| `rib filter import` | central | Routes from every source |
+
+A chain is a `filters [ ... ]` list of instances from the top-level `policy { }` root and a mandatory `final accept` or `final reject`. A filter on these chains may match the fields its routes carry (prefix, family, protocol, next-hop, interface, metric, tag, and the IS-IS level or OSPF route type) and may set `distance` and `tag`.
+
+```text
+isis {
+    filter {
+        import {
+            filters [ ISIS-IN-PREFIXES ];
+            final accept;
+        }
+    }
+}
+```
+
+**The protocol's own database is never filtered.** IS-IS and OSPF keep the prefix in their LSDB and keep flooding it. The chain judges the route only as it enters the Loc-RIB.
+
+**A rejected route stays as a hidden path.** A hidden path is never selected and never reaches the FIB; when every path for a prefix is hidden, the prefix has no best path and Ze removes its FIB entry. A reload re-judges every stored path from the values its protocol offered, hidden ones included: relax the filter and the hidden path is installed with no IGP event and no SPF run; tighten it and the path is withdrawn.
+
+`show rib` lists only selected paths. `show rib candidates [prefix <prefix>]` lists every path each protocol offered, hidden ones included, with source, next hop, interface, distance, metric and tag. `selected` marks the chosen path; a hidden path has `hidden` true, `hidden-by` set to `source` or `central`, and `chain` naming the attachment (`isis import`, `rib import`). The chain shown is the one whose verdict the Loc-RIB acted on, so a reload in flight cannot make the answer disagree with what was installed.
+
+**An IGP filter can blackhole transit traffic.** Neighbours keep sending traffic for a prefix you filtered locally. When the hidden prefix is the route a selected next hop resolves through, `show doctor` warns with `doctor-policy-igp-import-hides-nexthop`, naming the chain, the hidden prefix, the next hop and the route. The check reads the running daemon's Loc-RIB, so `ze doctor` before a start does not report it.
+
 ## Forwarding action
 
 A route carries a forwarding action beside its next-hop: `unicast`, `blackhole`, `unreachable`, or `prohibit`. The protocol RIB sets it, `sysrib` copies it onto the winning route, and it rides out on every emitted change, a replay included, so the FIB backend programs a discard rather than a next-hop.
@@ -67,6 +100,7 @@ An unset action means the producer stated nothing, and the backend installs an o
 | Command | Output |
 |---|---|
 | `show rib` | Cross-protocol selected routes: `prefix`, `family`, `next-hop`, `protocol`, `priority`, `route-type`, and `ecmp-paths`. |
+| `show rib candidates [prefix <prefix>]` | Every path each protocol offered, hidden ones included, with `selected`, `hidden`, `hidden-by` and `chain`. |
 | `show nexthop-table` | Resolver tracking table: per next-hop `next-hop`, `resolved`, `direct-nh`, `igp-metric`, and `dependents`. |
 | `show ecmp-groups` | Active groups: `prefix`, `family`, and a `paths` array of `next-hop` / `weight` / `labels`. |
 
@@ -83,6 +117,8 @@ Registered via `ConfigureMetrics`.
 | `ze_systemrib_routes_best` | gauge | Current system-wide best-route count. |
 | `ze_systemrib_route_changes_total{action}` | counter | Best-path changes emitted, labelled by `action`. |
 | `ze_systemrib_events_received_total` | counter | Protocol RIB events received. |
+| `ze_rib_policy_hidden_paths{source}` | gauge | Paths of that source the Loc-RIB holds hidden now. |
+| `ze_rib_policy_rejected_total{source,chain}` | counter | Rejections by a Loc-RIB import chain (`chain` is `source` or `central`). A reload counts a stored path again only when its verdict changes. |
 
 See [plugin metrics](go-plugins#prometheus-metrics).
 

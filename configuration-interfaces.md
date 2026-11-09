@@ -172,6 +172,44 @@ Multiple addresses per family per unit are supported. The monitor subscribes to 
 
 The monitor seeds its link index-to-name cache when it starts. Netlink link subscription delivers only *changes*, so without seeding every interface that predated the monitor was unknown and its address events were dropped. Since the monitor starts after boot-time config has created the configured interfaces, the dropped set was exactly the operator's own, and because a config transaction waits on the address-added event to settle, every reload that changed an address timed out and rolled back.
 
+### Which addresses the config owns
+
+Every commit, VPP connect and owned-address change reconciles each enabled unit: it adds the addresses the config and the owned-address registry name, and removes every other address on the unit, such as one an operator added by hand or one a dropped config line left behind. Three kinds stay: a DHCPv4 or DHCPv6 lease (its client registers it while it holds it), an address with a finite valid lifetime (SLAAC), and an IPv6 link-local the config never named (the kernel makes one on every IPv6 link).
+
+The first configured address is the primary. A unit's `address` list is installed in the order written, IPv4 before IPv6, so the first address is added first and the kernel lists it first: the DHCP server takes the segment's home subnet from it, and source-address selection prefers it. Reordering the list of a live interface does not move an address already installed.
+
+A VLAN unit carries its parent's MTU: every commit sets each VLAN sub-interface of an ethernet entry that has an `mtu` to that MTU, and a failed commit restores the parent first, then each VLAN. An omitted `mtu` leaves the device's MTU alone, so a device Ze creates keeps the kernel's value (1500 for dummy, veth or bridge, 1420 for wireguard, the underlay less the encapsulation for a tunnel).
+
+Whether a device exists is read before it is created, from the link alone. A link read that fails fails the commit, naming the device, rather than reading as absent. A device that already existed is kept by the undo of a failed apply, and the undo deletes only the devices the apply created.
+
+### Unnumbered IPv4 units
+
+A unit can borrow the IPv4 address of another interface instead of holding a subnet of its own (Cisco `ip unnumbered`, Junos `unnumbered-address`):
+
+```text
+interface {
+    loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
+    ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
+}
+```
+
+The value names the donor, any interface in the config, or `loopback`. Ze installs the donor's address on the unit as a /32, as FRR and the Linux kernel do for an unnumbered point-to-point link. When the donor holds several IPv4 addresses, `unnumbered-source <a.b.c.d>` picks one; without it Ze takes the donor's first address, in unit name order and then address order.
+
+The commit is refused when the unit also sets `address` or enables `dhcp`, when the donor is not in the config, is disabled, is itself unnumbered or holds no IPv4 address, and when `unnumbered-source` names an address the donor does not hold or is set without `unnumbered`.
+
+Ze keeps the /32 only while the donor holds that address on a device that is up. When the donor goes down or loses the address the /32 is removed, and it returns when the donor recovers; every link or address event and every apply re-checks this. OSPF on the unit takes the link out of service until the address returns.
+
+### Reverse-path check
+
+Each apply builds the complete set of reverse-path checks, one per unit and family, and hands it to the backend whole, so a check whose leaf left the config is removed, and a later failed step restores the previous set.
+
+| Family | netlink backend | vpp backend |
+|---|---|---|
+| IPv4 | `net.ipv4.conf.<dev>.rp_filter` | VPP uRPF on the interface's receive path (strict or loose), read back so a check no longer configured is turned off. DHCP from 0.0.0.0 and multicast still pass |
+| IPv6 | nftables table `ip6 ze_iface_rpf` | refused at commit: VPP's link-local entry carries an empty uRPF list, so strict and loose would both drop neighbor discovery, DHCPv6 and link-local BGP |
+
+An unprivileged ze with no IPv6 check configured still applies its interfaces: the refusal to remove `ip6 ze_iface_rpf` without `CAP_NET_ADMIN` is logged as a warning. An external VPP without `urpf_plugin.so` refuses an IPv4 `rpf-check` and names the plugin; the startup.conf Ze writes always enables it.
+
 ### Renumbering inside one subnet
 
 Address changes are make-before-break: the new address is added, then the old one removed. Inside a single subnet (`10.0.0.1/24` to `10.0.0.2/24`) that briefly makes the newcomer a Linux IPv4 **secondary** of the old address, and Linux deletes every secondary of a subnet along with its primary.
@@ -245,11 +283,11 @@ A handful of per-interface sysctls are exposed as config leaves inside the per-f
 | `ipv4 { forwarding }` | IPv4 forwarding. |
 | `ipv4 { arp-filter }`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
 | `ipv4 { proxy-arp }` | Proxy ARP. |
-| `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. |
+| `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. See [Reverse-path check](#reverse-path-check). |
 | `ipv6 { autoconf }` | SLAAC on the interface. Netlink backend only: the kernel learns an address only when a Router Advertisement reaches the device it owns, and no advertisement reaches the Linux Control Plane tap on the VPP backend. A `backend vpp` tree with this leaf set is rejected at config verify. |
 | `ipv6 { accept-ra }` | 0, 1, or 2. Netlink backend only, for the same reason as `autoconf`. |
 | `ipv6 { forwarding }` | IPv6 forwarding. |
-| `ipv6 { rpf-check }` | Reverse path filtering (VPP data plane only on IPv6). |
+| `ipv6 { rpf-check }` | Reverse path filtering, by an nftables FIB lookup. Netlink backend only: refused on `backend vpp`. |
 
 Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...` via procfs.
 
@@ -587,7 +625,9 @@ interface also learns from another router.
 Config verify cannot catch this, because forwarding can arrive from a sysctl
 profile after verify runs. Ze reports the state instead: `ze doctor` emits
 `doctor-iface-ra-forwarding` for each advertising interface whose
-`net.ipv6.conf.<device>.forwarding` is 0.
+`net.ipv6.conf.<device>.forwarding` is 0, and for each whose kernel forwards no IPv6 at all.
+
+Linux forwards IPv6 only while `net.ipv6.conf.all.forwarding` is 1 (or the device's `force_forwarding` is), so while any unit forwards, Ze holds that global switch at 1 and writes back each unit's own `forwarding` leaf, which the kernel overwrites when the switch changes.
 
 ### Container leaves
 
@@ -626,6 +666,15 @@ zero-like cases apart:
 | `lifetime 0` | 0 | Stop using these resolvers. |
 | `lifetime 4294967295` | 4294967295 | Use the resolvers, and never expire them. |
 
+`rdnss { dns-source { ... } }` chooses where the advertised resolvers come from, with the same `source`, `mode` and `received-interface` as the router's list (see [DNS](dns#where-the-routers-servers-come-from)). `configured` is `server`, `received` is every IPv6 resolver Ze learned (DHCPv6, an accepted RA, the host's resolv.conf), and `self` is the unit's own global or unique-local address. `radius` is refused. With no `dns-source` the list is `source [ configured received ]`, `mode first-usable`: a unit with `server` set advertises exactly that, and a unit with none advertises the learned resolvers instead of no RDNSS option.
+
+| Case | What the RDNSS option carries |
+|---|---|
+| a learned resolver | a lifetime no longer than what remains of the lease that supplied it, recomputed at every send |
+| a resolver the unit stops advertising | one advertisement, sent at once, with an extra RDNSS option of lifetime 0 for it (up to 8 per advertisement, at most 24 queued while the link is down) |
+| a loopback, a zone-less link-local, or a link-local learned on another link | never advertised; each drop is logged at WARN |
+| more than 8 selected | the first 8 in list order; the rest are logged |
+
 ### Validation
 
 The YANG ranges bound each leaf on its own. Config verify applies the cross-leaf
@@ -660,6 +709,12 @@ apart, so a flood of solicitations cannot become a flood of advertisements. A
 sender that stops sends up to three advertisements with a Router Lifetime of 0, so
 each host drops Ze from its default router list at once. Nothing leaves a link that
 is down, and the next link-up event restarts the initial burst.
+
+### CE role: a delegated prefix on a LAN
+
+A unit with `ipv6 { delegated-prefix <wan> { subnet-id ...; interface-identifier ...; } }` numbers a /64 from the DHCPv6 prefix a `pppoe-client` WAN was delegated (RFC 7084 L-2), and is in the CE role. Each advertisement carries that /64 in a Prefix Information option with L and A set, and one Route Information option (RFC 4191) for the whole delegated prefix, both with the lifetimes that remain of the delegation at the moment of the send (RFC 9915 Section 6.3).
+
+Its Router Lifetime is the configured value only while the main table holds an IPv6 default route through the WAN device and the unit advertises a prefix; otherwise it is 0 (RFC 7084 G-4, L-4). When that changes in either direction, an advertisement leaves at once rather than at the next interval, still within the 3 second spacing (G-5). A /64 whose delegation ended is advertised once with zero lifetimes, then dropped. A unit without `delegated-prefix` keeps its configured Router Lifetime whatever the WAN does.
 
 ### Counters
 
@@ -742,7 +797,7 @@ interface {
 | `ac-name` | Desired access concentrator name. Empty means accept any. |
 | `no-default-route` | Do not install a default route via the PPP interface. |
 
-The kernel PPP interface (pppN) is created dynamically. The `name` leaf is a config key only.
+The PPP device is created under the list key on every session and every reconnect, so `pppoe-client pppoe0` is the kernel device `pppoe0`, never a `pppN`. A static route `next { interface pppoe0 }`, a firewall `output-interface "pppoe0"` match and a masquerade rule therefore reach the session. The device exists only while a session is up; a static route through it waits for the device and follows it across a reconnect. The key is 1 to 15 octets (IFNAMSIZ), starts with a letter, holds only letters, digits, `_`, `.` and `-`, and may not repeat any other interface's key. See [PPPoE](pppoe) for the client's IPv6 and DHCPv6 prefix delegation.
 
 ## XFRM interfaces
 

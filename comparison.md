@@ -60,7 +60,7 @@ A short list, all from the in-tree comparison.
 - **Native IKEv2 in Go.** No external IKE daemon. Initiator and responder roles, full IKE_SA_INIT/AUTH/CREATE_CHILD_SA with real make-before-break rekeying, EAP-MSCHAPv2, EAP-TLS over TLS 1.2 and 1.3, NAT-T, DPD, COOKIE anti-DoS, RFC 7296 Section 2.9 traffic-selector narrowing, transport mode, and an XFRM dataplane with kernel read-back. MOBIKE (RFC 4555) in IPv4 tunnel mode, and AES-CCM (RFC 5282) for the IKE SA. Every gated MUST of RFC 7296 is proven in both polarities. A Peer Authorization Database entry matches a sub-tree of peers (RFC 4301 Section 4.4.3.1), and a `policy-priority` leaf gives the operator a total order over the Security Policy Database entries (RFC 4301 Section 4.4.1). strongSwan interop.
 - **Built-in path MTU tool.** `show mtu` measures the path to every IPsec peer and sizes each XFRM tunnel from the answer.
 - **Self-update with fleet rollout.** SHA-256 verified download, atomic binary replacement, spread scheduling, maintenance windows, server-side pause, rollback.
-- **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze explain` remediation. Runtime health registry.
+- **System readiness checks.** `ze doctor` offline pre-start checks with stable diagnostic codes and `ze show diagnostic` remediation. Runtime health registry.
 - **11 built-in diagnostic commands** replacing ss, dmesg, lsof, dig, nc, traceroute, mtr, ping, tcpdump, pprof on gokrazy appliances. No external Linux tools needed.
 - **Zero-touch provisioning.** `ze install remote` PXE-boots target machines with DHCP, TFTP, and HTTP image server, plus a pure-Go installer initrd (a single PID-1 binary, no busybox shell) and a first-boot bootstrap mode.
 - **gNMI server.** Industry-standard gRPC Network Management Interface (Capabilities, Get, Set, Subscribe ONCE and STREAM) over the same YANG config tree.
@@ -76,10 +76,12 @@ A short list, all from the in-tree comparison.
 - **Firewall and traffic control.** nftables and VPP backends with commit-time capability checks. Global-options sysctl, masquerade port mapping.
 - **TACACS+ AAA (RFC 8907).** SSH authentication with priv-lvl mapping, accounting, local bcrypt fallback.
 - **Built-in route filters.** AS-path regex, community match, prefix filter, route attribute modifier, all as plugins.
+- **Ordered policies with an explicit final.** Each import and export direction lists named filters and `match` instances under `filters` and must end in `final accept;` or `final reject;`. A `reject` drops the route at once; an `accept` continues the chain. An external filter program in any language speaks the batched `filter-update` contract and is sent only the fields it declared.
+- **RFC 8212 default policy.** An EBGP session with no import policy contributes no route, and one with no export policy is sent none (IBGP is unchanged). Ze applies it at run time as FRR does, logs one warning per closed direction with the exact `set` command that opens it, and offers no switch to turn it off. `ze exabgp migrate` writes an explicit `final accept` on every migrated peer.
 - **RFC 1997 honored as an RFC, not as policy.** FRR and BIRD apply the route-map first, so stripping NO_EXPORT there restores advertisement. Ze scans the route as it was received, so no operator policy can grant what the RFC refuses. There is no switch.
 - **RFC 7999 blackhole agreement in both directions.** One per-session community list decides what Ze honors and what Ze may advertise, so `send bgp <selector> blackhole` never reaches a peer that did not agree.
 - **MRT recording and analysis (RFC 6396).** Daemon-side recording with three streams (updates, all, periodic RIB), plus a standalone analysis tool with inject, replay, serve, filter, convert, and export commands. RFC 8050 add-path dumps decode, and malformed records are reported rather than printed as fact.
-- **Protocol event capture and replay.** A peer writes every inbound message to a bounded JSONL file, with the config operations applied alongside, and `ze-test replay <file>` drives the same read path with an injected clock. This is not MRT: MRT records decoded routes for analysis, a capture records the bytes the peer sent, the malformed UPDATE included.
+- **Protocol event capture and replay.** A peer writes every inbound message to a bounded JSONL file, with the config operations applied alongside, and `le test replay <file>` drives the same read path with an injected clock. This is not MRT: MRT records decoded routes for analysis, a capture records the bytes the peer sent, the malformed UPDATE included.
 - **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Two images: a static binary on a scratch base (119 MB) for deployments, and an Alpine lab image (137 MB) for netlab and containerlab. Compose included.
 - **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. CLI commands for inspection and manual refresh.
@@ -92,7 +94,7 @@ A short list, all from the in-tree comparison.
 - **AS112 anycast DNS and GeoDNS.** An RFC 7534/7535 reverse-DNS sink with watchdog-gated BGP origination, plus an authoritative per-source-IP GeoDNS server, both with optional DoT (RFC 7858) and DoH (RFC 8484). DNSSEC stub validation in the resolver.
 - **RADIUS operator authentication.** RFC 2865 PAP admin auth in the AAA chain (SSH, web, MCP), alongside TACACS+.
 - **Web RBAC.** Read-only operator sessions gated from config edits, with web login through the AAA chain.
-- **Build-time feature gates.** Thirty-six subsystems compile out via build tags, including the BGP engine itself, the BNG, IPsec, VPP, every other routing protocol, and every management and API surface. Smaller images and less attack surface, and a config that selects a compiled-out subsystem is rejected rather than silently ignored.
+- **Build-time feature gates.** Thirty-five subsystems compile out via build tags, including the BGP engine itself, the BNG, IPsec, VPP, every other routing protocol, and every management and API surface. Smaller images and less attack surface, and a config that selects a compiled-out subsystem is rejected rather than silently ignored.
 
 ## What Ze does not have
 
@@ -102,6 +104,7 @@ A short list, equally honest.
 - **No full confederation (RFC 5065).** AS path segment parsing exists, but full confederation deployment behavior is not supported. The IETF draft [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type (not confederation itself).
 - **MOBIKE is IPv4 tunnel mode only.** It needs Linux 7.2 for `XFRM_MSG_MIGRATE_STATE`.
 - **EPE is PeerNode only.** PeerAdj, PeerSet and SRv6 SIDs are not implemented.
+- **IPv6 CPE (RFC 7084) is partial.** A PPPoE client negotiates IPv6CP, takes a delegated prefix over DHCPv6 and advertises a LAN /64, but there is no LAN DHCPv6 server, no DNS Search List option, no ULA handling, no DHCPv6 started by a received advertisement's M or O flag, and no ICMPv6 code 5 for an invalidated prefix.
 - **No production deployments.** Pre-alpha, no releases.
 - **VRRP tracks interfaces only.** There is no route or object tracking.
 - **Memory and CPU overhead** are estimated at 10 to 15 percent above C and Rust, based on code-path analysis rather than benchmarks at scale.

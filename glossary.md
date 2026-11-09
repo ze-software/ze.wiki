@@ -64,7 +64,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **MED.** Multi-Exit Discriminator. RFC 4271. Hints to a peer which path to prefer when multiple exits exist. Ze passes it through and uses it in the RIB plugin's best-path selection.
 
-**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze both records MRT from live BGP sessions (daemon `mrt` component with three streams: updates, all, periodic RIB) and reads MRT for analysis via `ze-analyze`.
+**MRT.** Multi-Threaded Routing Toolkit format. RFC 6396. Binary format for BGP route collection. Ze both records MRT from live BGP sessions (daemon `mrt` component with three streams: updates, all, periodic RIB) and reads MRT for analysis with `./le mrt`, a development tool in `le`.
 
 **NLRI.** Network Layer Reachability Information. The prefix or identifier being advertised. Each address family has its own NLRI encoding.
 
@@ -75,6 +75,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Origin AS.** The last ASN in an AS_PATH. The AS that introduced the prefix into BGP.
 
 **OTC.** Only To Customer. RFC 9234 attribute. Stamped by the Role plugin on eligible egress updates to prevent leaks from provider to non-customer peers.
+
+**Upstream check.** The filter-list member `bgp-role:upstream-asn` that a declared BGP role inserts on import. It rejects a route whose AS path carries the ASN of one of your transit providers, at any position (RFC 7454 Section 9). The providers are the remote ASNs of `role import customer` peers plus any `policy asn-set` that `role transit-asns` names. `inactive:bgp-role:upstream-asn` in a chain turns it off for that session. See [BGP role](bgp-role).
 
 **Own-GA scrub.** RFC 7454 Section 11. Removing inbound communities whose Global Administrator is the local AS, except the function numbers a keep-list names.
 
@@ -100,7 +102,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **MOBIKE.** IKEv2 Mobility and Multihoming Protocol. RFC 4555. Allows address updates for mobile/multihomed IPsec endpoints. Ze implements it in IPv4 tunnel mode on Linux 7.2.
 
-**Catch-all SPD entry.** The `unmatched` entry that decides what happens to traffic no other SPD entry selects: bypass or discard (RFC 4301 Section 5).
+**Catch-all SPD entry.** The `unmatched` entry that decides what happens to traffic no other SPD entry selects: bypass or discard (RFC 4301 Section 5). The default is `discard`.
 
 **PXE.** Preboot Execution Environment. Network booting standard. Ze's `ze install remote` uses PXE with DHCP options 43/60/66/67/93 (BIOS/UEFI bootfile selection) for zero-touch provisioning.
 
@@ -111,6 +113,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **MPLS.** Multiprotocol Label Switching. Ze programs the Linux kernel MPLS FIB for BGP labeled-unicast routes (label push via netlink lwtunnel); `fib-kernel` owns the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` bus.
 
 **SRv6.** Segment Routing over IPv6. Ze implements the SRv6 Prefix-SID attribute (RFC 9252, RFC 8669) for VPN and EVPN families, programming Linux SEG6 and VPP SR steering. See [SRv6](srv6).
+
+**BSID.** Binding SID. A local SID that steers traffic into an SR policy. Ze's VPP FIB installs a received SRv6 service route as a single-SID encapsulation policy under a locally allocated BSID, then steers each prefix onto it. In SR-Policy routes the operator sets it with `binding-sid` or `srv6-binding-sid`. See [SRv6](srv6).
 
 **gNMI.** gRPC Network Management Interface. Industry-standard config/telemetry protocol. Ze ships a `gnmi` component with Capabilities, Get, Set, and Subscribe (ONCE and STREAM) over the YANG config tree. See [gNMI](gnmi).
 
@@ -164,6 +168,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **NET.** Network Entity Title. The IS-IS router address: area address, 6-octet System ID, and NSEL. Source of the System ID.
 
+**Metric style.** The IS-IS `metric-style` leaf: `wide` (default, TLV 22 and 135, metrics up to 16777215), `narrow` (TLV 2 and 128, metrics 1 to 63) or `transition` (both). Use `narrow` while any router in the domain is narrow-only. See [IS-IS](isis).
+
 **NSSA.** Not-So-Stubby Area. RFC 3101. A stub-like OSPF area that permits local external redistribution via Type 7 LSAs, with election-based Type 7 to Type 5 translation. See [OSPF](ospf).
 
 **OSPF.** Open Shortest Path First. Link-state IGP. Ze runs OSPFv2 (RFC 2328, IPv4) and OSPFv3 (RFC 5340, IPv6) on one engine. See [OSPF](ospf).
@@ -206,9 +212,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **LNS (L2TP Network Server).** The answering side of an L2TP tunnel that terminates PPP sessions.
 
+**Proxy LCP.** RFC 2661 Section 4.4.5. The LAC's record of the LCP it already negotiated with the subscriber, sent in ICCN as AVPs 26 to 28. On the LNS, `proxy-lcp accept` (default) opens LCP on those values when they parse and fit policy; `renegotiate` ignores them. Ze still authenticates the subscriber itself. See [L2TP](l2tp).
+
+**Relay realm.** An L2TP `relay-realm <realm>` binding that makes Ze a wholesale LAC: a PPPoE subscriber whose username realm (the text after the last `@`, compared case-insensitively) matches is relayed to the bound LNS as an incoming call carrying proxy LCP and proxy authentication. See [L2TP](l2tp).
+
 **LDP-IGP sync.** Holds an IGP link's metric high until LDP label bindings are ready, avoiding traffic black holes during convergence.
 
 **NAS-Port-Id.** RFC 2869 Section 5.17 RADIUS attribute naming the port a subscriber came in on. An LNS has no physical port, so Ze composes one from a `{nas-id}`/`{tunnel-id}`/`{session-id}` template, resolved once per session so accounting records join.
+
+**BlastRADIUS.** CVE-2024-3596, a forgery attack on RADIUS responses. Ze puts a Message-Authenticator first in every Access-Request, and by default (`require-message-authenticator true` per server) discards an answer that carries none. See [RADIUS](radius).
 
 **Protected success result indication.** RFC 9190 Section 2.5. An encrypted TLS record carrying application data 0x00, sent by an EAP-TLS 1.3 server after the client Finished. Without it a peer such as strongSwan derives no MSK and the IKE SA never establishes.
 
@@ -242,7 +254,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **CoS.** Class of Service. Ze's cos plugin provides 802.1p VLAN QoS maps with named profiles and dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service).
 
-**Commit confirmed.** Commit with an auto-rollback timer. If you do not `commit confirm` before the timer expires, Ze reverts the change. Use it for remote changes that might lock you out.
+**Commit confirmed.** Commit with an auto-rollback timer. If you do not `commit accept` before the timer expires, Ze reverts the change. Use it for remote changes that might lock you out.
 
 **Config archive.** Every committed config is kept. `rollback N` jumps back N commits. `show archive` lists what is available.
 
@@ -296,7 +308,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Process.** In Ze config, a `process` block under a peer binds a plugin to receive events from that peer.
 
-**Protocol event capture.** A bounded JSONL file of every message one peer sent, replayable with `ze-test replay`.
+**Protocol event capture.** A bounded JSONL file of every message one peer sent, replayable with `le test replay <file>`.
 
 **Rail.** One of the code paths that writes an UPDATE: an announce rail encodes a route Ze produced, the forward rail relays another speaker's UPDATE, the route-server rail forwards between clients.
 
@@ -322,7 +334,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
-**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state), and the words after it are the YANG path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
+**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache all`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state; `send` puts operator-supplied bytes on the wire, as in `send bgp <selector> unicast ...`), and the words after it are the YANG path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
 
 **ze pipe.** The offline pipe command. It applies the pipe operators to stdin without a running daemon.
 
@@ -332,15 +344,13 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
 
-**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `./le repository generate`.
+**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `./le repo update`.
 
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
 
-**Tracked-build gate.** `./le repository tracked-build check`. The only check that compiles what git holds rather than the working tree.
+**Tracked-build gate.** `./le repo compiles check`. The only check that compiles what git holds rather than the working tree.
 
-**ze-analyze.** The standalone MRT analysis tool (also `ze-analyse`).
-
-**ze-chaos.** The chaos testing orchestrator.
+**ze-chaos, ze-analyze, ze-perf, ze-test.** Former standalone development programs, now gone. Their replacements are commands of `le`, the development launcher: `./le chaos run` (chaos orchestrator), `./le mrt` (MRT analysis), `./le perf` (BGP propagation benchmarks) and `./le test <suite>` (functional tests).
 
 **ze-iface.** The `rtm_protocol` 253 stamp on every kernel route the interface layer installs (DHCP, RA, PPPoE, PPP). A delete matches on it.
 
@@ -348,11 +358,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ze doctor.** System readiness checker. Runs offline pre-start checks (runtime platform detection plus config, TLS, interfaces, ports, disk space, DNS, clock, NTP, machine-id) with stable diagnostic codes. See [Health Checks](health-checks).
 
-**ze support.** Tech-support bundle generator. Collects 20 pure-Go diagnostic modules into a single archive, gokrazy-safe with no shell-outs.
-
-**ze-perf.** The BGP propagation latency benchmark tool.
-
-**ze-test.** The functional test driver.
+**ze request support archive.** Tech-support bundle generator (formerly `ze support`). Collects 20 pure-Go diagnostic modules into a single archive, gokrazy-safe with no shell-outs.
 
 **ZeFS.** Ze File System. The blob storage format used for credentials, config, and certificates. Supports per-record CRC32c integrity checks and in-place writes.
 
@@ -362,7 +368,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Direction-aware mitigation.** DDoS mitigation that classifies a victim as box-local (dropped at INPUT) or transit (dropped at FORWARD, or blackholed upstream via FlowSpec).
 
-**Feature gate.** A `ze_<feature>` build tag that compiles a subsystem out of the binary. Thirty-six exist, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), and every management surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. Declared once in `feature-gates.txt`. See [Building](building#feature-gates).
+**Feature gate.** A `ze_<feature>` build tag that compiles a subsystem out of the binary. Thirty-five exist, including the BGP engine (`ze_bgp`), the BNG (`ze_l2tp`), IPsec (`ze_ike`), and every management surface. Smaller images, less attack surface; a config selecting a compiled-out subsystem is rejected as unknown. Declared once in `feature-gates.txt`. See [Building](building#feature-gates).
 
 **Flowtriq.** A DDoS incident reporter integration that exports characterized incidents to a Flowtriq collector.
 
@@ -372,11 +378,33 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Traffic-feature.** A neutral facts layer computed from traffic that both the DDoS and anomaly subsystems consume. Surfaced via `show traffic-feature`.
 
+**Candidate path.** A path a protocol offered to the Loc-RIB, whether selected, standing by, or hidden by an import chain. `show rib candidates [prefix <prefix>]` lists them and names, on a hidden path, the chain that hid it (`hidden-by`, `chain`).
+
+**Loc-RIB import chain.** A filter chain that judges routes entering the Loc-RIB: one per source (`connected`, `static`, `ospf`, `isis` `filter import`) and one central chain, `rib filter import`, that judges every source, BGP included. Each is a `filters [ ... ]` list from the top-level `policy { }` root plus `final accept` or `final reject`. See [System RIB](sysrib).
+
+**Hidden path.** A route an import chain rejected. It stays stored but is never selected and never reaches the FIB; a reload re-judges it, so relaxing the filter installs it without an IGP event. `show rib candidates` shows it with `hidden`, `hidden-by` and `chain`.
+
+**dns-source.** The ordered list that chooses where a consumer's DNS servers come from. `configured` is the servers written in config, `received` is every learned record, and the L2TP pool also takes `radius` (the Access-Accept's DNS attributes). The default is `source [ configured received ]` with `mode first-usable`; the L2TP pool's default is `source [ radius configured received ]`. The system resolver, the DHCP server, the L2TP pool and the LAN DNS resolver each take one. `show system dns` shows each consumer's selection.
+
+**Feature declaration.** A file under `features/` in the source tree that states one feature's kind, scope, level, scope gaps, real-path tests, interop scenarios and RFCs. The declarations render `docs/features.md` and the [feature inventory](feature-inventory).
+
+**Feature status.** The level a feature declaration states. Supported means every completion criterion holds, including a current recorded green run of each real-path test and interop scenario; Experimental means implemented and reachable through its real entry point without that evidence; Stub-backed means the evidence for an external dependency comes only from a stub harness; (partial) means the named scope gaps are not implemented or not proven.
+
+**Final (policy).** The verdict that ends an import or export policy: `final accept;` or `final reject;`. A filter's `reject` drops a route at once; an `accept` continues the chain, and the final decides what passes the last filter.
+
+**Learned resolver.** A DNS server Ze learned rather than read from config: from a DHCPv4 or DHCPv6 lease, a PPPoE session's IPCP, or a router advertisement's RDNSS option. The `received` source of a `dns-source` list. A configured `name-server` list takes priority.
+
+**Offline fallback.** A command that answers in-process when no daemon is reachable, and only then, so it never shadows the daemon command. `show crashes` and `show host` are the examples: a crash is inspected exactly when the daemon has died.
+
+**RFC 8212 default.** An EBGP session with no import policy contributes no route, and one with no export policy is sent none. Ze applies it at run time, logs one warning per closed direction with the `set` command that opens it, and has no switch to turn it off. IBGP is unchanged.
+
+**`$9$` secret.** The reversible form passwords are stored in. Every display path masks it; `ze secret decode` and `ze secret encode` convert by hand.
+
 ## ExaBGP terms
 
 **Bridge plugin.** `ze exabgp plugin`. Runs an existing ExaBGP process script with Ze as the BGP engine, translating between ExaBGP JSON and Ze JSON.
 
-**`ze exabgp migrate`.** Converts an ExaBGP configuration file (or, with `--env`, an env file) to Ze syntax. `ze config migrate` is different: it upgrades an older Ze config.
+**`ze exabgp migrate`.** Converts an ExaBGP configuration file (or, with `--env`, an env file) to Ze syntax. `ze config migrate` is different: it rewrites a current Ze config between the set and hierarchical forms, hashing plaintext passwords; it does not rewrite an older pre-release syntax.
 
 **ExaBGP.** The Python predecessor of Ze. [github.com/Exa-Networks/exabgp](https://github.com/Exa-Networks/exabgp). Same programmable BGP model, single-threaded, more mature, still in production everywhere.
 

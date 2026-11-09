@@ -66,6 +66,16 @@ bfd {
 
 A keyed secret is at most 16 bytes for `keyed-md5` and `meticulous-keyed-md5` (RFC 5880 Section 6.7.3) and at most 20 bytes for `keyed-sha1` and `meticulous-keyed-sha1` (Section 6.7.4). A longer secret is refused, never truncated.
 
+The secret takes one of two forms, and a profile names exactly one. `secret` is an ASCII string whose bytes are the key. `secret-hex` is any binary string in hexadecimal, two digits per byte with no `0x` prefix, so a key holding a zero byte or a byte above 0x7F can be configured. The length limits apply to the decoded bytes, so a 20-byte `keyed-sha1` key is 40 hex digits. `ze config validate` refuses an odd digit count, a non-hex character, and a profile naming both forms or neither. Both forms are redacted from `ze config show`.
+
+```
+auth {
+    type       keyed-sha1;
+    key-id     7;
+    secret-hex "00ff4142434445464748494a4b4c4d4e4f5051ff";
+}
+```
+
 A received Sequence Number must lie within 3 x Detect Mult ahead of the last one accepted, and strictly ahead of it for the meticulous types; anything outside that window is discarded as a replay. The first packet of a session sets that floor before its digest is checked, in the order RFC 5880 Section 6.7.3 gives. Ze does not yet clear the floor after two Detection Times of silence (RFC 5880 Section 6.8.1), so a floor stays until the session is recreated.
 
 A non-empty `persist-dir` turns on persistence of the last TX sequence per session. The value is stored under `meta/bfd/auth/<session>` in the daemon's `database/` tree; the path itself is kept only as an opt-in switch and does not select a second directory. A Meticulous session then resumes above its saved sequence floor after a restart. Without it, the session re-synchronises with the peer's replay window.
@@ -117,11 +127,27 @@ A neighbour taking BFD to AdminDown (for maintenance, say) does NOT tear the BGP
 
 OSPF and a BGP peer to the same neighbour over the same link share one BFD session (RFC 5882 Section 4.4), instead of opening two.
 
+A reload or commit that adds, removes, disables or edits the opt-in of a peer without `strict true` keeps the BGP session: an Established peer opens its BFD session at once, a removed or disabled opt-in releases it, and an edited one (another profile or mode) releases it and opens one under the new request. The same holds for a dynamic group's template on every running dynamic peer of the group. A change with `strict true` before or after restarts the BGP session, because strict mode is announced in the OPEN.
+
+### Authenticating an EBGP peer's session
+
+RFC 5882 Section 10.2 says "BFD authentication SHOULD be used and is strongly encouraged" for a BFD session that advises an EBGP session. The peer's `bfd` container carries no key of its own: name a `profile` whose `auth` block configures authentication, and configure the neighbour with the same type, key ID and secret. A neighbour with a different secret, or one sending no authentication, never brings the session Up, so a strict-mode peer stays out of Established.
+
+When an EBGP peer enables BFD with no profile, or with a profile that has no `auth` block, the commit is accepted and Ze logs one warning naming the peer (and the profile). Its `fix` field gives the `auth { ... }` block to add, or the `connection { bfd { profile <name>; } }` line naming an authenticated profile. IBGP peers and static next-hops draw no warning.
+
 ### Profile checks
 
 A BGP peer or a static next-hop that names a BFD `profile` is checked against the `bfd` block at startup, at commit and at SIGHUP reload. An undefined profile, a passive profile on a single-hop peer, and an echo profile on a multi-hop peer are each refused, naming the peer. An edit that touches only the `bfd` block is checked too, so deleting a profile a peer still names is refused. At startup the refusal stops the daemon.
 
-`ze config validate` runs the check for a static next-hop's `bfd-profile`, but not for a BGP peer: it reports such a file valid and only the daemon refuses it. In a build that carries no BFD at all, a peer naming a profile stops the daemon from starting.
+`ze config validate` refuses an undefined profile on a BGP peer or a static next-hop and names the profiles that exist; the editor completes the same names. It does not run the passive and echo checks for a BGP peer: only the daemon refuses those.
+
+**A client that opts into BFD needs BFD running.** A config where a BGP peer's `connection bfd` is enabled, a static next-hop names a `bfd-profile`, or an OSPF interface sets `bfd { enabled true; }`, while there is no top-level `bfd` block, `bfd { enabled false; }` is set, or the build carries no BFD, is refused at commit, at reload and at startup. The refusal names every client still opting in:
+
+```
+bfd: bfd { enabled false } is set, so no client may opt into BFD; remove the bfd opt-in of peer 192.0.2.1 first
+```
+
+So BFD cannot be removed from under a protected client: remove the opt-ins first, in the same commit or an earlier one. If a session is still refused at start for another reason, the peer logs it and runs without BFD unless it is in strict mode, where it stays down.
 
 ### Strict mode
 
@@ -139,11 +165,11 @@ bfd {
 
 | Leaf | Default | Meaning |
 |------|---------|---------|
-| `strict` | false | Advertise BGP capability 74 in every OPEN, open the BFD session before the BGP FSM starts and keep it across retries, and hold the session in OpenSent (KEEPALIVE withheld) until BFD is Up. |
+| `strict` | false | Advertise BGP capability 74 in every OPEN, open the BFD session before the BGP FSM starts and keep it across retries, and withhold KEEPALIVE while BFD is neither Up nor AdminDown: in OpenSent, or in Connect/Active when the OPEN arrived during DelayOpen. |
 | `hold-down` | 0 ms | How long BFD must stay Up before BGP may establish. Zero establishes on the first Up. A non-zero value damps a flapping link. |
 | `hold-time` | 30 s (1..65535) | Maximum wait for BFD after the peer's OPEN, used only when the negotiated BGP hold time is zero. On expiry Ze sends Cease subcode 10 (BFD Down) and returns to Idle. |
 
-Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer list` and `show bgp peer detail` carry a `bfd-sub-state` field. A strict peer with no BFD plugin loaded stays down rather than run without the check.
+Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer list` and `show bgp peer detail` carry a `bfd-sub-state` field. With `timer { delay-open 5; }` on the same peer, an early remote OPEN still makes Ze send its OPEN but not its KEEPALIVE while BFD is pending; the sub-state shows `CONNECT-DELAYOPEN-BFD-UP-PENDING` or `ACTIVE-DELAYOPEN-BFD-UP-PENDING`, and the same bounds apply.
 
 Set the BGP hold time long enough to cover the hold-down (draft Section 10), and authenticate BFD (Section 12): anything that stops BFD coming Up now stops BGP too.
 
@@ -164,7 +190,7 @@ bfd {
 
 ### Standalone sessions
 
-Sessions without a protocol client:
+Sessions without a protocol client. `local` is the source address of every Control packet the session sends and must be an address the host holds; on Linux a send from any other address is refused and logged. Two sessions to the same peer from two local addresses stay two sessions (RFC 5883 Section 4.1), each sending from its own address.
 
 ```
 bfd {
@@ -181,12 +207,51 @@ bfd {
 }
 ```
 
+### IPv6 link-local peers
+
+A single-hop session to an IPv6 link-local peer (`fe80::/10`) must name its link in `interface`, in every VRF, because the same address can be in use on every link. One peer on two links is two entries:
+
+```
+bfd {
+    single-hop-session fe80::b { interface eth0; }
+    single-hop-session fe80::b { interface eth1; }
+}
+```
+
+A link-local entry with no `interface`, and a `peer` or `local` written with a zone (`fe80::b%eth0`), are refused. Any IPv6 peer also needs `bfd { bind-v6 true; }` (default false): without it a protocol asking for an IPv6 session (OSPFv3, a BGP peer over IPv6) is refused with an error naming the leaf. An IPv4-mapped address travels on the IPv4 socket.
+
+## Shared sessions
+
+Several clients asking for a session to the same neighbour share one session. It runs the fastest timers among its clients (those giving the shortest Detection Time), chosen again whenever a client joins or leaves or any client's profile is edited.
+
+One session carries one authentication configuration. A client whose profile resolves to a different authentication (another Auth Type, Key ID or secret, or authentication where the session has none, or the reverse) is refused rather than joined. The error names the peer, interface and VRF, what differs, and one fix that changes the refused client alone (naming a profile on it, or copying an auth block into a profile only it names); no suggested fix edits a shared profile. A refused BGP peer runs without BFD, a strict-mode one is held down, a static next-hop runs without BFD, a pinned session fails the apply of its commit, and an OSPF neighbour runs on its Hello and Dead timers. Two profiles with the same auth block under different names share the session.
+
+OSPF BFD runs unauthenticated: an OSPF interface's `bfd` block takes timers only. OSPF shares a session with another client only when that session runs no authentication; otherwise take OSPF out of BFD on that interface with `bfd { enabled false; }`.
+
+A released session that has heard from its peer stays in `show bfd sessions` as `admin-down` for three Detection Times (RFC 5880 Sections 6.8.1 and 6.8.16). A client that asks for the same session inside that window revives it, discriminator included.
+
+## Editing live
+
+On commit the plugin applies the new `bfd` section. A new pinned session starts, a removed one is released, and a pinned session's `shutdown` takes effect at once. An edit to a profile reaches every live session a client holds under it, in place: the session keeps its discriminator and takes the edited timers (an Up session through a Poll Sequence, so it stays Up), an edited `passive`, an edited echo interval, and an edited auth block when every client of the session asks for the same authentication after the edit. When one does not, the commit is refused, none of its `bfd` changes is applied, and the error names the two clients by profile.
+
+To make an edit reach a session that no longer follows its profile, release the session from every client that holds it, then let them ask again:
+
+| Client | Releases the session when | Asks again when |
+|--------|---------------------------|-----------------|
+| Pinned session | It is removed and committed | It is added back and committed |
+| BGP peer | It leaves Established, for instance after `request peer <address> teardown 4` | It next reaches Established |
+| Strict-mode BGP peer | It is removed, or deleted with `delete bgp peer <address>` | It is added back, at its first connection attempt |
+| Static route next-hop | Its route is removed or changed | Its route is added back, or at once when changed |
+| OSPF interface | `bfd { enabled false; }` is set or its `bfd` block deleted, and committed | BFD is enabled again, or the neighbour next reaches Full |
+
+Release BGP peers last: a non-strict peer reconnects by itself and can rejoin the old session before the other clients let go.
+
 ## Operator commands
 
 | Command | Description |
 |---------|-------------|
 | `show bfd sessions` | All sessions with state, timers, packet counts. |
-| `show bfd session <peer>` | Single session detail with transition history. |
+| `show bfd session address <peer>` | Single session detail with transition history. |
 | `show bfd profile` | Resolved profiles. |
 
 ## Prometheus metrics

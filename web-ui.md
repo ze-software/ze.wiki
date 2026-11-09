@@ -136,15 +136,20 @@ Every page has a CLI bar at the bottom that takes the same grammar as the SSH sh
 | Command | Effect |
 |---|---|
 | `edit <path>` | Navigate to a config path. |
-| `set <leaf> <value>` | Set a value at the current context. |
+| `set [path] <leaf> <value>` | Set a value under the current context. The last token is the value and the one before it the leaf, as in the SSH CLI; quote a value that holds spaces. |
 | `delete <leaf>` | Delete a value at the current context. |
 | `show [path]` | Display config text at the current or given path. |
 | `top` / `up` | Navigate to root or up one level. |
-| `commit` / `discard` | Apply or abandon pending changes. |
+| `commit now` / `discard` | Apply or abandon pending changes. `commit` takes the same subcommands as the SSH editor (`now`, `now force`, `confirmed <N>`, `accept`, `abort`, `verify`). |
+| `discard [all \| <path>]` | Drop every pending change, or only those at or under a path (the command a conflict's `fix:` line prints). A path holding none of your changes is refused. Each discard writes a `config-discard` audit record listing what it dropped. |
 | `who` | List active web editing sessions. |
 | `help` | List available commands. |
 
-There is also a terminal mode for when you want a scrollback shell in the browser.
+There is also a terminal mode for when you want a scrollback shell in the browser. Its output is identical to the SSH CLI. `deactivate <path>` and `activate <path>` take a leaf, a leaf-list value, a container or a list entry and answer as the SSH editor does, and `errors` lists this session's pending changes one per line (`+ copy`, `~ deactivate`, `~ activate`, `+`/`-` for a set or a delete).
+
+A refused commit answers with the SSH editor's text, listing each error and warning, and names the forced form when only warnings block it. The SSE stream (`/events`) carries to each user alone what the SSH editor's status line would show: the countdown of a `commit confirmed` window or whose window is pending, how a window ended, and that another user's forced commit discarded one of your changes.
+
+If a per-user change file in the store does not parse, every edit and commit for that user fails with an error naming the file, and the file is left as it was. Its pending changes are never dropped in silence: inspect the file, then `discard` to start again.
 
 ## Admin command tree
 
@@ -180,15 +185,15 @@ htmx 4.0.0-beta6 is embedded. The same library serves the [Looking Glass](lookin
 
 Each page loads only the assets its component graph reaches, and the sets are generated rather than written down. Of the six pages in the web package, four load no htmx at all: the two L2TP views, the sign-in page, and the snapshot page.
 
-Contributors editing a template run `./le repository generate`, which regenerates every `*_templ.go` from its source and syncs the vendored browser assets. It needs no network and nothing on `PATH`, because the generator runs from `vendor/`. Run `./le repository generate` rather than a bare `templ generate`: the walk root is written into the generated Go, so a bare run rewrites every file and reds the check.
+Contributors editing a template run `./le repo update`, which regenerates every `*_templ.go` from its source and syncs the vendored browser assets. It needs no network and nothing on `PATH`, because the generator runs from `vendor/`. Run `./le repo update` rather than a bare `templ generate`: the walk root is written into the generated Go, so a bare run rewrites every file and reds the check.
 
 | Command | What it does |
 |---|---|
-| `./le repository generate` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
+| `./le repo update` | Regenerate `*_templ.go`, then sync `third_party/web/` to every consumer. |
 | `./le doc check templ-output` | Refuse a `*_templ.go` its source no longer produces. Writes nothing, deletes nothing. |
 | `./le doc wiring templ-orphans` | Report a `*_templ.go` whose source is gone. |
-| `./le vendor-web check` | Refuse a vendored asset copy that differs from its source. |
-| `./le htmx-upgrade check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
+| `./le web vendor check` | Refuse a vendored asset copy that differs from its source. |
+| `./le web htmx check` | Run htmx's own upgrade scanner and refuse an unexplained issue. |
 
 ## Localization and small screens
 

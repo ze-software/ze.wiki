@@ -18,7 +18,7 @@ This shows up in the project in three places. The test suite is larger than a so
 
 It also shows up in the decisions that were made. A ground-up rewrite lets you pick the architecture. Ze's architecture (a content-agnostic event bus, BGP as a subsystem of plugins on top, YANG-modeled config end to end, five operator surfaces over one tree) is what a decade of ExaBGP taught the author he would do differently if he could start over. That is what Ze is.
 
-Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) lists them all.
+Contributors using Claude Code in the Ze repo have access to project-specific slash commands for specs, implementation, review, and testing. The [Claude Code cheat sheet](https://github.com/ze-software/ze/blob/main/docs/contributing/claude-code-cheatsheet.md) lists them all.
 
 ## What changed from ExaBGP
 
@@ -31,7 +31,7 @@ ExaBGP and Ze share a model (programmable BGP through events and commands) and a
 | Wire parsing | Eager | Lazy (`WireUpdate` holds byte-slice references into the read buffer) |
 | Plugin model | External processes only, line protocol | Internal Go plugins and external processes, same APIs |
 | Config | Custom syntax, bespoke parser | YANG-modelled, atomic commits, rollback, hot reload |
-| Operator surfaces | CLI and API | CLI, Web UI, Looking Glass, MCP, REST |
+| Operator surfaces | CLI and API | CLI, Web UI, Looking Glass, MCP, REST + gRPC API |
 | Address-family coverage | Narrow | Wide (EVPN, FlowSpec, BGP-LS, VPNv4/6, labeled unicast, VPLS, MVPN, RTC, MUP) |
 | Best-path selection | None (by design) | In the `bgp-rib` plugin, when acting as a route server |
 | Chaos testing | None | Built in, deterministic, with dashboard |

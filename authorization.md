@@ -87,6 +87,8 @@ container system {
 
 Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
 
+A user's `profile` and a `tacacs-profile`'s `profile` are references to `system authorization profile`. Commit and `ze config validate` refuse a name that is not defined, and the error lists the profiles that exist. `admin` is not an implicit allow-all profile: define it like any other. Key or password authentication and permission to run a command are separate checks.
+
 ## Authorization fails closed
 
 Defining any `system { authorization { profile } }` turns authorization on, and from that point an unresolved profile is a denial, not a pass.

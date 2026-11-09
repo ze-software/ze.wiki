@@ -2,37 +2,34 @@
 
 Set up a peering session and verify that it survives a battery of chaos scenarios. The goal is not to prove Ze is bug-free (it is not) but to give you confidence that a specific configuration holds up under fault conditions you expect to see in production. Flaky TCP, slow peers, congestion, partial writes, FSM edge cases.
 
-The approach: build the peering session with `ze-chaos` as the mock peer instead of a real one, run a scripted scenario with a fixed seed, and assert that the invariants hold. If the run fails, the NDJSON event log shrinks to a minimal reproduction that goes in the test suite.
+The approach: build the peering session with the chaos orchestrator, `./le chaos run`, as the mock peer instead of a real one, run a scripted scenario with a fixed seed, and assert that the invariants hold. If the run fails, the NDJSON event log shrinks to a minimal reproduction that becomes a regression test. The standalone `ze-chaos` binary is gone: `le` builds itself, so no separate binary is needed.
 
 ## The workflow
 
 Six steps, end to end.
 
 1. **Build the config.** Use the target production config, with the mock peer's details substituted in for the real peer.
-2. **Run `ze-chaos` as the peer.** Point it at the production config and let it drive the session.
+2. **Run `./le chaos run` as the peer.** Point it at the production config and let it drive the session.
 3. **Run the test with a fixed seed.** Deterministic fault injection.
 4. **Validate properties.** `--properties all` to check convergence deadline, route consistency, no duplicate routes, hold timer enforcement, and message ordering.
-5. **Shrink any failure.** `--shrink` on the recorded NDJSON to get a minimal reproduction.
-6. **Commit the shrunk scenario.** The test stays in the suite after you fix the bug.
+5. **Shrink any failure.** `--shrink` on the recorded NDJSON prints a minimal reproduction.
+6. **Turn the reproduction into a test.** The test stays in the suite after you fix the bug.
 
 ## The scenario
 
 ```bash
-ze-chaos --in-process \
-         --seed 42 \
-         --duration 60s \
-         --peers 1 \
-         --families ipv4/unicast,ipv6/unicast \
-         --chaos-rate 0.1 \
-         --properties all \
-         --convergence-deadline 5s \
-         --event-log run.ndjson \
-         --config-out ze.conf
-
-ze start ze.conf
+./le chaos run --in-process \
+               --seed 42 \
+               --duration 60s \
+               --peers 1 \
+               --families ipv4/unicast,ipv6/unicast \
+               --chaos-rate 0.1 \
+               --properties all \
+               --convergence-deadline 5s \
+               --event-log run.ndjson
 ```
 
-`--in-process` runs mock peers against a virtual clock, so the run is fully deterministic. For a real-network variant that exercises the OS network path, drop `--in-process` and pipe the config into a real Ze binary.
+`--in-process` runs the reactor in the same process against mock peers and a virtual clock, so the run is fully deterministic. For a real-network variant that exercises the OS network path, drop `--in-process`: by default the orchestrator forks the `ze` daemon named by `--binary` (else the `ze` on PATH). `--pipe` writes the generated config to stdout for `./le chaos run --pipe ... | ze -`, and `--config-out ze.conf` writes it to a file for `ze start ze.conf`. `--application frr` or `--application bird` runs the same scenario against FRR or BIRD.
 
 `--seed 42` is the reproducibility knob. Same seed, same rate, same fault sequence, every time. If the run fails, the same invocation reproduces the failure.
 
@@ -59,29 +56,28 @@ Ze granted one reprieve on a hold expiry until 2026-08-03, when the read loop ha
 ## When a run fails
 
 ```bash
-ze-chaos --replay run.ndjson
+./le chaos run --replay run.ndjson
 ```
 
 The replay reproduces the failure deterministically. Once you have confirmed the failure reproduces, shrink the scenario to its minimal reproduction.
 
 ```bash
-ze-chaos --shrink run.ndjson > minimal.ndjson
-ze-chaos --replay minimal.ndjson
+./le chaos run --shrink run.ndjson --convergence-deadline 5s
 ```
 
-The shrunk file is the one to commit as a test. It stays in the suite even after the fix.
+`--shrink` reads the event log, finds the smallest event sequence that still fails a property, and prints it on stderr: the event count before and after, the property that fails, and the minimal reproduction as numbered steps (`[peer N] <event> <prefix>`). Those steps are the scenario to turn into a test, and it stays in the suite even after the fix. `--diff a.ndjson --diff2 b.ndjson` reports the first point where two event logs diverge.
 
 ## Integrating with CI
 
 The pattern that keeps chaos tests useful is "one small canned scenario that runs on every PR, plus a longer nightly sweep".
 
 ```makefile
-ze-chaos-smoke:
-	./bin/ze-chaos --in-process --seed 42 --duration 10s \
+chaos-smoke:
+	./le chaos run --in-process --seed 42 --duration 10s \
 	               --properties all --peers 4
 
-ze-chaos-nightly:
-	./bin/ze-chaos --in-process --seed $$(date +%s) --duration 10m \
+chaos-nightly:
+	./le chaos run --in-process --seed $$(date +%s) --duration 10m \
 	               --properties all --peers 40 --chaos-rate 0.2
 ```
 
@@ -91,7 +87,7 @@ The smoke target runs in seconds and catches regressions in the happy path. The 
 
 A few of the properties have knobs that matter in practice.
 
-- `convergence-deadline`: the `--convergence-deadline` flag caps how long a route can take to reach every expected peer. Tighten it to catch slow convergence; relax it if your scenario includes heavy fault rates that naturally extend convergence.
+- `convergence-deadline`: the `--convergence-deadline` flag caps how long a route can take to reach every expected peer. The default is 30s. Tighten it to catch slow convergence; relax it if your scenario includes heavy fault rates that naturally extend convergence.
 - `route-consistency`: no knobs. Fails on state divergence regardless of the rate.
 - `no-duplicate-routes`: no knobs. Checks every announced prefix for duplicates.
 - `hold-timer-enforcement`: checks that hold timers fire correctly under fault conditions.
@@ -101,14 +97,15 @@ A few of the properties have knobs that matter in practice.
 
 **False positives.** A convergence-deadline that is too tight will fail under high chaos rates even when the implementation is correct. Start with the default and tune down only after you have a baseline.
 
-**Seed regressions.** A change in the PRNG or in the fault list can change the fault sequence for a given seed. Commit the shrunk scenarios rather than bare seeds, because the shrunk scenario is self-contained.
+**Seed regressions.** A change in the PRNG or in the fault list can change the fault sequence for a given seed. Keep the event log and the shrunk reproduction rather than a bare seed, because they are self-contained.
 
-**Flakes.** A property that fails once out of ten runs at the same seed is a flake, and a flake is a bug. Do not mark it "flaky" and move on. Run with `--count 10` to reproduce the flake, then debug.
+**Flakes.** A property that fails once out of ten runs at the same seed is a flake, and a flake is a bug. Do not mark it "flaky" and move on. Run the same invocation repeatedly, each with its own `--event-log`, until it fails again, then replay and shrink that log.
 
-**Overfitting.** Shrinking a scenario gives you the smallest input that still fails. The fix should address the underlying bug, not the specific input. If your fix makes `minimal.ndjson` pass but the general case still fails, you fixed the wrong thing.
+**Overfitting.** Shrinking a scenario gives you the smallest input that still fails. The fix should address the underlying bug, not the specific input. If your fix makes the minimal reproduction pass but the general case still fails, you fixed the wrong thing.
 
 ## See also
 
 - [Chaos testing index](chaos-testing) for the orchestrator overview.
 - [Scenarios](scenarios) for the full flag reference.
 - [Property verification](property-verification) for the property details.
+- `./le chaos run --properties list` prints every property the orchestrator knows.

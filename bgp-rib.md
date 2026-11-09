@@ -44,6 +44,12 @@ The RIB uses a two-level `ribInPool` keyed by ProtocolID, enabling multi-source 
 
 Internally, the RIB uses BART (Binary Adaptive Radix Tree) storage with per-family NLRI split registry. Non-CIDR families (EVPN, FlowSpec, etc.) get an opaque-map backend. `bestPathRecord` is packed into uint64 with a shared cross-family interner for memory efficiency. The Loc-RIB shards by prefix hash and the peer-keyed map lock is split from the main RIB mutex to keep it off the hot path.
 
+`bgp-rib` runs in process or forked. A forked RIB publishes best changes and answers replay through the SDK, and its FlowSpec gate answers through its command. A late reader learns each gate's state on query.
+
+With ADD-PATH `limit { receive N; }` (PATHS-LIMIT), a destination with fewer slots than candidate paths gets the paths the RIB ranks highest; see [ADD-PATH](add-path).
+
+When a reload removes the last import policy of an EBGP peer whose session is up (RFC 8212 Section 3), the RIB takes the source's stored paths out of candidacy in place, withdraws the forwarded copies they own, and re-elects each prefix. If the transaction aborts, the paths come back and are announced again; when it finalizes, they are removed.
+
 The plugin also handles the RIB half of Graceful Restart: holding stale routes during a peer restart, clearing them on EOR, and purging any that did not come back.
 
 ### Compact ribOut storage

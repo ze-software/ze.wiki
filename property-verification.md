@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Property verification is the part of `ze-chaos` that turns "did the run finish without crashing" into something useful. While faults are being injected and peers are churning, a set of validators watches the state transitions and asserts protocol-level invariants that must hold regardless of the fault sequence. If any of them fails, the run fails, and the dashboard shows which property caught it.
+Property verification is the part of the chaos orchestrator (`./le chaos run`) that turns "did the run finish without crashing" into something useful. While faults are being injected and peers are churning, a set of validators watches the state transitions and asserts protocol-level invariants that must hold regardless of the fault sequence. If any of them fails, the run fails, and the dashboard shows which property caught it.
 
 The deeper material (each property's exact state machine, its violation conditions, and how new properties are added) lives in the source under `main/internal/chaos/`.
 
@@ -12,7 +12,7 @@ The function signature is stable: a property is a `report.Consumer` with an extr
 
 ## The five day-one properties
 
-`ze-chaos --properties all` enables every property. The list today.
+`./le chaos run --properties all` enables every property. The list today.
 
 | Property | What it asserts |
 |---|---|
@@ -22,14 +22,14 @@ The function signature is stable: a property is a `report.Consumer` with an extr
 | `hold-timer-enforcement` | Hold timers are enforced correctly under fault conditions. |
 | `message-ordering` | Messages are delivered in the correct order. |
 
-`ze-chaos --properties list` shows the current list from the running binary. Adding a property in code makes it appear here automatically, because the list is built from the registration and not from a static file.
+`./le chaos run --properties list` shows the current list from the running binary. Adding a property in code makes it appear here automatically, because the list is built from the registration and not from a static file.
 
 ## Configuring the deadlines
 
 A few of the properties take parameters. The most common is the convergence deadline.
 
 ```bash
-ze-chaos --properties convergence-deadline --convergence-deadline 5s
+./le chaos run --properties convergence-deadline --convergence-deadline 5s
 ```
 
 Convergence uses the deadline as the upper bound on how long a route can take to reach every expected peer. A longer deadline catches fewer bugs but is more realistic for runs with high fault rates; a shorter deadline catches more bugs but produces false positives under heavy chaos. The default is tuned for `--chaos-rate 0.1`.

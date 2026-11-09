@@ -47,22 +47,21 @@ The gokrazy build tool (`gok`) is vendored in the repo at `vendor/github.com/gok
 
 ## First-time setup
 
-After cloning the repo, download gokrazy system packages (Linux kernel, init, serial console) into the Go module cache. This is a one-time ~42 MB download. The exact versions are pinned in `gokrazy/ze/builddir/*/go.mod` (tracked in git, verified by `go.sum`):
+Initialize the named appliance before its first build:
 
 ```bash
-root=$PWD
-for d in $(find gokrazy/ze/builddir -name go.mod -exec dirname {} \;); do
-  (cd "$d" && GOMODCACHE="$root/gokrazy/modcache" GOFLAGS=-modcacherw go mod download all) || break
-done
+ze appliance init edge-01
 ```
 
-The cache lands in `gokrazy/modcache`, which is where `ze appliance build` points `GOMODCACHE` and where it refuses to start when the directory is absent. After this, subsequent builds work offline.
+The build resolves pinned system packages (gokrazy init, serial console) through the Go module graph.
 
-### The pinned kernel does not carry every module
+### The build runs under Ze's patched standard library
 
-The pinned `rtr7/kernel` package is a general-purpose kernel, and it ships without L2TP support. Ze's L2TP subsystem probes for `l2tp_ppp` and `pppol2tp` at startup and refuses to start when neither loads, which is the correct fail-closed behaviour for a BNG but reads badly on an appliance: the daemon exits at first boot and gokrazy restarts it in a loop, with nothing useful on the serial console to explain why.
+The image's ze compiles only against Ze's patched Go standard library, so the build runs under the patched GOROOT. `./le build gokrazy` inherits it from le. `ze appliance build` refuses unless its environment already selects it (`GOROOT` set to the tree, `GOTOOLCHAIN=local`, and `$GOROOT/bin/go` first on `PATH`), and the refusal ends with the command line that sets all three:
 
-If you are building an L2TP appliance you need an L2TP-capable kernel, not the default pin. Build one with a kernel profile that includes L2TP, and check `ze doctor` on the target before assuming a module is present. The same caution applies to any feature with a fail-closed module probe.
+```bash
+GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" && ze appliance build <name>
+```
 
 ## Build an image
 
@@ -240,8 +239,8 @@ gokrazy/
       github.com/ze-software/ze/
         go.mod            # ze dependency pins + relative replace directive
         go.sum
-      github.com/rtr7/kernel/
-        go.mod, go.sum    # Linux kernel version pin
+      ze.invalid/kernel/
+        go.mod            # requires ze's runtime kernel, replaced per build
       github.com/gokrazy/gokrazy/
         go.mod, go.sum    # gokrazy init version pin
         cmd/dhcp/         # DHCP client
@@ -388,35 +387,45 @@ One record survives a build, and it answers one question.
 
 ## Runtime kernel (L2TP / PPP / tunnels)
 
-The on-device runtime kernel is built separately from the installer kernel. Ze's L2TP LNS and PPPoE paths need PPP/L2TP support compiled into the runtime kernel, which the pinned upstream gokrazy kernel is not assumed to provide. The repo-local runtime kernel config keeps these built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP`, and `CONFIG_L2TP_V3` (the former `CONFIG_L2TP_NETLINK` was removed in kernel 7.0, where netlink is always built with L2TP). The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box. The pinned appliance kernel is version 7.1.4.
+Every appliance image boots Ze's own runtime kernel and no other. `config.json` names `ze.invalid/kernel` as its `KernelPackage`, a path under a reserved domain that never resolves on its own. Each build resolves the runtime kernel for the image's architecture (the cache entry, else a native build), assembles a gokrazy kernel package from it inside the prepared copy, and points the kernel module's require at it. Preparation with no resolved kernel is refused, so `gok` never fetches a kernel, and no setting selects another kernel package. The kernel version is pinned in `internal/appliance/kernel.version` (7.3 today).
 
-Build the runtime kernel before building an appliance that terminates L2TP subscribers:
+The runtime kernel keeps PPP and L2TP built in (`=y`): `CONFIG_PPP`, `CONFIG_PPPOL2TP`, `CONFIG_PPPOE`, `CONFIG_L2TP` and `CONFIG_L2TP_V3`, so every image can terminate L2TP and PPPoE subscribers. The image also sets a serial console (`SerialConsole: ttyS0,115200`) and `loglevel=8` for full boot diagnostics on a headless box.
+
+`ze appliance build` and `./le build gokrazy` resolve the kernel themselves, so `ze appliance kernel` only fills the cache ahead of a build. A cold cache makes the first image build about 30 minutes longer, and needs network access to kernel.org and Docker or QEMU on a host of the image's architecture:
 
 ```bash
-./ze-host appliance kernel --target runtime                   # default: docker, amd64
-./ze-host appliance kernel --target runtime --builder qemu    # force the shared QEMU backend
-./ze-host appliance kernel --target runtime --arch arm64      # runtime arm64 kernel
-./ze-host appliance build lab
+ze appliance kernel --target runtime --arch amd64                  # on an amd64 host
+ze appliance kernel --target runtime --arch arm64 --builder qemu   # on an arm64 host without Docker
 ```
 
-The build emits `vmlinuz`, `lib/modules/`, and DTBs into the durable cache that `--print-cache-dir` names. A proof that needs an appliance image assembles a kernel package from that cache into the untracked `tmp/kernel/pkg` (`assembleKernelPackage`, `internal/le/deployment/gokrazyimage.go`) and hands its path to gok, so nothing overlays the pinned module cache and there is no clean step to undo afterwards. `KERNEL_PKG` names a package explicitly and skips the assembly.
+A kernel is built only on a host of its own architecture. On a host of the other architecture these commands, `ze appliance build` and `./le build gokrazy` with a foreign `GOARCH` are refused before anything starts; the refusal names the appliance's config file (set `image.arch` to the host's) and ends with the command to run.
+
+The L2TP deployment proof is `./le test deployment gokrazy-l2tp-ppp`. Set `ZE_GOKRAZY_SKIP_BUILD=1` to run it against an existing proof image; an image whose kernel lacks PPPoL2TP crash-loops at first boot instead of serving.
+
+The running appliance's kernel host name comes from `system host` in its Ze config, applied at start and on every reload. `identity.hostname` in `appliance.json` names the image's CA certificate and listings; the image boots as `ze` until Ze applies `system host`, and stays `ze` while it is unset.
 
 ### What the runtime kernel is required to carry
 
-The two manifests beside the config fragments, `gokrazy/kernel/kernel.require` and `gokrazy/kernel/runtime.require`, pin 59 symbols between them. Each is checked against the resolved config, and only `=y` is accepted, so a Kconfig answer of `m` fails the BUILD rather than shipping an appliance where a feature Ze accepts in config cannot work. A module is unreachable in the QEMU test VM in any case, because that VM boots this kernel beside Alpine's own modules built for another version.
+The two manifests beside the config fragments, `gokrazy/kernel/kernel.require` and `gokrazy/kernel/runtime.require`, pin the required symbols between them. Each is checked against the resolved config, and only `=y` is accepted, so a Kconfig answer of `m` fails the BUILD rather than shipping an appliance where a feature Ze accepts in config cannot work. A module is unreachable in the QEMU test VM in any case, because that VM boots this kernel beside Alpine's own modules built for another version.
 
 Each symbol has a producer in Ze rather than a test that wanted it.
 
 | Group | Symbols | What in Ze needs them |
 |---|---|---|
 | Subscriber | `PPP`, `PPPOL2TP`, `PPPOE`, `L2TP`, `L2TP_V3` | The L2TP LNS and the PPPoE server and client. |
-| Firewall | `NF_TABLES`, `NF_TABLES_INET`, `NF_TABLES_IPV4`, `NF_TABLES_IPV6`, `NF_CONNTRACK`, `NF_NAT`, `NFT_CT`, `NFT_NAT`, `NFT_MASQ`, `NFT_REDIR`, `NFT_LIMIT`, `NFT_LOG`, `NFT_REJECT` | The nftables backend and control-plane policing, which emits the `inet` family. Without `NF_TABLES_INET` the kernel answers EOPNOTSUPP, the firewall plugin fails startup, and the daemon exits. |
+| Firewall | `NF_TABLES`, `NF_TABLES_INET`, `NF_TABLES_IPV4`, `NF_TABLES_IPV6`, `NF_CONNTRACK`, `NF_NAT`, `NFT_CT`, `NFT_NAT`, `NFT_MASQ`, `NFT_REDIR`, `NFT_LIMIT`, `NFT_LOG`, `NFT_REJECT`, `NF_FLOW_TABLE`, `NF_FLOW_TABLE_INET`, `NFT_FLOW_OFFLOAD` | The nftables backend and control-plane policing, which emits the `inet` family. Without `NF_TABLES_INET` the kernel answers EOPNOTSUPP, the firewall plugin fails startup, and the daemon exits. The flowtable symbols carry a table's `flowtable` and the `flow-offload` action; without them the kernel refuses the whole table. |
+| SRv6 | `IPV6_SEG6_LWTUNNEL` | The kernel FIB backend installs each RFC 9252 SRv6 service route as a seg6 encap lightweight tunnel. Without it no SRv6 service route is installed. |
 | Tunnels | `NET_IPGRE_DEMUX`, `NET_IPGRE`, `IPV6_GRE`, `NET_IPIP`, `IPV6_TUNNEL`, `IPV6_SIT`, `VXLAN` | The nine tunnel kinds `ze-iface-conf.yang` models. Before these, a `gre`, `gretap`, `ip6gre`, `ip6gretap`, `ipip`, `ip6tnl`, `sit`, or `vxlan` block was accepted and produced no device. Cost: 98,304 bytes on the image, 0.60%. |
 | Policy routing | `IP_MULTIPLE_TABLES`, `IPV6_MULTIPLE_TABLES`, `IP_ROUTE_MULTIPATH` | Policy routing and multipath. Without the IPv6 one the kernel folds every table id into the main table and says nothing. |
-| Traffic control | `NET_SCH_HTB`, `TBF`, `FQ_CODEL`, `HFSC`, `FQ`, `SFQ`, `NETEM`, `PRIO`, `INGRESS`, `NET_CLS_U32`, `NET_CLS_FW`, `NET_CLS_MATCHALL`, `NET_ACT_MIRRED` | Class-of-service profiles, rate limiting, and mirroring. |
+| Traffic control | `NET_SCH_HTB`, `TBF`, `FQ_CODEL`, `HFSC`, `FQ`, `SFQ`, `NETEM`, `PRIO`, `INGRESS`, `NET_CLS_U32`, `NET_CLS_FW`, `NET_CLS_MATCHALL`, `NET_ACT_MIRRED`, `NET_ACT_POLICE` | Class-of-service profiles, rate limiting, mirroring, and subscriber upload policing. |
+| IPsec and WireGuard | `XFRM_USER`, `XFRM_INTERFACE`, `XFRM_MIGRATE`, `INET_AH`, `INET6_AH`, `WIREGUARD`, `CRYPTO_CBC`, `CRYPTO_DES`, `CRYPTO_NULL`, `CRYPTO_GCM`, `CRYPTO_CHACHA20POLY1305`, `CRYPTO_SHA1`, `CRYPTO_SHA256`, `CRYPTO_SHA512` | Every SA install, route-based IPsec, MOBIKE, OSPFv3 authentication, WireGuard links, and one symbol per ESP transform Ze accepts in config. |
 | Interfaces and VPN | `DUMMY`, `VETH`, `MACVLAN`, `VLAN_8021Q`, `INET_ESP`, `INET6_ESP`, `XFRM_STATISTICS`, `HUGETLBFS`, `BPF_SYSCALL`, `BPF_JIT` | Interface creation, IPsec, hugepages for VPP, and the eBPF surfaces. |
 
-`CONFIG_NET_UDP_TUNNEL`, `CONFIG_WIREGUARD`, and `CONFIG_TUN` are set to `=y` in the config fragment but are not pinned in a manifest.
+`CONFIG_NET_UDP_TUNNEL` and `CONFIG_TUN` are set to `=y` in the config fragment but are not pinned in a manifest.
+
+### VPN kernel proof
+
+`./le test qemu vpn-kernel` boots Ze's docker-host image with its own kernel, on the host's native architecture (KVM on Linux, HVF on macOS). It runs AES-GCM, AES-CBC/SHA256, ChaCha20-Poly1305, 3DES/SHA1 and NULL/SHA256 against strongSwan, requiring installed SAs and received tunnel traffic, and a pair of Linux WireGuard peers that must complete a handshake and pass a ping. The guest disables module loading first, so only built-in support can pass. It proves kernel traffic, not Ze's config commit path, and an amd64 run does not replace the arm64 one.
 
 ## ze.wait kernel parameter
 

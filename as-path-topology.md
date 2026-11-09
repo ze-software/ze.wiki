@@ -29,15 +29,16 @@ environment {
             ip   127.0.0.1;
             port 8443;
         }
+        tls false;
     }
 }
 ```
 
-Bind to `127.0.0.1` for an internal-only tool. The topology graph is cheap to render but it is not rate-limited, so a public deployment should either sit behind a reverse proxy with rate limiting or bind to a trusted interface.
+The Looking Glass serves HTTPS by default; `tls false` keeps this internal-only example on plain HTTP, which the `http://` URLs below assume. Drop it (and use `https://`) once a certificate is in the blob store. Bind to `127.0.0.1` for an internal-only tool. The topology graph is cheap to render but it is not rate-limited, so a public deployment should either sit behind a reverse proxy with rate limiting or bind to a trusted interface.
 
 ## Using the graph
 
-Open `http://localhost:8443/lg/lookup` in a browser. Type a prefix or an IP in the search box. The page does a prefix lookup, shows the paths in the list view, and renders the topology graph below the list.
+Open `http://localhost:8443/lg/search` in a browser (`/lg/lookup` is a legacy redirect to it). Type a prefix or an IP in the search box. The page does a prefix lookup, shows the paths in the list view, and renders the topology graph below the list.
 
 For script or API access, the endpoint is:
 
@@ -83,10 +84,12 @@ The SVG is self-contained (no external CSS, no external fonts) so it renders cor
 **Empty graph.** If the prefix is not in your RIB, the graph is empty. Check that the prefix actually has a path in your table:
 
 ```bash
-ze cli -c "rib routes received | match 8.8.8.8"
+ze cli -c "show bgp rib received | match 8.8.8.8"
 ```
 
-If there is no route, there is no graph. Add the upstream that carries it, or look for a more popular prefix first.
+If there is no route, there is no graph. Add the upstream that carries it, or look for a more popular prefix first. An eBGP upstream with no import policy contributes no routes (RFC 8212): give it `filter { import { ... final accept; } }`.
+
+**502 or 503 instead of a graph.** The graph answers 502 when the engine command failed and 503 when the engine answered nothing usable, rather than drawing an empty graph. The message names the command; the full reason is in the daemon log.
 
 **Graph cut off at 100 nodes.** A pathological prefix with unusual AS-path structure can hit the 100-node cap. The graph shows the truncated version. There is no way to raise the cap from config today; the limit is a safety bound against resource exhaustion.
 

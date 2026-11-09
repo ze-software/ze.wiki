@@ -72,10 +72,14 @@ bgp {
             import customer;
             strict true;
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
         attach process rib         { receive [ update state ]; send [ update ]; }
         attach process adj-rib-in  { receive [ update state ]; }
         attach process rpki        { receive [ update ]; }
-        attach process gr          { receive [ state eor ]; }
+        attach process gr          { receive [ open state eor ]; }
     }
 
     group customers {
@@ -94,10 +98,14 @@ bgp {
             import provider;
             strict false;
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
         attach process rib         { receive [ update state ]; send [ update ]; }
         attach process adj-rib-in  { receive [ update state ]; }
         attach process rpki        { receive [ update ]; }
-        attach process gr          { receive [ state eor ]; }
+        attach process gr          { receive [ open state eor ]; }
     }
 
     peer transit-a {
@@ -120,7 +128,7 @@ bgp {
 }
 ```
 
-Two groups: `transit` (where you are a customer of the remote side) and `customers` (where you are their provider). Each group sets the correct Role direction, the right prefix limits, and the plugin bindings.
+Two groups: `transit` (where you are a customer of the remote side) and `customers` (where you are their provider). Each group sets the correct Role direction, the right prefix limits, and the plugin bindings. Each also states an explicit `final` per direction: RFC 8212 lets an EBGP session establish without policy but exchange no routes. Replace `final accept` with the filters your agreements require. Because the `transit` group declares `role import customer`, the role plugin derives your providers from it and inserts the RFC 7454 upstream check on the customer sessions' import, so a customer route whose path carries a transit ASN is rejected with nothing to write (see [BGP role](configuration-bgp-role#the-upstream-check)).
 
 ## Verification
 

@@ -20,9 +20,42 @@ A neighbor that sends the Software Version capability gets `software-version { e
 
 A static route with `watchdog <name>` becomes `update { watchdog { name <name>; } }`, and one that also says `withdraw` gets `withdraw true`, so it starts withdrawn until the script sends `announce watchdog <name>`, as in ExaBGP.
 
+**Every migrated peer gets an explicit route-exchange policy.** Ze rejects eBGP import and export when the effective direction has no explicit policy (RFC 8212); ExaBGP has no such rule. The converter therefore writes, on every migrated peer (iBGP neighbors and neighbors expanded from templates included):
+
+```text
+filter {
+    import { final accept; }
+    export { final accept; }
+}
+```
+
+Each peer's warning names RFC 8212. The policies are never placed on the BGP root or a group, so a peer added later does not inherit acceptance because its group holds a migrated peer. This does not exempt the bridge from policy: a hand-written Ze config that runs ExaBGP scripts must state its own policies wherever routes should flow. Review the emitted accepts and narrow them where appropriate. A config that validates has not yet proved that its scripts exchange routes: run it with its scripts against a peer.
+
+A few more values are rewritten rather than copied:
+
+| ExaBGP | What the converter writes |
+|---|---|
+| `family { all; }` | Every registered family, each with `prefix { maximum 10000; }`, as an omitted `family` block gets. |
+| `add-path { ipv4 unicast limit N; }` | `limit { receive N; }` on the add-path family: ExaBGP's limit is the PATHS-LIMIT receive request its OPEN advertises, and it has no send-side limit. A family named without a limit gets no `limit`. |
+| A FlowSpec `traffic-class` above 63 (ExaBGP 4.2 and 5.0 accept up to 0xFFFF) | Its six least significant bits as the DSCP, which is how RFC 8955 Section 4.2.2.11 reads the field and how ExaBGP 6.0 decodes it. Ze refuses a DSCP above 63. |
+
 When a capability word does not carry over, the converter converts the rest of the neighbor and names the word on stderr, one warning per peer. `multi-session` and `operational` are dropped this way: Ze supports neither BGP multi-session nor the OPERATIONAL message.
 
 The neighbor qualifiers (`neighbor <ip> local-as <asn> peer-as <asn> announce ...`), which pick one of several sessions to the same address, are read by the bridge and ignored, apart from `family-allowed`. Ze does not support BGP multi-session, so an address names one session and the command goes to it.
+
+### ExaBGP 6.0 receive policy: `as-set` and `tunnel-encapsulation`
+
+ExaBGP 6.0 added two neighbor leaves that decide what happens to a received route. The converter writes nothing for a value whose effect is Ze's default, writes Ze's own leaf where one gives the same effect, and refuses the config, naming the leaf, for a value it cannot reproduce.
+
+| ExaBGP line | Migration | Why |
+|---|---|---|
+| `as-set withdraw` (the default) | Nothing written. | Ze treats every received route whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn (RFC 9774 Section 3). |
+| `as-set accept` | `session { as-set accept; }` on the peer. | The peer keeps such a route, as the ExaBGP neighbor did. RFC 9774 Section 3 allows it when explicitly configured by the operator; any Ze peer may set the leaf, and a peer without it keeps the RFC's behaviour. Structure and AS 0 checks still apply. |
+| `tunnel-encapsulation accept` | Nothing written. | Ze keeps a received Tunnel Encapsulation attribute on every session. |
+| `tunnel-encapsulation auto` (the default) | Nothing written. | On an external neighbor ExaBGP drops the attribute and Ze does not yet: a known RFC 9012 Section 11 gap. |
+| `tunnel-encapsulation filter` | Refused. | Ze cannot yet drop the attribute from one peer. |
+
+Removing a refused line migrates the peer with Ze's behaviour, which the refusal names.
 
 ### ExaBGP 6 behaviours the converter keeps
 

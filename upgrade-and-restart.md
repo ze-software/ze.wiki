@@ -69,6 +69,22 @@ ze start                         # Load config and rebuild routes as peers recon
 
 `ze signal stop` is the no-marker variant: it tears down with NOTIFICATION Cease and does not arm the GR side. Use it when you want a clean shutdown rather than a restart.
 
+## Stopping and the stop drain
+
+Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`, `request shutdown`, `request halt`, and a plugin failure under the `fatal` policy. Ze first lets a config commit already running finish, then runs the stop drain: each plugin that declared a drain budget is asked, in parallel, to make Ze unattractive to its neighbours before the sessions close. The wait ends at the latest 60 s after the stop began. Only then does teardown start, and BGP sends Cease (Administrative Shutdown) to every peer. With no drain-registered plugin the stop is as fast as before.
+
+`ze signal restart`, `ze signal reboot` and `request reboot` drain with kind `restart`: BGP sessions are dropped without a Cease so peers keep the routes for graceful restart. Any IGP wait during that drain runs while BGP peers hold the routes as stale, so the BGP restart time must exceed the drain plus teardown and start. `ze signal quit` dumps the goroutines to stderr, then stops like `ze signal stop`.
+
+Each phase prints what the next Ctrl+C or SIGTERM does:
+
+| Phase | Printed line | Next signal |
+|---|---|---|
+| Config fence | `Stopping: finishing config changes (Ctrl+C again to skip the drain)...` | skips the drain |
+| Drain | `Draining routing protocols for up to N s (Ctrl+C again to stop now)...` | aborts the drain, teardown goes on |
+| Teardown | `Shutting down (Ctrl+C again to force)...` | forces exit 1 |
+
+Once the drain has begun the stop is final: a plugin that exits is not restarted. Under systemd, the unit `ze install systemd` writes sets `TimeoutStopSec=90` and `KillMode=mixed` so the drain and teardown fit before SIGKILL (see [Install](install)).
+
 ## A practical upgrade
 
 If you are doing a real upgrade in front of customers, the order is this.

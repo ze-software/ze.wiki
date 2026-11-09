@@ -21,6 +21,8 @@ environment {
 }
 ```
 
+The BMP receiver binds `::` dual-stack, so `::` alone already accepts IPv4 collectors on its port. `::` beside `0.0.0.0` (or any IPv4 address) on one port is refused, because the IPv4 bind could never succeed.
+
 | Field | Default | Description |
 |-------|---------|-------------|
 | `enabled` | false | Enable BMP receiver. |
@@ -89,7 +91,7 @@ Each Peer Up, including the Peer Up a configuration change sends, is followed by
 | Command | Description |
 |---------|-------------|
 | `ze show bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
-| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status). |
+| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status), OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp peer <key>` takes. |
 | `ze show bmp collectors` | Sender collector connection status. |
 | `ze show bmp rib` | Show all BMP-monitored routes. |
 
@@ -102,7 +104,7 @@ Ze handles all 7 BMP message types:
 | Initiation | Parses sysName/sysDescr | Sends the system identity on connect |
 | Termination | Closes session cleanly | Sends before disconnect |
 | Peer Up | Tracks monitored peer | Sends on BGP Established: connected local address, both ports, remote BGP ID (IPv4 zero-padded), then an Adj-RIB snapshot and End-of-RIB |
-| Peer Down | Marks peer down | Sends on BGP session close, with the Data the reason promises: reason 1 or 3 with the NOTIFICATION PDU Ze sent or received, 5 for a peer removed from the config, otherwise 2 with the FSM event code |
+| Peer Down | Marks peer down | Sends on BGP session close or detach, only for a peer whose Peer Up was sent (RFC 7854 Section 3.3), with the Data the reason promises: reason 1 or 3 with the NOTIFICATION PDU Ze sent or received; 5 for a peer removed from the config; 4 with no Data when the transport ended with no NOTIFICATION; otherwise 2 with the two-octet RFC 4271 FSM event code (Event 8, AutomaticStop, is `0008`). A Graceful Restart peer Ze drops because its forwarding is congested is reason 2 with Event 18 (`0012`) |
 | Route Monitoring | Decodes inner BGP UPDATE | Wraps received/sent UPDATEs |
 | Statistics Report | Stores per-peer counters | Every `statistics-timeout` seconds, one report per established peer, carrying Stat Type 13 (duplicate UPDATEs received) |
 | Route Mirroring | Logs raw BGP PDUs | Not implemented (follow-up) |
@@ -121,7 +123,7 @@ them.
 Setting `loc-rib true` on the sender streams the router's own best paths (post best-path selection) to collectors, in addition to the Adj-RIB-In/Adj-RIB-Out feeds. Ze subscribes to the RIB's best-change events and reconstructs a Route Monitoring UPDATE for each change, carrying a Loc-RIB per-peer header (Peer Type 3):
 
 - The Peer Address is 0 (not applicable to a Loc-RIB). RFC 9069 Section 5.1 requires the Peer AS to be "set to the primary router BGP autonomous system number", so Ze sends the local AS there, and the Peer BGP ID is the local router-id. Both come from the configured `bgp router-id` and local ASN, so a collector sees the right identity even before any BGP peer comes up.
-- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring. RFC 9069 Section 5.2 requires a fabricated sent OPEN whose capabilities "MUST include the 4-octet ASN", so Ze builds one carrying the 4-octet ASN capability and one Multiprotocol capability per family the dump covers. The OPEN advertises the same family list the dump closes with an End-of-RIB marker.
+- Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring. RFC 9069 Section 5.2 requires a fabricated sent OPEN whose capabilities "MUST include the 4-octet ASN", so Ze builds one carrying the 4-octet ASN capability, one Multiprotocol capability per family the dump covers, and the Extended Next Hop capability (RFC 8950) for IPv4 unicast with an IPv6 next hop, because an IPv4 best path learned with an IPv6 next hop travels in MP_REACH_NLRI with AFI 1, which a collector decodes only under that capability. The OPEN advertises the same family list the dump closes with an End-of-RIB marker.
 - Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
 - A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
 
@@ -162,6 +164,7 @@ The `{name}` parameter is the composite peer key in `<router>:<peer-address>` fo
 
 - **Injection**: Route Monitoring messages inject BGP UPDATE routes under a BMP-specific ProtocolID with composite keys `<router>:<peer-address>`.
 - **Peer Down**: All routes for the monitored peer are withdrawn.
+- **Internal error**: a Ze defect one router's message reaches ends only that router's session. The connection closes with nothing sent back (RFC 7854 Section 3.2: no BMP message is ever sent from the station to the router), its routes are withdrawn as at any session end, and the other routers' sessions continue. Ze logs it at ERROR with the router, the message type and the stack, counts it in `ze_task_panics_total{component="bmp",task="receive"}`, and writes a crash record that `ze show crashes` lists.
 - **Session disconnect**: All routes for all peers of that router are withdrawn.
 - **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
 

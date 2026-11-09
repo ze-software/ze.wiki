@@ -8,12 +8,13 @@ This page covers what actually runs when you push a branch, what to expect, and 
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `verify.yml` | Every push and pull request | The stages of `./le verify list mode full`, split over six shards. The merge gate. |
+| `verify.yml` | Every push and pull request | The stages of `./le verify list full`, split over six shards. The merge gate. |
 | `govulncheck.yml` | Nightly, plus manual | `./le verify deps vulnerability`. Dependency vulnerability scan. |
 | `evidence-nightly.yml` | Nightly, plus manual | Fuzz, kernel integration, BGP interop, and IPsec interop. Advisory. |
 | `qemu-nightly.yml` | Nightly, plus manual | The Linux-only functional surface, inside a QEMU VM. Advisory. |
 | `perf-nightly.yml` | Nightly, plus manual | Performance benchmarks. |
 | `codeql.yml` | Scheduled and on push | CodeQL static analysis across the shipped build-tag combinations. |
+| `dependabot-vendor-patches.yml` | Dependabot pull requests | Re-applies Ze's patches to vendored third-party modules, which a plain `go mod vendor` from Dependabot drops, and pushes the result to Dependabot's branch. |
 
 ### What the verify runner needs
 
@@ -25,7 +26,7 @@ Two of the merge gate's requirements are easy to miss when reading the workflow.
 
 ## What gates a merge
 
-`verify.yml` reads the ordered stage list, splits it round-robin over six shards, and runs each stage as its own `./le` action. The list is deliberately not duplicated in the workflow: it lives in `StagesForMode` (`internal/le/verify/engine/stages.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `./le verify list mode full`.
+`verify.yml` reads the ordered stage list, splits it round-robin over six shards, and runs each stage as its own `./le` action. The list is deliberately not duplicated in the workflow: it lives in `StagesForMode` (`internal/le/verify/engine/stages.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `./le verify list full`. It holds 57 stages today: lint, the architecture, plugin, config, doc and rule gates, six Staticcheck feature-matrix pieces (one per shard), the tracked-tree compile check, the generated-artifact checks, the dependency and vulnerability stages, the unit and race passes, ExaBGP, and the gating functional suites.
 
 That single-source arrangement is the point. Registering a new `./le` action is not enough; it has to be in the stage list to actually gate anything.
 
@@ -37,22 +38,22 @@ Three kinds of work run nightly rather than on every push.
 
 **Heavy evidence.** Fuzz targets and the kernel integration suites need root and `CAP_NET_ADMIN`, so they run nightly on a runner that has them, and each job is advisory. `evidence-nightly.yml` also runs the BGP interop suite and the IPsec interop suite, which had a runner and no automated caller.
 
-**The Linux-only functional surface.** `qemu-nightly.yml` is its own scheduled, advisory workflow with three jobs: `needs-linux` (`./le qemu all-tests`, run inside the guest with `ZE_QEMU_LINUX_ONLY=1`), `protocol-labs` (LDP and IS-IS against FRR, VRRP against keepalived), and `runtime-kernel-labs` (L2TP, PPPoE against accel-ppp, traffic usage). It is not a merge gate: one job boots a VM, cross-compiles four Linux binaries, and runs every functional suite inside it, on a budget of 5400 seconds.
+**The Linux-only functional surface.** `qemu-nightly.yml` is its own scheduled, advisory workflow with three jobs: `needs-linux` (`./le test qemu guest-binaries`, then every Linux-only functional test inside the guest), `protocol-labs` (LDP and IS-IS against FRR, VRRP against keepalived), and `runtime-kernel-labs` (L2TP, PPPoE against accel-ppp, traffic usage). It is not a merge gate: one job boots a VM, cross-compiles four Linux binaries, and runs every functional suite inside it, on a budget of 5400 seconds.
 
-Two things make it work on a hosted runner. A udev rule grants the runner user `/dev/kvm` when the device is present, and QEMU is started with `-machine accel=hvf:kvm:tcg`, so an unusable `/dev/kvm` costs time rather than stopping the run. Every job that runs a kernel-guarded target stages the kernel first with `./le build-artifacts host` and `./ze-host appliance kernel --target runtime --arch amd64`; a wiring test refuses a job that does not.
+Two things make it work on a hosted runner. A udev rule grants the runner user `/dev/kvm` when the device is present, and QEMU is started with `-machine accel=hvf:kvm:tcg`, so an unusable `/dev/kvm` costs time rather than stopping the run. Every job that runs a kernel-guarded target stages the kernel first with `./le build host-driver run` and `./ze-host appliance kernel --target runtime --arch amd64`; a wiring test refuses a job that does not.
 
 **Everything else on demand.**
 
-- `gomu run`. Mutation testing via [gomu](https://github.com/sivchari/gomu), driven directly; `./le mutation record-history` and `./le test-health record` are the two steps after it. Advisory only. See [Testing](testing#mutation-testing).
-- `./le integration interop`. Docker-based interop against FRR, BIRD, GoBGP.
-- `./le integration live-rpki`. Live BGP tests against real RPKI caches and looking glasses.
-- `./le integration stress`. Long-duration stress runs.
+- `gomu run`. Mutation testing via [gomu](https://github.com/sivchari/gomu), driven directly; `./le test mutation record` and `./le test health record` are the two steps after it. Advisory only. See [Testing](testing#mutation-testing).
+- `./le test integration interop`. Docker-based interop against FRR, BIRD, GoBGP. The evidence nightly runs it inside a QEMU guest on Ze's own kernel through `./le test qemu docker-lab`.
+- `./le test integration live-rpki`. Live BGP tests against real RPKI caches and looking glasses.
+- `./le test integration stress`. Long-duration stress runs.
 
 Ask the maintainer to run these if your change touches the relevant area.
 
 ## How to read a failing CI run
 
-The first thing to look at is whether the failure happened before or after `./le verify lint run`. If lint failed, the run did not get far enough to run tests, and the fix is in the lint output.
+The first thing to look at is whether the failure happened before or after `./le go lint run`. If lint failed, the run did not get far enough to run tests, and the fix is in the lint output.
 
 If the failure is in a unit test, the test output names the package and the test. `go test` output is not the friendliest, but the structure is predictable. Look for the `--- FAIL:` lines.
 
@@ -65,53 +66,55 @@ If the failure is in a fuzz test, the fuzzer saved a reproducer under `testdata/
 The whole pipeline runs from `./le`. The same action will reproduce the same failure locally.
 
 ```bash
-./le verify lint run   # Reproduce the lint failure
-./le test-unit         # Reproduce the unit failure
-./le functional
-./le fuzz run
+./le go lint run                 # Reproduce the lint failure
+./le test unit <group>           # Reproduce the unit failure in one component group
+./le test functional <suite>     # Reproduce one functional suite
+./le test fuzz run
 ```
+
+Each CI stage is an `./le` action of the same name, so a red stage names the command that reproduces it.
 
 If something passes locally and fails in CI, the usual culprit is a flaky test. Rerun the specific test with `--count 10` to make the flake visible.
 
 ```bash
-ze-test bgp encode --count 10 <test-nick>
+./le test bgp encode --count 10 <test-index>
 ```
 
 A test that passes nine out of ten times is a bug, not a flake. Find the race, fix it, do not mark the test as "known flaky".
 
-## `mode full` vs `mode changed`
+## Full verification and scoped runs
 
-`./le verify current mode full` is the thorough run: lint, the static and wiring gates, the generated-artifact checks, unit tests, functional tests, and ExaBGP. It is what the merge gate runs and what you should run before submitting. `mode changed` is the finest-grained iteration target: it drops the three whole-tree stages (the evidence vet, the full cached unit pass, and the allocation benchmarks) and runs the race pass over the package groups your branch has touched. Use it on every save during development.
+`./le verify current` is the full run: every stage CI runs, in a fresh detached worktree at HEAD (`fast` runs the changed-files population in place instead). It takes hours and loads the whole machine, so it refuses to start unless stdin and stdout are terminals, and it is the release check rather than a per-change step. `./le verify changed` runs the scoped population of one change set (the tests, vet, lint, Staticcheck rows, race groups and functional suites it reaches) in a fresh worktree.
 
 ```bash
-./le verify current mode full      # What CI runs: lint, static gates, unit, functional, ExaBGP
-./le verify current mode changed   # The same gate, scoped to what you touched
-./le verify list mode full         # The live stage list
+./le verify list full         # The live stage list CI shards
+./le verify list fast         # The changed-files population
+./le repo changed packages    # The packages this change set reaches
 ```
 
-There is no lighter aggregate action. For a quick sanity check, run the stages you want by name: `./le verify lint run`, then `./le test-unit`.
+Day to day, run the stages and tests your change reaches by name: `./le go lint run`, `./le test unit <group>`, `./le test functional <suite>`. GitHub CI verifies every pushed commit.
 
 ## What neither the gate nor the schedule runs
 
-`./le verify current mode full` runs 43 stages and the nightly workflows run about a dozen more. `./le` registers many more gates, reports and generated-artifact checks than that, so a large set is in neither and is run by nobody unless you ask for it. That set is deliberately outside the merge gate: the gate must be fast and decisive, while most of what these surface is a census with no verdict to give. The three cadence targets that used to collect them went with the rest of the Make tree, and each member is now an action you run by name: `./le repository check`, `./le ste review`, `./le spec status`, `./le journal report`, `./le setup check`, `./le consistency`, `./le test-health record`. Run `./le` with no arguments for the whole population. See [Building](building#cadence-targets).
+`./le` registers many more gates, reports and generated-artifact checks than CI and the nightly workflows run, so a large set is run by nobody unless you ask for it. That set is deliberately outside the merge gate: the gate must be fast and decisive, while most of what these surface is a census with no verdict to give. Each is an action you run by name, for example `./le repo check`, `./le doc ste`, `./le spec status`, `./le spec journal`, `./le setup check`, `./le doc consistency`, `./le test health record`. `./le help` lists the whole population. See [Building](building#checks-outside-the-merge-gate).
 
-One check belongs to neither list for a different reason. `./le repository tracked-build check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of `./le verify current` in both modes and a structural gate on the commit path.
+`./le repo compiles check` compiles what git holds rather than the working tree, so it judges HEAD after a commit lands. It is a stage of the full verification.
 
 ## Doc drift
 
 ```bash
-./le docvalid doc-drift
+./le doc consistency
 ```
 
-`./le docvalid doc-drift` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. If your change renames a flag or moves a command, run this action locally and fix whatever it surfaces.
+`./le doc consistency` scans the in-tree documentation for claims that no longer match the code: a flag that was removed, a command name that changed, a plugin that is no longer shipped. If your change renames a flag or moves a command, run this action locally and fix whatever it surfaces.
 
 ## When the build fails for no obvious reason
 
 If a build fails and the failure does not come from your changes:
 
 1. Pull the latest `main` and rebase.
-2. `./le session reap` and `go clean -cache`, then rebuild from scratch.
-3. Check if the vendored third-party code is out of sync (`./le vendor-web check`).
+2. Check the disk. A wave of unrelated build failures, `no space left on device` or `cache entry not found` means the cache disk is full: run `./le scratch trim`, then `./le scratch clean`, which removes only entries older than three hours.
+3. Check if the vendored third-party code is out of sync (`./le web vendor check`, and `./le setup install` for the Go `vendor/` tree).
 4. Check if there is a known issue in the maintainer's status.
 
 If none of those fix it, ask the maintainer. It is often faster than debugging CI flakes alone.

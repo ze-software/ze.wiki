@@ -62,6 +62,10 @@ bgp {
             import rs;
             strict false;
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
         attach process rs          { receive [ update ]; send [ update ]; }
         attach process adj-rib-in  { receive [ update state ]; }
         attach process rpki        { receive [ update ]; }
@@ -87,7 +91,7 @@ bgp {
 }
 ```
 
-The `members` group holds everything shared: capabilities, the role declaration, the family list, and the plugin bindings. Each peer inherits from the group and only overrides the remote IP and ASN.
+The `members` group holds everything shared: capabilities, the role declaration, the family list, the filter policy, and the plugin bindings. The `filter` block matters: RFC 8212 lets an EBGP session establish without policy but exchange no routes, so each direction states an explicit `final`. The role inserts its OTC procedures and the RFC 7454 upstream check into these chains by itself (see [BGP role](configuration-bgp-role#filter-list-members-a-role-inserts)). Each peer inherits from the group and only overrides the remote IP and ASN.
 
 ## Verification
 

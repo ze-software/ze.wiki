@@ -48,15 +48,17 @@ The rest ship as `bgp-nlri-*` plugins. Run `show plugin list` to list the ones c
 | L2VPN VPLS | `l2vpn/vpls` | `bgp-nlri-vpls` | Yes | Yes |
 | BGP-LS | `bgp-ls/bgp-ls` | `bgp-nlri-ls` | Native only, see note | Yes |
 | BGP-LS VPN | `bgp-ls/bgp-ls-vpn` | `bgp-nlri-ls` | No | Yes |
-| IPv4 MVPN | `ipv4/mvpn` | `bgp-nlri-mvpn` | No | Yes |
-| IPv6 MVPN | `ipv6/mvpn` | `bgp-nlri-mvpn` | No | Yes |
-| IPv4 RTC | `ipv4/rtc` | `bgp-nlri-rtc` | No | Yes |
+| IPv4 MVPN | `ipv4/mvpn` | `bgp-nlri-mvpn` | Yes, route types 5 to 7 | Yes |
+| IPv6 MVPN | `ipv6/mvpn` | `bgp-nlri-mvpn` | Yes, route types 5 to 7 | Yes |
+| IPv4 RTC | `ipv4/rtc` | `bgp-nlri-rtc` | `update text` only | Yes |
 | IPv4 MUP | `ipv4/mup` | `bgp-nlri-mup` | Yes | Yes |
 | IPv6 MUP | `ipv6/mup` | `bgp-nlri-mup` | Yes | Yes |
 | IPv4 SR-Policy | `ipv4/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
 | IPv6 SR-Policy | `ipv6/sr-policy` | `bgp-nlri-srpolicy` | Yes | Yes |
 
-The "Encode" and "Decode" columns are worth reading carefully. BGP-LS, MVPN, and RTC are decode-only: Ze parses received NLRIs for these families but does not encode them. If you need to send routes in those families, Ze is not the answer.
+That is 23 families in all, four built in and nineteen from plugins.
+
+The "Encode" and "Decode" columns are worth reading carefully. BGP-LS is decode-only apart from the note below: Ze parses received NLRIs but has no generic encoding for the family. MVPN encodes route types 5, 6 and 7 (from config and `update text`) and decodes all seven. RTC encodes memberships sent with `update text` and has no config route form. See [MVPN](bgp-nlri-mvpn) and [RTC](bgp-nlri-rtc).
 
 BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates `bgp-ls/bgp-ls` routes from Ze's own IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding for the family, and `bgp-ls/bgp-ls-vpn` is not originated.
 
@@ -150,11 +152,15 @@ RFC 7606 Section 5.4 requires a speaker that advertises a typed address family t
 |---|---|
 | `l2vpn/evpn` | Discard an unrecognized route type. |
 | `ipv4/mvpn`, `ipv6/mvpn` | Discard an unrecognized route type (RFC 6514 Section 4 framing). |
-| `ipv4/mup`, `ipv6/mup` | Discard an unrecognized route type (draft-ietf-bess-mup-safi Section 3.1 framing). |
+| `ipv4/mup`, `ipv6/mup` | Discard an unrecognized route type (draft-ietf-bess-mup-safi Section 3.1 framing). Treat a malformed route of an implemented type as withdrawn (Section 3.1.3.1), and a Direct Segment Discovery route announced with no Prefix-SID attribute too (Section 3.3.6). |
 | `bgp-ls/bgp-ls` | No discard. RFC 9552 Section 5.2 deviates from Section 5.4 and requires an unknown Link-State NLRI type to be preserved and propagated. |
 | Every other family | No discard. A family nobody has ruled on discards nothing. |
 
-The recognizer answers about the route TYPE only. A well-typed but malformed NLRI is a Section 5.3 concern and is handled before this. When the length fields do not agree with the section, the boundaries between NLRIs are unknowable, so no discard decision is made rather than one being guessed.
+Every recognizer answers about the route TYPE. A family whose specification answers a malformed body with treat-as-withdraw also judges the body: BGP-MUP runs every check its decoder makes, so a malformed route leaves the announcement and becomes a withdrawal while its siblings are kept and the session stays up. The withdrawal names the last well-formed generation the peer announced for that route key, never the malformed bytes. See [MUP](bgp-nlri-mup#malformed-routes-on-receipt).
+
+When the length fields do not agree with the section, the boundaries between NLRIs are unknowable, so no decision is made rather than one being guessed, and RFC 7606 Section 5.3 resets the session.
+
+SR-Policy has its own receive rules: a wrong NLRI length or a missing Tunnel Encapsulation attribute is treat-as-withdraw (RFC 9830). See [SR-Policy](bgp-nlri-srpolicy#malformed-routes-on-receipt).
 
 ## Extended next-hop
 

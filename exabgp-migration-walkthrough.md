@@ -70,6 +70,8 @@ ze config validate ze.conf
 The converter renames `neighbor` to `peer`, converts the `api` blocks and the static routes, and writes the result to stdout. It reports on stderr:
 
 ```text
+warning: peer peer-1: added explicit import and export final accept policies to preserve ExaBGP route-exchange intent under RFC 8212
+warning: peer peer-2: added explicit import and export final accept policies to preserve ExaBGP route-exchange intent under RFC 8212
 info: RIB plugin injected (required for GR, route-refresh, and a process's routes kept across sessions)
 process:inject-routes:/opt/scripts/inject.py
 ```
@@ -128,6 +130,14 @@ bgp {
                     ipv4/unicast { prefix { maximum 10000; } }
                 }
             }
+            filter {
+                import {
+                    final accept
+                }
+                export {
+                    final accept
+                }
+            }
             timer {
                 receive-hold-time 90
             }
@@ -175,6 +185,14 @@ bgp {
                     ipv4/unicast { prefix { maximum 10000; } }
                 }
             }
+            filter {
+                import {
+                    final accept
+                }
+                export {
+                    final accept
+                }
+            }
             timer {
                 receive-hold-time 90
             }
@@ -203,6 +221,7 @@ What changed:
 - `router-id` sits under each peer's `session`.
 - The static route became an `update { }` block under `peer-1`.
 - Every family got `prefix { maximum 10000; }` (the migrator's default), and every peer got `capability { extended-message enable }`, because ExaBGP always offers Extended Message.
+- Every peer got `filter { import { final accept } export { final accept } }`. Ze exchanges no routes with an eBGP peer whose direction has no explicit policy (RFC 8212), while ExaBGP sends and accepts everything, so the migrator states ExaBGP's intent on each peer (iBGP ones too), with one warning per peer. The policies sit on the peer, never on the group, so a peer you add to `group default` later does not inherit them. Replace them with narrower policies where you want filtering.
 - `hold-time 90` became `timer { receive-hold-time 90 }`. A neighbor that states no `hold-time` gets 180, the value ExaBGP offers by default.
 
 `ze config validate ze.conf` accepts the file, with the warnings it gives for any config that sets no global `local-as` and no RFC 9234 role.

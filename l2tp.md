@@ -14,7 +14,9 @@ l2tp {
     allow-no-auth false;           // explicit opt-in required for no-auth
     mru 1500;                     // session limit, 68 to 1500; IPv6 needs 1280
     authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
+    proxy-lcp accept;              // LNS: accept the LAC's proxy LCP, or renegotiate
     hello-interval 60;             // seconds of peer silence before HELLO
+    max-retransmit 5;              // retransmissions before an unacknowledged tunnel is cleared
     max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
     max-sessions 1024;             // per-tunnel, 0 = unbounded
 }
@@ -30,6 +32,8 @@ environment {
 ```
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
+
+`max-retransmit` is the number of retransmissions of an unacknowledged control message before the tunnel and all its sessions are cleared (RFC 2661 Section 5.8 recommends 5 and asks for it to be configurable). The first retransmission waits 1 second and each later one doubles the wait up to 16 seconds, so each retransmission above the default adds 16 seconds to the time a silent tunnel takes to clear.
 
 `mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
 
@@ -64,13 +68,50 @@ Place an LNS-side outgoing call (RFC 2661 S10.4) with:
 request l2tp outgoing-call remote lns-retail called <number>
 ```
 
+A dialed tunnel sends from the L2TP listener socket, so the listener's `ip` is the tunnel's source address (RFC 2661 Section 8.1 keeps addresses and ports static for the life of the tunnel). Every dial, from this command or from a relay, uses the first `environment l2tp server`. A listener on a loopback address cannot reach another host, so Ze refuses a config that pairs it with an off-host remote, at start and at reload; `ze config validate` does not check this yet. The error names the remote, the listener and the fix: bind `environment l2tp server <name> ip` to an address that reaches the remote, or to the wildcard of its family (`0.0.0.0`, `::`). A listener is bound only at start, so after a reload that moves it, a dial asks for a restart.
+
 The command dials the remote if no tunnel is up, sends an OCRQ, and blocks until the call establishes (returning the local and remote session IDs) or fails. On failure it reports the cause and, when known, the RFC 2661 Result Code: tunnel auth reject, tie-breaker loss, peer CDN, or timeout. The remote must have `outgoing-calls true`.
 
 ### Relay binding
 
 The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name matches is relayed into an L2TP incoming call (ICRQ) toward the bound remote instead of terminating PPP locally. The binding key is the PPPoE Service-Name (empty string matches a subscriber that requests no specific service), and `remote` must name a declared `l2tp/remote`. See [PPPoE](pppoe) for the subscriber-side view.
 
-Initiator tunnel interop is verified against xl2tpd.
+The end-to-end proof of the relay data path is the topology scenario `access-up` (`./le test integration interop-topology scenario access-up`): a Ze CPE dials with no Service-Name, a Ze LAC relays it with `relay ""` to a Ze LNS, and the CPE pings the LNS across the session. It goes red when the LAC skips the kernel bridge. `access-pool` proves the LNS pool fallback and `access-accounting` the RADIUS Start, Interim-Update and Stop over the same chain. Initiator tunnel interop is verified against xl2tpd.
+
+### Relay by realm (wholesale LAC)
+
+A `relay-realm` binding selects the LNS from the realm of the PPP username, the way a wholesale access network does:
+
+```text
+l2tp {
+    relay-realm example.net {   // username realm -> L2TP incoming call
+        remote lns-retail;      // must reference an l2tp/remote above
+    }
+}
+```
+
+The realm is the text after the last `@` of the username, compared case-insensitively and exactly: `cpe@Example.NET` matches `example.net`, `cpe@x.example.net` does not. A Service-Name `relay` that matches at PPPoE discovery wins, and a username whose realm names no binding is authenticated locally as for any PPPoE session.
+
+For a matched realm the LAC runs LCP with the subscriber, starts authentication (a CHAP Challenge, or the PAP Authenticate-Request it receives, per the PPPoE `authentication-allow` list), dials the bound remote and places an incoming call whose ICCN carries the proxy AVPs of RFC 2661 Section 4.4.5:
+
+| AVP | Name | Content |
+|-----|------|---------|
+| 26 | Initial Received LCP CONFREQ | options of the subscriber's first Configure-Request |
+| 27 | Last Sent LCP CONFREQ | options of the LAC's Configure-Request the subscriber Acked |
+| 28 | Last Received LCP CONFREQ | options of the subscriber's Configure-Request the LAC Acked |
+| 29 | Proxy Authen Type | 2 (CHAP) or 3 (PAP) |
+| 30 | Proxy Authen Name | the username |
+| 31 | Proxy Authen Challenge | CHAP only: the challenge the LAC sent |
+| 32 | Proxy Authen ID | the CHAP or PAP Identifier |
+| 33 | Proxy Authen Response | the CHAP response, or the PAP password hidden after a Random Vector |
+
+A PAP password travels only hidden, so PAP proxy authentication is sent only when the remote has a `shared-secret`; without one the ICCN carries AVPs 26 to 28 alone and the LNS restarts authentication.
+
+While the call is placed, the LAC keeps the subscriber's link served (LCP Echo answered, retransmitted Responses dropped). Once the L2TP session is ready it bridges the subscriber's PPP channel to the session and the LNS continues PPP. A matched realm whose call fails is refused with a CHAP Failure or PAP Authenticate-Nak naming the realm, then an LCP Terminate-Request; it is never authenticated locally. An MS-CHAPv2 subscriber of a matched realm is refused the same way, because RFC 2661 defines no Proxy Authen Type for MS-CHAPv2. After the bridge, a subscriber PADT ends the L2TP session with CDN Result Code 1, and an L2TP session the LNS ends sends the subscriber a PADT. Subscribers of one remote share one tunnel.
+
+`ze config validate`, commit and startup refuse a binding whose remote is not declared, an empty realm, a realm holding `@` or whitespace, a realm longer than 253 octets, and two bindings differing only in case. `show l2tp session id <id>` on the LAC adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`, `proxy-auth-sent` and, when proxy authentication was not sent, `proxy-auth-reason` (`no-shared-secret`, `no-authentication`, `proxy-data-too-large`).
+
+The topology scenarios `access-wholesale` (Ze LAC to Ze LNS), `l2tp-lac-realm-relay-accel-ppp` (accel-ppp LNS that renegotiates, plus an unbound realm refused locally) and `l2tp-lac-realm-relay-xl2tpd` prove the realm path.
 
 ## Rejecting a malformed SCCRQ
 
@@ -86,6 +127,7 @@ Several malformed or unsupported messages are now answered as the RFCs require, 
 |---|---|
 | An SCCRQ or SCCRP missing one of the AVPs RFC 2661 Section 6.1 makes mandatory (Protocol Version and Framing Capabilities were not checked before) | Refused as malformed (Section 7.1). Earlier builds established the tunnel with a framing mask of 0 |
 | A control message of unknown type with the M bit set | StopCCN with error code 8, which clears the tunnel (RFC 2661 Section 4.4.1). A hidden Message Type AVP is malformed |
+| An SCCRQ carrying an unrecognized AVP with the M bit set (vendor-specific, or an IETF type RFC 2661 does not define) | StopCCN with Error Code 8. An AVP with a reserved flag bit set gets Error Code 3 |
 | A PPP protocol Ze does not run, while LCP is Opened | LCP Protocol-Reject (RFC 1661 Section 5.7). A dual-stack CPE no longer retransmits IPV6CP into silence |
 | An NCP Configure-Nak or Configure-Reject whose option list does not parse | Silently discarded (RFC 1661 Sections 4.3 and 5.4). It no longer tears the session down |
 | An LCP Configure-Request carrying Ze's own Magic-Number | Configure-Nak with a different value (RFC 1661 Section 6.4) |
@@ -107,8 +149,8 @@ When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates k
 PPP negotiation proceeds through these phases:
 
 1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 Section 4.4.5) is supported.
-2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler.
-3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877).
+2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler. An unanswered CHAP or MS-CHAPv2 Challenge is followed by a new one, with a new Identifier and Value, every 3 seconds (RFC 1994 Section 4.1); after 10 unanswered Challenges, or the auth timeout, the session ends. Only the newest Challenge is answerable.
+3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877). A DNS option the pool holds no server for is Configure-Rejected, so IPCP still opens.
 4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
 
 Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
@@ -116,6 +158,17 @@ Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255,
 LCP authentication fallback stays within `authentication { allow [ ... ]; }`. Without an explicit list, `chap-md5` permits only CHAP-MD5, `ms-chap-v2` only MS-CHAPv2, `pap` permits CHAP-MD5 then PAP, and `none` permits no method. An explicit list must include `auth-method`, cannot contain `none`, and cannot accompany `auth-method none`; malformed policy is refused. `none` still requires `allow-no-auth true`.
 
 CHAP is offered before PAP. A valid Configure-Nak advances through untried allowed methods; a valid Configure-Reject removes Auth-Protocol rather than trying another method. Required authentication closes LCP before Opened on rejection or exhaustion; with `allow-no-auth true`, negotiation can continue without authentication. **Migration:** CHAP configurations no longer silently fall back to PAP. Permit PAP intentionally with `authentication { allow [ chap-md5 pap ]; }`, or configure the peer to accept CHAP.
+
+### Proxy LCP policy
+
+Proxy LCP (RFC 2661 Section 4.4.5) is the LAC's record of the LCP it already negotiated with the subscriber, sent in ICCN as AVPs 26 to 28. The `proxy-lcp` leaf picks the LNS policy:
+
+| `proxy-lcp` | What the LNS does |
+|-------------|-------------------|
+| `accept` (default) | When all three AVPs parse, the proxied method is in the allow-list and the proxied MRU fits `mru`, LCP opens on the LAC's values. Partial, malformed or out-of-policy proxy data is renegotiated |
+| `renegotiate` | The AVPs are ignored. Ze sends its own Configure-Request; the subscriber renegotiates (RFC 1661 Section 4.3) |
+
+Under both values Ze then authenticates the subscriber itself, with a fresh CHAP Challenge or by waiting for a PAP Authenticate-Request; it never authenticates from the Proxy Authen AVPs. A proxied PAP session waits 6 seconds for the peer's Authenticate-Request, then renegotiates LCP if none comes. `show l2tp session id <id>` reports the outcome in `proxy-lcp`: `accepted`, `renegotiated`, `none` (no proxy LCP in the ICCN), or null before LCP first opens. The leaf is global to the LNS.
 
 Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy. A larger peer receive MRU can remain admitted, while Ze's installed transmit MTU still respects the session cap.
 
@@ -150,9 +203,14 @@ RADIUS client plugin providing:
 - **Access-Request**: PAP/CHAP-MD5/MS-CHAPv2 credential forwarding with failover and retry.
 - **Failover order**: the `server` list is `ordered-by user`, so the first server you write is the first one tried. Write the primary first. Until 2026-08-23 the list was sorted by server name, which made the primary whichever name sorted first and said nothing about it.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
+- **Access-Accept checks**: an Access-Accept whose Framed-Protocol is anything but PPP is treated as an Access-Reject (`unsupported Framed-Protocol`); one with no Framed-Protocol is honored.
 - **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
 
-The `require-message-authenticator` leaf sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set the leaf to `true` to discard a request that carries no Message-Authenticator.
+The `coa-require-message-authenticator` leaf (formerly `require-message-authenticator`) sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set it to `true` to discard a request that carries none.
+
+**BlastRADIUS.** Ze signs every Access-Request with a Message-Authenticator and, by default, discards any answer without one (CVE-2024-3596). A server that predates 2024 and cannot sign fails every subscriber login until it is upgraded or its `server` entry sets `require-message-authenticator false`. Each discard steps `ze_radius_unsigned_response_discards_total{server}` and logs a rate-limited warning with the `set` command that accepts the server; `ze doctor` reports it as `doctor-radius-unsigned-response`, and an invalid value as `doctor-radius-invalid`. The leaf never applies to accounting.
+
+**Ports.** Each server entry has `port` (default 1812) for Access-Requests and `accounting-port` (default 1813, RFC 2866 Section 3) for every Accounting-Request. A server that takes both on one socket needs `accounting-port` set to the same value as `port`.
 
 ```text
 l2tp {
@@ -167,6 +225,7 @@ l2tp {
             server main {
                 address 10.0.0.10;     // mandatory; the list key is the entry name
                 port 1812;
+                accounting-port 1813;
                 shared-key radiussecret;
             }
         }
@@ -175,6 +234,24 @@ l2tp {
 ```
 
 The interim-update cadence follows RFC 2869 Section 2.1. A configured `acct-interval` leaf wins. Without it, the server's `Acct-Interim-Interval` attribute from the Access-Accept applies, clamped to 60 to 3600 seconds. Without both, the cadence is 300 seconds. The YANG leaf carries no default, so an unset leaf is distinguishable from a configured 300.
+
+The Acct-Session-Id is `tunnelID-sessionID-boottag-sequence`, the same on a session's Start, Interim-Update and Stop. The boot tag (Unix seconds at the first accounted session, then 64 random bits) keeps ids from repeating across a restart, even on a box with no real-time clock.
+
+A Ze defect (a Go panic) met while handling a login denies that login with `internal error` and serves every other; one met in a session's accounting task ends only that session's Start and Interim-Update records, and its Stop is still sent. Each is logged at ERROR, counted in `ze_task_panics_total{component="radius-auth",task="request"|"accounting"}`, and written as a crash record (`ze show crashes`).
+
+#### CoA and Disconnect matching
+
+| Check | Failure answer |
+|-------|----------------|
+| Every fixed-length attribute has its length | NAK 407 |
+| CoA-Request: every Filter-Id and Vendor-Specific is a rate or CoS profile Ze applies, at most one of each | NAK 407 |
+| The identification attributes Ze evaluates match exactly one session | NAK 503 for none, NAK 508 for several |
+| Every part of the change can be carried out (a CoS profile needs an access interface) | NAK 506 |
+| Disconnect-Request: the matched session was torn down | NAK 504 |
+
+Ze accepts fourteen identification attributes and evaluates three: Acct-Session-Id (matched on its `tunnelID-sessionID-` prefix), User-Name and NAS-Port (the local session ID). The other eleven are accepted and not compared, so a request whose attributes together name no session can still act on the session those three name. This does not meet RFC 5176 Section 3, which requires the whole combination to match. A Disconnect-Request refuses Framed-IP-Address, Framed-Interface-Id, Framed-IPv6-Prefix and any Vendor-Specific with NAK 401. A Disconnect-Request for a PPPoE session gets NAK 504: PPPoE teardown from it is not connected yet.
+
+A CoA-Request is atomic (RFC 5176 Section 2.3): every check runs before the first change, so a NAK never follows a partial change. A retransmission (same source address, source port, Identifier and Request Authenticator) is answered from a five-minute cache. A request whose handling hits a Ze defect is answered with NAK 506 when it had passed authentication, the listener keeps serving, and the panic is counted in `ze_task_panics_total{component="radius-coa",task="request"}`.
 
 #### Accounting attributes
 
@@ -223,6 +300,10 @@ l2tp {
 
 Session-down events release allocated addresses back to the pool.
 
+A RADIUS Framed-IP-Address of `255.255.255.254` (the NAS selects) or `255.255.255.255` (the user selects) names no address (RFC 2865 Section 5.8): the pool chooses, and accounting reports the address it gave.
+
+The IPCP DNS offered follows the pool's `dns-source` list. With none written, an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548) come first, then the pool's `dns-primary` and `dns-secondary`, then the resolvers Ze learned on its WAN (`source radius configured received mode first-usable`). Write `dns-source { source configured; }` to offer only the pool's own servers. Under `first-usable` a RADIUS reply naming only a primary yields that primary alone; under `merge` it is followed by the pool's primary.
+
 ## Traffic shaping
 
 The `l2tp-shaper` plugin applies TC rules on `pppN` interfaces. RADIUS CoA can update the rate dynamically after the session is up.
@@ -238,6 +319,8 @@ l2tp {
     }
 }
 ```
+
+TBF programs the download rate as a classless root rate; HTB uses one default class with rate and ceil both set to it. Configured bits per second are converted to Linux's byte rate, so `10mbit` programs 1,250,000 bytes/s. Invalid or unrepresentable rates are refused before the root qdisc is replaced.
 
 ## CQM (Call Quality Metrics)
 
@@ -263,6 +346,8 @@ LCP echo probes measure RTT. Each 100s bucket is closed and appended to the samp
 | `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
 | `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
 | `ze_ppp_auth_failures_total{reason="auth-method-refused"}` | counter | Shared L2TP/PPPoE authentication-policy refusals |
+| `ze_l2tp_relay_total{kind,outcome}` | counter | PPPoE relay decisions on a LAC. `kind` is `service` or `realm`; `outcome` includes `no-match` (terminated locally) and `refused` (a binding matched but the call could not start) |
+| `ze_l2tp_session_lcp_opened_total{proxy_lcp}` | counter | Sessions whose LCP first reached Opened, labelled with the `proxy-lcp` outcome (`none`, `accepted`, `renegotiated`) |
 
 ### RADIUS metrics
 
@@ -272,6 +357,7 @@ LCP echo probes measure RTT. Each 100s bucket is closed and appended to the samp
 | `ze_radius_auth_sent_total` | counter | Access-Request packets sent |
 | `ze_radius_acct_sent_total` | counter | Accounting-Request packets sent |
 | `ze_radius_interim_sent_total` | counter | Interim-Update packets sent |
+| `ze_radius_unsigned_response_discards_total{server}` | counter | Answers discarded for lacking a Message-Authenticator (BlastRADIUS) |
 
 ## Web UI
 
@@ -328,8 +414,15 @@ When a PPP NCP completes, the subsystem emits a route-change event with the assi
 redistribute {
     destination bgp {
         import l2tp {
-            family [ ipv4/unicast ipv6/unicast ];
+            filters [ redistribute-bgp-l2tp ];
+            final accept;
         }
+    }
+}
+
+policy {
+    match redistribute-bgp-l2tp {
+        family [ ipv4/unicast ipv6/unicast ];
     }
 }
 ```
@@ -340,6 +433,8 @@ redistribute {
 |-------|------------------|
 | `shared-secret` | Hot-apply; takes effect on new SCCRQs. |
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
+| `max-retransmit` | Hot-apply; new tunnels use the new count, live tunnels keep theirs. |
+| `proxy-lcp` | Hot-apply to new PPP sessions; a started session keeps its policy and outcome. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |

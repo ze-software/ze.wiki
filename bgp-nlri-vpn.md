@@ -27,10 +27,17 @@ bgp {
 
 Encode and decode both VPN address families. Routes carry a Route Distinguisher (RD) and MPLS labels in addition to the prefix. The plugin handles the wire encoding for RD, labels, and the rest of the VPN NLRI shape. Label handling is built into the VPN plugin itself.
 
+Under ADD-PATH, a VPN NLRI carries its Path Identifier even when it is 0. A received withdrawal removes only the route with the matching RD, prefix and Path Identifier; the Compatibility field does not affect the match, and a withdrawal Ze sends for a route that carried a label stack writes the single Compatibility field 0x800000 (RFC 8277 Section 2.4). `update text` writes a VPN route with `rd`, `label [ ... ]` and `mp ipv4/mpls-vpn add <prefix>`:
+
+```text
+send bgp * update text rd 63333:100 label [ 110 200 ] next-hop 10.0.99.12 \
+  mp ipv4/mpls-vpn add 128.0.64.0/18
+```
+
 ## Interactions
 
 - Supports both encode and decode: you can send and receive VPN routes.
-- Pairs with `bgp-nlri-rtc` (Route Target Constrain) for scalable filtering, when that plugin is loaded.
+- `bgp-nlri-rtc` (Route Target Constrain) carries memberships, but Ze does not yet use them to constrain the VPN routes it advertises.
 
 ## Source
 

@@ -164,9 +164,9 @@ A listen-range group states the agreement for every session it accepts. Such a s
 
 RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before it is advertised, and naming it on the peer is Ze's half of that agreement.
 
-`announce blackhole <prefix>` reaches only the sessions whose resolved list holds 65535:666, under either spelling. A peer with no `blackhole` block, or one that named only its own value, is left OUT of the announcement. It is not sent the prefix untagged: an ordinary announcement of a host route under attack attracts the traffic the operator asked to have discarded. When no selected peer agreed, the command fails and names the peers that did not.
+`send bgp <selector> blackhole <prefix>` reaches only the sessions whose resolved list holds 65535:666, under either spelling. A peer with no `blackhole` block, or one that named only its own value, is left OUT of the announcement. It is not sent the prefix untagged: an ordinary announcement of a host route under attack attracts the traffic the operator asked to have discarded. When no selected peer agreed, the command fails and names the peers that did not.
 
-`announce unicast <prefix> community 65535:666` meets the same gate, because the obligation is about the community rather than the verb. Any other community value is untouched.
+`send bgp <selector> unicast <prefix> community 65535:666` meets the same gate, because the obligation is about the community rather than the verb. Any other community value is untouched.
 
 ### With origin validation
 

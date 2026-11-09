@@ -31,7 +31,7 @@ p.OnDecodeCapability(func(code uint8, hex string) (string, error) { ... })
 p.OnStarted(func(ctx context.Context) error { ... })
 p.OnBye(func(reason string) { ... })
 
-p.Run(ctx, sdk.Registration{ ... })
+p.Run(ctx, &sdk.Registration{ ... })
 ```
 
 ## The startup handlers
@@ -139,6 +139,8 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error {
 ```
 
 `ConfigDiffSection` carries added, removed, and changed paths, so you can react minimally instead of re-parsing the full tree.
+
+A plugin that reads config must either register `OnConfigApply` or call `p.DeclareAppliesNothing("<reason>")`, which states that it holds nothing a reload can apply (it reads no leaf, or only capability leaves). The reason is required, and each accepted apply logs it at debug level with the plugin and the changed roots. A plugin that does neither refuses at verify every reload that changes one of its `WantsConfig` roots, before its own `OnConfigVerify` handler runs, because it would accept the change and keep running the old config. The error names the plugin and the changed roots, and gives the steps to restart the daemon so the change takes effect.
 
 Shutdown does not arrive as a wave of plugin crashes. A daemon that stops while a transaction is running cancels the transaction, names shutdown as the cancellation cause, and waits up to 3 seconds for it to unwind before any plugin connection closes. A transaction cancelled for shutdown emits no abort and no rollback: there is no running system left to restore. Every other cancellation still rolls back.
 

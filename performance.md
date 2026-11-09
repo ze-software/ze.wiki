@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-`ze-perf` is a BGP propagation latency benchmark tool. It measures how long it takes for BGP UPDATE messages to propagate through a device under test (DUT) by establishing sender and receiver sessions, injecting routes from the sender, and timing their arrival at the receiver. The tool produces per-route latency distributions, convergence times, and throughput numbers.
+`./le perf` is the BGP propagation latency benchmark tool. It was a separate `ze-perf` program; it now lives in the `le` development launcher, and `./le perf send` is the old `ze-perf run`. It measures how long it takes for BGP UPDATE messages to propagate through a device under test (DUT) by establishing sender and receiver sessions, injecting routes from the sender, and timing their arrival at the receiver. The tool produces per-route latency distributions, convergence times, and throughput numbers.
 
 ## Subcommands
 
@@ -9,10 +9,10 @@
 Run a benchmark against a BGP DUT. The sender establishes a BGP session with the DUT and injects a set of routes. The receiver establishes a separate session and measures how long each route takes to arrive. Multiple iterations are run and the results are aggregated.
 
 ```bash
-ze-perf run --dut-addr 172.31.0.2 --dut-asn 65000
-ze-perf run --dut-addr 172.31.0.2 --dut-asn 65000 --routes 10000 --json
-ze-perf run --dut-addr 172.31.0.2 --dut-asn 65000 --family ipv6/unicast
-ze-perf run --dut-addr 172.31.0.2 --dut-asn 65000 --force-mp --repeat 10
+./le perf send --dut-addr 172.31.0.2 --dut-asn 65000
+./le perf send --dut-addr 172.31.0.2 --dut-asn 65000 --routes 10000 --json
+./le perf send --dut-addr 172.31.0.2 --dut-asn 65000 --family ipv6/unicast
+./le perf send --dut-addr 172.31.0.2 --dut-asn 65000 --force-mp --repeat 10
 ```
 
 ### report
@@ -20,9 +20,9 @@ ze-perf run --dut-addr 172.31.0.2 --dut-asn 65000 --force-mp --repeat 10
 Generate a comparison report from one or more result JSON files. Supports Markdown tables (default), self-contained HTML, and full documentation with methodology disclaimers.
 
 ```bash
-ze-perf report result-ze.json result-gobgp.json
-ze-perf report --html result-ze.json result-gobgp.json > report.html
-ze-perf report --doc result-*.json > docs/performance.md
+./le perf compare result-ze.json result-gobgp.json
+./le perf compare --html result-ze.json result-gobgp.json > report.html
+./le perf compare --doc result-*.json > docs/performance.md
 ```
 
 ### track
@@ -30,10 +30,10 @@ ze-perf report --doc result-*.json > docs/performance.md
 Track performance history over time from an NDJSON file and detect regressions. In `--check` mode, exits non-zero if any metric has regressed beyond the configured threshold.
 
 ```bash
-ze-perf track history.ndjson
-ze-perf track --check history.ndjson
-ze-perf track --html history.ndjson > trend.html
-ze-perf track --check --threshold-convergence 15 history.ndjson
+./le perf track history.ndjson
+./le perf track --check history.ndjson
+./le perf track --html history.ndjson > trend.html
+./le perf track --check --threshold-convergence 15 history.ndjson
 ```
 
 ## Key flags for `run`
@@ -65,19 +65,20 @@ ze-perf track --check --threshold-convergence 15 history.ndjson
 ## Benchmark commands
 
 ```bash
-go build -tags 'ze_perf ze_bgp' -o bin/ze-perf ./cmd/ze   # Build the ze-perf binary
-./le perf-bench run                    # Build the images and run the benchmark
-./le perf-bench run dut "ze frr"       # Restrict the run to named DUTs
-ze-perf report <result>.json --md      # Generate a comparison report from result files
-./le perf-bench history-record         # Append each result to the per-DUT history
-./le perf-bench suggestion-report      # Say whether BGP data-plane changes warrant a run
+./le perf run                          # Build the images and run the benchmark
+./le perf run dut "ze frr"             # Restrict the run to named DUTs
+./le perf run step build               # Only build the DUT images
+./le perf compare <result>.json ...    # Generate a comparison report from result files
+./le perf record history               # Append each result to the per-DUT history
+./le perf suggest                      # Say whether BGP data-plane changes warrant a run
+./le perf filter                       # Throughput of the route filter paths
 ```
 
 ## Docker test infrastructure
 
-The `test/perf/` directory holds the DUT configurations and the committed per-DUT history. A run writes one `<dut>.json` into `test/perf/results/`, which is a build output and is gitignored. The runner itself is `./le perf-bench run`, which launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
+The `test/perf/` directory holds the DUT configurations and the committed per-DUT history. A run writes one `<dut>.json` into `test/perf/results/`, which is a build output and is gitignored. The runner itself is `./le perf run`, which launches Ze (and optionally other implementations) in containers with isolated networking so that benchmarks are reproducible across machines.
 
-The benchmark suite currently tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
+The benchmark suite tests 8 implementations: Ze, FRR, BIRD, GoBGP, rustbgpd, RustyBGP, FreeRtr, and OpenBGPD.
 
 ## RIB attribute bundling
 
@@ -167,7 +168,7 @@ Ze has undergone a systematic optimization campaign targeting the UPDATE process
 | Parse-filter-text-once | Filter text on the modify path parsed once and reused across routes. |
 | textbuf Slice/Bytes | Hot-path `String()` calls replaced with `Slice()`/`Bytes()` to avoid copy allocations. |
 
-The benchmark suite (`ze-perf`) tests 8 implementations: Ze, BIRD, FRR, GoBGP, OpenBGPd, RustyBGP, ExaBGP, and bio-rd.
+The benchmark suite (`./le perf`) tests 8 implementations: Ze, FRR, BIRD, GoBGP, rustbgpd, RustyBGP, FreeRtr, and OpenBGPD.
 
 ## See also
 

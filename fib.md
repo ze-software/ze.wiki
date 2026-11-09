@@ -23,31 +23,44 @@ bgp {
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
         attach process rib { receive [ update state ]; send [ update ]; }
+        filter {
+            import { final accept; }
+        }
     }
 }
 ```
+
+The `filter { import { final accept; } }` block matters: `upstream` is an eBGP peer, and with no import policy Ze accepts no routes from an eBGP peer (RFC 8212), so nothing would reach the RIB or the kernel.
 
 `fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }` or `fib { vpp { } }` to set that plugin's leaves or to pick another writer; your block always wins. Deleting a `fib` block is a removal, and the defaults stand. `bgp-rib` is the only one you bind to peers. `sysrib` and `fib-kernel` consume events from the bus rather than from peers directly, so they do not appear in the `attach process` bindings.
 
 ## Best-path selection
 
-Ze's best-path implementation follows RFC 4271 section 9.1.2 step by step. The order, and the specific comparisons:
+Ze's best-path implementation follows RFC 4271 Section 9.1.2, with the RFC 4456 and RFC 9494 additions. Routes are removed from consideration in criterion order; the first difference decides.
 
-| Step | Comparison | Source |
-|---|---|---|
-| 1 | Stale deprioritised | GR/LLGR stale level, threshold 2 (RFC 9494). |
-| 2 | Highest LOCAL_PREF wins. | Default 100 if absent. |
-| 3 | Shortest AS_PATH wins. | AS_SET counts as 1. |
-| 4 | Lowest ORIGIN wins. | IGP (0), EGP (1), INCOMPLETE (2). |
-| 5 | Lowest MED wins. | Same neighbour AS only. |
-| 6 | eBGP over iBGP. | eBGP = peer ASN different from local ASN. |
-| 7 | Lowest IGP cost to next-hop. | Not implemented (requires IGP integration). |
-| 8 | Lowest router-id or ORIGINATOR_ID wins. | Numeric IP comparison (RFC 4271 / 4456). |
-| 9 | Lowest peer address wins. | Final tiebreaker, numeric IP. |
+| Step | Reason tag | Comparison | Notes |
+|---|---|---|---|
+| 1 | `stale-deprioritized` | Stale route loses to a fresh route. | GR/LLGR stale level, threshold 2 (RFC 9494). A route received carrying LLGR_STALE from a neighbour Ze sent the LLGR capability to enters at the threshold. |
+| 2 | `lost-local-pref` | Highest LOCAL_PREF wins. | Default 100 if absent. |
+| 3 | `lost-as-path-length` | Shortest AS_PATH wins. | AS_SET counts as 1. |
+| 4 | `lost-origin` | Lowest ORIGIN wins. | IGP (0), EGP (1), INCOMPLETE (2). |
+| 5 | `lost-med` | Lowest MED wins. | Same neighbour AS only (below). A route with no MED counts as 0. |
+| 6 | `lost-ebgp-over-ibgp` | eBGP over iBGP. | eBGP = peer ASN different from local ASN. |
+| 7 | `lost-igp-cost` | Lowest resolved interior distance to the next hop. | Recursive BGP hops contribute received AIGP (RFC 7311), not MED. An unresolved next hop ranks last, distinct from a zero cost. |
+| 8 | `lost-router-id` | Lowest router-id or ORIGINATOR_ID wins. | Numeric IP comparison (RFC 4271 / 4456). |
+| 9 | `lost-cluster-list-length` | Shortest CLUSTER_LIST wins. | RFC 4456 Section 9; an absent attribute counts zero. |
+| 10 | `lost-peer-address` | Lowest peer address wins. | Numeric IP comparison. |
+| 11 | `lost-path-id` | Lowest received ADD-PATH path identifier wins. | Final tiebreak. Not RFC text (RFC 7911 gives the identifier no rank): it orders two paths of one session that tie on every step above, so the result never depends on storage order. |
 
-Step 7 (IGP cost) is not implemented. Step 1 (GR/LLGR stale deprioritisation) runs before the rest so stale routes always lose to fresh routes, except when every candidate is stale.
+Step 1 runs before the rest so stale routes always lose to fresh routes, except when every candidate is stale.
 
-A route that loses at step N gets tagged with the reason (`lost-local-pref`, `lost-as-path-length`, ...) so the operator can see why the route was not selected. `ze show rib routes` exposes the tag.
+**MED is a whole-set step.** Before the later tie-breaks, MED removes each route whose MED exceeds another surviving route's MED from the same neighbouring AS, so the result does not depend on the order routes arrived in. The neighbour AS is the leftmost AS of the AS_PATH. An iBGP route with an empty AS_PATH, or one led by an AS_SET, takes the local AS, so two such routes compare MED. An eBGP route with no leftmost AS compares no MED. Only MED survivors can become multipath siblings.
+
+**ADD-PATH paths compete in one election.** Under ADD-PATH (RFC 7911) every path a session holds for a prefix is a candidate of the one selection for that prefix, so the RIB elects one best per prefix across every peer and every path, and the best change names the winning path by its path id.
+
+**Selection reruns without an UPDATE.** The RIB subscribes to Loc-RIB changes and reruns selection over the retained routes after each change, so a change of interior cost alone moves the best path. A config reload that changes a selection rule (`maximum-paths`, `relax-as-path`, the blackhole honoring rules) reselects in the commit's apply phase, and a rollback reselects again. A re-announcement that changes only an attribute (a COMMUNITY, a LOCAL_PREF) publishes a best change, so BMP's Loc-RIB follows it.
+
+A route that loses gets tagged with the step that eliminated it (`lost-local-pref`, `lost-as-path-length`, ...) so the operator can see why it was not selected.
 
 ## Recursive next-hop resolution
 
@@ -101,15 +114,17 @@ On Linux, `fib-kernel` drops the gateway, the output device, the multipath set a
 ## CLI and verification
 
 ```bash
-ze cli -c "rib status"              # bgp-rib state and counters
-ze cli -c "rib routes received"     # per-peer Adj-RIB-In
-ze cli -c "rib routes sent"         # per-peer Adj-RIB-Out
+ze cli -c "show bgp rib status"         # bgp-rib state and counters
+ze cli -c "show bgp rib received"       # per-peer Adj-RIB-In
+ze cli -c "show bgp rib sent"           # per-peer Adj-RIB-Out
+ze cli -c "show bgp rib best"           # BGP best paths
 ```
 
 For the sysrib side:
 
 ```bash
 ze cli -c "show rib"                # cross-protocol selected routes
+ze cli -c "show rib candidates"     # every offered path, hidden ones included
 ze cli -c "show nexthop-table"      # recursive next-hop resolver tracking
 ze cli -c "show ecmp-groups"        # active equal-cost multipath groups
 ```
@@ -124,13 +139,14 @@ ip route show proto 250             # Routes installed by fib-kernel
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Routes in `rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugin list` lists `fib-kernel`. |
+| Routes in `show bgp rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugin list` lists `fib-kernel`. |
 | Routes in the kernel that should not be there | Another daemon is writing to `RTPROT_ZE`. | Check the output of `ip route show proto 250` and correlate with peer state. |
-| Route selection unexpected | An earlier best-path step eliminated the route. | `ze show rib routes` to see the per-route reason tag. |
+| Route selection unexpected | An earlier best-path step eliminated the route. | `show bgp rib best` for the BGP winner, `show rib candidates prefix <prefix>` for every path the Loc-RIB was offered. |
+| A prefix is missing from `show rib` | A Loc-RIB import chain hid it, or an eBGP peer has no import policy (RFC 8212). | `show rib candidates prefix <prefix>` shows `hidden-by` and `chain`; add `filter { import { ... final accept; } }` to the eBGP peer. |
 
 ## Admin distance (`rib { distance }`)
 
-The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. The defaults match the industry-standard Cisco/Junos values, and apply with no `rib` block. `rib { distance }` is the only place any protocol's distance is declared.
+The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. A commit or reload that changes a distance re-ranks the installed routes at once. The defaults match the industry-standard Cisco/Junos values, and apply with no `rib` block. `rib { distance }` is the only place any protocol's distance is declared.
 
 ```text
 rib {

@@ -1,144 +1,35 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Configuration syntax that used to work and no longer does, with the migration path for each. `ze config migrate` handles every item on this list automatically. Read this page only if you want to know what the migrator is doing to your file, or if you want to fix the syntax by hand without running the migrator.
+Ze has not shipped a release, so there is no deprecation lifecycle for its config syntax and no tool that rewrites an older form of it. When the syntax changes, the configurations in the repository are converted in the same change, and no other file written in the old form exists to convert.
 
-The tool does the work:
+`ze config migrate` no longer rewrites old Ze syntax: its built-in transformations, the start-up evolution path and the editor and loader migration hooks were removed. What it keeps is form conversion. It reads a current config in either form and writes it in the set or hierarchical form, with plaintext passwords hashed.
 
-```bash
-ze config validate config.conf              # Show what needs migration
-ze config migrate --dry-run config.conf     # Preview the changes
-ze config migrate config.conf -o new.conf   # Apply and write
-```
+A config file records the schema stamp of the release that wrote it, and recovery after a downgrade chooses the newest rollback file that the running binary can parse.
 
+## Compatibility rules
 
+| Case | What Ze does |
+|---|---|
+| Current config | `ze config validate <file>` checks it directly. |
+| Older pre-release Ze syntax (`neighbor`, root-level peer globs, `template { neighbor }`, and the rest) | The parse fails, naming the line and the unknown keyword. Edit the file to the current syntax. |
+| A retired keyword | The parse error names the replacement, for example `unknown field in <block>: process (process is retired: write attach process instead) (line N)`. The list is in [Configuration reference](configuration-reference#retired-keywords). |
+| ExaBGP syntax | `ze exabgp migrate` converts the shapes it supports and warns about the extensions it does not translate. See [ExaBGP migration](exabgp-migration). |
+| Newer schema stamp after downgrade | Startup tries rollback files newest-first and writes back the first one this binary can parse. |
 
-## v2 syntax (deprecated)
+## Unsupported ExaBGP extensions
 
-### The `neighbor` keyword
+`ze exabgp migrate` translates the capability keywords Ze has a session setting for (`route-refresh`, `extended-message`, `link-local-nexthop`, `asn4`, `graceful-restart`, `software-version`, `add-path`), and warns about every other keyword the block holds. The warning goes to stderr, names the peer and names each keyword in one line. The migrated session negotiates less than the ExaBGP config asked for, so read the warnings before you deploy the output.
 
-`neighbor` was renamed to `peer`, and the IP and AS moved into nested `remote { }` and `local { }` containers.
+| Syntax | Result |
+|---|---|
+| `capability { multi-session; }` | Warns: the capability block asks for "multi-session", which `ze exabgp migrate` does not translate, so the migrated config does not ask for it. |
+| `capability { aigp enable; }` | Same warning, naming `aigp`. Ze's AIGP codec is always on and has no per-peer switch. |
+| Several in one peer | One warning names them all, in the order the block declares them. |
+| `operational { ... }` under an ExaBGP neighbor | `ze exabgp migrate` stops at the parser: `line N: unknown field in neighbor: operational`. |
+| `capability { multi-session; }` in Ze syntax | The parser refuses it: `line N: unknown field in capability: multi-session`. |
+| `operational { ... }` under a peer, in Ze syntax | The parser refuses it: `line N: unknown field in peer: operational`. |
 
-**Before:**
-
-```text
-neighbor 192.0.2.1 {
-    local-as 65000;
-    peer-as  65001;
-}
-```
-
-**After:**
-
-```text
-peer upstream1 {
-    connection { remote { ip 192.0.2.1; } }
-    session    { asn { local 65000; remote 65001; } }
-}
-```
-
-Run `ze config migrate config.conf -o config-v3.conf`.
-
-### Root-level peer globs
-
-Glob patterns for peer matching moved into a `template { match }` block. Peer definitions are now always for actual peers.
-
-**Before:**
-
-```text
-peer * {
-    hold-time 90;
-}
-
-peer 192.168.*.* {
-    hold-time 180;
-}
-```
-
-**After:**
-
-```text
-template {
-    match * {
-        timer { hold-time 90; }
-    }
-    match 192.168.*.* {
-        timer { hold-time 180; }
-    }
-}
-```
-
-### `template { neighbor }`
-
-Renamed to `template { group }`, because a template block is not a neighbor.
-
-**Before:**
-
-```text
-template {
-    neighbor ibgp-rs {
-        peer-as 65000;
-    }
-}
-```
-
-**After:**
-
-```text
-template {
-    group ibgp-rs {
-        peer-as 65000;
-    }
-}
-```
-
-## Unsupported ExaBGP features
-
-The migrator parses and silently ignores a handful of ExaBGP features that Ze does not implement. The config loads, the session comes up, and the feature is absent. None of these are blockers for migration in practice: the use cases are rare and nobody has asked for them.
-
-### `multi-session` capability
-
-```text
-capability {
-    multi-session;    # parsed, ignored
-}
-```
-
-ExaBGP-specific extension. Ze uses standard BGP session handling. If you actually need multi-session targeting, raise an issue.
-
-### `operational` capability and block
-
-```text
-capability {
-    operational;      # parsed, ignored
-}
-
-peer upstream1 {
-    connection { remote { ip 192.0.2.1; } }
-    session    { asn { remote 65001; } }
-    operational {     # parsed, ignored
-        # ...
-    }
-}
-```
-
-ExaBGP operational messages (ASM, ADM, RPCQ) are not supported. The capability advertisement is dropped, the block is ignored.
-
-## set format: inactive prefix replaced by nop keyword
-
-The old set format used `set` + `inactive:` prefix to mark nodes inactive:
-
-```text
-set system ntp
-inactive: system ntp
-```
-
-The new set format uses the `nop` keyword:
-
-```text
-nop system ntp
-```
-
-The old syntax is still accepted during parsing for backward compatibility.
+The capability block is the only place a warning replaces a refusal. Two of the keywords come from IETF drafts that expired without becoming an RFC: `multi-session` (draft-ietf-idr-bgp-multisession-07, capability code 68) and `operational` (draft-ietf-idr-operational-message-00, which never had a capability code or message type allocated). ExaBGP fills the second with private values of its own, and Ze does not copy a private codepoint.
 
 ## Top-level `env { }` block removed
 
@@ -173,28 +64,22 @@ ze show interface name eth0 detail
 ze show interface name eth0 counters
 ```
 
-## The migration workflow
+## Commands
 
 ```bash
-# Check what needs migration
-ze config validate config.conf
-
-# Preview changes
-ze config migrate --dry-run config.conf
-
-# Apply migration to a new file
-ze config migrate config.conf -o config-v3.conf
-
-# Validate the result
-ze config validate config-v3.conf
+ze config validate config.conf                      # Check a file against the current binary
+ze exabgp migrate exabgp.conf                       # Convert an ExaBGP config to Ze syntax
+ze config migrate config.conf                       # Rewrite a current Ze config in set form (stdout)
+ze config migrate format hierarchical config.conf   # Rewrite it in hierarchical form
+ze config migrate -o new.conf config.conf           # Write to a file
+cat config.conf | ze config migrate -               # Read from stdin
 ```
-
-The full list of named transformations is visible with `ze config migrate --list`. Each transformation runs in order, and transformations that do not apply to your config are skipped.
 
 ## See also
 
 - [ExaBGP migration](exabgp-migration) for the wider migration story, including the script bridge.
-- [Command reference](command-reference) for every `ze config migrate` flag.
-- [In-tree deprecated options](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md) for the authoritative version.
+- [Configuration reference](configuration-reference) for the retired keywords.
+- [Command reference](command-reference) for every `ze config` command.
+- [In-tree configuration syntax changes](https://github.com/ze-software/ze/blob/main/docs/architecture/config/deprecated-options.md) for the authoritative version.
 
-> Adapted from [main/docs/deprecated-options.md](https://github.com/ze-software/ze/blob/main/docs/deprecated-options.md).
+> Adapted from [main/docs/architecture/config/deprecated-options.md](https://github.com/ze-software/ze/blob/main/docs/architecture/config/deprecated-options.md).

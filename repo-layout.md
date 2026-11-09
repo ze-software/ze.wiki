@@ -134,9 +134,9 @@ Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`
 
 ## le
 
-The development entry point. `le` at the root is a `/bin/sh` launcher that builds `bin/le` from `cmd/ze` under the `ze_le` build tag and execs it; every gate, generator, suite and report is compiled Go under `internal/le/`. Run `./le` with no arguments to see the groups.
+The development entry point. `le` at the root is a `/bin/sh` dispatcher that builds `cmd/ze` under the `ze_le` build tag from HEAD into `bin/builds/<commit time>-<sha>/le` and execs the newest good build; every gate, generator, suite and report is compiled Go under `internal/le/`. Run `./le` with no arguments to see the groups, and `./le help` for every command.
 
-`./le repository generate` writes the generated artifacts, the plugin import file that pulls every in-tree plugin into the binary among them (`internal/le/plugin/imports`). `./le inventory` and `./le command list` are the census reports. `./le docvalid doc-drift` and `./le docvalid command-contract` are the documentation gates.
+`./le repo update` writes the generated artifacts, the plugin import file that pulls every in-tree plugin into the binary among them (`internal/le/plugin/imports`). `./le repo inventory` and `./le cli list` are the census reports. `./le doc yang-contract doc-drift` and `./le doc yang-contract command-contract` are the documentation gates.
 
 ## rfc
 

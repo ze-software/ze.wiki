@@ -10,37 +10,38 @@ Policy.
 
 ## Configuration
 
-Defined under `bgp { policy { } }` and referenced by name in peer filter chains:
+Defined under the top-level `policy { }` root and referenced by name in peer filter chains:
 
 ```text
-bgp {
-    policy {
-        modify set-localpref {
-            set {
-                local-preference 200;
-            }
-        }
-        modify prepend-twice {
-            set {
-                as-path-prepend 2;
-            }
-        }
-        modify bump-pref {
-            increment {
-                local-preference 50;
-            }
-        }
-        modify tag-and-scrub {
-            set {
-                community-add    [ 65000:100 ];
-                community-remove [ 65000:999 ];
-            }
+policy {
+    modify set-localpref {
+        set {
+            local-preference 200;
         }
     }
+    modify prepend-twice {
+        set {
+            as-path-prepend 2;
+        }
+    }
+    modify bump-pref {
+        increment {
+            local-preference 50;
+        }
+    }
+    modify tag-and-scrub {
+        set {
+            community-add    [ 65000:100 ];
+            community-remove [ 65000:999 ];
+        }
+    }
+}
+
+bgp {
     peer upstream {
         filter {
-            import [ set-localpref ];
-            export [ prepend-twice ];
+            import { filters [ set-localpref ]; final accept; }
+            export { filters [ prepend-twice ]; final accept; }
         }
     }
 }
@@ -65,15 +66,16 @@ The two spellings of a well-known community are equivalent. `65535:666` and `bla
 This is what lets a community select an action. A next-hop rewrite toward a discard address on a route that carries the operator's blackhole community, while every other route from that peer forwards normally:
 
 ```text
-bgp {
-    policy {
-        modify blackhole-to-discard {
-            match { community [ blackhole ]; }
-            set   { next-hop 192.0.2.1; }
-        }
+policy {
+    modify blackhole-to-discard {
+        match { community [ blackhole ]; }
+        set   { next-hop 192.0.2.1; }
     }
+}
+
+bgp {
     peer customer {
-        filter { import [ blackhole-to-discard ]; }
+        filter { import { filters [ blackhole-to-discard ]; final accept; } }
     }
 }
 ```
@@ -104,7 +106,7 @@ Community values are validated at config time. Add and remove are emitted as tex
 
 | Leaf | Type | Description |
 |---|---|---|
-| `med` | empty | Remove MULTI_EXIT_DISC from the route. Import chain only, see below. |
+| `med` | empty | Remove MULTI_EXIT_DISC from the route. Import chain only; ignored with a warning on export, see below. |
 
 `med` is a YANG `empty` leaf, so it is written bare with no value.
 
@@ -113,21 +115,22 @@ Community values are validated at config time. Add and remove are emitted as tex
 RFC 4271 Section 5.1.4 requires a speaker to implement a mechanism, based on local configuration, that removes MULTI_EXIT_DISC from a route. `del { med; }` is that mechanism.
 
 ```text
-bgp {
-    policy {
-        modify drop-metric {
-            del {
-                med;
-            }
+policy {
+    modify drop-metric {
+        del {
+            med;
         }
     }
+}
+
+bgp {
     peer upstream {
-        filter { import [ drop-metric ]; }
+        filter { import { filters [ drop-metric ]; final accept; } }
     }
 }
 ```
 
-It applies on an **import** chain only, so the route enters the decision process with no metric, which is what the same section requires (removal before Decision Process phases 1 and 2). On an export chain the directive is refused and a log line says why: Section 9.1.2.2 states that comparing on MULTI_EXIT_DISC and then advertising the route without it has been proven to cause route loops. `show policy test` takes the direction, so it reports the removal on import and promises none on export.
+It applies on an **import** chain only, so the route enters the decision process with no metric, which is what the same section requires (removal before Decision Process phases 1 and 2). On an export chain the removal is ignored with a logged warning that says why, and the definition's other operations still apply: Section 9.1.2.2 states that comparing on MULTI_EXIT_DISC and then advertising the route without it has been proven to cause route loops. `show policy test` takes the direction, so it reports the removal on import and promises none on export.
 
 `del med` is mutually exclusive with `set med`, `increment med`, and `decrement med`. The parser refuses the combination with `del med conflicts with set med (mutually exclusive)` or `del med conflicts with increment/decrement med (mutually exclusive)`. Within one chain the order decides: a later filter that sets the metric cancels an earlier removal.
 

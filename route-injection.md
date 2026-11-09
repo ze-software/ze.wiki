@@ -4,70 +4,60 @@ Route injection is one of the two things Ze was built for. You announce routes a
 
 ## Announce commands
 
-The shortest path to a route on the wire is `announce`. Ze builds the UPDATE, sends it, and keeps the announcement, so you can withdraw it later by tag or by id. There are three forms, and each one is a command of its own, because the words after the form differ between them.
+The shortest path to a route on the wire is an on-demand announcement under `send bgp`. Ze builds the UPDATE, sends it to the sessions the selector matches, and keeps the announcement, so you can withdraw it later by tag or by id. There are three forms, and each one is a command of its own, because the words after the form differ between them.
 
 ```text
-announce unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
-announce blackhole <prefix> [tag <key> <value>] [for <duration>]
-announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+send bgp <selector> unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
+send bgp <selector> blackhole <prefix> [tag <key> <value>] [for <duration>]
+send bgp <selector> flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
 ```
 
 ```bash
-ze cli -c "announce unicast 10.0.0.0/24 next-hop 192.168.1.1 community 65000:100 tag customer acme"
-ze cli -c "announce blackhole 192.0.2.7/32 for 30m"
+ze cli -c "send bgp * unicast 10.0.0.0/24 next-hop 192.168.1.1 community 65000:100 tag customer acme"
+ze cli -c "send bgp upstream blackhole 192.0.2.7/32 for 30m"
 ```
 
-`next-hop` takes an address, or `self` for this router, and defaults to this router. `community` is repeated once for each community. `tag` carries a key and a value, so a later withdraw can name the announcement. `for` takes a Go duration (`30m`) or whole seconds (`1800`), and Ze withdraws the announcement when it ends.
+The address family follows the prefix. `next-hop` takes an address, or `self` for this router, and defaults to this router. `community` is repeated once for each community. `tag` carries a key and a value, so a later withdraw can name the announcement. `for` takes a Go duration (`30m`) or whole seconds (`1800`), and Ze withdraws the announcement when it ends.
 
-`announce blackhole` takes no community argument, because the command attaches the blackhole community itself.
+`send bgp <selector> blackhole` takes no community argument, because the command attaches the blackhole community itself. It reaches only the sessions that agreed a blackhole community (RFC 7999 Section 3.1); see [Community filters](community-filters#blackhole-honoring-rfc-7999).
 
-`announce flowspec` takes match components in front of the action. The FlowSpec plugin declares those keywords through a YANG augment, so the plugin contributes its own announce grammar and the announce module never restates it. See [FlowSpec injection](flowspec-injection) for the match vocabulary.
+`send bgp <selector> flowspec` takes match components in front of the action. The FlowSpec plugin declares those keywords through a YANG augment, so the plugin contributes its own grammar. See [FlowSpec injection](flowspec-injection) for the match vocabulary.
 
 ## Withdraw commands
 
 An on-demand announcement is withdrawn by tag, by id, or all at once.
 
 ```text
-withdraw tag <key> [value <value>]
-withdraw id <id>
-withdraw all
-```
-
-A key of `*` withdraws every tagged announcement. An absent `value` withdraws every value of the key. `show announcements` reports the id that `withdraw id` takes.
-
-## Peer-scoped announce and withdraw
-
-Every one of the six forms is reachable at two paths. A bare form reaches every peer. A peer-scoped form puts the selector first, before the verb, which is the ExaBGP order.
-
-```text
-peer <selector> announce unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
-peer <selector> announce blackhole <prefix> [tag <key> <value>] [for <duration>]
-peer <selector> announce flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
-peer <selector> withdraw tag <key> [value <value>]
-peer <selector> withdraw id <id>
-peer <selector> withdraw all
+send bgp <selector> withdraw tag <key> [value <value>]
+send bgp <selector> withdraw id <id>
+send bgp <selector> withdraw all
 ```
 
 ```bash
-ze cli -c "peer upstream announce unicast 10.0.0.0/24 next-hop self tag customer acme"
-ze cli -c "peer upstream withdraw tag customer value acme"
-ze cli -c "peer as65001 withdraw all"
+ze cli -c "send bgp upstream withdraw tag customer value acme"
+ze cli -c "send bgp as65001 withdraw all"
 ```
 
-The peer prefix is the only way to scope a withdraw. `withdraw all` carries no selector of its own. The selector takes the shapes listed under [Peer selectors](#peer-selectors) below.
+A key of `*` withdraws every tagged announcement. An absent `value` withdraws every value of the key. `show announcements` reports the id that `withdraw id` takes. The selector takes the shapes listed under [Peer selectors](#peer-selectors) below.
+
+The earlier bare `announce ...` and `withdraw ...` forms and the `peer <selector> announce ...` order are gone: every on-demand command now starts with `send bgp <selector>`.
+
+## Policy applies to injected routes
+
+An injected announcement passes the destination's export policy like any other route. On an EBGP session with no export policy (RFC 8212), announcements are suppressed; IBGP accepts when policy is absent. The raw diagnostic `send bgp <selector> raw <hex|b64> <data> [type <type>]` obeys the same rule: announcements are suppressed when an EBGP destination has no export policy, while explicit withdrawals and End-of-RIB still go out. A successful command response does not prove policy admitted the bytes.
 
 Three wire formats are supported for UPDATE commands: text (human readable), hex (wire-level), and base64 (compact). Text is what you use day to day. Hex and base64 are for debugging, replay, and scripts that already produce wire bytes.
 
 ## Text format
 
 ```bash
-ze cli -c "peer upstream update text \
+ze cli -c "send bgp upstream update text \
     origin igp \
     nhop 192.168.1.1 \
     local-preference 200 \
     as-path [ 65001 65002 ] \
     community [ 65000:100 no-export ] \
-    nlri ipv4/unicast add 10.0.0.0/24 10.0.1.0/24"
+    nlri add 10.0.0.0/24 10.0.1.0/24"
 ```
 
 Attributes are flat: keyword followed by value. There is no `set`/`add`/`del` on attributes. `add` and `del` are NLRI-only operations (announce versus withdraw).
@@ -100,9 +90,9 @@ Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and 
 `target:ASN:NN` picks its wire form from the size of ASN. An ASN of 65535 or below writes the two-octet AS form (RFC 4360 Section 3.1), where NN is a four-octet number. An ASN above 65535 writes the four-octet AS form (RFC 5668 Section 2), where NN is only two octets wide. An NN above 65535 in that second case is refused with an error naming the limit, rather than truncated onto the wire.
 
 ```bash
-ze cli -c "peer upstream update text origin igp nhop self \
+ze cli -c "send bgp upstream update text origin igp nhop self \
     extended-community [ target:65536:100 ] \
-    nlri ipv4/unicast add 10.0.0.0/24"
+    nlri add 10.0.0.0/24"
 ```
 
 `origin:ASN:IP` and `origin:IP:ASN` take a two-octet ASN only; the four-octet AS form does not apply to `origin:` through `update text`.
@@ -118,10 +108,10 @@ Most extended communities carry their value after a colon, so `extended-communit
 | `redirect-to-nexthop-draft` | Redirect to next hop, pre-IETF draft encoding. |
 
 ```bash
-ze cli -c "peer upstream update text \
+ze cli -c "send bgp upstream update text \
     origin igp nhop self \
     extended-community [ discard ] \
-    nlri ipv4/flow add <flowspec-nlri>"
+    mp ipv4/flow add <flowspec-nlri>"
 ```
 
 `copy-to-nexthop` and `redirect-to-nexthop-draft` differ in one bit of the last octet, which is the copy semantic. Picking the wrong one drops the traffic you meant to keep.
@@ -140,19 +130,21 @@ The route is withheld from that one peer and the refusal is logged with the peer
 
 ### NLRI operations
 
-`add` and `del` are MP_REACH and MP_UNREACH respectively.
+The section keyword names the UPDATE section the routes travel in. `nlri` takes no family: it is IPv4 unicast in the NLRI and Withdrawn Routes fields. `mp <family>` is every other family, in MP_REACH_NLRI and MP_UNREACH_NLRI. `add` announces and `del` withdraws. IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. The removed form `nlri <family>` is refused, and the error names the form to write. The hex and base64 formats below keep the family after `nlri`.
 
 ```text
-nlri ipv4/unicast add 10.0.0.0/24 10.0.1.0/24    # Announce prefixes
-nlri ipv4/unicast del 10.0.2.0/24                # Withdraw prefix
-nlri ipv4/unicast eor                            # End-of-RIB marker
+nlri add 10.0.0.0/24 10.0.1.0/24                 # Announce IPv4 unicast prefixes
+nlri del 10.0.2.0/24                             # Withdraw an IPv4 unicast prefix
+nlri eor                                         # IPv4 unicast End-of-RIB marker
+mp ipv6/unicast add 2001:db8::/32                # Announce an IPv6 unicast prefix
+mp ipv6/unicast eor                              # IPv6 unicast End-of-RIB marker
 ```
 
 Multiple families in one command:
 
 ```text
-nlri ipv4/unicast add 10.0.0.0/24 \
-nlri ipv6/unicast add 2001:db8::/32
+nlri add 10.0.0.0/24 \
+mp ipv6/unicast add 2001:db8::/32
 ```
 
 ## Hex format
@@ -160,7 +152,7 @@ nlri ipv6/unicast add 2001:db8::/32
 Wire-encoded bytes. Use this for replay or for scripts that already have the bytes.
 
 ```bash
-ze cli -c "peer upstream update hex \
+ze cli -c "send bgp upstream update hex \
     attr set 40010100400200400304c0a80101 \
     nhop set c0a80101 \
     nlri ipv4/unicast add 180a0000"
@@ -171,8 +163,9 @@ ze cli -c "peer upstream update hex \
 Compact alternative to hex.
 
 ```bash
-ze cli -c "peer upstream update b64 \
-    attr set QAEBAAQDAsCoBQE= \
+ze cli -c "send bgp upstream update b64 \
+    attr set QAEBAA== \
+    nhop set wKgBAQ== \
     nlri ipv4/unicast add GAoAAA=="
 ```
 
@@ -189,7 +182,7 @@ Routes are sent to peers matching a selector. Every selector that applies to a r
 | Exclusion | `peer !10.0.0.1` | Every peer except this one. |
 | ASN | `peer as65001` | Every peer with this remote ASN. |
 
-`peer * update text ...` announces the route to every established session. `peer !upstream update text ...` announces it to every session except the one named `upstream`.
+`send bgp * update text ...` announces the route to every established session. `send bgp !upstream update text ...` announces it to every session except the one named `upstream`.
 
 ## Injecting into the local RIB
 
@@ -214,13 +207,13 @@ An injected IPv4 route may carry an IPv6 next-hop (RFC 5549 extended next-hop). 
 When you need to announce several routes as one transaction, the commit workflow is what you want. Start a named window, add routes, end the window. Every route in the window is sent together.
 
 ```bash
-ze cli -c "commit start my-batch"
-ze cli -c "peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24"
-ze cli -c "peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.1.0/24"
-ze cli -c "commit end my-batch"
+ze cli -c "request commit start my-batch"
+ze cli -c "send bgp * update text nhop 10.0.0.1 nlri add 10.0.0.0/24"
+ze cli -c "send bgp * update text nhop 10.0.0.1 nlri add 10.0.1.0/24"
+ze cli -c "request commit end my-batch"
 ```
 
-`commit end` is the point at which the updates actually go out on the wire. `commit rollback <name>` discards the window without sending anything. `commit eor <name>` sends an End-of-RIB marker for the window.
+`request commit end` is the point at which the updates actually go out on the wire. `request commit rollback <name>` discards the window without sending anything, `request commit eor <name>` sends an End-of-RIB marker for the window, and `request commit withdraw <name> route <prefix>` queues a withdrawal in it.
 
 The commit workflow is the right tool for announcing a group of routes together, for draining and re-announcing a customer's routes, and for any operation where the "many routes in flight, some sent, some not" state is unacceptable.
 
@@ -235,13 +228,13 @@ from ze_api import API
 
 api = API()
 # ... 5-stage startup ...
-api.send("peer * update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24")
+api.send("send bgp * update text nhop 10.0.0.1 nlri add 10.0.0.0/24")
 ```
 
 Go, through the SDK:
 
 ```go
-p.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24")
+p.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 10.0.0.0/24")
 ```
 
 The selector in the SDK is the second argument (`"*"` here). The command string starts with `update` because the plugin is already scoped to "a route injection command".

@@ -40,4 +40,4 @@ The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link,
 
 ## Source
 
-`main/internal/component/bgp/plugins/nlri/ls/`
+`main/internal/component/bgp/plugins/nlri/ls/` (family registration and the BGP-LS attribute), with the NLRI types, descriptors, TLV codes and JSON rendering in `main/internal/core/bgp/nlri/bgpls/`, so `bgp-ls-export` and other consumers do not import the plugin.

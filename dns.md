@@ -1,11 +1,12 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze is on both sides of DNS. It **asks**, through a built-in caching resolver every component shares, and it **answers**, through two authoritative plugins that sit on one server harness. The two sides share no configuration and no cache.
+Ze is on both sides of DNS. It **asks**, through a built-in caching resolver every component shares, and it **answers**, through two authoritative plugins that sit on one server harness and through a caching LAN resolver for the hosts behind it. The sides share no configuration and no cache.
 
 | Side | Surface | Config root |
 |---|---|---|
-| Ze asking | Built-in stub resolver with an LRU cache, plus the `\| resolve` and `\| origin` pipes | `system { name-server ... }`, `system { dns { ... } }` |
-| Ze answering | [AS112](as112) node, and GeoDNS per-source-IP answers | `service { as112 { ... } }`, `service { geodns { ... } }` |
+| Ze asking | Built-in stub resolver with an LRU cache, plus the `\| resolve` and `\| origin` pipes | `system { name-server ... }`, `system { dns-source { ... } }`, `system { dns { ... } }` |
+| Ze answering, authoritative | [AS112](as112) node, and GeoDNS per-source-IP answers | `service { as112 { ... } }`, `service { geodns { ... } }` |
+| Ze answering, recursive | [LAN DNS resolver](#lan-dns-resolver) for LAN hosts and subscribers | `service { dns-resolver { ... } }` |
 
 ## Authoritative answer shape
 
@@ -104,6 +105,58 @@ service {
 
 The configured TTL reaches the wire as configured. It is **not** floored against the zone SOA MINIMUM: RFC 1035 Section 3.3.13 asked for that floor and RFC 2308 Section 4 withdraws it, calling it deprecated and never used in practice.
 
+## LAN DNS resolver
+
+The `dnsresolver` plugin is a caching recursive resolver for the hosts behind Ze. It answers queries from the prefixes you allow, on the addresses you name, and resolves by forwarding to upstream resolvers. Hosts learn its address from DHCPv4 option 6, the RA RDNSS option or IPCP. It is not the resolver Ze uses for its own lookups; the two share no configuration and no cache.
+
+```text
+service {
+    dns-resolver {
+        enabled true
+        listener lan {
+            ip 192.168.1.1
+        }
+        listener loopback {
+            ip 127.0.0.1
+        }
+        allow-from [ 192.168.1.0/24 127.0.0.0/8 ]
+        forward {
+            server 192.0.2.53
+            server 198.51.100.53 {
+                port 53
+            }
+        }
+    }
+}
+```
+
+Each listener binds UDP and TCP. The address need not be up yet: on Linux the resolver binds it before the host holds it, so a listener on an L2TP or PPPoE pool gateway is ready before the first subscriber connects.
+
+| Leaf | Default | Notes |
+|---|---|---|
+| `enabled` | false | `true` needs a `listener`, an `allow-from` prefix, and a `forward server` or a `forward dns-source` that can take learned servers. |
+| `listener <name> ip` / `port` | port 53 | A LAN or loopback address. A wildcard (`0.0.0.0`, `::`, `::ffff:0:0`) is refused: it would answer on the WAN side too. |
+| `allow-from` | (none) | Source prefixes answered. Any other source gets REFUSED, so Ze is never an open resolver. |
+| `mode` | `forward` | The only mode. Recursion from the root is not implemented. |
+| `forward server <ip>` / `port` | port 53 | Up to 8 upstreams, tried in the order written. |
+| `forward dns-source` | `source [ configured received ]` | `configured` is `forward server`, `received` is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA. `mode` (`first-usable` or `merge`) and `received-interface` work as for the router. `self` and `radius` are refused. With no `forward server` written, the resolver passes through the learned WAN resolvers. |
+| `cache size` | 100000 | Entries in the answer cache and in the negative cache. 0 disables caching. |
+| `cache max-ttl` / `max-negative-ttl` | 86400 / 3600 | Longest time a positive or negative answer stays cached. |
+| `timeout` | 10 | Seconds one resolution may take, every upstream included, 1 to 60. SERVFAIL after. |
+| `limit outstanding` | 2048 | Resolutions in progress at once; a query past it is dropped. |
+| `limit per-client-rate` | 0 | Queries per second answered per source address; over it, one in ten is answered. 0 is no limit. |
+
+A query from outside `allow-from` gets REFUSED, a query with RD clear gets REFUSED (cached name included), more or fewer than one question gets FORMERR. More than one OPT RR (FORMERR), an EDNS version other than 0 (BADVERS) and an opcode other than QUERY (Not Implemented) are checked before `allow-from`, and that reply is never larger than the query. Every reply the resolver builds has RA set, AA and AD clear, and copies CD. An upstream that times out, fails, or answers with an RCODE other than NOERROR or NXDOMAIN is passed over for the next; a truncated upstream reply is retried over TCP; a reply that does not match the query is ignored. DNSSEC validation and DNS over TLS or HTTPS are not implemented.
+
+A reload that changes only `allow-from`, `forward`, `cache`, `timeout` or `limit` keeps the listeners bound and the cache warm.
+
+```text
+show dns resolver                 # config in force, listener state, cache and counters
+clear dns resolver cache all      # empty the answer and the negative cache
+```
+
+`ze doctor` reports `doctor-dns-resolver-port-unavailable` (a port below 1024 without `CAP_NET_BIND_SERVICE`) and `doctor-dns-resolver-upstream-unreachable` (no `forward server` answered a probe). The `ze_dns_resolver_*` metrics count queries, refusals, cache hits, upstream exchanges, and `ze_dns_resolver_listener_up` per listener.
+
 ## Built-in resolver
 
 The resolver serves every Ze component that needs a name looked up. It is built on `github.com/miekg/dns` and caches with an O(1) LRU.
@@ -122,26 +175,54 @@ system {
 
 | Option | Default | Notes |
 |---|---|---|
-| `name-server` | (none) | Static upstream servers. The first is used by the internal resolver; all are written to resolv.conf. |
-| `resolv-conf-path` | `/tmp/resolv.conf` | Suits gokrazy's read-only rootfs. Empty disables writing. |
-| `timeout` | 5 | Query timeout in seconds, 1 to 60. |
+| `name-server` | (none) | Static upstream servers, the `configured` source. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and resolv.conf lists them all. |
+| `resolv-conf-path` | `/tmp/resolv.conf` | Suits gokrazy's read-only rootfs. Empty disables writing. Any other value must be an absolute path in clean form (no `..`, no repeated `/`); validate and commit refuse it otherwise. |
+| `timeout` | 5 | Query timeout in seconds for each server asked, 1 to 60. |
 | `cache-size` | 10000 | Maximum cached entries. 0 disables caching. |
 | `cache-ttl` | 86400 | Maximum cache TTL in seconds. 0 uses the response TTL only. |
+| `dnssec-validation` | `off` | `permissive` and `strict` set the EDNS0 DO bit and rely on a validating upstream (CD=0) to answer SERVFAIL on a broken chain. `strict` rejects such an answer as an error, `permissive` logs it and returns the empty result. Unsigned and insecure zones are always accepted (RFC 4035 stub model). |
 
-With no configured server the resolver falls back to `/etc/resolv.conf`; when that is missing or empty, queries fail closed with `no DNS server configured`. Static servers take priority over DHCP-discovered ones. Resolver settings apply at startup, so changing them needs a process restart.
+### Where the router's servers come from
 
-Cache inspection and clearing:
+Ze keeps the static `name-server` list and, beside it, one learned record per source: one per DHCPv4 or DHCPv6 client (per interface and unit), one per PPPoE client session (IPCP, RFC 1877), one per unit that accepts Router Advertisements (RDNSS, RFC 8106, only where `ipv6 accept-ra` is above 0), and one for the host's own `/etc/resolv.conf`. Each record lasts as long as its lease, binding or RDNSS Lifetime, and Ze withdraws it the moment that ends. The host's file is a fallback inside `received`: its servers are listed only while no other learned record lists one.
+
+`system { dns-source { ... } }` picks the router's servers from two classes: `configured` (the `name-server` list) and `received` (every learned record: DHCPv4, then DHCPv6, then PPPoE, then RA). With nothing written the default is `source [ configured received ]` with `mode first-usable`: static servers when there are any (a learned server never overrides them, RFC 3646 Section 6), learned ones otherwise.
+
+| `mode` | The router's servers |
+|---|---|
+| `first-usable` | the first class that holds a usable server, alone; a later class is a backup |
+| `merge` | every class in list order, a repeated server dropped; the internal resolver tries the next server when one does not answer or returns a server failure |
+
+```text
+system {
+    name-server [ 198.51.100.53 ]
+    dns-source {
+        source [ received configured ]
+        mode merge
+    }
+}
+```
+
+`received-interface [ eth1 ]` narrows `received` to the named interfaces, in that order. Validate, commit, boot and reload refuse two sources with no `mode`, `received-interface` without `received`, `source self`, `source radius`, a `dns-source` with no `source`, and one class named twice. When every source is withdrawn, queries fail closed and resolv.conf keeps the ze header with no `nameserver` line.
+
+The same `dns-source` shape feeds the [LAN resolver](#lan-dns-resolver)'s upstreams, the [DHCP server](dhcp-server)'s option 6 and the router advertisement RDNSS option. `show system dns` reports every learned record and every consumer's selection, the router's under `system`. `show doctor` warns on a list that selected no server (`doctor-dns-source-empty`), a `received-interface` that holds no learned record (`doctor-dns-source-interface-silent`), and a `self` server no `dns-resolver` listener answers on (`doctor-dns-source-self-unserved`). Metrics: `ze_dns_source_records{origin}` and `ze_dns_source_selection_changes_total{consumer}`.
+
+A reload that changes `name-server` or `dns-source` re-runs the selection at once. The `dns` settings (`timeout`, `cache-size`, `cache-ttl`) apply at startup, so changing them needs a process restart.
+
+### Cache
 
 ```text
 show dns cache stats
 show dns cache list
 show dns cache record example.com
 
-clear dns cache
+clear dns cache all
 clear dns cache stats
 clear dns cache record example.com
 clear dns cache record example.com type AAAA
 ```
+
+Bare `clear dns cache` is refused: type `all` to flush the entries and reset the counters.
 
 Two pipes enrich the JSON output of any command with a DNS lookup per IP address value: `| resolve` adds a `<key>-name` PTR hostname (500ms per lookup), and `| origin` adds `<key>-asn`, `<key>-as-name` and `<key>-prefix` from Team Cymru (2s).
 
@@ -175,6 +256,7 @@ The registry is one of `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. The UR
 
 - [AS112](as112) for the anycast sink node and its BGP origination.
 - [CLI](cli) for the pipe operators the resolver feeds.
-- [Plugins](plugins) for `as112` and `geodns` in the plugin catalogue.
+- [Plugins](plugins) for `as112`, `geodns` and `dnsresolver` in the plugin catalogue.
+- [DHCP server](dhcp-server) for handing the resolver's address to LAN hosts.
 
-> Adapted from [main/docs/features/dns-resolver.md](https://github.com/ze-software/ze/blob/main/docs/features/dns-resolver.md) and [main/docs/architecture/dns/](https://github.com/ze-software/ze/tree/main/docs/architecture/dns).
+> Adapted from [main/docs/features/dns-resolver.md](https://github.com/ze-software/ze/blob/main/docs/features/dns-resolver.md), [main/docs/guide/dns-resolver.md](https://github.com/ze-software/ze/blob/main/docs/guide/dns-resolver.md) and [main/docs/architecture/dns/](https://github.com/ze-software/ze/tree/main/docs/architecture/dns).

@@ -83,7 +83,7 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `traceroute <target>` / `tcp-check <host> <port>` | `show traceroute <target>` / `show tcp-check <host> <port>` |
 | `set bgp peer <name> with <config>` / `set bgp peer <name> save` | Removed with no replacement. Peer config goes through the editor. |
 
-Two notes on that table. `cache` stays in the verb vocabulary above while no operator command registers a path under it: the cache commands moved under `show` and `request`, and the command tree carries no top-level `cache` node. The `commit` row is about the BGP commit windows below, which live under `request commit`. It says nothing about the config editor's own `commit`, which is unchanged.
+Two notes on that table. `cache` stays in the verb vocabulary above while no operator command registers a path under it: the cache commands moved under `show` and `request`, and the command tree carries no top-level `cache` node. The `commit` row is about the BGP commit windows below, which live under `request commit`. It says nothing about the config editor's own `commit`, which always takes a subcommand (`commit now`, `commit confirmed <N>`, `commit accept`, `commit abort`, `commit verify`); see [Editor workflow](editor-workflow#commit).
 
 `show bgp summary` itself was removed in turn (2026-08): it was a second spelling of `show bgp`, not a distinct command, and the dispatcher now answers `unknown command` for it too. `show bgp` gives the ordered peer table and the aggregate fields as siblings; `show bgp | summary` gives the aggregate fields alone, and `show bgp | peers` gives the peer rows alone, through two built-in pipe aliases. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
 
@@ -176,14 +176,14 @@ The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65
 ### Route and RIB commands
 
 ```text
-send bgp <sel> update text <attrs> nlri <family> <op> <prefix>
+send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>
 send bgp <sel> update hex <hex>
 show bgp rib [received | sent | in | out] [filters...]
 show bgp rib best [filters...]
 show bgp rib best status
 show bgp rib status
 clear bgp rib in  <selector>
-clear bgp rib out <selector> [family]
+clear bgp rib out <selector> [family <family>]
 request bgp rib inject   <peer> <family> <prefix> [attrs...]
 request bgp rib withdraw <peer> <family> <prefix>
 show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-RIB (CIDR families)
@@ -372,7 +372,7 @@ ze help command "show bgp" --json
 
 The commands below lost their `--json` flag. The pipe layer is the replacement, so write `ze show config dump | json`. No compatibility spelling stayed behind, so the flag now fails.
 
-`config dump`, `config show`, `config validate`, `config diff`, `config fix`, `config completion`, `config history`, `schema list`, `schema handlers`, `schema methods`, `schema events`, `yang tree`, `yang completion`, `tacacs show`, and `interface scan`, which also lost `--yaml`. `config migrate` lost its `format <form>` selector.
+`config dump`, `config show`, `config validate`, `config diff`, `config fix`, `config completion`, `config history`, `schema list`, `schema handlers`, `schema methods`, `schema events`, `yang tree`, `yang completion`, `tacacs show`, and `interface scan`, which also lost `--yaml`. `config migrate` keeps its `format set` / `format hierarchical` keyword, which is grammar rather than a rendering flag.
 
 The config, schema, yang and data commands answer with structured data, so every operator in the table above applies to them.
 
@@ -398,7 +398,7 @@ Some pipe segments are owned by the command rather than the shell. `show bgp rib
 
 ## Interactive features
 
-In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) Tab and `?` reveal a command's two help texts: the summary of the selected candidate on the message line, then its long explanation in a box above the prompt. `?` explains the candidate before you take it, and on a config key in configuration mode it shows that key's whole YANG description. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
+In `ze cli`, tab completion works on every position: command verbs, peer names, address families, log levels. Plugin-provided commands are included too: the interactive completer asks the running daemon for the live plugin command set per request, so a command a plugin registers appears in tab-completion, not just when typed blind. (Offline shell completion from `ze completion bash|zsh|fish|nushell` stays YANG-only, since it runs without a daemon.) Tab and `?` reveal a command's two help texts: the summary of the selected candidate on the message line, then its long explanation in a box above the prompt. `?` explains the candidate before you take it, and on a config key in configuration mode it shows that key's whole YANG description. Inside a double-quoted value `?` types a literal `?`, so quote a value that carries one, such as a URL with a query string: `description "https://example.net/a?b=1"`. Ctrl-C cancels the current command, Ctrl-D exits. The prompt reflects your current edit context (`ze[bgp peer upstream]#`).
 
 History is kept per user and per mode. With a store, each session saves it in the background; a slow history write does not stop input, timers or delivered command results. Graceful exit waits for queued history writes before releasing storage, so a blocked disk can delay exit. Abrupt process death can lose queued history. History remains best-effort; draft and configuration-commit durability barriers are separate.
 

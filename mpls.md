@@ -35,6 +35,8 @@ The Linux kernel needs MPLS support (`mpls_router` and `mpls_iptunnel`, as modul
 | `/proc/sys/net/mpls/platform_labels` missing while the config asks the kernel FIB to forward MPLS | `doctor-mpls-unavailable` at error severity. `ze` refuses to start and `ze config validate` fails. There is no override: advertising label forwarding the kernel cannot do would blackhole traffic. |
 | The probe could not be read | `doctor-mpls-unknown` at warning severity, and ze starts. |
 
+RSVP-TE transit routes carry the LSP's path MTU only on a kernel with `CONFIG_MPLS_IP_MTU`, which Ze's appliance kernel adds. On a stock kernel Ze still installs every transit swap and pop without the MTU, so the LSP comes up and forwards, but an oversized labeled packet is dropped rather than fragmented or answered with ICMP (Linux limitation `LL-MPLS-FORWARD-NO-PMTU`). The daemon logs this once, and `ze doctor` reports `doctor-mpls-transit-mtu-unenforced` at warning severity; neither refuses a start.
+
 A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table: the requirement belongs to the plugin the `fib { kernel { } }` block activates.
 
 ## Inspecting the forwarding table
@@ -82,7 +84,9 @@ ldp {
 | `keepalive-time` | KeepAlive Time proposed in each new session's Initialization, 1..65535 seconds, default 60. |
 | `hop-count-max` | Largest Hop Count TLV value a Label Mapping may carry, 1..255, default 254. |
 
-**KeepAlive.** The two LSRs keep the lower of their proposals (RFC 5036 section 3.5.3). Ze sends a KeepAlive every third of the negotiated value and closes the session when no PDU arrives within it. The value is negotiated once, so a change applies to sessions that open afterwards. A peer proposing a KeepAlive Time of 0 is refused with the Session Rejected/Bad KeepAlive Time Notification (section 3.9) and the connection is closed; a peer proposing a protocol version other than 1 gets the Bad Protocol Version Notification.
+**KeepAlive.** The two LSRs keep the lower of their proposals (RFC 5036 section 3.5.3). Ze sends a KeepAlive every third of the negotiated value. When no PDU arrives within the negotiated value, Ze sends the peer a KeepAlive Timer Expired Notification, then closes the session. The value is negotiated once, so a change applies to sessions that open afterwards. A peer proposing a KeepAlive Time of 0 is refused with the Session Rejected/Bad KeepAlive Time Notification (section 3.9) and the connection is closed; a peer proposing a protocol version other than 1 gets the Bad Protocol Version Notification.
+
+**Initialization.** During initialization `OPENSENT` accepts only an Initialization message and `OPENREC` accepts only a KeepAlive. Any other message, a Notification included, triggers a Shutdown Notification and ends the transport session before its body is applied. The Initialization PDU's LSR ID and label-space ID must match the Hello adjacency that opened the session; a mismatch receives Session Rejected/No Hello.
 
 **Loop detection.** A Label Mapping whose Hop Count exceeds `hop-count-max` is answered with a Loop Detected Notification and not used (RFC 5036 section 3.4.4.1).
 
@@ -94,7 +98,9 @@ LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) wh
 
 ## Status
 
-LDP and RSVP-TE are working in the control plane and emit to the `mpls-fib` bus, but end-to-end and FRR interop validation on a live kernel is still pending. Use for evaluation, not production forwarding.
+LDP and RSVP-TE are experimental. Both work in the control plane and emit to the `mpls-fib` bus. Ze-to-Ze fast reroute is covered by an in-memory fabric test, and cross-vendor RSVP-TE interop runs against freeRouter in the Docker suite `./le test integration interop-rsvpte` (see [RSVP-TE](rsvp-te)). Open gaps: RSVP message validation, RFC 4090 one-to-one backup, and interop with RSVP-TE implementations other than freeRouter. Use for evaluation, not production forwarding.
+
+LDP and RSVP-TE compile out with the `ze_ldp` and `ze_rsvpte` build tags (on by default; a build without them rejects `ldp {}` and `rsvp-te {}` as unknown). The `show mpls` operational surface compiles out with `ze_mpls`; kernel MPLS forwarding itself stays.
 
 ## See also
 

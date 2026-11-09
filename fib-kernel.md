@@ -40,6 +40,15 @@ Three operational behaviours worth knowing about:
 
 A programmed discard appears in `ip route show proto 250` with the route type in front of the prefix and no `via` next-hop.
 
+**MPLS transit path MTU follows the kernel.** An RSVP-TE transit swap or pop carries the downstream path MTU from the ADSPEC as `RTAX_MTU`. An upstream Linux kernel refuses `RTA_METRICS` on an `AF_MPLS` route with `EINVAL`; Ze's own kernel accepts it through its `0002-mpls-ip-mtu.patch`. `fib-kernel` asks the kernel once, with two non-creating route requests for label 16 (a control, then the same with `RTAX_MTU`), and carries the MTU only when the kernel answers that it accepts one. Otherwise it installs every transit route without the MTU, so the LSP comes up and forwards, but an oversized labeled packet is dropped rather than fragmented or answered with ICMP. Push routes keep their MTU. `ze doctor` reports `doctor-mpls-transit-mtu-unenforced` (the kernel refused) or `doctor-mpls-transit-mtu-unknown` (the probe could not ask, for example an unprivileged run) as warnings; neither refuses a start.
+
+## Configuration leaves
+
+| Leaf | Default | Description |
+|---|---|---|
+| `fib { kernel { flush-on-stop } }` | `false` | Remove every Ze-installed route when the plugin stops. `false` keeps them in the kernel across a restart. |
+| `fib { kernel { sweep-delay } }` | `30` (seconds) | Wait after startup before sweeping stale routes, so reconvergence can refresh them first. |
+
 ## Metrics
 
 Registered via `ConfigureMetrics`.

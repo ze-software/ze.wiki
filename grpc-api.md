@@ -52,7 +52,7 @@ Typed config-session management. Same session semantics as the REST config endpo
 
 | RPC | Purpose |
 |---|---|
-| `GetRunningConfig` | Return the current running config. |
+| `GetRunningConfig` | The configuration the daemon applied, as one JSON object (`show config running`). A daemon with no running configuration yet answers `UNAVAILABLE`. |
 | `EnterSession` | Start a candidate session and return its ID. |
 | `SetConfig` | Set a value in the candidate. |
 | `DeleteConfig` | Delete a path from the candidate. |

@@ -29,6 +29,23 @@ MUP is the control plane for 5G Mobile User Plane integration with BGP. The plug
 
 MUP is a specialised family. Most deployments do not need it. Enable it when you are integrating Ze into a 5G mobile user plane setup.
 
+## Malformed routes on receipt
+
+A received MUP route is judged by type and by body (draft-ietf-bess-mup-safi Section 3.1):
+
+| Received | Handling |
+|---|---|
+| A route type the plugin does not implement | Discarded (Section 3.1 framing) |
+| A malformed route of an implemented type: mandatory fields overrunning the Length, a one-octet TLV area, a TLV overrunning the NLRI | Treated as withdrawn (Section 3.1.3.1) |
+| A Direct Segment Discovery route announced with no Prefix-SID attribute | Treated as withdrawn (Section 3.3.6) |
+| NLRI length fields that do not agree with the attribute | Session reset (RFC 7606 Section 5.3) |
+
+A treat-as-withdraw route leaves the announcement and becomes a withdrawal, in the same UPDATE as an MP_UNREACH_NLRI or in a withdraw-only UPDATE of its own. Its sibling routes are kept byte for byte and the session stays up. The withdrawal never carries the malformed bytes: each peer keeps the last well-formed generation it announced for each route key, and the withdrawal names that generation. When none is held, the peer never installed the route and nothing is relayed. A route whose key cannot form is discarded instead, because no withdrawal can name it. Both cases are logged at debug with the NLRI bytes and counted in `ze_bgp_update_nlri_malformed_total`.
+
+A Prefix-SID that RFC 7606 attribute-discard removes counts as absent, so a Direct Segment Discovery route from an EBGP peer not configured to accept the Prefix-SID (RFC 8669 Section 4) is withdrawn too.
+
+The held generations live as long as the routes they mirror (RFC 4724 Section 4.2): they survive a reconnect that negotiates Graceful Restart, are emptied by one that does not, and an End-of-RIB drops the generations of its family the new session did not announce again.
+
 ## Plugin pipeline
 
 The `bgp-nlri-mup` plugin registers four in-process callbacks: `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessRouteEncoder`, and `InProcessConfigRouteParser`. Decode, encode, route origination, and config parsing all live in the plugin, so the RIB, filter chain, and central config code need no MUP-specific knowledge. JSON output is rendered through the attribute JSON registry with ExaBGP-compatible key ordering.

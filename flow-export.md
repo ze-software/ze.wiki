@@ -32,11 +32,11 @@ A collector is an export endpoint. Each collector names one protocol; you may co
 | `address` | - | Collector IP address (mandatory) |
 | `port` | 6343 | Collector UDP port |
 | `protocol` | - | `sflow`, `netflow9`, or `ipfix` (mandatory) |
-| `polling-interval` | 20 | Counter polling interval in seconds (1-3600) |
+| `polling-interval` | 20 | Maximum time between two counter polls, in seconds (1-3600). Snapshots arrive once a second, so Ze polls from one second before the interval ends |
 | `template-refresh` | 600 | Template refresh interval in seconds, NetFlow v9 / IPFIX (1-86400) |
-| `sub-agent-id` | 0 | sFlow sub-agent identifier |
+| `sub-agent-id` | 0 | sFlow sub-agent identifier. Every sflow collector exports every interface, so all sflow collectors must name the same value |
 | `observation-domain` | 0 | IPFIX / NetFlow v9 observation domain ID |
-| `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback) |
+| `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback). Mandatory for `sflow`. `0.0.0.0` and `::` are refused, and all sflow collectors must name the same address (compared parsed, so `2001:db8::1` and `2001:DB8:0::1` are one) |
 | `source-address` | - | Local source IP for this collector's UDP socket. Left out, the kernel picks one from its route to the collector. It does not change the sFlow datagram header, which carries `agent-address` |
 | `max-datagram-size` | 464 | Largest UDP payload sent to this collector in bytes, padding included (464-1400) |
 
@@ -81,6 +81,8 @@ flow-export {
     }
 }
 ```
+
+The agent address is how a collector tells this router from every other agent, and sFlow v5 asks a router with several routed interfaces to use a loopback address. When the plugin applies the config it logs a warning naming the fix when the address is on a routed interface rather than a loopback, or on no interface at all. A dummy interface counts as a loopback, so `create interface dummy name agent0 address 198.51.100.1/32` silences both. The warning never refuses the config.
 
 ### Sampling
 
@@ -140,6 +142,8 @@ flow-export {
     }
 }
 ```
+
+The BGP RIB is the `bgp-rib` plugin, which only a build with the `ze_bgp` tag carries. `bgp true` starts it when the build has it, even with no `bgp {}` block; with enrichment off, flow export never starts it. A build without `ze_bgp` still runs flow export, and refuses `bgp true` at validate, commit, daemon start and reload, naming the setting and the fix (rebuild with `ze_bgp`, or remove the setting). Such a build used to accept the setting and silently receive no RIB data.
 
 ## Operational command
 

@@ -44,9 +44,9 @@ Full reference:
 | `vpp.cpu.workers` | uint8 | auto | Number of worker threads. Ze takes the worker cores from the CPUs the kernel isolated (`/sys/devices/system/cpu/isolated`), lowest first, leaving out `main-core` and any isolated CPU that is no longer online. On a host that isolated nothing, it falls back to the cores right after `main-core`, and `ze doctor` reports `doctor-vpp-cpu-isolation`. A count the host cannot satisfy is refused at commit. |
 | `vpp.cpu.worker-cores` | CPU list | unset | Worker cores named explicitly, in the kernel's `isolcpus` syntax (`2-4`, `2,4,6`). Cannot be set together with `workers`. A core the host does not have, a core that is also `main-core`, and a core listed twice are each refused at commit. |
 | `vpp.cpu.poll-sleep` | Nms (0-100ms) | unset | Fixed sleep between VPP main-loop polls (`ms` only, e.g. `10ms`). Omit for lowest latency (workers busy-poll at 100% CPU); set it on shared or dev hosts to trade latency for idle CPU. |
-| `vpp.memory.main-heap` | size | 1G | VPP main heap. 1536M for full DFZ. |
-| `vpp.memory.hugepage-size` | 2M or 1G | 2M | Hugepage size. |
-| `vpp.memory.buffers` | uint32 | 128000 | Buffers per NUMA node. |
+| `vpp.memory.main-heap` | size | 1G | Emitted as `memory { main-heap-size ... }`; the heap page size stays at VPP's OS-page default. 1536M for full DFZ (about 958k IPv4 + 198k IPv6 routes). |
+| `vpp.memory.hugepage-size` | 2M or 1G | 2M | Sets the buffers and stats page-size directives: `2M` emits `default-hugepage` (the kernel default, commonly 2M), `1G` emits `1G`. Neither selects ordinary 4K pages. |
+| `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
 | `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
@@ -54,6 +54,8 @@ Full reference:
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
 | `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear. For BGP to bind on an LCP-shadowed interface, set this to a root-reachable namespace (`host` / `root`); `ze doctor` warns (`doctor-vpp-lcp-netns`) otherwise. The value must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP's own parser ends the name at the first space rather than refusing it, so `netns my ns` would reach VPP as `my` and LCP pair creation would fail at apply on a config Ze had accepted. An empty value stays valid and is the remedy the diagnostics print. |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+
+The generated `startup.conf` targets upstream VPP v26.06 grammar (unix, api-segment, socksvr, cpu, buffers, dpdk, plugins, linux-cp, linux-nl, memory and statseg sections, some conditional), for example `buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }` and `memory { main-heap-size ... }`. Matching the grammar does not prove native startup: the installed VPP plugins, hugepage reservation, CPU affinity and device or namespace permissions must also support the configuration. `./le test qemu vpp-hugepages` is the boot-time hugepage reservation proof.
 
 ### FIB programming
 
@@ -187,15 +189,26 @@ output, none of which says anything about the plugin set.
 
 ## Crash recovery and reconnect
 
+If the GoVPP channel cannot open or VPP is disabled, `fib-vpp` programs no route and logs an ERROR naming the cause; the rest of ze keeps running, and `show fib vpp` answers the cause as an error, never an empty route list. When VPP connects, the plugin opens its writer and asks the system RIB to replay every route.
+
 If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs off (1s doubling to a 30s cap), restarts VPP, and re-emits `("vpp", "reconnected")`. On each (re)connect it tears down and recreates the stats poller and GoVPP connection so no stale connection state survives. The dependent plugins then reset: `fib-vpp` reinitializes its backend and broadcasts a full-table replay request, so the entire system RIB is reprogrammed into the fresh VPP, and the interface backend re-runs its monitor. This clears forwarding state left behind by the crashed process.
 
-## What is not yet wired
+## Implementation status
 
-The MPLS label programming (vpp-3) and the native VPP interface backend (vpp-4: interfaces, tunnels, mirror, WireGuard, LCP pairs) described above are now in tree. The remaining phase:
+| Phase | Scope | Status |
+|-------|-------|--------|
+| vpp-3 | MPLS label stacks on IP routes | In tree for label push on IP route installs and replacements. Transit label swap and pop are not dispatched. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
+| netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
-| Phase | What it adds |
-|-------|--------------|
-| vpp-5 | L2 cross-connect, bridge domains, SRv6, sFlow. |
+## SRv6 service routes
+
+The FIB plugin installs a BGP SRv6 service route as a single-Service-SID encapsulation policy, then prefix steering onto it. The received egress Service SID is the policy's segment; Ze allocates a separate local BSID for steering and shares one policy across every prefix using that SID. Replacement installs the new steering before releasing the old policy, and withdrawal releases a policy only after its last reference. Ze does not allocate egress Service SIDs or install remote endpoint behaviors.
+
+You provide the IPv6 underlay route, the encapsulation source and the tables. `fib.vpp.table-id` selects the policy and outer IPv6 lookup table; a nonzero per-route table override selects destination steering, not the underlay table. The Service SID must still resolve.
+
+Ownership is kept under durable keys in `meta/fib-vpp/srv6/`, at most 4,096 keys in total (policy, steering and fallback records all count). Restore validates confirmed policy contents and live steering references before changing anything; an unconfirmed creation found live fails closed with its BSID in the error, for the operator to reconcile. Matching live state is never adopted as proof of ownership, and other writers must not race Ze on the same steering entries, because VPP has no conditional steering replacement.
 
 ## See also
 

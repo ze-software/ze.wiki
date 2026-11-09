@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze implements IS-IS (Intermediate System to Intermediate System, ISO/IEC 10589 as updated by RFC 1195 / RFC 5305 / RFC 5308 / RFC 5301) as a native link-state interior gateway protocol that runs directly over Layer 2. It builds adjacencies, floods a link-state database, runs SPF, and installs the resulting routes into the kernel FIB through the same Loc-RIB path as every other protocol (`AdminDistance` 115, tagged `RTPROT_ze`).
+Ze implements IS-IS (Intermediate System to Intermediate System, ISO/IEC 10589 as updated by RFC 1195 / RFC 5305 / RFC 5308 / RFC 5301) as a native link-state interior gateway protocol that runs directly over Layer 2. It builds adjacencies, floods a link-state database, runs SPF, and installs the resulting routes into the kernel FIB through the same Loc-RIB path as every other protocol (declared IS-IS distance, default 115, tagged `RTPROT_ze`).
 
 IS-IS runs as the `isis` plugin. It needs a raw `AF_PACKET` socket (`CAP_NET_RAW`); without it the engine forms no adjacencies.
 
@@ -89,7 +89,7 @@ Changing the NETs, System ID or level set rebuilds every active circuit; the old
 
 ## LAN versus point-to-point
 
-A **point-to-point** circuit forms a single adjacency with the neighbour directly: no DIS, no pseudo-node. It uses the P2P IIH PDU and three-way handshake (RFC 5303, TLV 240). Point-to-point links also send and receive ISO 9542 ISHs; an ISH starts discovery but cannot establish or sustain an Up adjacency.
+A **point-to-point** circuit forms a single adjacency with the neighbour directly: no DIS, no pseudo-node. It uses the P2P IIH PDU and three-way handshake (RFC 5303, TLV 240). Point-to-point links also send and receive ISO 9542 ISHs; an ISH starts discovery but cannot establish or sustain an Up adjacency. Ze does not require an ISH either: a neighbour that sends only IS-IS Hellos still forms its adjacency.
 
 A **broadcast** (Ethernet, multi-access) circuit does not form a full mesh. Routers exchange LAN IIH PDUs, elect a Designated IS (DIS) per level, and represent the segment as a single pseudo-node.
 
@@ -101,7 +101,7 @@ A **broadcast** (Ethernet, multi-access) circuit does not form a full mesh. Rout
 
 Routers discover each other by exchanging Hellos (IIH). When the holding time on a circuit elapses without a Hello, the adjacency times out and is torn down. Inspect adjacencies with `show isis neighbor` (system-id, interface, level, state, hold time).
 
-`clear isis adjacency` tears down every adjacency without closing the circuit; each neighbour re-learns from the next Hello, driving a full LSP re-origination and SPF re-run.
+`clear isis adjacency all` tears down every adjacency without closing the circuit (`clear isis adjacency` alone is refused); each neighbour re-learns from the next Hello, driving a full LSP re-origination and SPF re-run.
 
 ## Link-state database and SPF
 
@@ -128,11 +128,39 @@ Three shapes get no re-origination. A claim BELOW a sequence this node already i
 
 When SPF finds several equal-cost paths to a prefix, all of them are installed as next-hops, so traffic load-shares across equal-cost links. The installed routes appear (with their next-hops) in `show isis route`.
 
-## Wide metrics
+## Narrow and wide metrics
 
-Ze originates wide metrics only (RFC 5305 / RFC 5308). The Extended IS Reachability TLV (22) carries a 24-bit metric; the Extended IP Reachability (TLV 135, IPv4) and IPv6 Reachability (TLV 236) TLVs carry a full 32-bit metric. Narrow IS Reachability (TLV 2) is decoded for interop but never originated. An IPv6 prefix advertised with a metric above `MAX_V6_PATH_METRIC` (`0xFE000000`) is decoded but excluded from SPF (RFC 5308 sec 2). A link advertised at the maximum link metric (2^24 - 1) is not used in normal SPF (RFC 5305 Section 3): such a link is advertised for traffic engineering only.
+`metric-style` picks the TLVs every LSP this router originates, its pseudo-node LSPs included, uses for its links and IPv4 prefixes:
 
-Narrow IPv4 reachability in TLV 128 (internal) and TLV 130 (external) is accepted, and its internal or external metric type is preserved through SPF and inter-level leaking. Local connected and redistributed IPv4 prefixes are always originated in wide TLV 135.
+| Style | Links | IPv4 prefixes | Circuit metric range |
+|-------|-------|---------------|----------------------|
+| `wide` (default) | TLV 22 | TLV 135 | 1 to 16777215 |
+| `narrow` | TLV 2 | TLV 128 | 1 to 63 |
+| `transition` | TLV 2 and TLV 22 | TLV 128 and TLV 135 | 1 to 63 |
+
+A narrow-only router cannot read TLV 22 or TLV 135, so it never computes a path through a wide-only Ze. RFC 3787 section 5: "If not all devices in the IS-IS domain support wide metrics, narrow metrics MUST continue to be used." Set `narrow` while any router in the domain is narrow-only:
+
+```text
+isis {
+  net 49.0001.0000.0000.0001.00
+  metric-style narrow
+  interfaces {
+    interface eth0 {
+      metric 20
+    }
+  }
+}
+```
+
+To migrate, RFC 3787 section 5.1 moves every router to `transition` one by one, then to `wide` once every router advertises wide metrics. Ze's SPF reads both families from every LSP and keeps the lower cost of a link described twice.
+
+Under `narrow` and `transition`, a circuit `metric` or a `level-1` / `level-2` `metric` above 63 is refused at commit, and the error names the `set` command that fixes it. A prefix metric Ze did not take from a circuit (the redistribution default of 100, an inter-level leak's sum) is advertised as 63 in TLV 128. IPv6 prefixes stay in TLV 236 in every style. A commit that changes only `metric-style` re-originates every own LSP at once.
+
+### Wide TLV details
+
+The wide TLVs follow RFC 5305 / RFC 5308. The Extended IS Reachability TLV (22) carries a 24-bit metric; the Extended IP Reachability (TLV 135, IPv4) and IPv6 Reachability (TLV 236) TLVs carry a full 32-bit metric. An IPv6 prefix advertised with a metric above `MAX_V6_PATH_METRIC` (`0xFE000000`) is decoded but excluded from SPF (RFC 5308 sec 2). A link advertised at the maximum link metric (2^24 - 1) is not used in normal SPF (RFC 5305 Section 3): such a link is advertised for traffic engineering only.
+
+Narrow IPv4 reachability in TLV 128 (internal) and TLV 130 (external) is accepted, and its internal or external metric type is preserved through SPF and inter-level leaking. Local connected and redistributed IPv4 prefixes are originated in the TLVs `metric-style` selects.
 
 ## Routing capabilities and next hops
 
@@ -202,7 +230,7 @@ isis {
 
 Hellos (IIH) authenticate with the per-interface chain; LSPs and the CSNP/PSNP sequence-number PDUs authenticate with the per-level chain (the area key for Level 1, the domain key for Level 2). The two are independent. A PDU that arrives with no Authentication TLV, with the TLV not first, or with a digest no current key matches is rejected before it can form an adjacency or enter the database, and `ze_isis_auth_failures_total{level,interface}` is incremented. Authenticated purges are enforced per RFC 5304.
 
-**A name that does not resolve is refused.** An `auth-key-chain` leaf naming no `key-chains` entry is rejected at commit, and the error names the chain. Before this, a typo left the circuit or level running unsigned while `show` reported it authenticated, because `show` read the configured name. `show` now reads the resolved chain and requires at least one usable key. Naming no chain at all is still how you run a circuit unauthenticated.
+**A name that does not resolve is refused.** An `auth-key-chain` leaf naming no `key-chains` entry is rejected by commit, a SIGHUP reload and `ze config validate`, and the error names the chain and the chains that exist. The leaf references `isis key-chains`, so the editor also completes chain names. Before this, a typo left the circuit or level running unsigned while `show` reported it authenticated, because `show` read the configured name. `show` now reads the resolved chain and requires at least one usable key. Naming no chain at all is still how you run a circuit unauthenticated.
 
 ## Redistribution
 
@@ -230,7 +258,28 @@ redistribute {
 }
 ```
 
-Each redistributed prefix gets a fixed default metric. TLV 135 carries no external bit (a redistributed IPv4 route is an ordinary reachability entry); TLV 236 sets the external (X) bit for IPv6. `destination isis { import isis }` is accepted by the schema but is a no-op (loop prevention rejects redistributing IS-IS into itself). IS-IS also advertises its own enabled and passive interface prefixes as internal reachability, so loopbacks and edge networks are reachable without running the protocol on them.
+Each redistributed prefix is advertised with the default metric 100, unless the export chain sets one. `isis filter export` judges every redistributed route before it enters the LSP: a route the chain rejects is not advertised, and a `modify` instance's `set metric` replaces the default. A reload that changes the chain judges the routes already redistributed again, so the LSP follows the new chain without a restart. The chain cannot match on `level`, because the level is where IS-IS injects the route, not a property it arrives with. This chain advertises only /32 loopbacks, at metric 10:
+
+```text
+policy {
+  prefix-list loopbacks {
+    entry 0.0.0.0/0 { ge 32; le 32; action accept; }
+  }
+  match loopback-prefixes { prefix-list loopbacks; }
+  modify loopback-metric { set { metric 10; } }
+}
+isis {
+  filter {
+    export { filters [ loopback-prefixes loopback-metric ]; final accept; }
+  }
+}
+```
+
+A filter's accept only passes the route on, so the chain ends in `final accept`.
+
+A router running IS-IS without BGP needs no `bgp` block: only a rule that names BGP does, and such a rule with no `bgp` block is refused at load and at commit. TLV 135 carries no external bit (a redistributed IPv4 route is an ordinary reachability entry); TLV 236 sets the external (X) bit for IPv6. `destination isis { import isis }` is accepted by the schema but is a no-op (loop prevention rejects redistributing IS-IS into itself). IS-IS also advertises its own enabled and passive interface prefixes as internal reachability, so loopbacks and edge networks are reachable without running the protocol on them. Loopback (127.0.0.0/8, `::1`), zero-network (0.0.0.0/8) and multicast addresses are never advertised, so a passive `lo` contributes only the addresses you add to it.
+
+**Import policy.** IS-IS SPF routes reach the Loc-RIB at the declared IS-IS distance (default 115). Each installed path carries the level it was computed at, so an `isis filter import` chain can match `level [ 1 ]` or `level [ 2 ]`, and a `modify` there can set the distance. IS-IS paths carry no tag (Ze does not implement RFC 5130), so a filter that reads a tag is refused on IS-IS. See [Policies](policies).
 
 ## Observability
 
@@ -244,13 +293,14 @@ show isis interface           # circuits: type, metric, hello/hold, passive, DIS
 show isis hostname            # system-id -> dynamic hostname (TLV 137, RFC 5301)
 show isis spf-log             # recent SPF runs: time, level, trigger, duration, node count
 
-clear isis adjacency          # tear down all adjacencies; they re-form from the next Hello
+clear isis adjacency all      # tear down every adjacency; they re-form from the next Hello
+                              # (clear isis adjacency alone is refused)
 clear isis counters           # reset the SPF-run log
 ```
 
 Every `show isis ...` command routes its JSON through the pipe machinery, so you can append `| json`, `| table`, `| text`, `| count`, `| match <pat>`, `| resolve`, or `| origin`. `clear isis counters` clears only the observational SPF-run history; the monotonic Prometheus series are process counters and are intentionally not reset.
 
-The neighbour and database views are also available in the web UI at `/isis` and `/isis/database`, refreshing live over Server-Sent Events. Metrics are exported under the `ze_isis_*` prefix (adjacencies, LSDB, flooding/SNP, DIS, SPF, authentication, redistribution, and the raw L2 transport). `ze doctor` reports readiness problems (`doctor-isis-raw-socket`, `doctor-isis-net-missing`, `doctor-isis-system-id-mismatch`) before the engine starts; each is explainable with `ze explain <code>`.
+The neighbour and database views are also available in the web UI at `/isis` and `/isis/database`, refreshing live over Server-Sent Events. Metrics are exported under the `ze_isis_*` prefix (adjacencies, LSDB, flooding/SNP, DIS, SPF, authentication, redistribution, and the raw L2 transport). `ze doctor` reports readiness problems (`doctor-isis-raw-socket`, `doctor-isis-net-missing`, `doctor-isis-system-id-mismatch`) before the engine starts; each is explainable with `ze show diagnostic <code>`. The raw-socket check needs Linux; on any other host it warns and names the OS.
 
 ## Offline decode
 

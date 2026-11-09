@@ -1,45 +1,62 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze includes a sysctl plugin that manages kernel parameters with named profiles. Profiles group co-dependent tunables so operators can apply a coherent set of sysctls per interface unit.
+Ze manages kernel tunables (sysctls) from config. A `setting` writes one key for the host; a named profile groups co-dependent per-interface tunables that an interface unit applies by name. Ze records each key's value before it first writes it, restores that value when the key leaves the config, and restores every saved value on a clean stop.
 
 ## Built-in profiles
 
-| Profile | Use case |
-|---------|----------|
-| `dsr` | Direct Server Return: disable RP filter, enable ARP announce/ignore. |
-| `router` | IP forwarding enabled, proxy ARP, standard RP filter. |
-| `hardened` | Strict RP filter, SYN cookies, no IP forwarding. |
-| `multihomed` | Multiple uplinks: loose RP filter, ARP filtering. |
-| `proxy` | Proxy ARP enabled, forwarding enabled. |
+Ze ships five profiles. Every key carries an `<iface>` placeholder that Ze replaces with the name of the unit the profile is applied to.
+
+| Profile | Purpose | Keys set |
+|---------|---------|----------|
+| `dsr` | Direct Server Return: ARP tuning for a loopback VIP | `arp_announce 2`, `arp_ignore 1` |
+| `router` | IPv4 and IPv6 forwarding | `net.ipv4.conf.<iface>.forwarding 1`, `net.ipv6.conf.<iface>.forwarding 1` |
+| `hardened` | Anti-spoofing | `rp_filter 1` (strict), `log_martians 1`, `arp_filter 1` |
+| `multihomed` | Prevent ARP flux on multi-NIC hosts | `arp_filter 1` |
+| `proxy` | Answer ARP for non-local IPs | `proxy_arp 1`, `arp_accept 1` |
+
+The IPv4 keys are `net.ipv4.conf.<iface>.<name>`. `ze sysctl describe-profile <name>` prints the exact set.
 
 ## Configuration
 
+Host-wide keys use kernel-native names:
+
 ```
 sysctl {
-    profile router;
+    setting net.core.somaxconn {
+        value 4096;
+    }
 }
 ```
 
-Profiles can also be applied per interface unit:
+A known key is checked against its type and range at commit (a bool key takes 0 or 1). An unknown key is accepted, and the kernel then refuses a value it cannot take. Ze turns each dot into a path separator under `/proc/sys`, except inside an interface name under `net.ipv4.conf` or `net.ipv6.conf`, so `eth0.100` reaches `net/ipv4/conf/eth0.100`.
+
+A unit applies up to ten profiles with `sysctl-profile`. They apply in order, and the last one wins on a key two profiles both set:
 
 ```
 interface {
     ethernet uplink {
-        mac { address 00:1a:2b:3c:4d:5e; }
         unit 0 {
-            sysctl {
-                profile router;
-            }
+            sysctl-profile [ router hardened ];
         }
     }
 }
 ```
 
-## Three-layer precedence
+A user-defined profile (at most 50, each with at most 50 settings) is declared under `sysctl { profile <name> { setting <key> { value ...; } } }`. One with the name of a built-in profile replaces it for every unit. A profile key with no `<iface>` placeholder is written once, for the host.
 
-1. **Global defaults** from the built-in profile definitions.
-2. **Interface-level profiles** override globals for that interface.
-3. **Explicit per-interface sysctl leaves** (e.g., `ipv4 { forwarding }`) override profile values.
+The per-unit `ipv4` and `ipv6` leaves (for example `ipv4 { forwarding }`) are also sysctl writes, which the interface component hands to the sysctl component to perform. While any unit forwards IPv6, Ze also holds `net.ipv6.conf.all.forwarding` at 1, because Linux forwards IPv6 only while that switch is on.
+
+## Value precedence
+
+Each key has three layers, and the highest one set is written:
+
+1. **Config.** `sysctl` settings and values derived from interface config. Persistent and authoritative.
+2. **Transient.** `set sysctl <key> <value>` from the CLI. Lost at restart.
+3. **Default.** A value a plugin needs (for example forwarding for the kernel FIB plugin). When two plugins claim the same key, removing one promotes the other's claim instead of dropping the key back to its original value.
+
+`show sysctl` names the layer each active value comes from.
+
+`ze doctor` reports `doctor-sysctl-procfs` when the process cannot write the `/proc/sys` tree it needs.
 
 ## CLI commands
 

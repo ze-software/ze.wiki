@@ -8,11 +8,11 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The Supervisor** (`internal/component/engine/`) owns the startup and shutdown sequence. It creates the bus, the config provider, and the plugin manager, then starts subsystems. It has no protocol knowledge of its own. Adding a new protocol later does not require touching the engine.
 
-**The Bus** (`pkg/ze/eventbus.go`) is a content-agnostic pub/sub backbone. Topics use flat `(namespace, eventType)` pairs, and payloads are opaque strings (JSON for the FIB pipeline, empty for simple notifications). The bus is used for cross-component signals that do not need to be strongly typed. Hot-path BGP data does not go through the bus.
+**The Bus** (`pkg/ze/eventbus.go`) is a content-agnostic pub/sub backbone. Topics are hierarchical with `/` separators and subscriptions match on a prefix. Payloads are opaque bytes (JSON for the FIB pipeline, nil for simple notifications). The bus is used for cross-component signals that do not need to be strongly typed. Hot-path BGP data does not go through the bus.
 
-**The ConfigProvider** is the single authority for the config tree. A YANG-parsed tree is pushed in via `SetRoot()`. Subsystems and plugins read their own slice of the tree out, by path. SIGHUP triggers a re-parse and a `SetRoot()`, which is how add-remove-update-a-peer at runtime works without a restart.
+**The ConfigProvider** is the single authority for the config tree. A YANG-parsed tree is pushed in via `SetRoot()`, at boot and at every reload, in the plugin-facing lowering that keeps the entry order of ordered lists. Subsystems and plugins read their own slice of the tree out, by path. SIGHUP (or a commit) triggers a re-parse and a `SetRoot()`, which is how add-remove-update-a-peer at runtime works without a restart; a reload that fails replays the previous snapshot to the plugins.
 
-**The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest.
+**The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest. Plugins are discovered through `init()` registration, never imported directly by the engine, because any plugin may run as an external process.
 
 BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
@@ -22,9 +22,9 @@ The BGP subsystem is the part that most operators think of as "Ze". It is built 
 
 **Peer FSMs** implement the RFC 4271 state machine: Idle, Connect, Active, OpenSent, OpenConfirm, Established. One goroutine per peer handles timers, TCP, and the read loop.
 
-**The Wire layer** (`internal/component/bgp/wire/`, `wireu/`) parses BGP messages lazily. A received UPDATE becomes a `WireUpdate`: a thin struct holding a byte slice reference into the TCP read buffer plus a `ContextID` identifying the peer's negotiated capabilities. Nothing is decoded into intermediate structs on the receive path. Iterators parse attributes and NLRI on demand.
+**The Wire layer** (`internal/core/bgp/wire/`, `internal/component/bgp/wireu/`) parses BGP messages lazily. A received UPDATE becomes a `WireUpdate`: a thin struct holding a byte slice reference into the TCP read buffer plus a `ContextID` identifying the peer's negotiated capabilities. Nothing is decoded into intermediate structs on the receive path. Iterators parse attributes and NLRI on demand.
 
-**Capability negotiation** (`internal/component/bgp/capability/`) tracks what each peer agreed to (ASN4, ADD-PATH, Extended Messages, Extended Next-Hop, Route Refresh, Graceful Restart, Role, Hostname, Software Version). The `ContextID` lets the reactor decide at forward time whether wire bytes can be sent to a destination peer unchanged (same context) or must be re-encoded (different context).
+**Capability negotiation** (`internal/core/bgp/capability/`) tracks what each peer agreed to (ASN4, ADD-PATH, Extended Messages, Extended Next-Hop, Route Refresh, Graceful Restart, Role, Hostname, Software Version). The `ContextID` lets the reactor decide at forward time whether wire bytes can be sent to a destination peer unchanged (same context) or must be re-encoded (different context).
 
 **The Reactor** (`internal/component/bgp/reactor/`) is the event loop and BGP message cache. Every received UPDATE gets a `message-id` and is cached as `WireUpdate + metadata`, so that plugins can ask to forward or withdraw by id later without paying the parse cost again.
 
@@ -59,7 +59,11 @@ Plugins are the interesting part. There are five hook points, and a plugin can u
 
 **Event subscribers.** Any plugin can subscribe to events the reactor emits: session state changes, received UPDATE, sent UPDATE, withdrawals, NOTIFICATION, cache eviction. This is how `bgp-rib` builds its store, how `bgp-adj-rib-in` replays raw hex, and how monitoring plugins get their data.
 
-**Ingress and egress filters.** Ze runs filters on routes in two directions, declared per peer or per group in the `filter { import [...] export [...] }` block. Ingress filters run when a route is received and can attach read-only metadata to the cached entry. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`. The RFC 9234 Role plugin is implemented as a mandatory egress filter: it stamps the OTC attribute when the destination peer is non-customer (provider, peer, or route-server-client).
+**Ingress and egress filters.** Every route-processing step is a member of the peer's filter list, declared at bgp, group or peer level in `filter { import { filters [ ... ]; final accept; } export { ... } }`. Each present direction needs a `final` decision. Ingress filters run when a route is received, after the engine's own loop detection and before the route is cached, and can attach read-only metadata to it. Egress filters run when a route is sent and emit attribute modifications against a `ModAccumulator`; the engine owns no egress step of its own.
+
+A procedure that a feature's config implies is auto-inserted into that list by the feature's own plugin, through `filter-insertions` in its stage-1 registration, and stays visible like any other member. A required one refuses an operator edit that removes, moves or deactivates it. The RFC 9234 Role plugin works this way: `bgp-role:otc-ingress` and `bgp-role:otc-egress` run at the head of the list of each peer with a role, and the egress member adds the OTC attribute, when the route carries none, toward a customer, a peer or a route-server client (RFC 9234 Section 5). The config loader reads only the declarations and names no plugin.
+
+The Loc-RIB import chains of `isis`, `ospf`, `static`, `connected` and `rib` use the same `policy {}` filter instances, through in-process route evaluators each filter type registers.
 
 **Command handlers.** A plugin can register CLI and API commands. The same schema drives the CLI, the web UI, the REST API, the Looking Glass, and the MCP server, so exposing a command exposes it on every surface at once.
 

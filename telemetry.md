@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze can expose internal metrics in Prometheus format over HTTP. The `telemetry { prometheus { } }` block configures the listener, the HTTP path, and whether the endpoint is active. When enabled, any Prometheus-compatible scraper can collect counters and gauges from Ze without extra exporters.
+Ze can expose internal metrics in Prometheus format over HTTP. The `telemetry { prometheus { } }` block configures the listener, the HTTP path, and whether the endpoint is active. When enabled, any Prometheus-compatible scraper can collect counters and gauges from Ze without extra exporters. The same listener also serves OS metrics from `/proc` and `/sys`, named after Netdata's exporter, and a `/health` endpoint.
 
 ## A minimal setup
 
@@ -17,7 +17,7 @@ telemetry {
 }
 ```
 
-With this configuration, Ze serves metrics at `http://0.0.0.0:9273/metrics`.
+With this configuration, Ze serves metrics at `http://0.0.0.0:9273/metrics` on every interface. Without an explicit `ip`, the listener binds `127.0.0.1` only.
 
 ## Configuration reference
 
@@ -25,9 +25,10 @@ With this configuration, Ze serves metrics at `http://0.0.0.0:9273/metrics`.
 |---|---|---|---|
 | `telemetry/prometheus/enabled` | boolean | `false` | Enable the Prometheus metrics endpoint. |
 | `telemetry/prometheus/server <name>` | list | -- | Named listen endpoint, keyed by instance name. |
-| `telemetry/prometheus/server/ip` | ip-address | `0.0.0.0` | Listen IP address (IPv4 or IPv6). |
+| `telemetry/prometheus/server/ip` | ip-address | `127.0.0.1` | Listen IP address (IPv4 or IPv6). |
 | `telemetry/prometheus/server/port` | uint16 | `9273` | Listen TCP port. |
-| `telemetry/prometheus/path` | string | `/metrics` | HTTP path where metrics are served. |
+| `telemetry/prometheus/path` | string | `/metrics` | HTTP path where metrics are served. `/health` is served beside it. |
+| `telemetry/prometheus/netdata` | container | -- | Netdata-compatible OS collectors; see below. |
 
 Multiple server entries are supported. Each creates a separate HTTP listener, useful when you need metrics on both a management VRF address and a loopback.
 
@@ -49,7 +50,7 @@ Before that second path existed, a file carrying `plaintext-password` loaded wit
 
 ## YANG structure
 
-The YANG module `ze-telemetry-conf` defines the schema:
+The YANG module `ze-telemetry-conf` defines the schema (abridged):
 
 ```yang
 container telemetry {
@@ -59,34 +60,75 @@ container telemetry {
         list server {
             key "name";
             leaf name { type string; }
-            leaf ip   { type ip-address; default "0.0.0.0"; }
+            leaf ip   { type ip-address; default "127.0.0.1"; }
             leaf port { type uint16;     default 9273; }
         }
 
         leaf path { type string; default "/metrics"; }
+
+        container basic-auth { ... }
+
+        container netdata {
+            leaf enabled  { type boolean; default true; }
+            leaf prefix   { type string;  default "netdata"; }
+            leaf interval { type uint16 { range "1..60"; } default 1; }
+            list collector {
+                key "name";
+                leaf enabled  { type boolean; default true; }
+                leaf interval { type uint16 { range "1..60"; } }
+            }
+        }
     }
 }
 ```
+
+`prefix`, `interval`, and `collector` directly under `prometheus` are deprecated aliases. Ze reads one only when the matching `netdata` leaf is absent and logs the path it read; a `netdata` collector list replaces the old one whole.
+
+## OS metrics (Netdata-compatible)
+
+Ze samples `/proc` and `/sys` and exports the result with Netdata's metric names and labels, in the form `{prefix}_{context}_{units}_average{chart="...",dimension="...",family="..."}`, so dashboards written against Netdata's Prometheus exporter can read them. No test compares the names, values, or count against a running Netdata, so treat it as name-compatible rather than a drop-in replacement.
+
+Coverage includes CPU, cpufreq, cpuidle, memory, load, processes, softirqs, pressure (PSI), per-interface and aggregate network, IPv4 and IPv6 protocol counters, sockets, conntrack, softnet, disk I/O and space, mdstat, ZFS, btrfs, vmstat, SCTP, IPVS, wireless, uptime, entropy, and file descriptors. A collector whose source is absent (no ZFS, no wireless NIC) is skipped.
+
+The `netdata` block only governs these OS metrics: it never renames Ze-native `ze_*` metrics.
+
+```text
+telemetry {
+    prometheus {
+        enabled true;
+        netdata {
+            interval 1;
+            collector diskspace { enabled false; }
+            collector snmp6 { interval 10; }
+        }
+    }
+}
+```
+
+The names `collector` accepts are `cpu`, `memory`, `loadavg`, `netdev`, `diskstats`, `stat`, `snmp`, `snmp6`, `conntrack`, `vmstat`, `sockstat`, `sockstat6`, `softnet`, `softirqs`, `pressure`, `entropy`, `filenr`, `uptime`, and `diskspace`. `netdata { enabled false; }` exports the Ze-native metrics alone.
 
 ## CLI startup alternative
 
 The `--pprof` flag starts a Go pprof HTTP server on a given address, but it is separate from the Prometheus endpoint. pprof exposes Go runtime profiling data (goroutines, heap, CPU profiles) and is meant for debugging, not operational monitoring.
 
 ```bash
-ze --pprof :6060
+ze --pprof 127.0.0.1:6060
 ```
 
-The pprof listener is restricted to loopback addresses for safety. It does not serve Prometheus metrics. For Prometheus metrics, use the `telemetry { prometheus { } }` configuration block.
+The pprof address must be `127.0.0.1`, `::1`, or `localhost` with a port; any other address, an empty host included, is refused at startup. It does not serve Prometheus metrics. For Prometheus metrics, use the `telemetry { prometheus { } }` configuration block.
 
 ## What metrics are exposed
 
-The Prometheus endpoint exports counters and gauges from two layers:
+The Prometheus endpoint exports counters and gauges from these sources:
 
 - **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilisation, per-peer overflow depth, system resource usage. These ship with the core binary.
-- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Today, `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each ship with their own metric sets exposed on the same endpoint, so a single scrape gets everything.
+- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Many plugins ship their own metric sets this way (for example `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, `sysrib`, `as112`, and `cos`), all exposed on the same endpoint, so a single scrape gets everything.
+- **Host inventory.** `ze_host_*` gauges for memory, CPUs, uptime, ECC, NIC speed and carrier, block device size, and thermal sensors; see [Host inventory](host-inventory).
 - **Without BGP.** A config with `telemetry` and no `bgp` block (an OSPF-only router, for example) gets its metrics registry installed before the engine and the plugins start, so a plugin's startup counters land in the same registry the exporter serves.
 
-Metric names follow the `ze_{scope}_{subject}_{detail}` convention. Counters end in `_total`, gauges do not. The plugin authoring side is documented under [Go plugins — Prometheus metrics](go-plugins#prometheus-metrics). The full catalogue of exposed metrics is in [operation/monitoring.md](monitoring).
+The exporter is compiled in by default and can be left out with the `ze_telemetry` build tag; such a build rejects the `telemetry {}` block as unknown, but still records every `ze_*` metric internally.
+
+Metric names follow the `ze_{scope}_{subject}_{detail}` convention. Counters usually end in `_total`, though not every one does (the `ze_cos_dynamic_*` counters), and the two `ze_host_ecc_*_total` gauges mirror kernel counters. The plugin authoring side is documented under [Go plugins: Prometheus metrics](go-plugins#prometheus-metrics). The full catalogue of exposed metrics is in [operation/monitoring.md](monitoring).
 
 A quick test:
 

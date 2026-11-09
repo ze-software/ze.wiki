@@ -9,12 +9,17 @@ Run `ze doctor` before starting the daemon to verify the environment is ready. A
 ```bash
 ze doctor
 ze doctor --json
-ze doctor --json /path/to/config.conf
+ze doctor --json config /path/to/config.conf
+ze doctor --json kernel-capabilities
 ```
+
+With no argument, `ze doctor` checks the active config in the store. `config <file>` names a config file to check instead, and `config -` reads it from stdin. The file is always the value of the `config` keyword: a bare path such as `ze doctor router.conf` is refused with an error that names `ze doctor config <file>`.
+
+`ze doctor kernel-capabilities` asks a different question: it probes every kernel feature Ze enrolls, whatever the configuration uses, prints one row per feature (subsystem, `CONFIG_` symbol, state, reason) and exits 0 only when every row is `present`. It is how a host is checked before it runs Ze's Docker labs.
 
 `ze doctor` is platform-aware: it detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities (read-only root, /perm writability, systemd availability, gokrazy update socket, reboot, persistent storage), then runs coherence checks for that platform. It is also config-driven: it reads the config to verify the runtime dependencies it declares, including BGP MD5 support, the VPP API socket path, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, random-seed persistence, and (on Linux) machine-id presence.
 
-Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), severity (`error` or `warning`), and message. Use `ze explain <code>` for remediation guidance.
+Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), severity (`error` or `warning`), and message. Use `ze show diagnostic <code>` for remediation guidance.
 
 ### Checks
 
@@ -22,11 +27,13 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 |------|----------------|
 | `doctor-store-integrity` | `database/` store corruption. |
 | `doctor-config-missing` | Config file resolution. |
-| `doctor-config-parse` | Config syntax. |
-| `doctor-config-reference` | Dangling policy/filter references. |
+| `doctor-config-parse` | The config parses, then passes the same load validation the daemon applies at startup. A syntax error or a load refusal is reported here, and no post-config check runs after it. |
+| `doctor-config-reference` | Dangling policy/filter references, reported before load validation can refuse the config. |
 | `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair. |
 | `doctor-plugin-missing` | Plugin binary on PATH. |
-| `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary. |
+| `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary, and every `ExecReload` program exists and is executable. |
+| `doctor-service-stop` | The stop settings systemd applies to `ze.service` (drop-ins included) give ze its whole stop: a timeout of at least 90 s (60 s drain plus 30 s teardown) and `KillMode=mixed`. |
+| `doctor-listener-set-unknown` | The listen addresses cannot be derived because the YANG schema built into ze failed to load, so no listener was checked. An error: the binary is incomplete. |
 | `doctor-service-user` / `doctor-service-group` | User/group referenced by the installed `ze.service` exists. |
 | `doctor-ssh-hostkey-missing` | SSH host key. |
 | `doctor-listen-unavailable` | Port binding. |
@@ -119,12 +126,12 @@ The `/health` HTTP endpoint returns the same data as JSON, with HTTP 503 when an
 | `firewall` | Stale ze_* tables, chain drift vs config. |
 | `iface` | RX/TX error counter increases. |
 | `plugins` | Plugin crashes and disabled-by-respawn-limit. |
-| `vpp` | VPP API socket reachability (when present). |
+| `vpp` | Present only while `interface { backend vpp; }` is the loaded backend. Down, naming the socket path, when the vpp component is not running or the configured `vpp { api-socket }` is missing or refuses connections. |
 | `ipsec` | IPsec SA state. |
 | `pki` | Certificate expiry. |
-| `l2tp` | L2TP subsystem availability. |
+| `l2tp` | L2TP subsystem running, and every listener programming sessions into the kernel data plane. Degraded, with the reason, when the l2tp generic netlink family could not be resolved, `ze.l2tp.disable-kernel-dataplane` is set, or the platform is not Linux. |
 
-Each check completes within 1 second. Components report `healthy`, `degraded`, or `down`. The overall status is the worst of all components.
+Each check completes within 1 second. Components report `healthy`, `degraded`, or `down`. The overall status is the worst of all components. A component with nothing to measure on this host, such as `vpp` when another interface backend is loaded, has no row at all rather than a `healthy` row nobody measured.
 
 ## Report bus: `show warnings` / `show errors`
 

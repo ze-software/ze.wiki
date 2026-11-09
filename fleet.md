@@ -91,6 +91,8 @@ plugin {
 
 The older `certificate-fingerprint` leaf is retired. A config that still sets it is refused, and the error names `ca <pki-ca-name>` as the replacement. An empty fingerprint used to turn certificate verification off.
 
+`source-address <ip>` binds the outbound hub connection to a local address, for a hub that accepts one management address only or a route that leaves through an interface the hub does not expect. The address must exist on the host; without it the kernel picks the source of the outgoing route.
+
 The `server local` block is still required: every Ze instance needs at least one local server for its own plugins and SSH. The `client edge-01` block is the outbound managed connection to the central hub.
 
 ## Managing the fleet
@@ -121,6 +123,8 @@ When you commit an edit, the hub notifies the connected client. The client fetch
 **Fallback.** If the hub is unreachable at startup, the client starts with the cached config. If the hub becomes unreachable mid-operation, the client keeps running with its current config until the hub comes back.
 
 **Reconnect.** Clients detect connection loss, back off, and reconnect automatically. When the connection is re-established, they fetch any updated config.
+
+**Doctor.** On a managed client, `ze doctor` reports `doctor-hub-unreachable` (warning) when a bounded TCP dial to the configured hub fails. The probe uses the same `source-address` as the daemon, so its verdict matches what the daemon sees. TLS and authentication are not part of the probe.
 
 ## CLI overrides
 

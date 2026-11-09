@@ -65,9 +65,36 @@ system {
 | `location` | required | Destination URL. `file://`, `http://`, or `https://`. |
 | `trigger` | `manual` | When to archive: `commit`, `manual`, `daily`, `hourly`. |
 | `filename` | `{name}-{host}-{date}-{time}` | Filename format with token substitution. |
-| `timeout` | `30s` | HTTP upload timeout. |
+| `timeout` | `30s` | HTTP upload timeout, a positive Go duration such as `30s` or `2m`. |
 | `on-change` | `false` | Time-based triggers only: skip the upload if the config is unchanged since the last archive. |
-| `commit-revisions` | `0` | Maximum number of committed revisions to keep. `0` means keep all (default). When set, older revisions are pruned after each commit. |
+
+`ze config validate` and every commit check each archive entry: a `location` whose scheme is not `file`, `http` or `https` (or that has none) is refused, and so is a `timeout` that is not a Go duration above zero. Each refusal names the entry and the accepted forms, never echoes a URL's password, and an invalid `timeout` is refused rather than replaced by `30s`.
+
+## Pruning old archives
+
+`system { commit-revisions N; }` caps the number of archive files a `file://` location keeps. It is a `system` leaf, so one value applies to every archive block.
+
+```text
+system {
+    host router1;
+    commit-revisions 20;
+    archive local {
+        location file:///var/backups/ze;
+        trigger commit;
+    }
+}
+```
+
+| Rule | Detail |
+|---|---|
+| Range | 0 to 1000. The default 0 keeps every file. |
+| When | After each successful write by an archive block: an editor commit, `ze config archive <name>`, and each `daily` or `hourly` archive, the boot archive included. |
+| What counts | Files in the block's `file://` directory whose whole name matches the block's filename format plus `.conf` (`{date}` as 8 digits, `{time}` as 6, every other token as its value). Subdirectories and files of another name are not counted. |
+| What goes | The files with the oldest modification time, until the count is down to the cap; ties go in name order. |
+| Failure | An unreadable directory or a file that cannot be removed is reported as an error of the archive block for a commit or `ze config archive`, and as a log warning for a scheduled archive. The copy just written stays. |
+| HTTP | An `http://` or `https://` location is never pruned; the receiving server decides what to keep. |
+
+Two blocks writing to the same directory with the same filename format share one count. Put `{archive}` in the format to give each block its own.
 
 ## Location schemes
 
@@ -138,7 +165,7 @@ system {
 }
 ```
 
-If the environment variable is empty or unset, the literal string is kept (`$HOSTNAME` stays as `$HOSTNAME`). When `host` is not configured, it defaults to `os.Hostname()`.
+If the environment variable is empty or unset, the literal string is kept (`$HOSTNAME` stays as `$HOSTNAME`). When `host` is not configured, it defaults to the machine's host name (`os.Hostname()`), or `unknown` when that cannot be read.
 
 ## Example: local backup on every commit plus hourly central
 

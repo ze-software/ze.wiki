@@ -4,7 +4,7 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP t
 
 ## Status
 
-Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop. A native Linux carrier exercises those paths end to end with three Ze daemons, and an independent-peer carrier runs freeRouter as ingress against Ze as egress (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
+Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop. A native Linux carrier exercises those paths end to end with three Ze daemons. Independent-peer coverage is freeRouter only, in the Docker suite `./le test integration interop-rsvpte` (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
 
 ## Configuration
 
@@ -52,7 +52,7 @@ rsvp-te {
 | `fast-reroute` (on a tunnel) | Request RFC 4090 local protection. `backup` is `facility` (one bypass protects many LSPs, the default) or `one-to-one`; `node-protection true` asks for a backup around the next node (not just the next link); `bandwidth-protection` and `hop-limit` (default 16) tune the backup. Presence of the container enables protection. |
 | `bypass` | A facility-backup bypass LSP from this node (a Point of Local Repair) to a `merge-point` along an `explicit-route` that avoids the protected resource. ze has no IGP/CSPF, so bypass paths are explicit. `node-protection true` marks a bypass that merges at a next-next hop. |
 | `refresh-period` | How often PATH and RESV are re-sent, 1..65535 s, default 30. Advertised in TIME_VALUES, from which a neighbour derives the lifetime of the state Ze created (RFC 2205 Section 3.7). |
-| `refresh-multiplier` | Missed refreshes before state expires, 1..255, default 3 (90 s at the defaults). Expiry releases the bandwidth, the MPLS forwarding entry and the label, then emits `lsp-down`. |
+| `refresh-multiplier` | Missed refreshes before state expires, 1..255, default 3 (90 s at the defaults). Expiry releases the bandwidth, the MPLS forwarding entry and the label, then emits `lsp-down`. A reservation no RESV refreshed expires the same way while its PATH state stays: a transit then sends a ResvTear upstream. |
 | `setup-priority` / `hold-priority` (on a tunnel) | RSVP setup/hold priority (0 = highest, default 7). |
 
 ## How signaling works
@@ -105,9 +105,10 @@ The signaling engine does not touch the kernel directly. It emits push/swap/pop 
 | Carrier | What it proves |
 |---|---|
 | `TestRSVPNativeProducer` | Three Ze daemons in private namespaces. Checks installed forwarding state when an LSP reports Up, then sends UDP through the push, swap and pop paths and matches labels on both captured links. Also covers rejected installs, strict and loose paths, two bypass contexts, link-down repair, RESV_CONFIRM, make-before-break, and label removal on withdrawal before soft-state expiry. |
-| `TestRSVPFreeRouterInterop` | freeRouter (pinned commit `6c295d8a`) as ingress, Ze as egress, for an IPv4 point-to-point LSP: captured PATH and matching RESV, labelled ICMP replies, and PathTear removing Ze's pop route. It is an executable acceptance check, not a recorded pass, and covers no transit, Ze ingress, fast reroute, make-before-break or preemption. |
+| `./le test integration interop-rsvpte` | Docker suite, no root needed. A Ze transit expands a loose ERO hop, forwards a strict hop and refuses an outside strict hop with PathErr 24/2, and freeRouter parses and relays the PATH, PathErr, ResvErr and ResvTear Ze originates to another Ze node. freeRouter routes each hop without reading the strict bit, so the strict-hop scenarios prove it relays what Ze sends, not that it agrees on strict-hop validation. Two scenarios use a knob of a test-only freeRouter patch. |
+| `TestRSVPFreeRouterInterop` | Manual Linux procedure: freeRouter as ingress, Ze as egress, for an IPv4 point-to-point LSP: captured PATH and matching RESV, labelled ICMP replies, and PathTear removing Ze's pop route. It has no recorded pass, and and covers no transit, Ze ingress, fast reroute, make-before-break or preemption. |
 
-freeRouter cannot serve as a Ze-ingress oracle: it requires SESSION_ATTRIBUTE on PATH, which Ze sends only when protection is configured, and ADSPEC on PathTear, which Ze omits. Build and run steps are in the in-tree guide.
+freeRouter cannot serve as a Ze-ingress oracle: it requires SESSION_ATTRIBUTE on PATH, which Ze sends only when protection is configured, and ADSPEC on PathTear, which Ze omits. freeRouter publishes no stable release, so its source pin (`ZE_SOURCE_COMMIT` in `test/interop-rsvpte/Dockerfile.freertr`) follows upstream master and moves at least monthly with `./le lab pin update dockerfile test/interop-rsvpte/Dockerfile.freertr`; the image build refuses a pin more than a month old. Build and run steps are in the in-tree guide.
 
 ## Inspecting LSPs
 

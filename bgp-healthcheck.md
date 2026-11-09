@@ -34,6 +34,16 @@ Each configured probe runs a shell command at a fixed interval. After a configur
 
 Probes start once startup is complete, not when the plugin is configured. A probe dispatches watchdog commands at the engine, and a dispatch frame written during the configure stage lands in the stream where the engine expects the stage-5 ready message, which kills the plugin for the rest of the process lifetime. This is the general rule for any plugin that dispatches at startup: do it from the all-plugins-ready callback, once the registries are frozen. See [Go plugins](go-plugins#the-lifecycle).
 
+## Commands
+
+| Command | Meaning |
+|---|---|
+| `show bgp healthcheck` | One row for each probe: its name, its group and its state. |
+| `show bgp healthcheck <name>` | One row, with the ten fields of that probe. |
+| `clear bgp healthcheck <name>` | Withdraw the current route, reset the FSM to INIT, and re-check once the withdraw is done. The reply can return before the withdraw has run. An error if the probe is DISABLED, and a reset that names no probe answers with the form that picks one. |
+
+A reload applies probe changes without waiting for a running probe command to exit.
+
 ## Interactions
 
 - Depends on `bgp` and `bgp-watchdog`. The engine starts both before this plugin.

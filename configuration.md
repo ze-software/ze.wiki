@@ -4,6 +4,12 @@ This is the configuration section. Read [Overview](overview) first if you have n
 
 A keyword Ze no longer accepts is refused at parse, and the error names its replacement: a peer's `process <name> { }` is now `attach process <name> { }`, and `certificate-fingerprint` is now `ca <pki-ca-name>`. The full list is in [Configuration reference](configuration-reference#retired-keywords).
 
+Ze accepts one syntax and converts no old one. `ze config migrate [format set|hierarchical] <file>` only rewrites a current config between the set form (the default) and the hierarchical form, hashing plaintext passwords on the way. A config in an older Ze syntax is refused as a parse error, never rewritten. ExaBGP configs go through `ze exabgp migrate` instead ([ExaBGP migration](exabgp-migration)).
+
+In the editor, `commit` always takes a subcommand: `commit now`, `commit now force`, `commit confirmed <N>` (optionally `force`), `commit accept`, `commit abort`, or `commit verify`. A bare `commit` is refused with that list, so a typo never applies a configuration. See [Editor Workflow](editor-workflow).
+
+Route policy has one shape: filters are defined in the top-level `policy { }` block and attached per direction with `filter { import { filters [ ... ]; final accept; } }` at bgp, group or peer level. An EBGP peer with no policy in a direction rejects announcements in that direction (RFC 8212). See [Route Policy](route-policy).
+
 ## Pages
 
 - [Overview](overview). How config works in Ze: YANG-modeled, atomic commits, draft sessions per user, hot reload.

@@ -11,7 +11,7 @@ You declare the schema in the `Schema` field of `sdk.Registration`, the struct y
 ```go
 p := sdk.NewWithConn("my-plugin", conn)
 
-p.Run(ctx, sdk.Registration{
+p.Run(ctx, &sdk.Registration{
     Schema: &sdk.SchemaDecl{
         Module:    "ze-my-plugin",
         Namespace: "urn:ze:my-plugin",
@@ -300,7 +300,7 @@ func main() {
     ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
     defer cancel()
 
-    err = p.Run(ctx, sdk.Registration{
+    err = p.Run(ctx, &sdk.Registration{
         Schema: &sdk.SchemaDecl{
             Module:    "acme-monitor",
             Namespace: "urn:acme:monitor",

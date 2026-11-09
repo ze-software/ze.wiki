@@ -10,15 +10,13 @@ Core.
 
 Loop detection always runs on every received UPDATE with sensible defaults (AS-loop rejects on first match, cluster-id equals router-id). No configuration is needed to get RFC-compliant behaviour.
 
-To tune it — for example to allow your own ASN to appear in AS_PATH a few times (AS-confederation members), or to use a cluster-id different from the router-id — define a `loop-detection` filter instance under `bgp/policy`:
+To tune it (for example to allow your own ASN to appear in AS_PATH a few times for AS-confederation members, or to use a cluster-id different from the router-id), define a `loop-detection` filter instance under the top-level `policy` root:
 
 ```text
-bgp {
-    policy {
-        loop-detection no-self-as {
-            allow-own-as 0;
-            cluster-id   10.0.0.254;
-        }
+policy {
+    loop-detection no-self-as {
+        allow-own-as 0;
+        cluster-id   10.0.0.254;
     }
 }
 ```
@@ -62,7 +60,7 @@ The filter operates directly on the wire-format UPDATE payload with zero-copy at
 ## Interactions
 
 - Runs as a protocol-stage ingress filter inside the BGP reactor. It is part of the filter chain that every received UPDATE passes through before route selection.
-- Exposed to config as the built-in `loop-detection` filter type under `bgp/policy`. See [route filters](redistribution).
+- Exposed to config as the built-in `loop-detection` filter type under the top-level `policy` root. See [route filters](redistribution).
 - No dependencies on other plugins. The filter is self-contained and stateless.
 - Works with 2-byte and 4-byte ASN encodings depending on the peer's capability negotiation.
 

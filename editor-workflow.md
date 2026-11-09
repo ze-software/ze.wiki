@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The config editor is the piece of Ze that turns "edit a text file and hope" into the network-OS workflow operators actually expect. You edit in a draft session, you run `diff` to see what you are about to change, you `commit` atomically, and you `rollback` if you were wrong. `commit confirmed` is the safety net for changes that might lock you out.
+The config editor is the piece of Ze that turns "edit a text file and hope" into the network-OS workflow operators actually expect. You edit in a draft session, you run `diff` to see what you are about to change, you `commit now` atomically, and you `rollback` if you were wrong. `commit confirmed` is the safety net for changes that might lock you out.
 
 This page covers the operational workflow: the commands, the draft-session model, the five operations, and the rollback story. The underlying YANG model is on [YANG model](yang-model). The archive story (how every committed config is kept) is on [Archive and rollback](archive-and-rollback).
 
@@ -14,7 +14,7 @@ ze config edit --backup ze-backup.zefs          # Edit a config inside a backup 
 
 The editor starts an ephemeral Ze instance in the background that serves the schema validators and the completion engine. You do not need a running daemon to edit a file, and the background instance terminates when the editor exits.
 
-Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon. The console that `ze start --cli` attaches to the daemon it starts opens at the operational prompt, and `configure` enters the same editor there; a `commit` reloads the running daemon, as it does over SSH.
+Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon. The console that `ze start --cli` attaches to the daemon it starts opens at the operational prompt, and `configure` enters the same editor there; a `commit now` reloads the running daemon, as it does over SSH.
 
 **Backup mode.** `ze config edit --backup <artifact> [config-name]` edits a config inside a backup artifact (the `.zefs` file `ze data backup` or `request data backup` wrote) with no daemon at all. The session has its own identity, draft and history, all kept inside the artifact, and a commit publishes a new version into it; the status line ends in "and published". `ze data restore <artifact> config` then applies the edited config to a device. The editor holds a `<artifact>.lock` sidecar for the whole session, so a second `--backup` command on the same file is refused. `--backup` cannot be combined with `-f`, `--web` or `--insecure-web`. `ze config show`, `diff`, `set` and `list` take the same flag. See [Backup and restore](backup-and-restore).
 
@@ -83,11 +83,26 @@ order even though compare is empty.
 ### `commit`
 
 ```text
-ze# commit
+ze# commit now
 Commit successful.
 ```
 
-`commit` runs every validator on the draft, applies the draft atomically to the committed tree, notifies every subsystem of the change, and writes an archive revision. If validation fails, the commit is rejected and the draft stays as it was. If application fails (which is rare, because the validators caught the common cases), the change is rolled back and the commit is rejected.
+`commit` always takes a subcommand. A bare `commit`, a bare `force`, or an unknown word is refused with the list of subcommands, so a typo never applies a configuration. The SSH editor, `ze config edit` and the web terminal share this grammar.
+
+| Subcommand | Effect |
+|---|---|
+| `commit now` | Validate, apply, and notify the daemon. |
+| `commit now force` | Commit even though validation reports warnings. `force` never commits over an error. |
+| `commit confirmed <N>` | Commit with an N-second auto-revert window (see below). |
+| `commit accept` | Make a pending confirmed commit permanent. |
+| `commit abort` | Roll back a pending confirmed commit immediately. |
+| `commit verify` | Validate the candidate and apply nothing. |
+
+With nothing pending, `commit now` answers "no changes to commit" and applies nothing, and `commit confirmed <N>` opens no window, because a window over no change would revert nothing.
+
+A refused commit says so on the status line: how many errors and warnings block it, then each one. When only warnings block it, the line names the forced form of what you typed, and a forced commit reports how many warnings it skipped. `show | errors` runs the same checks on the current candidate, with line numbers referring to the hierarchical view, and applies nothing; run it again after a repair. Inline validation hints follow the highlighted configuration line rather than replacing it.
+
+`commit now` runs every validator on the draft, applies the draft atomically to the committed tree, notifies every subsystem of the change, and writes an archive revision. If validation fails, the commit is rejected and the draft stays as it was. If application fails (which is rare, because the validators caught the common cases), the change is rolled back and the commit is rejected.
 
 The whole-config validator (the cross-peer checks, for example) runs on the exact tree the commit is about to write: the committed config plus this session's changes. It does not check the shared draft instead, which can hold another session's saved but uncommitted edits, so the bytes that were checked and the bytes that land are one config. This holds for the web editor too.
 
@@ -162,15 +177,21 @@ The main use is suppressing a default filter on one peer without disturbing its 
 ze# commit confirmed 60
 Commit applied. Auto-rollback in 60s if not confirmed.
 
-ze# commit confirm          # Make the change permanent before the timer fires
+ze# commit accept           # Make the change permanent before the timer fires
 ze#
 ```
 
-`commit confirmed <N>` applies the change and starts a rollback timer. If you do not type `commit confirm` within `<N>` seconds, Ze reverts the change automatically. `<N>` accepts values from 1 to 3600.
+`commit confirmed <N>` applies the change and starts a rollback timer. If you do not type `commit accept` within `<N>` seconds, Ze reverts the change automatically. `<N>` accepts values from 1 to 3600.
 
 This is the safety net for changes you suspect might lock you out. Tightening authentication on the peer you are connected through. Restricting the SSH listener to a specific source IP. Rewriting firewall rules. If the change kills your connection, you wait, the timer fires, Ze reverts, and your connection comes back.
 
-`abort` rolls back a pending confirmed commit immediately instead of waiting for the timer.
+`commit abort` rolls back a pending confirmed commit immediately instead of waiting for the timer.
+
+In an SSH session editor or the web editor of the daemon's own configuration, the daemon owns the window, not your session. Closing or losing the session leaves the countdown running. The window belongs to the user who opened it: from any session as that user, `commit accept` and `commit abort` answer it. While it is open, `commit now` and a second plain `commit confirmed` are refused, every other user's commit verbs are refused with "A confirmed commit by <user> is pending: <N>s left.", and the other config writers (a REST, gRPC or gNMI config session, `request data restore` of the daemon's config, `update bgp config`, the web raw-source editor, a managed hub push, and `rollback <N>` in a session editor) are refused for every user, because the revert would wipe what they wrote. Inside your own window, `commit confirmed <N> force` applies your new changes and restarts the countdown; the revert still restores the configuration from before the first commit.
+
+The open window is recorded in the store before the commit applies, so no commit is applied without its revert. A daemon that stopped during a window reverts it when it starts. `ze config rollback <N> <file>` from the shell refuses while such a window is recorded and names `ze start <file>` to revert it first.
+
+File mode (`ze config edit -f`) keeps the countdown in the editor itself, with the same nested `commit confirmed <N> force` form.
 
 ## The command reference
 
@@ -188,15 +209,19 @@ Full list of editor commands:
 | `show` | Display the current configuration. |
 | `show <path>` | Display a specific subtree. |
 | `diff` | Show uncommitted changes. |
-| `commit` | Apply the draft. |
-| `commit confirmed <N>` | Commit with an N-second auto-revert timer. |
-| `confirm` | Make a pending confirmed commit permanent. |
-| `abort` | Roll back a pending confirmed commit immediately. |
+| `show \| changes [all]` | Pending changes (this session, or every session). |
+| `show \| errors` | Validation issues of the current candidate. |
+| `commit now` | Apply the draft. |
+| `commit now force` | Apply over validation warnings (never errors). |
+| `commit confirmed <N>` | Commit with an N-second auto-revert timer (1 to 3600). |
+| `commit accept` | Make a pending confirmed commit permanent. |
+| `commit abort` | Roll back a pending confirmed commit immediately. |
+| `commit verify` | Validate and apply nothing. |
 | `rollback <N>` | Restore revision N. |
 | `top` | Navigate to the tree root. |
 | `up` | Navigate up one level. |
 | `edit <path>` | Navigate into a subtree. |
-| `discard` | Throw away the draft. |
+| `discard [all \| <path> [<member>]]` | Throw away your pending changes, all of them or under one path. |
 | `exit` | Exit the editor. |
 
 ### Help at the prompt
@@ -219,7 +244,7 @@ The prompt reflects the current edit context: `ze[bgp peer upstream]#` means you
 
 ## Pasting a block of commands
 
-The config commands of one session run one at a time, in the order you entered them. Paste a block of `set` lines followed by `commit` over SSH and every `set` lands before the `commit` reads the draft. Nothing is dropped and nothing is refused for being too quick: each command waits for its turn instead of racing the one before it.
+The config commands of one session run one at a time, in the order you entered them. Paste a block of `set` lines followed by `commit now` over SSH and every `set` lands before the commit reads the draft. Nothing is dropped and nothing is refused for being too quick: each command waits for its turn instead of racing the one before it.
 
 ## Draft conflicts
 
@@ -227,9 +252,17 @@ When two users edit the same leaf in parallel, the second commit detects the con
 
 Conflict detection happens at commit time, not at edit time. You can have an active draft on the same leaf as another user for as long as you like. The conflict only matters when you try to apply your draft.
 
+There are two kinds of conflict. LIVE means another user has a pending change on the same path. STALE means a value was committed after you made your change. `commit now` is refused on either. A STALE conflict on a leaf-list member names your change (`deactivate`, `activate` or `insert` of that member) and follows it with a `fix:` line; `discard <path> <member>` drops your change to that one member and keeps your other edits pending.
+
+`commit now force` applies your change anyway. Each pending change of another user that it overrides is removed from that user's change file, or from the shared draft when they had already saved it, and nothing else of theirs is touched. Every editor session of theirs, SSH or web, is told once: "Your change at <path> was discarded by <you>'s forced commit". The notice stays on disk until each of their sessions has shown it, and the log keeps their 64 newest discards. Validation errors still block a forced commit. If the commit applies but the discard fails, the answer says so with the cause: "commit applied, but the changes it overrode were not discarded and stay pending for their owners".
+
+`discard <path>` drops your pending changes under a path, and `discard` alone or `discard all` drops every change. A path holding none of your changes is refused with the command that lists them (`show | changes`).
+
+A newly created list entry is a pending change even when it holds no leaves, so an empty dummy interface survives save and commit without a placeholder leaf. Renaming and copying entries keep your pending child edits and their order, and string keys containing spaces or `#` keep their boundaries through save, rename, copy, commit and discard.
+
 ## Web UI equivalence
 
-Everything described above is available in the web UI too. The Finder-style column browser is the `edit`/`up`/`top`/`show` part. The pending-changes bar is `diff`. The Review and Commit button is `commit`. The SSE notification banner is the multi-user awareness. The model is identical because both surfaces drive the same underlying editor.
+Everything described above is available in the web UI too. The Finder-style column browser is the `edit`/`up`/`top`/`show` part. The pending-changes bar is `diff`. The Review and Commit button is `commit now`. The SSE notification banner is the multi-user awareness. The model is identical because both surfaces drive the same underlying editor.
 
 ## See also
 

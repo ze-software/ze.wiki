@@ -4,6 +4,8 @@ Class-of-Service (CoS) in Ze maps the 3-bit IEEE 802.1p Priority Code Point (PCP
 
 The `cos` plugin owns this surface. Removing the plugin removes all QoS configuration from interfaces.
 
+A commit first verifies the candidate profiles without touching the running set, then installs them in one step, so a refused commit or a `show config validation` run never changes the profiles RADIUS and `show class-of-service` read. Interface units resolve their profile against the same candidate.
+
 ## Named profiles
 
 Profiles live under `class-of-service { ieee-802.1p { ... } }`. Each profile defines an ingress map (PCP to priority) and an egress map (priority to PCP). PCP and priority values are 0 through 7.
@@ -27,7 +29,7 @@ Unmapped PCP values keep priority 0 on ingress. Unmapped priorities are sent wit
 
 ## Interface binding
 
-Reference a profile on an interface to apply it to all VLAN units on that interface:
+The `class-of-service` leaf, and the inline maps below, are available on `ethernet`, `dummy`, `veth`, and `bridge` interfaces and on their units. Reference a profile on an interface to apply it to all VLAN units on that interface:
 
 ```text
 interface {
@@ -48,7 +50,7 @@ All units inherit the interface-level profile. A unit can override it with a dif
 
 ## Inline QoS maps
 
-Instead of referencing a named profile, a unit can define its maps inline. Inline maps and a profile reference are mutually exclusive on the same unit.
+Instead of referencing a named profile, a unit can define its maps inline. Inline maps and a profile reference are mutually exclusive on the same unit, and inline maps need the unit's `vlan-id`.
 
 ```text
 interface {
@@ -81,6 +83,14 @@ A rate that the RADIUS server writes into a Filter-Id or a MikroTik Rate-Limit i
 
 The profile is applied on session-up. Mid-session CoA (Change of Authorization) updates are supported: a new `cos:` Filter-Id in a CoA message switches the active profile. On session-down, the subscriber's QoS state reverts.
 
+Dynamic per-subscriber CoS needs `cos` to run as an internal plugin. Started as an external process it logs a warning: static profiles and `show class-of-service` still work, but session-driven map updates do not apply. The subscriber part exists only in builds that carry L2TP (`ze_l2tp`).
+
+| Metric | Counts |
+|---|---|
+| `ze_cos_dynamic_applied` | Dynamic profiles applied on session-up |
+| `ze_cos_dynamic_reverted` | Dynamic profiles reverted on session-down |
+| `ze_cos_dynamic_coa_changed` | Dynamic profiles changed by CoA |
+
 ## VPP support
 
 When the VPP interface backend is active, CoS maps are applied through the VPP `qos-record` (ingress) and `qos-mark` (egress) APIs instead of netlink VLAN QoS map ioctls.
@@ -89,7 +99,8 @@ When the VPP interface backend is active, CoS maps are applied through the VPP `
 
 ```bash
 show class-of-service          # List all registered profiles with their maps
-show subscriber detail <id>    # Includes CoS profile when the cos plugin is loaded
+show subscriber               # Brief listing includes the CoS profile when the cos plugin is loaded
+show subscriber detail <id>    # Detail includes the CoS profile and its maps
 ```
 
 ## See also

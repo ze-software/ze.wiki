@@ -9,18 +9,19 @@ This page covers the author side. The consumer side (how commands flow from the 
 Commands go in the `Commands` field of `sdk.Registration`. The engine learns about them during stage 1 (`declare-registration`).
 
 ```go
-err := p.Run(ctx, sdk.Registration{
+err := p.Run(ctx, &sdk.Registration{
     Commands: []sdk.CommandDecl{
-        {Name: "my-plugin status",  Description: "Show current status"},
-        {Name: "my-plugin check",   Description: "Trigger immediate check", Args: []string{"target"}},
+        {Name: "show my-plugin status",  ShortHelp: "Show current status"},
+        {Name: "request my-plugin check", ShortHelp: "Trigger immediate check", Args: []string{"target"}},
     },
 })
 ```
 
 | Field | Purpose |
 |---|---|
-| `Name` | The full command name. Use spaces to group (`my-plugin status`). |
-| `Description` | One line shown in `help` and `command-list`. |
+| `Name` | The full command name. Use spaces to group (`show my-plugin status`). The first word MUST be a canonical verb (`show`, `request`, `clear`, ...): the engine refuses any other name at registration. |
+| `ShortHelp` | The one-line summary shown wherever the command appears on one line (completion, lists). At most 256 bytes. |
+| `Description` | The longer explanation the command's own help page prints under the summary. At most 4096 bytes. |
 | `Args` | The expected positional arguments. Used for tab completion and help text. |
 
 `CommandDecl` also carries `Shape`, `Columns`, and `AddressFields`, which decide what the CLI's pipe operators can do with your answer (see "Declaring what your answer holds" below).
@@ -32,12 +33,12 @@ Register `OnExecuteCommand` before calling `Run()`. The handler receives the com
 ```go
 p.OnExecuteCommand(func(serial, command string, args []string, peer string) (status string, data any, err error) {
     switch command {
-    case "my-plugin status":
+    case "show my-plugin status":
         return "done", map[string]any{"status": "running", "uptime": 3600}, nil
 
-    case "my-plugin check":
+    case "request my-plugin check":
         if len(args) < 1 {
-            return "error", map[string]string{"error": "usage: my-plugin check <target>"}, nil
+            return "error", map[string]string{"error": "usage: request my-plugin check <target>"}, nil
         }
         result := performCheck(args[0])
         return "done", result, nil
@@ -84,7 +85,7 @@ return "", nil, fmt.Errorf("operation failed: database timeout")
 **User-facing validation failure.** Return `"error"` as the status with an explanatory message in `data`, and `nil` for the error. The engine treats the response as a successful RPC but the operator sees the error message.
 
 ```go
-return "error", map[string]string{"error": "usage: my-plugin check <target>"}, nil
+return "error", map[string]string{"error": "usage: request my-plugin check <target>"}, nil
 ```
 
 The distinction matters: a Go `error` from the handler is a plugin bug, and the engine logs it. A `"error"` status is an expected failure that the user should see.
@@ -94,7 +95,7 @@ The distinction matters: a Go `error` from the handler is a plugin bug, and the 
 Commands are delivered as `execute-command` RPCs over the plugin connection, with `#<id> <verb> [<json>]` framing.
 
 ```text
-#17 ze-plugin-callback:execute-command {"serial":"abc123","command":"my-plugin status","args":[],"peer":""}
+#17 ze-plugin-callback:execute-command {"serial":"abc123","command":"show my-plugin status","args":[],"peer":""}
 ```
 
 The answer is a head, its records, and a terminator, on every connection: the same three-line shape whether your handler built one value or walked a table.
@@ -105,7 +106,7 @@ The answer is a head, its records, and a terminator, on every connection: the sa
 #17 end 1 0 0:
 ```
 
-`top` opens the answer and states how the records read: `doc` for one document, `map` for rows that carry their own keys, `tab` for rows read against declared column names. `row` is one record your command produced (`bad` is one it rejected; the walk goes on). `end` is the terminator, and states how many records were produced, how many were rejected, and an optional message. The engine reads that sequence back into one status and one data value.
+`top` opens the answer and states how the records read: `doc` for one document, `map` for rows that carry their own keys, `tab` for rows read against declared column names, `blob` for text or bytes read as they are. `row` is one record your command produced (`bad` is one it rejected; the walk goes on). `end` is the terminator (spelled `wrn` when the handler returned status `warning`, which the engine reads back as `warning`), and states how many records were produced, how many were rejected, and an optional message. The engine reads that sequence back into one status and one data value.
 
 On a handler error:
 
@@ -118,7 +119,7 @@ On a handler error:
 | Field | Type | Purpose |
 |---|---|---|
 | `serial` | string | Correlation id for the request. |
-| `command` | string | Command name (e.g. `"my-plugin status"`). |
+| `command` | string | Command name (e.g. `"show my-plugin status"`). |
 | `args` | `[]string` | Additional arguments. May be empty. |
 | `peer` | string | Peer selector. May be empty. |
 
@@ -129,10 +130,10 @@ The `peer` field is the selector from the CLI (e.g. `*`, a peer name, or an IP).
 Declare a shape and the CLI publishes the pipe operators your command supports, and refuses the others by name before your handler runs. Declare nothing and the CLI waits for the answer, then refuses from what it has in hand.
 
 ```go
-err := p.Run(ctx, sdk.Registration{
+err := p.Run(ctx, &sdk.Registration{
     Commands: []sdk.CommandDecl{{
-        Name:          "my-plugin peers",
-        Description:   "Show the sessions",
+        Name:          "show my-plugin peers",
+        ShortHelp:     "Show the sessions",
         Shape:         "tab",
         Columns:       []string{"address", "state", "up"},
         AddressFields: []string{"address"},
@@ -142,7 +143,7 @@ err := p.Run(ctx, sdk.Registration{
 
 | Field | Type | Purpose |
 |---|---|---|
-| `Shape` | string | What the answer holds: `doc` (one document or value, no row operator applies), `map` (rows that carry their own keys), or `tab` (rows read against `Columns`) |
+| `Shape` | string | What the answer holds: `doc` (one document or value, no row operator applies), `map` (rows that carry their own keys), `tab` (rows read against `Columns`), or `blob` (text or bytes read as they are). Any other spelling fails startup |
 | `Columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `Shape`; gates `\| resolve` and `\| origin` |
 
@@ -153,12 +154,12 @@ A column name MUST be a key your handler writes, in the same spelling; the engin
 A pipe alias is the word an operator types after the pipe character, standing for an operator chain they would otherwise type in full. Declare one in the `Pipes` list of the same `Registration`:
 
 ```go
-err := p.Run(ctx, sdk.Registration{
+err := p.Run(ctx, &sdk.Registration{
     Commands: []sdk.CommandDecl{
-        {Name: "my-plugin status", Description: "Show current status"},
+        {Name: "show my-plugin status", ShortHelp: "Show current status"},
     },
     Pipes: []sdk.PipeDecl{{
-        Command:     "my-plugin status",
+        Command:     "show my-plugin status",
         Name:        "totals",
         Description: "The counters, without the per-session rows",
         Expansion:   "display sessions-total sessions-established",
@@ -181,7 +182,7 @@ Ze matches the operator's positional tokens against the declared `ArgDef` list b
 
 - Every argument kind takes part in the match, typed kinds included. A `uint16` port and a plain string are both offered a token, so `show tcp-check 127.0.0.1 1 timeout 2s` binds `1` to the port instead of skipping it and then failing with `required argument missing: port`.
 - Mandatory definitions are offered a token before optional ones. An optional pattern-less string can no longer take the value a required argument needed.
-- A single spare token becomes the peer selector when the command declares that it requires one, no selector arrived out of band, and there is exactly one spare token. That is what makes `delete bgp peer 127.0.0.1` work when `peer` is the last key word of the command. A command that takes one token AND declares a mandatory selector, such as `announce`, is not affected: the one-spare-token fence keeps its argument out of the selector slot.
+- A single spare token becomes the peer selector when the command declares that it requires one, no selector arrived out of band, and there is exactly one spare token. That is what makes `delete bgp peer 127.0.0.1` work when `peer` is the last key word of the command. A command that takes one token AND declares a mandatory selector is not affected: the one-spare-token fence keeps its argument out of the selector slot.
 - A validation failure is reported at the position where it was found, so the operator-visible message order does not change.
 
 ## Wildcards and exclusions on a destructive command

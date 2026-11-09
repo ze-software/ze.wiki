@@ -30,6 +30,17 @@ The plugin tracks a set of named watchdog groups. Each route attached to a group
 
 Multiple routes can share the same watchdog group. The group flips once, and every attached route updates together.
 
+## Commands
+
+| Command | Meaning |
+|---|---|
+| `request bgp watchdog announce <name>` | Announce the routes of a watchdog group to its peers. A MED override and a peer (address or `*`) can be given. |
+| `request bgp watchdog withdraw <name>` | Withdraw the routes of a watchdog group, from one peer or `*`. |
+| `request bgp watchdog give <name> ...` | A process gives one route to a watchdog, sent now or held. The ExaBGP bridge uses it. |
+| `request bgp watchdog forget <owner>` | Take every route the owner gave any watchdog off it, and withdraw the ones sent. |
+
+A route attribute that does not parse is refused, and a given route the engine refuses answers an error rather than being held silently. A reload keeps each group's announce state and withdraws the routes of a removed group. Attaching the plugin to a running session does not repeat its peer-up announce.
+
 ## Metrics
 
 Registered via `ConfigureMetrics` on the plugin registration. All are on the main Prometheus endpoint.

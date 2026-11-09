@@ -4,7 +4,7 @@ The exact shape of every configuration field in Ze lives in the YANG schemas the
 
 ## Where the answers live
 
-**The YANG schemas.** Under `main/internal/component/config/` and the per-plugin schemas under `main/internal/component/bgp/schema/`, `main/internal/component/bgp/plugins/*/schema/`, and `main/internal/component/iface/schema/`. Read them directly for the exact type, default, and validation rule for a leaf.
+**The YANG schemas.** Each component and plugin keeps its schema in a `yang/` directory beside its code: `main/internal/component/bgp/yang/`, `main/internal/component/bgp/plugins/*/yang/`, `main/internal/component/iface/yang/`, and so on. Read them directly for the exact type, default, and validation rule for a leaf.
 
 **`ze schema show`.** Runtime introspection reads from the same schemas the daemon uses. `ze schema list` gives you every registered module; `ze schema show <module>` prints the full YANG content of one.
 
@@ -27,6 +27,22 @@ Ze accepts one spelling for each field and rewrites no file for you. A keyword Z
 | `process <name> { ... }` inside a peer or group | `attach process <name> { ... }` |
 | `admin-distance` | `distance`, inside `rib { distance { ... } }`, which declares every protocol |
 | `certificate-fingerprint` | `ca <pki-ca-name>`, naming the certificate authority root exported from the hub |
+
+`ze config migrate` does not convert old syntax either: it only rewrites a current config between the set form (the default) and the hierarchical form (`ze config migrate format hierarchical <file>`), hashing plaintext passwords. ExaBGP configs go through `ze exabgp migrate`.
+
+## Shapes worth knowing
+
+A few BGP leaves whose shape is easy to get wrong. The YANG source is `main/internal/component/bgp/yang/ze-bgp-conf.yang`.
+
+| Leaf | Shape | Notes |
+|------|-------|-------|
+| `timer { delay-open N; }` | 0 to 240 seconds, default 0 | RFC 4271 DelayOpen. A peer OPEN ends the wait early; 0 sends OPEN at once |
+| `capability { route-refresh <mode>; }` | `enable`, `disable`, `require`, `refuse` | Absent means not advertised. `require` refuses a session whose peer does not offer it, `refuse` one whose peer does |
+| `capability { extended-message <mode>; }` | same four modes | RFC 8654 |
+| `add-path { ... limit { receive N; } }` | 1 to 65535 | PATHS-LIMIT for received paths |
+| `filter { import { filters [ ... ]; final accept; } }` | per direction, at bgp, group or peer level | Each configured direction needs its own `final accept` or `final reject`. Filters are defined in the top-level `policy { }` block. An EBGP peer with no policy in a direction rejects announcements in it (RFC 8212) |
+
+In the editor, a bare `commit` is refused: write `commit now`, `commit now force`, `commit confirmed <N> [force]`, `commit accept`, `commit abort` or `commit verify` ([Editor Workflow](editor-workflow)).
 
 ## See also
 

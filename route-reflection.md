@@ -151,9 +151,15 @@ bgp {
 
 A static peer whose address falls inside the range keeps its own session and its own settings.
 
-### The forward-all model
+### Forwarding and destination election
 
-The route server forwards every received route to every other peer. There is no best-path selection. This is RFC 7947 and it is what IXP members expect: the IXP is a transparent bus that propagates routes between members, and the members run their own policy.
+Receive validation and each destination's export policy apply before a route can reach a client. ADD-PATH destinations retain distinct paths, so every downstream makes its own best-path decision. At a destination without ADD-PATH only one path per prefix can be held, and with `bgp-rib` loaded that path is the one the `bgp-rib` election picks: the first route of a prefix is written as it arrives, and when another source announces a prefix the destination already holds, the election decides rather than the newest arrival.
+
+The destination session's final writer remembers, for each route and outgoing ADD-PATH identifier, the source peer and received path that last advertised it. A received withdrawal removes only that owner's route; a withdrawal from another source cannot erase a replacement or a locally originated route. When the owner withdraws, a destination without ADD-PATH receives the best remaining route from another source, or the withdrawal when none remains: when B announces a prefix, then A announces it, then A withdraws it, the client keeps B's route. Without `bgp-rib` the withdrawal is sent as before and a warning names the missing plugin. A policy-generated withdrawal is sent only to a client that was advertised the route (RFC 4271 Section 3.1).
+
+A source that leaves is reconciled through the same election, for the route server and the reflector alike: a client holding the departed source's route gets the best remaining one, or the withdrawal; a client holding another source's route is sent nothing. Toward an ADD-PATH destination the departure withdraws only the departed source's identifiers, under the identifier Ze sent (RFC 7911 Section 2). A labeled or VPN route that carried several labels is withdrawn with the single Compatibility field 0x800000 (RFC 8277 Section 2.4). If the RIB cannot establish truthful sent ownership, the affected destination session is reset rather than left with routes that should have been withdrawn.
+
+When `bgp-gr` retains a departed source's family, both the route server and the reflector leave that family's routes in place through the restart (RFC 4724 Section 4.2), until `bgp-rib` purges them at Restart Time expiry, End-of-RIB or `release-routes`. See [Graceful restart](graceful-restart#retention-verdict-for-the-reflector-and-route-server).
 
 The combination of the route server model and ADD-PATH is what lets every downstream make its own best-path decision. Without ADD-PATH you can only forward one path per prefix to each client; with ADD-PATH every path is available. See [ADD-PATH](add-path).
 
@@ -162,6 +168,8 @@ The combination of the route server model and ADD-PATH is what lets every downst
 When two peers negotiate identical capabilities (same ADD-PATH mode, same ASN format, same extended-message support), they share the same encoding context, identified by a `ContextID`. Routes between peers with matching contexts are forwarded as raw wire bytes: no parse, no rebuild, no allocation. The reactor looks up the cached message, confirms the contexts match, and ships the bytes straight back out.
 
 This is the fast path and the reason a route server with many identically-configured clients runs well on Ze. When contexts differ (for example, one peer without ADD-PATH forwarding to one with ADD-PATH), a progressive build walks the cached attributes and re-encodes for the destination.
+
+For a session configured as a route-server client, received optional attributes are retained for transparent redistribution, unknown transitive and unknown non-transitive ones included, and the route server adds no Partial bit on client redistribution. Ordinary sessions still mark unknown transitive attributes Partial and discard unknown non-transitive ones; forwarding from a client to an ordinary peer applies those rules to a separate outgoing copy, never to the bytes shared with other clients.
 
 ### Forwarding workers and congestion
 
@@ -194,6 +202,16 @@ A batch of bug fixes in 2026 closed three latent bugs in this path (wrong-direct
 **`bgp-rs` plugin.** Needs `receive [ update-received state open-received refresh ]` (the UPDATEs the peer sends, its session state, the capabilities in its OPEN, and route refresh) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
 
 **`bgp-adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update-received state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
+
+### rs-fast-path grants
+
+`behavior { rs-fast-path enable; }` forwards in place of `bgp-rs`, so it obeys the permissions `bgp-rs` would. It relays an UPDATE only from a source peer that grants `bgp-rs` `receive [ update-received ]` (or `update`, or `*`), and only to a destination peer that grants `bgp-rs` `send [ update ]`. A destination without the send grant is handed back to `bgp-rs`, whose forward is refused and logged as `send refused`. When a peer with `rs-fast-path` lacks either grant, Ze logs one warning as its session comes up naming the missing grant. Fix it with `attach process <rs-name> { receive [ update-received ]; send [ update ]; }`.
+
+`bgp-adj-rib-in` needs only `receive [ update-received state ]` here: when a peer comes up, the route server or reflector reads the stored routes and sends them itself under its own `send [ update ]` grant. An up whose reason is `attached` (a reload that attached `bgp-adj-rib-in` to a session already up) replays nothing.
+
+### Removing a client's last import policy
+
+When a commit removes the last accepting import policy of an established EBGP peer, RFC 8212 Section 3 makes that peer's routes ineligible. Ze keeps the session up and invalidates the routes in place under a prepare, apply, abort and finalize transaction: the copies the reflector sent to its clients are withdrawn by `bgp-rib` on apply and re-announced on abort. A phase whose work does not finish before the transaction's deadline fails, naming the peer, and the transaction rolls back.
 
 ### Cache commands
 

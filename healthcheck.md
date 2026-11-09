@@ -8,6 +8,8 @@ The model is simple. You declare a probe. The probe runs a shell command every f
 
 ```text
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     healthcheck {
         probe dns {
             command "dig @127.0.0.1 example.com +short";
@@ -107,9 +109,11 @@ Each hook is a leaf-list, so multiple commands per event are allowed. Hooks run 
 
 | Command | Description |
 |---|---|
-| `healthcheck show` | JSON summary of every probe. |
-| `healthcheck show <name>` | Detailed status of a single probe. |
-| `healthcheck reset <name>` | Withdraw the current route, reset the FSM to INIT, re-check immediately. Fails if the probe is DISABLED. |
+| `show bgp healthcheck` | One row per probe: its name, its group and its state. |
+| `show bgp healthcheck <name>` | One row with the ten fields of that probe. |
+| `clear bgp healthcheck <name>` | Withdraw the current route, reset the FSM to INIT, and re-check once the withdraw is done. The reply can return before the withdraw has run. Fails if the probe is DISABLED. |
+
+Both `show` forms answer a row set, so `| count`, `| first`, `| last`, `| match` and `| display` work on either. The list comes back in ascending probe name. The two answers carry different field sets, so `| fill` is refused by name.
 
 ## Migrating from ExaBGP
 
@@ -124,7 +128,7 @@ Ze's healthcheck replaces the ExaBGP `healthcheck.py` program. A few things chan
 ## See also
 
 - [Operational reports](operational-reports) for `show warnings` and `show errors`.
-- [Monitoring](monitoring) for the Prometheus endpoint that exposes probe state as a metric.
+- [Watchdog](bgp-watchdog) for the groups a probe drives.
 - [BGP peers](peers) for the surrounding peer configuration.
 
 > Adapted from [main/docs/guide/healthcheck.md](https://github.com/ze-software/ze/blob/main/docs/guide/healthcheck.md).

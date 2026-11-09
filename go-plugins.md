@@ -32,7 +32,7 @@ func main() {
 
     p.SetStartupSubscriptions([]string{"update"}, nil, "")
 
-    err = p.Run(context.Background(), sdk.Registration{
+    err = p.Run(context.Background(), &sdk.Registration{
         Families: []sdk.FamilyDecl{
             {Name: "ipv4/unicast", Mode: "both"},
         },
@@ -216,7 +216,7 @@ others by name before your handler runs, instead of guessing from the payload
 after the fact.
 
 ```go
-err := p.Run(ctx, sdk.Registration{
+err := p.Run(ctx, &sdk.Registration{
     Commands: []sdk.CommandDecl{{
         Name:          "my-plugin peers",
         Shape:         "tab",

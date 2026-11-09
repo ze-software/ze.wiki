@@ -149,7 +149,7 @@ A config block that commits cleanly and changes no behavior usually reaches nobo
 
 ```text
 ze doctor --json
-ze explain doctor-config-root-unclaimed
+ze show diagnostic doctor-config-root-unclaimed
 ```
 
 The diagnostic names the subtree. The usual cause is a plugin that is not compiled into this binary or did not start; check with `ze plugin list`.
@@ -158,7 +158,7 @@ The diagnostic names the subtree. The usual cause is a plugin that is not compil
 
 ```text
 ze doctor --json
-ze explain doctor-ipsec-iface
+ze show diagnostic doctor-ipsec-iface
 ```
 
 Three distinct faults share this code, and each used to be silent. The `vpn ipsec` section failing to parse (a malformed `esp-group` or `ike-group`) was reported by no layer at all, so `ze doctor` said `"ready": true` over a section that cannot be used. An **empty** `interface` leaf passes `ze config validate` and resolves to nothing at runtime, so every peer without an explicit `local-address` fails to establish with only a debug-level line about a missing IPv4 address. An interface name absent from the host gives the same outcome.
@@ -169,7 +169,7 @@ Ze captures a Go panic's stack trace, with the last 64 log entries before it, an
 
 ### What `ze doctor` checks
 
-`ze doctor` runs readiness checks before and after reading the config, and every finding carries a code that `ze explain <code>` describes. Each check is registered by the package that owns what it reads, so a new subsystem brings its own. Checks added since August 2026 include:
+`ze doctor` runs readiness checks before and after reading the config, and every finding carries a code that `ze show diagnostic <code>` describes. Each check is registered by the package that owns what it reads, so a new subsystem brings its own. Checks added since August 2026 include:
 
 | Code | What it catches |
 |---|---|

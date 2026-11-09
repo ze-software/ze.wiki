@@ -15,12 +15,12 @@ The update path depends on the platform Ze runs on:
 
 ## Server setup
 
-### ze update-serve
+### ze update serve
 
 Ze includes a standalone update server for build infrastructure:
 
 ```bash
-ze update-serve --listen :8080
+ze update serve --listen :8080
 ```
 
 | Path | Purpose |
@@ -31,12 +31,25 @@ ze update-serve --listen :8080
 
 The server computes SHA-256 at startup. If the binary changes on disk (rebuild), restart the server.
 
+### Under the daemon
+
+A running daemon can serve the same endpoints itself, from any command surface (`ze cli`, SSH, the web, REST, gRPC, MCP):
+
+```
+update serve                      # answers {"running": false, "paused": false}
+update serve start listen :8080   # answers {"listen": "[::]:8080", "paused": false}
+update serve pause                # toggles the pause, answers the state it left
+update serve stop                 # answers once the server has ended
+```
+
+`update serve` alone answers the status of the daemon's server and starts nothing. Without `listen`, the server listens on `:8080`; port 0 picks a free port and the answer names it. A daemon runs one update server at a time, so a second `update serve start` is refused until `update serve stop`. Stopping the daemon stops its update server, and the daemon finishes stopping only once the server has ended.
+
 ### Pause mechanism
 
 Two mechanisms, ORed together:
 
 - **File:** create a file named `update-paused` in the binary's directory. Remove to unpause.
-- **Signal:** send `SIGUSR1` to toggle the in-memory pause state.
+- **Signal:** send `SIGUSR1` to the foreground `ze update serve` to toggle the in-memory pause state. A signal sent to a daemon reaches the daemon, not its server, so under the daemon `update serve pause` toggles it instead.
 
 When paused, the manifest returns `"paused": true`. Clients with `auto-apply` stop downloading. Manual commands bypass pause.
 
@@ -158,8 +171,8 @@ If the server sets `minimum-version`, devices running an older version are block
 | "auto-apply requires server to provide sha256" | Server manifest missing `sha256` field. |
 | "waiting for spread" | Spread delay not elapsed. Use `update system firmware download` to bypass. |
 | "waiting for maintenance window" | Outside configured window. Use `update system firmware apply` to bypass. |
-| "paused by server" | Server manifest has `paused: true`. |
-| "checksum mismatch" | Binary changed on server. Restart `ze update-serve`. |
+| "paused by server" | Server manifest has `paused: true`; remove the pause file, send SIGUSR1, or run `update serve pause` on a daemon's server. |
+| "checksum mismatch" | Binary changed on server. Restart `ze update serve`. |
 
 ## See also
 

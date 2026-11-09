@@ -8,7 +8,7 @@ The engine itself has no knowledge of BGP. It is a supervisor that composes a me
 
 Ze is not a router operating system. It does not ship a kernel, a shell, or a packaging story for a full network appliance. You install it on an existing Linux box, like you would install ExaBGP, FRR, or BIRD.
 
-Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a mature multi-protocol routing suite either: Ze does BGP, BFD, LDP, RSVP-TE, L2TP/PPP, PPPoE, IPsec/IKE, static routes, and route redistribution. OSPF, IS-IS, and PIM are not implemented. If you need a production-proven IGP suite, use FRR.
+Ze is not a Quagga or FRR fork. There is no shared lineage with either codebase. It is not a mature multi-protocol routing suite either: Ze does BGP, OSPFv2/OSPFv3, IS-IS, BFD, LDP, RSVP-TE, L2TP/PPP, PPPoE, IPsec/IKE, static routes, and route redistribution. Its OSPF and IS-IS are native but young and still partial, and PIM is not implemented. If you need a production-proven IGP suite, use FRR.
 
 Ze is not production-ready. The core engine works, but there are no releases, zero production deployments, and the APIs and config syntax are unstable. The [status page](status) is the honest list of what works and what does not.
 
@@ -20,11 +20,11 @@ The features are grouped by what they let you do, not by internal component name
 
 **YANG-modeled configuration with atomic commits.** Every config field, every CLI prompt, and every web UI form is driven by a YANG schema. Edits happen in a per-user draft session. You run `diff`, `commit`, and if needed `rollback`, or `commit confirmed` with an auto-rollback timer. No daemon restart.
 
-**Five operator surfaces over one config tree.** CLI, web UI, Looking Glass, MCP, and the REST + gRPC API all read and write the same tree through the same validators. REST and gRPC share one API engine — the same commands, the same output, different wire formats. An AI assistant using the MCP server sees the same schema as a human editing at the CLI.
+**Five operator surfaces over one config tree.** CLI, web UI, Looking Glass, MCP, and the REST + gRPC API all read and write the same tree through the same validators. REST and gRPC share one API engine: the same commands, the same output, different wire formats. An AI assistant using the MCP server sees the same schema as a human editing at the CLI.
 
-**Chaos testing as a first-class citizen.** `ze-chaos` runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
+**Chaos testing as a first-class citizen.** `./le chaos run`, the chaos orchestrator in Ze's development launcher, runs deterministic fault injection against a live Ze and verifies protocol-level invariants. It is not an add-on, it is part of how the project is built. See the [chaos testing section](chaos-testing).
 
-**Plugin ecosystem.** The binary reports 65 registered plugins, covering the RIB, route server, route reflector, graceful restart, RPKI, AIGP, BFD, BMP, route filters (community, AS-path, AS-path-length, prefix, attribute modify, private-AS removal), route refresh, Role (RFC 9234), FIB backends (kernel, VPP, P4), route redistribution, and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself. Run `show plugin list` for the current list.
+**Plugin ecosystem.** `show plugin list` reports the registered plugins, covering the RIB, route server, route reflector, graceful restart, RPKI, AIGP, BFD, BMP, route filters (community, AS-path, AS-path-length, prefix, attribute modify, private-AS removal), route refresh, Role (RFC 9234), FIB backends (kernel, VPP, P4), route redistribution, and every non-unicast address family (EVPN, FlowSpec, BGP-LS, VPNv4, VPNv6, labeled unicast, VPLS, MVPN, RTC, MUP). IPv4 and IPv6 unicast and multicast are built into the engine itself. Run `show plugin list` for the current list.
 
 **L2TP/PPP BNG.** Native L2TPv2 (RFC 2661) subsystem: tunnel and session FSMs, PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2 authentication, IPCP/IPv6CP), kernel data plane via `l2tp_ppp`, and subscriber route redistribution into BGP.
 
@@ -38,7 +38,7 @@ The features are grouped by what they let you do, not by internal component name
 
 Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp), written by the same author. The programmable model is the same: processes read structured events from stdin and write text commands to stdout. What changes is everything under the hood. Ze is written in Go instead of Python, is multithreaded, supports far more address families end to end, and has a typed plugin SDK for deeper integration than the line protocol allows.
 
-If you already run ExaBGP, `ze config migrate` converts most config files, and `ze exabgp plugin` runs your existing scripts unchanged through a bridge. The [ExaBGP migration guide](exabgp-migration) is the right entry point.
+If you already run ExaBGP, `ze exabgp migrate` converts most config files, and `ze exabgp plugin` runs your existing scripts unchanged through a bridge. The [ExaBGP migration guide](exabgp-migration) is the right entry point.
 
 ## See also
 

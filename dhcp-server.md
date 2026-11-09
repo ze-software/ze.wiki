@@ -59,7 +59,7 @@ shared-network lan {
 }
 ```
 
-Each range has an independent bitmap pool. Address allocation prefers the client's last-assigned range.
+Each range has an independent bitmap pool. Ranges must not overlap and are allocated in order: the first range fills before the second is used. Up to 10 ranges per subnet are supported.
 
 ## Configuration reference
 
@@ -69,9 +69,11 @@ Each range has an independent bitmap pool. Address allocation prefers the client
 | `dhcp-server/listen-interface` | leaf-list | -- | Interfaces to serve DHCP on. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/range/start` | IPv4 address | -- | First allocatable address. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/range/stop` | IPv4 address | -- | Last allocatable address. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/lease-time` | uint32 | 86400 | Lease duration in seconds (60-604800). |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/lease-time` | uint32 | 86400 | Lease duration in seconds (60-604800). While the subnet's `dns-source` reaches `received` and no learned resolver is usable, replies carry a 60-second lease instead, so a client that leased with the WAN down renews within a minute of it coming up (RFC 5625 Section 5.3). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/default-router` | IPv4 address | -- | Default gateway (option 3). |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/dns-server` | leaf-list of IPv4 address | -- | DNS servers (option 6). |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/server-identifier` | IPv4 address | -- | Address used as option 54 in this subnet's replies. Unset: the listen interface's address in the subnet. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/dns-server` | leaf-list of IPv4 address | -- | DNS servers (option 6): the `configured` class of `dns-source`. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/dns-source` | container | `source [ configured received ]`, `mode first-usable` | Where option 6 comes from: `configured` (`dns-server`), `received` (IPv4 resolvers Ze learned on its WAN), `self` (Ze's own address in the subnet on the receiving interface; none for a relayed request). `radius` is refused. A loopback address is never handed out. With no `dns-source` and no `dns-server`, the subnet hands out the learned resolvers; write `dns-source { source configured; }` to send no option 6. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/domain-name` | string | -- | Domain name (option 15). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/static-mapping/<name>/mac-address` | string | -- | Client MAC address. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/static-mapping/<name>/ip-address` | IPv4 address | -- | Fixed IP for this client. |
@@ -80,9 +82,35 @@ This server speaks DHCPv4 only. The subnet prefix, `default-router`, every `dns-
 
 ## Behaviour
 
-The server binds to the specified interfaces using `SO_BINDTODEVICE` (Linux). For each DHCPDISCOVER, it finds the matching subnet by comparing the `giaddr` (relay agent) or the receiving interface's address against configured subnets. Addresses are allocated from the bitmap pool, preferring the client's previously-assigned address if still available.
+The server binds to the specified interfaces using `SO_BINDTODEVICE` (Linux).
 
-Static mappings take priority over the dynamic pool. A client whose MAC matches a static mapping always receives that fixed address regardless of the pool state.
+### Several subnets on one interface
+
+A `shared-network` holds the subnets of one physical segment, as in ISC dhcpd and Kea. A LAN bridge addressed 192.168.50.1/24 and 10.99.0.1/24 serves both subnets when they sit in one shared network. A listen interface serves only the shared networks it holds an address in, so a second LAN interface never hands out the first LAN's addresses. An interface with no IPv4 address in any configured subnet answers only relayed clients; the server logs a warning and `ze doctor` reports `doctor-dhcp-segment-address`. A relayed request (non-zero `giaddr`) is served from the shared network holding the relay's address. Option 82 relay information is not read yet, so a relayed request selects its segment by `giaddr` alone.
+
+For each client the server chooses, in this order:
+
+1. A `static-mapping` for the client's MAC in any subnet of the segment, so a reservation in the second subnet wins over the first subnet's pool.
+2. The address the server already holds for the client.
+3. For a DHCPDISCOVER, the requested address when it is free in a pool of the segment.
+4. A new address from the pool of the subnet holding the interface's primary address (relayed: the relay's address), then the other subnets' pools, shared networks by name and subnets by prefix text.
+
+A client renewing or rebooting with an address that differs from its reservation, or that lies in no subnet of the segment, gets a DHCPNAK and starts again, so a reservation added later takes effect at its next renewal.
+
+Option 54 (server identifier) is the subnet's `server-identifier` when the listen interface holds that address (when it does not, the server does not answer and logs the fix), otherwise the interface's own address in the subnet, and for a relay-only subnet the interface's primary address. `default-router` never chooses it. A REQUEST naming any of the server's addresses on the segment is accepted (RFC 2131 Section 4.1). A commit refuses a `server-identifier` that is not a unicast host address, or that is the subnet's network or broadcast address. Set it when the interface holds several addresses in one subnet, such as a VRRP virtual address:
+
+```text
+service {
+    dhcp-server {
+        listen-interface br0;
+        shared-network lan {
+            subnet 10.99.0.0/24 {
+                server-identifier 10.99.0.2;
+            }
+        }
+    }
+}
+```
 
 Leases are tracked with expiry timers. Expired leases return their address to the pool. The server handles RELEASE and DECLINE messages to free addresses early.
 
@@ -115,9 +143,10 @@ This makes a competing DHCP server on the provisioning segment diagnosable from 
 
 - [Zero-Touch Provisioning](ze-install) for the PXE boot flow this server bootstraps.
 - [Plugins](plugins) for the plugin list.
+- [DNS](dns) for the `dns-source` list and the LAN resolver option 6 can point at.
 
 ## Source
 
 `main/internal/plugins/dhcpserver/`
 
-> Adapted from [main/docs/plugin-overview.md](https://github.com/ze-software/ze/blob/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md#dhcp-server), [main/docs/plugin-overview.md](https://github.com/ze-software/ze/blob/main/docs/plugin-overview.md) and `main/internal/plugins/dhcpserver/register.go`.

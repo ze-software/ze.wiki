@@ -41,12 +41,12 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 ## Linting
 
 ```bash
-./le verify lint run
+./le go lint run
 ```
 
 27 linters and two formatters (`gofmt`, `goimports`) run on every commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
 
-`./le verify lint run scope "$(./le changed packages)"` is the one to run while you work: it lints only what your branch touched.
+`./le go lint run changed` is the one to run while you work: it lints only the packages your change set reaches. `./le go lint run scope <packages>` names the packages yourself.
 
 ## Testing rules
 

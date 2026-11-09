@@ -66,7 +66,28 @@ Each of these counts an action Ze took that nothing else reports to an operator.
 | `ze_bgp_update_modify_failed_total` | `reason` | A configured egress modification (a next-hop rewrite, a community strip, a private-ASN removal) did not fit the route it applied to. Treat any increment as a policy that did not take effect. |
 | `ze_bgp_send_refused_total` | `process`, `type` | A program asked to generate a message toward a peer its config does not attach it to. The peer was dropped from that command. A steady rate usually means a program widened its selector to `peer *`; a step at reload usually means an attach block was removed while the program kept announcing. |
 | `ze_bgp_open_in_established_total` | `peer` | A peer tried to re-negotiate mid-session. Ze answers with a Cease and closes the connection. |
-| `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. The count is taken after unrecognized non-transitive attributes are dropped (RFC 4271 Section 5), so it covers what Ze publishes, not what the peer sent. |
+| `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. The count is taken after publication-time repairs: an ordinary session first drops unrecognized non-transitive attributes, while a route-server client session retains them, so the same UPDATE can stay under the limit on one and spill on the other. It never measures the untouched wire attribute set. |
+| `ze_bgp_open_rejected_bad_peer_as_total` | `peer` | An OPEN was refused with NOTIFICATION 2/2 Bad Peer AS: AS 0 (RFC 7607 Section 2), or an AS that is neither the configured `remote { as }` nor, with `session { asn { migration } }`, the other AS of the migration pair (RFC 7705 Section 4.2). Usually a mistyped `remote { as }` on one side. |
+| `ze_bgp_update_nlri_malformed_total` | `peer`, `action` | A received typed NLRI (BGP-MUP) had a malformed body: `withdrawn` when treated as withdrawn, `discarded` when no route key forms to withdraw it by. |
+| `ze_bgp_as_set_withdrawn_total` | | A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET (RFC 9774 Section 3), whatever produced it. A warning line, at most one a second per peer, names the peer. |
+| `ze_rib_policy_hidden_paths` | `source` | Paths the Loc-RIB holds but an import chain (`<protocol> filter import`, `rib filter import`) hid. `show rib candidates prefix <prefix>` shows each one and the chain that hid it. |
+| `ze_rib_policy_rejected_total` | `source`, `chain` | Rejections by an import chain (`chain` is `source` or `central`). A reload counts a stored path again only when its verdict changes. |
+
+### Contained panics
+
+`ze_task_panics_total{component,task}` counts panics recovered at a network-input task boundary. Each one ended one unit (a BGP session, an OSPF interface reader, an L2TP tunnel, an SSH session, a gNMI call, one received packet) while Ze kept running. Any value above zero is a Ze defect: the ERROR log line names the unit and the stack, and `ze show crashes` lists a crash record of kind `recovered` to attach to the bug report. A component's tasks appear at zero once the component has a metrics registry. The in-tree monitoring guide lists every `component` and `task` pair and what one panic ends.
+
+### PPPoE client IPv6
+
+A home CPE on a PPPoE WAN publishes whether IPv6 reached the WAN and whether it holds a prefix for the LAN, one series per `pppoe-client` name:
+
+| Metric | Meaning |
+|---|---|
+| `ze_pppoe_client_ipv6cp_opened{name}` | 1 while IPv6CP is Opened and IPv6 passes on the session |
+| `ze_iface_delegated_prefixes_held{name}` | Delegated prefixes the client's DHCPv6 lease holds |
+| `ze_pppoe_client_renegotiations_total{name}` | Network-phase LCP renegotiations the client started |
+
+An alert on `ze_pppoe_client_ipv6cp_opened == 1 and ze_iface_delegated_prefixes_held == 0` finds a WAN with IPv6 whose ISP has not delegated a prefix. `show interface pppoe-client` shows the prefixes and their remaining lifetimes.
 
 ### Session lifecycle
 
@@ -102,7 +123,7 @@ The plugin gets each event through its `OnEvent` callback. The set of recognised
 
 ## OS metrics (Netdata-compatible)
 
-Ze includes Netdata-compatible OS collectors that expose system metrics through Prometheus. These are enabled automatically when the telemetry prometheus block is configured.
+Ze includes OS collectors that read `/proc` and `/sys` and expose system metrics through Prometheus, named and labeled after Netdata's Prometheus exporter, so dashboards built on Netdata's metric names can read them. No test compares the names, values or metric count against a running Netdata. The collectors are enabled automatically when the telemetry prometheus block is configured.
 
 | Collector | Metrics |
 |---|---|

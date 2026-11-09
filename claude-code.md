@@ -2,7 +2,7 @@
 
 Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
 
-The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).
+The canonical version is [`main/docs/contributing/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/contributing/claude-code-cheatsheet.md).
 
 ## Quick reference
 
@@ -12,21 +12,33 @@ The canonical version is [`main/docs/claude-code-cheatsheet.md`](https://github.
 | `/ze-explore <topic>` | Find and read all files related to a topic. |
 | `/ze-spec` | Create or resume a spec (a design document for a task). |
 | `/ze-design` | Stress-test a design through structured decisions. |
+| `/ze-disposition [stem\|stale]` | Before picking up an old spec: does it still belong in `main`? One verdict per spec, recorded in it. |
 | `/ze-audit` | Pre-implementation: what code already exists for this spec? |
-| `/ze-implement` | Implement a spec end to end (TDD, review loops, docs). |
-| `/ze-verify` | Run `./le verify worktree` and format the results. |
+| `/ze-implement` | Implement a spec end to end (TDD, review loops, docs). Stops before closure. |
+| `/ze-progress` | Where the claimed spec stands, and the single next action. |
+| `/ze-close` | Close an implemented spec: deliverables, security and docs checks, the Review Gate, then the two commits that land the work and delete the spec. |
+| `/ze-verify` | Run the scoped tests for what changed, in the main checkout, and report. It never runs any `./le verify` command. |
+| `/ze-check` | Completeness check on uncommitted changes (scoped tests, missing companion docs or tests) without committing. |
 | `/ze-debug` | Investigate a failing test with parallel hypotheses. |
+| `/ze-test` | Write or change a `.ci` functional test: drafted outside `test/`, asserting on state rather than time, proven under load, then promoted. |
+| `/ze-test-judge` | Independent judgement of a test change that could lower what a test proves. |
 | `/ze-review` | Quick single-pass review of uncommitted changes. |
 | `/ze-review-deep` | Exhaustive review with nine specialised agents. |
 | `/ze-review-spec` | Did we build what the spec says? |
 | `/ze-review-docs` | Documentation accuracy and completeness. |
-| `/ze-commit` | Prepare a scoped commit script (does not commit directly). |
-| `/ze-recap` | Summarise the current session state. |
+| `/ze-hunt [path]` | Sweep the tree for the recorded bug classes and triage each hit. |
+| `/ze-commit` | Commit the named changes through a `./le commit create` script. No verification. |
+| `/ze-commit-check` | The same, running the scoped tests first when the change needs them. |
+| `/ze-debrief` | Summarise the current session state. |
 | `/ze-handoff` | Generate a handoff document for the next session. |
-| `/ze-rfc` | Generate an implementation summary from an RFC. |
+| `/ze-rfc` | Write or update an RFC implementation summary under `rfc/short/`. |
+| `/ze-rfc-audit` | Check that RFC-tagged tests still enforce the letter and spirit of their requirement. |
 | `/ze-find-alloc` | Scan encoding paths for allocations that should use buffers. |
 | `/ze-fix-alloc <file:line>` | Convert a specific allocation to buffer-writing. |
+| `/ze-mutation-fix` | Mutation-test one package, then strengthen its tests or fix the bugs surviving mutants expose. |
 | `/ze-extract <src> <dst> <symbols>` | Move Go symbols between files. |
+| `/ze-doc-update` | Bring `docs/` and the wiki up to date with user-facing changes. |
+| `/ze-weekly-update` | Draft the update report, update the website, and post the approved `ze-news` message. |
 
 ## Workflows
 
@@ -39,9 +51,9 @@ The standard loop, start to finish.
 /ze-spec                   # Write the spec (design, acceptance criteria, test plan).
 /ze-audit                  # Check what is already implemented.
 /ze-implement              # TDD implementation with built-in reviews.
-/ze-precommit-verify                 # Run the full test suite.
+/ze-verify                 # Run the scoped tests the change reaches.
 /ze-review-deep            # Multi-agent review before submission.
-/ze-commit                 # Prepare the commit.
+/ze-close                  # Review Gate, then the commits that land the spec.
 ```
 
 The maintainer runs the same workflow on every contribution before merging, so running it yourself before submitting is the fastest way to get a patch through review.
@@ -50,9 +62,9 @@ The maintainer runs the same workflow on every contribution before merging, so r
 
 ```text
 /ze-debug                  # Paste the failing test output, get parallel investigation.
-/ze-precommit-verify                 # Confirm the fix does not break anything else.
+/ze-verify                 # Confirm the fix with the tests it reaches.
 /ze-review                 # Quick review of the fix.
-/ze-commit                 # Prepare the commit.
+/ze-commit                 # Commit it.
 ```
 
 ### Reviewing a branch
@@ -71,7 +83,7 @@ Four different review commands for four different scopes.
 
 ```text
 /ze-status                 # What needs attention?
-/ze-recap                  # Where am I in the current task?
+/ze-debrief                # Where am I in the current task?
 /ze-handoff                # Prepare state for a new session.
 ```
 
@@ -88,22 +100,26 @@ The four review commands are not redundant. They cover different scopes at diffe
 
 `/ze-review-deep` is the one the maintainer runs on every contribution. Running it yourself first catches the problems the maintainer would have caught.
 
+`/ze-hunt` is not a review: the reviews look at the diff, while `/ze-hunt` sweeps the existing tree for the bug classes recorded in `plan/learned/RECURRING-PATTERNS.md`.
+
 ## The safety rules
 
 A few things to know about the slash commands.
 
-`/ze-commit` does not run `git commit`. It generates a commit script that you run yourself. This is deliberate: commits are a human decision, and the tool makes it easy to prepare one without taking away your ability to inspect it first.
+`/ze-commit` never runs `git commit` or `git add` directly. It goes through `./le commit create`, which writes a message file and a commit script naming exactly the files of this change, and the script is what commits. Sessions share one checkout and one index, so a loose `git add` would carry another session's work.
 
-`/ze-verify` is the same as `./le verify worktree` with structured output. It does not do anything that command does not do.
+`/ze-verify` runs the scoped tests for what changed. It never runs any `./le verify` command: the full verification is the release check, which GitHub CI runs on a pushed commit.
+
+A test change that could lower what a test proves is never judged by its author. `/ze-test-judge` runs in an independent agent, and its approval travels as a `Weakening-approved:` or `RFC-approved:` line in the commit.
 
 All review commands are read-only. They report findings, they do not make changes.
 
-The commands assume a working tree. They do not push to a remote, they do not force-push, they do not rewrite history. Commits that need that treatment are for the human.
+The commands do not push, force-push or rewrite history. A push happens only when the owner orders it, through `./le commit push`.
 
 ## See also
 
 - [Contributing](contributing) for the surrounding contribution workflow.
 - [Coding standards](coding-standards) for the rules the commands enforce.
-- [`main/docs/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md) for the canonical version.
+- [`main/docs/contributing/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/contributing/claude-code-cheatsheet.md) for the canonical version.
 
-> Adapted from [main/docs/claude-code-cheatsheet.md](https://github.com/ze-software/ze/blob/main/docs/claude-code-cheatsheet.md).
+> Adapted from [main/docs/contributing/claude-code-cheatsheet.md](https://github.com/ze-software/ze/blob/main/docs/contributing/claude-code-cheatsheet.md).

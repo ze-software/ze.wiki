@@ -81,8 +81,8 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (BCP 194). `show bgp reject-asn`. See [Policies](policies). |
 | `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
-| `bgp-redistribute` | Cross-protocol route redistribution (static, kernel, connected, L2TP routes into BGP). |
-| `redistribute-orchestrator` | Dispatches protocol route events to every registered redistribution consumer. |
+| `redistribute-orchestrator` | Dispatches protocol route events (static, kernel, connected, L2TP, AS112 and the IGPs) to every registered redistribution consumer, BGP included. There is no separate `bgp-redistribute` plugin. |
+| `policy` | Route policy library: the `policy` config root, named filter instances and the route field vocabulary. Publishes the Loc-RIB import chains. |
 
 ## Resilience
 
@@ -175,6 +175,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | Plugin | Description |
 |---|---|
 | `as112` | AS112 anycast sink for misdirected reverse-DNS queries (RFC 7534/7535), with watchdog-gated BGP origination of the covering prefixes and optional DoT/DoH. See [AS112 DNS](as112). |
+| `dnsresolver` | LAN DNS resolver (RFC 1035, RFC 2181) under `service { dns-resolver }`: answers recursive queries from `allow-from` prefixes, from cache or by forwarding to upstream servers chosen by `forward dns-source`. See [DNS](dns). |
 | `geodns` | GeoDNS authoritative server with per-source-IP answers on the shared DNS harness, and optional DoT (RFC 7858) and DoH (RFC 8484). See [DNS](dns). |
 
 `as112` and `geodns` each take `tls { certificate <name> }`, which names an entry in
@@ -202,7 +203,6 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
 | `anomaly-observe` | Incident lifecycle store for the detector's findings, and the `show anomaly observe` command that reads it. |
 | `anomaly-shape` | Shadow-first responder: surgical per-source firewall rate-limits with per-entity arming, timed auto-revert, a blast-radius cap, and a kill switch. |
-| `anomaly-observe` | Behavioral anomaly observability: the incident lifecycle store and the `show anomaly observe` command. See [Anomaly Detection](anomaly). |
 
 ## Provisioning
 
@@ -253,7 +253,30 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. Sources: BGP, OSPF, IS-IS, static (main table) and connected. `fib-withhold` keeps a protocol's routes out of the FIB. |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
+| `crashes` | Crash capture: harvests kernel crash records at daemon start and serves crash reports through `show crashes [latest \| name <file>]`, which also answers offline when the daemon is down. Three `ze doctor` checks. |
 | `memlock` | Memory lock: keeps the running executable resident under memory pressure. Linux only, using `mlock2` with `MLOCK_ONFAULT`. Takes no configuration. `show plugin list` reports whether the daemon took the lock. |
+
+## Filter-list members a plugin inserts
+
+Every route-processing step is a member of the peer's filter list. When a feature's config implies a procedure, the plugin that owns the feature inserts its member into the list itself, and `show policy chain peer <selector>` shows it like any other. A required member cannot be named, moved or deactivated by the operator; a member that is not required can be turned off with `inactive:<plugin>:<filter>`.
+
+| Member | Direction | Placed when | Required |
+|---|---|---|---|
+| `bgp-role:otc-ingress` | import | the peer sets `role import` (RFC 9234) | Yes |
+| `bgp-role:otc-egress` | export | any peer declares a role | Yes |
+| `bgp-role:upstream-asn` | import and export | the peer's role is one the upstream check covers (RFC 7454) | No |
+| `bgp-gr:llgr-ingress` | import | the peer sets `long-lived-stale-time` (RFC 9494) | Yes |
+| `bgp-gr:llgr-egress` | export | any peer sets `long-lived-stale-time` | Yes |
+| `bgp-rs:transparency` | export | the session is a route-server client (`session rs-client`, RFC 7947 Section 2.2) | No |
+| `bgp-filter-community:blackhole-agreement` | export | every eBGP session that is not a route-server client, while the plugin is loaded | Yes |
+
+The engine and the config code never name these: each plugin declares its insertions at registration. See [Route policy](route-policy).
+
+## External plugin contract
+
+The daemon starts an external plugin with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, a per-plugin token in `ZE_PLUGIN_HUB_TOKEN`, and `ZE_PLUGIN_CA_PEM`, the certificate authority root that issued the engine's certificate. The SDK validates the engine's chain against that root and nothing else. `sdk.NewFromEnv` reads all of them. `ZE_PLUGIN_CERT_FP`, the older single-certificate pin, is gone.
+
+A plugin that declares `WantsConfig` must register `OnConfigApply`, or call `DeclareAppliesNothing(reason)` when it holds nothing a reload can apply. Without either, every reload that reaches the plugin is refused at config-verify. See [Go plugins](go-plugins).
 
 ## Plugin health metrics
 

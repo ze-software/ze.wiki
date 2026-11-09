@@ -1,31 +1,40 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-A chaos scenario in Ze is a configuration of `ze-chaos`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers. You build one by combining `ze-chaos` command-line flags, and you can save and replay the exact fault sequence through event logs.
+A chaos scenario in Ze is a configuration of the chaos orchestrator, `./le chaos run`: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit chaos actions. You build one by combining `./le chaos run` flags, and you can save and replay the exact event sequence through event logs. The orchestrator is part of `le`, the development launcher; the old standalone `ze-chaos` program is gone.
 
 This page covers the operator view of writing and running scenarios. If you want the deeper material about the orchestrator design, the convergence tracker, or the property model, read the [in-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).
 
 ## The two running modes
 
-`ze-chaos` has two modes, and the choice matters because they target different kinds of bugs.
+`./le chaos run` has two modes, and the choice matters because they target different kinds of bugs.
 
-**Real-network mode.** `ze-chaos` runs mock peers over real TCP sockets against a real `ze` binary. Slower than in-process, but it exercises the kernel network path, which is where a handful of Ze's known edge cases live.
+**Real-network mode.** The orchestrator runs mock peers over real TCP sockets against a real daemon. Slower than in-process, but it exercises the kernel network path, which is where a handful of Ze's known edge cases live. By default it forks the daemon itself: the `ze` that `--binary` names, else the `ze` on `PATH`.
 
 ```bash
-ze-chaos --ze ./bin/ze --seed 42 --peers 8 --duration 60s | ./bin/ze -
+./le chaos run --seed 42 --peers 8 --duration 60s
+./le chaos run --binary ./bin/ze --seed 42 --peers 8 --duration 60s
 ```
 
-`ze-chaos` writes the Ze config to stdout and the diagnostics to stderr, so the pipe feeds the config directly into the daemon. If you prefer a file:
+`--application frr` or `--application bird` forks FRR's bgpd or BIRD instead, so the same scenario runs against another implementation.
+
+If you would rather start the daemon yourself, `--pipe` writes the Ze config to stdout and the diagnostics to stderr, so a pipe feeds the config directly into the daemon. `--config-out` writes it to a file instead. Both are for `--application ze` only, and neither can be combined with the other.
 
 ```bash
-ze-chaos --config-out chaos.conf --seed 42 --peers 8
+./le chaos run --pipe --seed 42 --peers 8 --duration 60s | ./bin/ze -
+
+./le chaos run --config-out chaos.conf --seed 42 --peers 8
 ze start chaos.conf
 ```
+
+`--config-only` generates the config to stdout and exits without running anything.
 
 **In-process mode.** Mock network, virtual clock, fully deterministic. This is the mode you want in CI: it is fast, it does not need root, and it produces the same fault sequence on every run.
 
 ```bash
-ze-chaos --in-process --seed 42 --duration 30s
+./le chaos run --in-process --seed 42 --duration 30s
 ```
+
+In-process mode runs the reactor inside the orchestrator, so it starts no daemon and works with `--application ze` only.
 
 ## Building a scenario
 
@@ -34,20 +43,21 @@ The most common flags, in the order you usually reach for them:
 | Flag | Purpose |
 |---|---|
 | `--seed <N>` | PRNG seed. Same seed plus same rate equals same fault sequence. |
-| `--peers <N>` | Number of mock peers. |
+| `--peers <N>` | Number of mock peers, 1 to 50 (default 4). |
 | `--duration <dur>` | How long the run lasts. |
-| `--families <list>` | Comma-separated families to negotiate. |
-| `--chaos-rate <0-1>` | Per-operation fault probability. |
+| `--families <list>` | Only these families (comma-separated). `--exclude-families` removes families instead. |
+| `--chaos-rate <0-1>` | Per-peer probability of a chaos action per interval (default 0.1). `--chaos-interval` sets the interval (default 1s). |
 | `--convergence-deadline <dur>` | Deadline for the convergence property check. |
-| `--properties <list>` | Which property validators to run. `all` runs all of them. |
+| `--properties <list>` | Which property validators to run. `all` runs all of them, `list` prints them. Off by default. |
 | `--event-log <file>` | Record the run as an NDJSON event log. |
-| `--replay <file>` | Replay a recorded event log. |
+| `--replay <file>` | Replay a recorded event log through the validation model. |
 | `--shrink <file>` | Reduce a recorded run to its minimal reproduction. |
+| `--chaos-actions <list>` | Enable the parameterized (v2) chaos actions by name. |
 
 A full-family deterministic run that validates all properties and records everything:
 
 ```bash
-ze-chaos --in-process --seed 42 --duration 60s \
+./le chaos run --in-process --seed 42 --duration 60s \
          --peers 8 --families ipv4/unicast,ipv6/unicast \
          --chaos-rate 0.2 \
          --properties all \
@@ -57,20 +67,19 @@ ze-chaos --in-process --seed 42 --duration 60s \
 
 ## Replay and shrink
 
-A failing run from the event log can be replayed deterministically. The same seed and the same event stream reproduce the same failure every time.
+A failing run from the event log can be replayed deterministically. Replay feeds the recorded event stream through the validation model, without starting a daemon, so the same stream reproduces the same verdict every time.
 
 ```bash
-ze-chaos --replay run.ndjson
+./le chaos run --replay run.ndjson
 ```
 
-When a failing run is too long to debug, shrink it. The shrinker repeatedly removes events and replays the result to find the smallest subset that still reproduces the failure. The output is a new NDJSON file with the minimal reproduction.
+When a failing run is too long to debug, shrink it. The shrinker repeatedly removes events and replays the result to find the smallest subset that still breaks the property. It prints the event counts and the minimal reproduction, one numbered step per line (peer, event type, prefix), on stderr. It does not write a new event log.
 
 ```bash
-ze-chaos --shrink run.ndjson > minimal.ndjson
-ze-chaos --replay minimal.ndjson
+./le chaos run --shrink run.ndjson
 ```
 
-The shrunk scenario is what you put in the test suite.
+`--shrink`, `--replay` and `--diff` are mutually exclusive. The shrunk step list is what you turn into a test.
 
 ## Properties
 
@@ -84,11 +93,15 @@ The shrunk scenario is what you put in the test suite.
 | `hold-timer-enforcement` | Hold timers are enforced correctly under fault conditions. |
 | `message-ordering` | Messages are delivered in the correct order. |
 
-`ze-chaos --properties list` shows the current list from the running binary. Adding a property in the code makes it appear here automatically.
+`./le chaos run --properties list` shows the current list from the running binary. Adding a property in the code makes it appear here automatically.
 
-## Fault categories
+## Chaos actions
 
-The faults `ze-chaos` knows how to inject are grouped into five categories.
+The orchestrator injects chaos from the peer side. Its actions are `tcp-disconnect`, `notification-cease`, `hold-timer-expiry`, `disconnect-during-burst`, `reconnect-storm`, `connection-collision`, `malformed-update`, `config-reload`, `slow-read`, `clock-drift`, `route-burst`, `withdrawal-burst`, `route-flap`, `slow-peer`, `zero-window`, `iface-link-flap` and `iface-addr-remove`. `./le chaos run --help` lists the parameterized ones that `--chaos-actions` enables.
+
+## Fault categories inside the daemon
+
+Separately, the daemon itself can inject faults: `ze --chaos-seed <N> --chaos-rate <f> <config>` wraps its own operations, and the same seed gives the same fault sequence. Seed `0` disables it, `-1` uses the current time. Those faults are grouped into five categories.
 
 | Category | Examples |
 |---|---|
@@ -98,13 +111,13 @@ The faults `ze-chaos` knows how to inject are grouped into five categories.
 | Route processing | Dropped updates, corrupted NLRI. |
 | Event delivery | Lost messages, out-of-order events. |
 
-The `--chaos-rate` flag controls how often any of these trigger. `0.0` means never. `1.0` means every operation. `0.1` (the default) is the one you want for a reasonable balance between stress and progress.
+The daemon's `--chaos-rate` controls how often any of these trigger. `0.0` means never. `1.0` means every operation. `0.1` (the default) is the one you want for a reasonable balance between stress and progress.
 
 ## When to use which
 
 The honest list.
 
-- **Deterministic repro of a failing test.** `--in-process --seed <N> --replay failing.ndjson`.
+- **Deterministic repro of a failing test.** `--in-process --seed <N>` with the same flags as the failing run, or `--replay failing.ndjson` to re-check the recorded stream.
 - **Fast CI smoke test.** `--in-process --seed <fixed>` with a short duration and `--properties convergence-deadline`.
 - **Exercising the real network path before a release.** Real-network mode, longer duration, `--properties all`.
 - **Hunting a specific bug.** Record with `--event-log`, fail, shrink, commit the shrunk scenario as a test.
@@ -115,10 +128,10 @@ These flags extend the scenario model with comparison, backpressure, load, and o
 
 ### Event log comparison
 
-`--diff` and `--diff2` compare two event logs side by side, showing where they diverge. Useful for understanding what changed between two runs with different seeds or code versions.
+`--diff` and `--diff2` compare two event logs and report the first point where they diverge. Each requires the other. Useful for understanding what changed between two runs with different seeds or code versions.
 
 ```bash
-ze-chaos --diff run-a.ndjson --diff2 run-b.ndjson
+./le chaos run --diff run-a.ndjson --diff2 run-b.ndjson
 ```
 
 ### Slow-reader simulation
@@ -126,7 +139,7 @@ ze-chaos --diff run-a.ndjson --diff2 run-b.ndjson
 `--slow-peers` and `--slow-read-delay` simulate peers that read slowly, exercising backpressure paths in the route server. The specified number of peers will delay every read by the given duration.
 
 ```bash
-ze-chaos --seed 42 --peers 8 --slow-peers 2 --slow-read-delay 1s
+./le chaos run --seed 42 --peers 8 --slow-peers 2 --slow-read-delay 1s
 ```
 
 ### Heavy peer simulation
@@ -134,7 +147,7 @@ ze-chaos --seed 42 --peers 8 --slow-peers 2 --slow-read-delay 1s
 `--heavy-peers` (percentage) and `--heavy-routes` (count) designate a fraction of peers as heavy senders. Heavy peers inject far more routes than the base count, simulating full-table peers in a mixed environment.
 
 ```bash
-ze-chaos --seed 42 --peers 10 --heavy-peers 10 --heavy-routes 1000000
+./le chaos run --seed 42 --peers 10 --heavy-peers 10 --heavy-routes 1000000
 ```
 
 ### Route churn
@@ -142,23 +155,23 @@ ze-chaos --seed 42 --peers 10 --heavy-peers 10 --heavy-routes 1000000
 `--churn-rate` sets the percentage of routes churning per second per peer. When `--route-rate` is not explicitly set, it is derived from the churn rate. This controls how much route dynamics stress the convergence path.
 
 ```bash
-ze-chaos --seed 42 --peers 8 --churn-rate 0.05
+./le chaos run --seed 42 --peers 8 --churn-rate 0.05
 ```
 
 ### Warmup delay
 
-`--warmup` sets the delay before chaos events start firing. This gives the route server time to establish sessions and converge before faults are injected.
+`--warmup` sets the delay before chaos events start firing (default 5s). This gives the route server time to establish sessions and converge before faults are injected.
 
 ```bash
-ze-chaos --seed 42 --peers 8 --warmup 10s
+./le chaos run --seed 42 --peers 8 --warmup 10s
 ```
 
 ### Observability endpoints
 
-`--metrics` starts a Prometheus metrics endpoint for ze-chaos itself, exposing per-peer and per-property counters. `--pprof` starts a pprof HTTP server for profiling ze-chaos during long runs.
+`--metrics` starts a Prometheus metrics endpoint for the orchestrator itself, exposing per-peer and per-property counters. `--pprof` starts a pprof HTTP server for profiling the orchestrator during long runs, and `--ze-pprof` injects one into the generated Ze config. `--web` serves the live dashboard and `--mcp` an MCP server for AI queries.
 
 ```bash
-ze-chaos --seed 42 --peers 8 --metrics :9090 --pprof :6060
+./le chaos run --seed 42 --peers 8 --metrics :9090 --pprof :6060
 ```
 
 ## See also
