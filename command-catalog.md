@@ -12,11 +12,11 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (61)
+- [request](#request) (62)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (308)
+- [show](#show) (311)
 - [system](#system) (8)
 - [update](#update) (19)
 
@@ -1658,6 +1658,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request peer refresh` | daemon | Ask a peer to re\-send all routes \(RFC 2918\)\. |
 | `request peer resume` | daemon | Resume reading from a previously paused peer\. |
 | `request peer teardown` | daemon | Tear down a peer session\. |
+| `request plugin restart` | daemon | Restart a plugin\, stopping it first if it runs\. |
 | `request quiesce` | daemon | Block until every subsystem has drained pending async work\, then reply\. |
 | `request reboot` | daemon | Gracefully shutdown then reboot the system\. |
 | `request reload` | daemon | Reload the configuration without restarting\. |
@@ -2719,6 +2720,37 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `request plugin restart`
+
+Starts a configured plugin again\. A stopped one starts\: one its failure
+policy left stopped\, one the respawn limit disabled \(the order lifts the limit\)\,
+one whose restart or startup handshake failed\. A running one is stopped first\,
+which cuts the commands it was serving\, and started again with the running
+configuration\; its failure policy is not applied\. ze doctor names this command
+as the fix of doctor\-plugin\-stopped and of the rows a new process clears\. A name
+no configuration or auto\-load started is refused\, and so is a restart a plugin
+asks for itself \(its own request would never end\)\, a restart while a config
+transaction is in flight\, and a restart of a plugin whose removal by a reload
+is still pending\. A restart whose old process has not finished its cleanup
+fails and leaves the plugin down until that cleanup ends\.
+
+Mode: daemon | Wire: `ze-plugin:system-plugin-restart`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Name of the configured plugin to start again\. | The plugin\'s configured name\, as ze doctor and show health name it\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `request quiesce`
 
 It is a test and operator barrier that replaces a fixed sleep\.
@@ -3625,9 +3657,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show host thermal` | read-only | Show temperature sensors and thermal throttle events\. |
 | `show interface` | read-only, offline | Show network interfaces on this box\. |
 | `show interface brief` | read-only | One\-line summary per interface\: name\, state\, IP\, and MTU\. |
+| `show interface delegated-prefix` | read-only | Show the \/64 each LAN unit takes from a delegated prefix\, and its source\. |
 | `show interface errors` | read-only | Show interfaces that have errors or drops\. |
 | `show interface name counters` | read-only | Show counters for one interface\. |
 | `show interface name detail` | read-only | Show full detail for one interface\. |
+| `show interface pppoe-client` | read-only | Show PPPoE client sessions\, the DNS servers they learned and their delegated prefixes\. |
 | `show interface rate` | read-only | Show per\-second traffic rates on your interfaces\. |
 | `show interface scan` | read-only | Discover and classify all OS interfaces\. |
 | `show interface type` | read-only | Show only interfaces of a given type\. |
@@ -3665,7 +3699,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show metrics name` | read-only | Show one Prometheus metric by name\. |
 | `show metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency\. |
 | `show metrics values` | read-only | Dump all metrics in Prometheus text format\. |
-| `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the kernel\. |
+| `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane\. |
 | `show mtu` | read-only | Measure the path MTU and size the IPsec tunnels from it\. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table\. |
 | `show nexthop-table` | read-only | Show each next hop the resolver tracks and the direct next hop it resolves to\. |
@@ -3772,6 +3806,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show system conntrack` | read-only | Show the kernel connection tracking table\. |
 | `show system cpu` | read-only | Show CPU utilization context for the daemon\. |
 | `show system date` | read-only | Show the daemon\'s current wall\-clock time and timezone\. |
+| `show system dns` | read-only | Learned DNS resolvers and each consumer\'s dns\-source selection\. |
 | `show system file-descriptors` | read-only | Show how many file descriptors the daemon has open\. |
 | `show system goroutines` | read-only | Dump goroutine stacks for debugging hangs or deadlocks\. |
 | `show system kernel-log` | read-only | Show kernel log messages \(dmesg\-style\)\. |
@@ -6095,8 +6130,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show interface`
 
 Without arguments\, returns all interfaces with full detail\.
-Subcommands\: brief\, type \<t\>\, errors\, rate \[\<name\>\]\, name \<name\> detail\,
-name \<name\> counters\.
+Subcommands\: brief\, type \<t\>\, errors\, rate \[\<name\>\]\, pppoe\-client\,
+delegated\-prefix\, name \<name\> detail\, name \<name\> counters\.
 
 Mode: read-only, offline | Wire: `ze-iface:show-interface`
 
@@ -6109,7 +6144,7 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `brief`, `errors`, `name`, `rate`, `scan`, `type`
+**Subcommands:** `brief`, `delegated-prefix`, `errors`, `name`, `pppoe-client`, `rate`, `scan`, `type`
 
 ### `show interface brief`
 
@@ -6117,6 +6152,30 @@ It is the quick way to see what is up and what
 addresses are assigned\.
 
 Mode: read-only | Wire: `ze-iface:show-interface-brief`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show interface delegated-prefix`
+
+One object per delegated\-prefix entry of every enabled
+unit\, sorted by interface\, unit and source\: interface\, unit\, source \(the
+pppoe\-client whose lease delegates the prefix\)\, subnet\-id\, and state\. state is
+installed when the unit holds its address\, which adds device\, address \(the
+unit\'s address with its \/64 length\)\, prefix \(the derived \/64\)\, delegated \(the
+whole delegated prefix\)\, valid\-lifetime and preferred\-lifetime \(whole seconds
+remaining\, 4294967295 meaning infinite\)\. waiting means the source holds no
+delegated prefix\; too\-small means the delegated prefix cannot hold the
+subnet\-id\; not\-installed means the address install failed\. Each of those
+three carries a reason\, and the last two name the delegated prefix\.
+
+Mode: read-only | Wire: `ze-iface:show-interface-delegated-prefix`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6179,6 +6238,29 @@ Mode: read-only | Wire: `ze-iface:show-interface-detail`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Interface name | The interface whose record is shown\. The backend looks it up by this name\, and an unknown name answers the backend\'s error\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show interface pppoe-client`
+
+One object per configured PPPoE client\: its state\, source
+interface\, session id\, local and peer address\, uptime\, and the DNS servers
+learned from IPCP \(RFC 1877\)\, primary first\. dns\-servers is an empty list
+when the access concentrator supplied none\; a configured system name\-server
+still takes precedence in resolv\.conf\. delegated\-prefixes lists each prefix
+the client\'s DHCPv6 lease holds \(RFC 9915 IA\_PD\) as prefix\, valid\-lifetime and
+preferred\-lifetime\, sorted by prefix\: the lifetimes are the whole seconds that
+remain at the moment of the answer\, 4294967295 meaning infinite\, and the list
+is empty when no prefix is delegated\.
+
+Mode: read-only | Wire: `ze-iface:show-interface-pppoe-client`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6827,7 +6909,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show mpls forwarding`
 
 Each entry shows the incoming label\, swap\/push\/pop operation\, and outgoing
-next\-hop\. Pass \'limit N\' to cap large tables\. Linux only\.
+next\-hop\. Ze reads the data plane that \'interface backend\' selects\: the kernel MPLS
+table\, or VPP MPLS table 0\. Pass \'limit N\' to cap large tables\.
 
 Mode: read-only | Wire: `ze-mpls:show-forwarding`
 
@@ -6835,7 +6918,7 @@ Mode: read-only | Wire: `ze-mpls:show-forwarding`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `limit` | `uint` |  |  | Maximum number of entries\. | The value is a positive integer\. Ze returns at most that many entries and sets truncated to true when the kernel holds more\. Absent\, the value is 100000\. |
+| `limit` | `uint` |  |  | Maximum number of entries\. | The value is a positive integer\. Ze returns at most that many entries and sets truncated to true when the data plane holds more\. Absent\, the value is 100000\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -7954,7 +8037,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Each row carries the plugin name\, what it does\, the address
 families it handles\, the RFCs it implements\, the BGP capability codes it owns\,
-the setup outcome its own init\(\) recorded \(succeeded\, soft\-failure\,
+the config roots that load it\, the plugins it depends on\, uses when present or
+starts after\, its features\, whether it carries a YANG schema\, an NLRI decoder
+or an NLRI encoder\, the setup outcome its own init\(\) recorded \(succeeded\, soft\-failure\,
 hard\-failure or unknown\) and the reason the plugin gave\. A plugin that
 recorded nothing is listed as unknown\, never omitted\, and a plugin that
 recorded and then did not register keeps its row\.
@@ -8730,6 +8815,31 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+### `show system dns`
+
+The answer lists every learned resolver record \(its origin\, interface\,
+unit\, addresses\, when it was received and when it expires\)\, then
+every dns\-source consumer\'s selection\: the router\'s own under the
+consumer name system\, and each consumer that published one \(the LAN
+resolver\, each DHCP subnet\, each RA unit\, each subscriber pool\)\. Each
+selection carries its config path\, the instance it belongs to\, the
+sources and mode evaluated\, default true while the built\-in default
+list applies\, the classes used and the servers handed on\. A consumer
+that has not published yet is absent\: its plugin is not running or
+has not received the first snapshot\. A plugin removed while the
+daemon runs withdraws its selection\, so it is absent too\.
+
+Mode: read-only | Wire: `ze-system-dns:show-system-dns`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `show system file-descriptors`
 
 Summary mode\: totals by type \(socket\, pipe\, file\)\. Detail mode\: every
@@ -8827,11 +8937,10 @@ offset\, the stratum and the poll interval\. The last\-sync time is
 present only after a synchronization has happened\.
 
 Mode: read-only | Wire: `ze-ntp:show-system-ntp`
+Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -8845,11 +8954,10 @@ Tells you whether your clock is synced and how far off each NTP server thinks
 you are\.
 
 Mode: read-only | Wire: `ze-ntp:show-system-ntp-peers`
+Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -9162,8 +9270,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show vpn ipsec dataplane policy`
 
 Lists each policy with its selector prefixes
-and ports\, direction\, priority\, upper\-layer protocol\, if\_id\, tunnel endpoints\,
-and the peer that installed it\. A policy with no matching SA is the failure
+and ports\, direction\, priority\, upper\-layer protocol\, if\_id\, interface index\,
+tunnel endpoints\, and the peer that installed it\. Each policy also names the SPD
+that holds it \(spd\: node for if\_id 0\, the bound XFRM interface\, or if\-id and the
+number\) and the job Ze installed it for \(role\)\, which reads unknown for a policy
+Ze did not install\. A per\-socket policy\, which overrides every SPD entry for its one
+socket\, reads spd socket\, its direction in\, out or fwd\, and role esp\-form\-socket for
+Ze\'s own ESP form reader or socket\-override for any other process\'s\. A policy with no matching SA is the failure
 this command exists to show\. RFC 4301 Section 4\.4 keeps the SPD and the SAD
 separate\, and so does this tree\.
 
@@ -9495,7 +9608,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Ze completes a command NAME from the partial text\. Write \'args\' before the
 command name to complete an ARGUMENT of that command instead\, in the form
-\'system command complete args \<cmd\> \[\<completed\>\.\.\.\] \<partial\>\'\.
+\'system command complete args \<cmd\> \[\<completed\>\.\.\.\] \[\<partial\>\]\'\. With no partial
+it lists every candidate\. A builtin answers from the daemon\'s own state\, a plugin
+command from the plugin that registered it\.
 
 Mode: read-only | Wire: `ze-plugin:system-command-complete`
 
@@ -10033,4 +10148,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*496 commands total.*
+*500 commands total.*
