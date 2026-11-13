@@ -210,7 +210,7 @@
 - [CI](https://github.com/ze-software/ze/wiki/ci): Ze's CI runs the same ./le actions that you run locally, so that "works locally" and "passes CI" are the same statement.
 - [RFC Compliance](https://github.com/ze-software/ze/wiki/rfc-implementation): Ze implements a lot of standards documents.
 - [Contributing](https://github.com/ze-software/ze/wiki/contributing): Contributions to Ze are welcome.
-- [Claude Code](https://github.com/ze-software/ze/wiki/claude-code): Ze is developed with Claude Code, and the repo ships a set of project-specific slash commands under .claude/skills/.
+- [Claude Code](https://github.com/ze-software/ze/wiki/claude-code): Ze is developed with Claude Code, and the repo ships a set of project-specific slash commands under ai/skills/.
 - [Performance](https://github.com/ze-software/ze/wiki/performance): ./le perf is the BGP propagation latency benchmark tool.
 - [Mock Servers](https://github.com/ze-software/ze/wiki/mock-servers): The functional test harness and its mock servers live in le, the development launcher (they were the separate ze-test program).
 

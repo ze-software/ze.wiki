@@ -31927,7 +31927,7 @@ If you have not picked an issue yet, the project tracker is the place to look. S
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `.claude/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
+Ze is developed with [Claude Code](https://claude.ai/code), and the repo ships a set of project-specific slash commands under `ai/skills/`. They are available inside Claude Code when you are working in the Ze repository and they encode the project's workflow: spec-driven, TDD, multi-agent review, structured commits. This page is the cheat sheet.
 
 The canonical version is [`main/docs/contributing/claude-code-cheatsheet.md`](https://github.com/ze-software/ze/blob/main/docs/contributing/claude-code-cheatsheet.md).
 
@@ -32042,6 +32042,14 @@ A test change that could lower what a test proves is never judged by its author.
 All review commands are read-only. They report findings, they do not make changes.
 
 The commands do not push, force-push or rewrite history. A push happens only when the owner orders it, through `./le commit push`.
+
+## Where a skill lives
+
+Each command is a skill, and its text is one file, `ai/skills/<name>.md`. Edit that file. A change to its body takes effect the next time the skill is loaded, with nothing to run.
+
+Claude Code, Codex, OpenCode and Pi each look for skills in their own directory (`.claude/skills/`, `.codex/skills/`, `.agents/skills/`). Those directories are generated and git-ignored. Each holds one stub per skill: its name, its description, and an instruction to read `ai/skills/<name>.md` in full. Never edit a stub.
+
+Run `./le ai sync update` after cloning, and whenever you add, remove or rename a skill or change its name or description. Editing a skill's body needs no sync. The sync refuses a skill file with no description, removes the stub of a skill that is gone, and names any other file it finds there with the command that deletes it.
 
 ## See also
 
