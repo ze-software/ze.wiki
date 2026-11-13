@@ -1,14 +1,25 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-You build Ze from source. There are no packaged binaries, no container images, no Homebrew tap. This is pre-alpha software and install is intentionally manual so you know what you are running.
+Build Ze from source or use a privately supplied preview bundle. Public release downloads are not available. Start with an isolated lab while Ze is pre-alpha.
+
+## Choose a deployment path
+
+| Goal | Guide | Success check |
+|------|-------|---------------|
+| Exchange routes on one Linux host | [Local two-peer quickstart](quick-start#local-two-peer-lab) | Both sessions establish and each received RIB contains the opposite prefix. |
+| Run a Linux service | [Native installation](#install-on-path) | Authenticated management works and repeat installation retains state. |
+| Run a container daemon | [Docker Compose](docker) | Configuration and login survive container recreation on the same volume. |
+| Install a VM or dedicated router | [Appliance](appliance) and [ISO installation](ze-install#appliance-iso-installation) | Remove the installer media, boot the written disk, and query its version through SSH. |
+| Run a protocol topology | [netlab](netlab) | Verify adjacencies, kernel routes, sourced traffic and teardown. The complete corrected live proof remains pending. |
+
+Native amd64/KVM checks covered selected-disk ISO installation, preservation of an extra disk, installed-disk SSH access, and an update followed by previous-slot recovery with retained configuration and login. Those checks establish no arm64 or physical-hardware boot result. The completed Compose recreation check used an earlier runtime image without captured source identity; it does not validate a current-source preview image.
 
 ## Prerequisites
 
 You need a Linux host with:
 
-- **Go 1.25 or newer.** Ze uses language features from 1.25. Older toolchains will not compile.
+- **Go**, using the release named in the checkout's `go.mod`.
 - **Git** to clone the repository.
-- **Make** to drive the build.
 - **A modern kernel.** Ze programs the FIB through netlink, manages interfaces, and opens raw BGP sockets. Anything from the last few major distributions should work. If you are inside an LXC or a restrictive container, expect trouble with netlink and raw sockets.
 
 macOS and Windows are not supported runtime targets. You can build on macOS for development, but the FIB and interface plugins only do anything useful on Linux.
@@ -20,10 +31,10 @@ Clone the repository and compile the daemon:
 ```bash
 git clone https://github.com/ze-software/ze.git
 cd ze
-CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_mrt ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' -o bin/ze ./cmd/ze
+./ze version
 ```
 
-That is the whole build. `bin/ze` is the daemon and the CLI, and it is the one you will use every day. The build tags select which subsystems are compiled in; the list above turns on everything, and [Building](building) covers trimming it.
+The launcher builds `bin/ze` with the checkout's feature gates and patched Go standard library. It is both the daemon and CLI. [Building](building) covers custom builds; the [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) covers distribution prerequisites and a manual RBAC setup.
 
 The development binaries are separate builds of the same `./cmd/ze` tree under other tags, and you do not need them to run a peer:
 
@@ -43,40 +54,44 @@ You should see a version string and the build commit. If `ze version` prints not
 
 ## Install on PATH
 
-There is no install target. The simplest path is to copy the binary wherever you want it:
+Install the running binary, initialize absent state and start the systemd service:
 
 ```bash
-sudo install -m 0755 bin/ze /usr/local/bin/ze
+sudo ./ze install
+systemctl status ze.service --no-pager
 ```
 
-Or leave it in `bin/ze` and run it from there. Ze does not assume a specific install location and all its state lives in a single database file that you control.
+The default binary is `/usr/local/bin/ze`, with private state in `/etc/ze`. A fresh installation prompts for management credentials and creates loopback-only SSH access. It does not configure host interfaces. Follow the connection command the installer prints, then run `ze doctor` and inspect your routing state.
 
-Alternatively, the Go installer (`ze install local`) copies the running binary to a standard FHS prefix (`/usr/local`, `/usr`, or `/opt/ze`) and scaffolds the config directory when no `database.zefs` exists yet. The whole installer is Go; there is no shell installer to source or trust. Run without `--prefix` for an interactive prefix menu, or pass it for non-interactive use:
+Repeat installation preserves configuration, credentials and compatible service customizations. Select another prefix, foreground operation, or a dry run explicitly:
 
 ```bash
-sudo ze install local --prefix /usr/local
+sudo ./ze install --prefix /opt/ze
+sudo ./ze install --no-service
+sudo ./ze install --dry-run
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--prefix` | interactive menu | Installation prefix (binary goes to `<prefix>/bin/ze`). |
+| `--prefix` | `/usr/local` | Installation prefix (binary goes to `<prefix>/bin/ze`). |
+| `--no-service` | | Install for foreground operation without a service. |
 | `--dry-run` | | Print what would be done without making changes. |
 
-The config directory is derived from the binary path: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. After installing, run `ze init` to bootstrap the database.
+The config directory is derived from the binary path: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. Without systemd, installation prints the foreground start command. For separate binary, initialization and service steps, use the manual workflow below; do not initialize an existing service store again.
 
-`ze uninstall local` reverses a local installation. It removes the binary, and with `--purge` also removes the config directory and database. Without `--yes` it prints what will be removed and asks for confirmation.
+Ordinary removal stops and removes the service and executable while retaining configuration, credentials and the service account. `--purge` also removes the selected standalone state. Package-owned configuration remains under the package manager's control, including when a standalone executable is absent.
 
 ```bash
-ze uninstall local              # remove binary
-ze uninstall local --purge      # also remove config directory and database
-ze uninstall local --dry-run    # preview only
+sudo /usr/local/bin/ze uninstall
+sudo /usr/local/bin/ze uninstall --purge
+sudo /usr/local/bin/ze uninstall --dry-run
 ```
 
 ## Running as a service
 
 You can write the systemd unit by hand, or let Ze manage it. A hand-written unit execs `ze start <config-file>` as a dedicated user with the capabilities it needs (`CAP_NET_ADMIN` for FIB programming, `CAP_NET_BIND_SERVICE` if you want BGP on port 179). The [Starting and Stopping](starting-and-stopping) page has an example unit.
 
-To let Ze own the service unit, install the binary, initialise the database, then run `ze install systemd`:
+The default `ze install` already handles a fresh systemd installation. For manual bootstrap and RBAC configuration before first service start, install only the binary, initialize the absent store, then install the service:
 
 ```bash
 sudo ze install local --prefix /usr/local

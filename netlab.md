@@ -17,8 +17,9 @@ BIRD, dnsmasq, VPP, and netscaler are daemons. Ze is a daemon too. The tier cost
 
 | Component | Why |
 |-----------|-----|
-| netlab 26.08 | Renders the topology and calls containerlab |
-| containerlab and Docker | Start the nodes |
+| netlab 26.10 | Renders the topology and calls containerlab |
+| containerlab 0.83.0 and Docker | Start the nodes |
+| Ansible Core 2.22.0 with Python 3.13 or later | Configures nodes from the automated runner's tool container |
 | `netlab/ze:latest` | The lab image, built from the ze tree |
 
 ## Build the lab image
@@ -44,10 +45,21 @@ cp -R contrib/netlab/ze   <netlab>/netsim/daemons/ze
 
 Or leave the netlab install alone and let a topology carry them. netlab reads a `topology-defaults.yml` beside the topology, with the contents of `ze.yml` under a `daemons: ze:` key, and a `templates/ze/` directory beside it. This second route is what `./le test netlab check` uses.
 
+Export that self-contained directory with the native command. It includes the local daemon definition and templates, so the installed netlab package needs no edits:
+
+```bash
+./le test netlab package directory /tmp/ze-lab
+cd /tmp/ze-lab
+netlab up topology.yml
+```
+
+Build or load `netlab/ze:latest` into that host's Docker daemon first. Stop this deployment from the same directory with `netlab down --cleanup`.
+
 ## Run the reference topology
 
 ```bash
-netlab up -t contrib/netlab/topology.yml
+cd /tmp/ze-lab
+netlab up topology.yml
 ```
 
 `contrib/netlab/topology.yml` has three ze nodes:
@@ -75,7 +87,15 @@ Ze has no `include` directive, so it cannot read one file per module. `ze/ze.j2`
 | `bfd` | `/etc/ze/bfd.ignore` | No |
 | `routing` | `/etc/ze/routing.ignore` | No |
 
-containerlab bind-mounts the rendered file into the node, and the node starts with `ze start /etc/ze/ze.conf`. netlab assigns the interface addresses with `ip` inside the container, so the rendered configuration carries no interface block.
+containerlab bind-mounts the rendered file into the node, and the node starts with `ze start /etc/ze/ze.conf`. netlab assigns the interface addresses with `ip` inside the container. The rendered empty `interface {}` block starts Ze's interface monitoring so `connected` discovers those addresses; it declares no managed addresses. Applying the empty block still clears Ze's IPv6 reverse-path checks and interface IPv6 forwarding default.
+
+When `connected` starts or restarts, it subscribes before requesting the active interface provider's retained address inventory. Addresses already installed by netlab can therefore reach the local RIB and redistribution without another address change. The request uses the same event path for internal and external plugins and does not start an absent provider.
+
+Each BGP peer's `redistribute-orchestrator` attachment receives `state` and can send `update`. All four peer attachments in the reference topology carry these grants, so a peer that establishes later can receive the current connected prefixes.
+
+Redistributed routes choose their default next hop for each destination BGP session. External peers use Ze's session address. Internal peers retain a gateway unless it is that peer's own address or an IPv6 link-local address; those cases also use Ze's session address. Connected routes have no gateway and use the session address. An explicit peer next-hop policy can override these defaults; the selected address still has to satisfy the wire-format and negotiated-capability checks.
+
+The node first runs netlab's bounded `dataplane-wait` wrapper under `tini`. It waits for the initial Linux interface configuration to finish before starting Ze, so BGP does not bind an address that has not been assigned. The daemon definition selects shell-based initial configuration and keeps its local templates inside the exported lab.
 
 Ze re-reads its configuration on SIGHUP only. netlab sends no SIGHUP, and `ze.yml` says so with `features.initial.reload: false`. A configuration change in a running lab needs `kill -HUP` on the ze process inside the node, or a node restart.
 
@@ -102,15 +122,33 @@ Counts measured against netlab 26.08. Ze declares `isis` and BIRD does not. FRR 
 
 ## What is proven, and what is not
 
-**The lab has never been started.** The machine that wrote this integration has no containerlab, so `netlab up` and `netlab validate` were not run. Only BGP has evidence past "renders and parses": a functional test starts a daemon from the BGP-only render, logs in, and reads the peer list back as JSON. It establishes no session, and OSPF, IS-IS, BFD, and static routes need interfaces an unprivileged test host does not have.
+Actual runs reached topology startup and protocol state, exposing IS-IS level-selection, OSPF loopback-prefix and interface/bootstrap defects. Their source and focused tests have been corrected. The updated reference configurations rendered and validated for all three nodes, and the focused bootstrap checks passed. Separate current-DUT FRR cases passed the default IS-IS level-2 adjacency, installed routes and two sourced pings, and the OSPF loopback prefixes, installed routes and four sourced pings. These are two specific interoperation cases. The full corrected netlab topology's route, sourced-traffic and teardown proof remains pending; template rendering and a running container do not establish it.
 
 | Statement | Evidence |
 |-----------|----------|
 | netlab accepts the daemon definition and finds a template for each module | `netlab create` exits 0 on the reference topology |
 | The render is valid ze configuration | `ze config validate` exits 0 on each file under `contrib/netlab/golden/` |
 | A daemon runs one of those renders and answers the show command with JSON | `test/plugin/netlab-lab-profile.ci` |
-| Routes reach the FIB of a running lab, and a `ping` validation passes | Not run |
-| Each declared module passes netlab's integration test for it | Not run |
+| Both static routes reach the kernel and all six directed sourced loopback pings pass | Complete corrected live proof pending |
+| Each declared module passes netlab's integration test for it | No complete result claimed |
+
+## Automated live check
+
+```bash
+./le test netlab run
+```
+
+This stages current Ze binaries and builds a local node image plus the pinned tool container. Host Python and containerlab installations are unnecessary. The tool build prints Python, networklab, Ansible and containerlab versions and runs `pip check`. The completed tool build reported Python 3.14.10, netlab 26.10, Ansible Core 2.22.0 and containerlab 0.83.0, with `pip check` passing. This establishes the tool environment; the complete live topology check remains owed.
+
+Run against a Docker daemon using Ze's kernel. The disposable own-system route is:
+
+```bash
+./le test qemu docker-lab lab "test netlab run" timeout 3600s
+```
+
+It needs native QEMU acceleration and the native-architecture Ze Docker-host image; missing image/kernel inputs are built through the existing setup path. The runner checks BGP, OSPF, IS-IS and BFD adjacencies, both static routes and all six directed loopback pings, then tears the topology down. The tool container shares the Docker host's PID and network namespaces; using a remote Docker socket alone cannot provide those namespaces.
+
+Each run binds its nodes to its retained image tag and checks the built image identity before startup. Failed runs keep private address, route, protocol, state and log diagnostics before cleanup. The runner requests a YAML topology snapshot in addition to netlab's pickle snapshot. Protect these artifacts because configurations and logs can contain credentials. An existing deployment is refused rather than removed by another host-runtime run.
 
 Ze sends and receives no LLDP frame, so a netlab validation that reads an LLDP table cannot pass. containerlab needs no LLDP, because its links are veths the topology names.
 

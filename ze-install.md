@@ -1,12 +1,33 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-`ze install remote` is a one-command, zero-touch provisioning (ZTP) server that PXE-boots target machines with a gokrazy appliance image containing Ze. It is part of the build-host `ze-setup` binary, not the on-device `ze` binary. The whole installer is Go (the install verbs `local`, `systemd`, `remote`, and the initrd-side `disk` writer all register through the `install` dispatcher); there is no shell installer.
+For an existing Linux distribution, use `sudo ./ze install` from a built checkout or preview: it installs the binary, initializes absent state and starts the systemd service. Ordinary `sudo ze uninstall` retains state. See [Install](install) for that lifecycle.
 
-> **Warning: the provisioning network MUST be isolated.** Run `ze install remote` only on a dedicated segment with no other DHCP server. On a shared network a foreign DHCP server (for example a corporate one) can win the boot-time race and hand the target a lease with no route back to `ze.server`. See [Foreign DHCP recovery](#foreign-dhcp-recovery).
+This page covers appliance installation. ISO media installs a provisioned image onto a selected disk; PXE uses the build-host driver's `install remote` provisioning server. Build that driver with `./le build host-driver` and use `./ze-host`, rather than the ordinary on-device daemon.
+
+## Appliance ISO installation
+
+Select the named appliance's architecture and installer profile, then build on a host of that architecture. Follow [Appliance](appliance#prepare-the-build-host-command) to select the patched Go environment first:
+
+```bash
+./ze-host appliance init lab
+./ze-host appliance build lab
+./ze-host appliance kernel lab
+./ze-host appliance initrd
+./ze-host appliance iso --check lab
+./ze-host appliance iso --target /dev/vda lab
+```
+
+The ISO needs `grub-mkstandalone`, matching target EFI modules and `xorriso`. On Debian/Ubuntu the module packages are `grub-efi-amd64-bin` or `grub-efi-arm64-bin`. `--check lab` checks that appliance's target; a custom builder must exist and be executable. The ISO uses the selected image's existing credentials and persistent seed.
+
+Choose the target disk for the actual VM or machine. Without an explicit target, installation proceeds only when one eligible fixed disk remains after excluding the installer media. Optical devices can provide the ISO but cannot be installation targets. The installer matches its media identity, writes the selected image and powers off. Remove the ISO before booting from the written disk.
+
+After boot, authenticate through the provisioned SSH address and port, inspect `show version --extended` and `show doctor`, and verify configuration and routing. Native amd64/KVM checks covered selected-disk installation, preservation of an extra disk and installed-disk SSH. No arm64 or physical-hardware installation result follows from those checks.
+
+> **Warning: the provisioning network MUST be isolated.** Run `./ze-host install remote` only on a dedicated segment with no other DHCP server. On a shared network a foreign DHCP server (for example a corporate one) can win the boot-time race and hand the target a lease with no route back to `ze.server`. See [Foreign DHCP recovery](#foreign-dhcp-recovery).
 
 ## How it works
 
-1. The operator runs `ze install remote` on an existing Ze device connected to the provisioning network.
+1. The operator runs the native build-host driver, `./ze-host install remote`, on a build host connected to the isolated provisioning segment.
 2. Ze generates a config enabling DHCP (with PXE extensions), TFTP, and an HTTP image server, then forks itself (`ze -`) with the config piped to stdin.
 3. A target machine PXE-boots: DHCP assigns an IP and directs it to the TFTP bootloader, which chain-loads the installer kernel and initrd via HTTP.
 4. The installer writes the gokrazy image to disk, adds the credential seed `database.zefs` when the image carries none, and reboots.
@@ -15,7 +36,7 @@
 ## Quick start
 
 ```bash
-ze install remote \
+./ze-host install remote \
   --interface eth0 \
   --network 192.168.1.0/24 \
   --image /path/to/gokrazy.img \
@@ -75,7 +96,7 @@ The TFTP server implements RFC 2347 option negotiation (OACK), required for UEFI
 
 ## Installer kernel
 
-The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `ze appliance kernel` (three profiles: `qemu` for tests, `hardware` for bare metal, `hardware-kms` for boxes with an Intel iGPU) and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
+The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `./ze-host appliance kernel` (three profiles: `qemu` for tests, `hardware` for bare metal, `hardware-kms` for boxes with an Intel iGPU) and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
 
 ### Seeding a running device
 
@@ -102,10 +123,10 @@ The target PXE-boots an installer kernel plus initrd, not the disk image directl
 Build it with the build-host binary. The Go toolchain is the only prerequisite: no `busybox`, `cpio`, or `gzip` host tool is needed.
 
 ```bash
-bin/ze-setup appliance initrd
+./ze-host appliance initrd
 ```
 
-It cross-compiles `cmd/ze-installer` for the target architecture and writes `build/initrd/initrd.img.gz`. Copy that beside a kernel into the boot directory the image server serves (`build/pxe/boot/`).
+It cross-compiles `cmd/ze-installer` for the target architecture and prints the resolved initrd artifact path. Pass that artifact with `--initrd`, alongside the selected `--kernel`, when starting the provisioning server.
 
 On a missing server IP, no writable disk, or a download that fails three times, the installer offers a rescue console gated behind the local admin password. With no admin credential set it reboots after a short delay instead of exposing an open shell.
 
@@ -113,7 +134,7 @@ On a missing server IP, no writable disk, or a download that fails three times, 
 
 The installer fans its progress and `FATAL:` lines to every console listed in `/sys/class/tty/console/active`, not just the single `/dev/console` the kernel marks preferred. On a headless box the preferred console can be a dead VGA tty while kernel messages still reach the serial line, which would otherwise hide all installer output. The generated `boot.ipxe` selects the console set per client architecture: x86 clients get `console=tty0 console=ttyS0`, while arm64 also keeps `console=ttyAMA0`. The rescue shell on error is bound to a real working console, preferring serial since headless installs are driven over serial.
 
-On the server side, `ze install remote` runs at `info` log level by default, so the terminal shows the live boot sequence:
+On the server side, `./ze-host install remote` runs at `info` log level by default, so the terminal shows the live boot sequence:
 
 - **dhcpserver** logs each lease: `dhcpserver: lease request=DISCOVER reply=OFFER mac=... ip=... bootfile=...`
 - **tftpserver** logs each bootloader fetch: `tftpserver: read request file=ipxe.efi client=...`
@@ -146,9 +167,9 @@ Bootstrap mode is intended only for trusted provisioning networks (SSH is enable
 
 ## Generated config
 
-`ze install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze start <config-file>`.
+`./ze-host install remote` generates a standard Ze config in brace format and pipes it to a child `ze` process. The config enables three plugins: **dhcpserver** (PXE options, shared-network, computed pool), **tftpserver**, and **imageserver** (with the SSH credentials). The same setup can be written by hand and run with `ze start <config-file>`.
 
-SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which shuts down cleanly. Closing the parent sends EOF on the stdin pipe, which Ze treats as a shutdown signal.
+SIGTERM or SIGINT sent to `./ze-host install remote` is forwarded to the child, which shuts down cleanly. Closing the parent sends EOF on the stdin pipe, which Ze treats as a shutdown signal.
 
 ## Requirements
 
@@ -160,11 +181,11 @@ SIGTERM or SIGINT sent to `ze install remote` is forwarded to the child, which s
 
 ## Building the image and the installer kernel
 
-The image's ze compiles only against Ze's patched Go standard library, so `ze appliance build` refuses unless its environment selects the patched GOROOT:
+The image's ze compiles only against Ze's patched Go standard library, so `./ze-host appliance build` refuses unless its environment selects the patched GOROOT:
 
 ```bash
 GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-ze appliance build prod
+./ze-host appliance build prod
 ```
 
 A kernel is built only on a host of its own architecture: an arm64 kernel on an arm64 machine (a Mac), an amd64 kernel on an amd64 machine. A request for the other architecture is refused before any backend starts, because a build under CPU emulation runs for hours and fails late. For the same reason the QEMU backend runs only under a hardware accelerator (`hvf` on macOS, `kvm` on Linux) and never falls back to `tcg`. On Linux `/dev/kvm` must open for your user (on a permission error, `sudo usermod -aG kvm $USER` and log in again); on macOS `sysctl kern.hv_support` must print `1`. Each check is bounded at fifteen seconds, so a hung QEMU or Docker daemon is reported, not waited on, and `ze doctor` reports the same condition.

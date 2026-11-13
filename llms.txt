@@ -19,11 +19,11 @@
 ## First Steps
 
 - [First Steps](https://github.com/ze-software/ze/wiki/first-steps): This section takes you from an empty Linux box to a Ze daemon with its first BGP peer up.
-- [Install](https://github.com/ze-software/ze/wiki/install): You build Ze from source.
-- [Docker](https://github.com/ze-software/ze/wiki/docker): Run Ze in a Docker container for evaluation, lab testing, or lightweight deployments where you don't need interface configuration or kernel-level features (VPP, L2TP, nftables).
+- [Install](https://github.com/ze-software/ze/wiki/install): Build Ze from source or use a privately supplied preview bundle.
+- [Docker](https://github.com/ze-software/ze/wiki/docker): Run Ze in Docker for BGP evaluation or a daemon deployment where the host owns the network interfaces.
 - [netlab](https://github.com/ze-software/ze/wiki/netlab): netlab builds a lab from a short YAML topology and starts each node under containerlab.
-- [Appliance](https://github.com/ze-software/ze/wiki/appliance): Ze ships a bootable VM appliance image: a minimal Linux system built with gokrazy that runs Ze as its only application.
-- [Quick Start](https://github.com/ze-software/ze/wiki/quick-start): You have a built ze binary.
+- [Appliance](https://github.com/ze-software/ze/wiki/appliance): Build a bootable appliance image from source with gokrazy.
+- [Quick Start](https://github.com/ze-software/ze/wiki/quick-start): Start with the local two-peer lab to exchange routes without another router.
 - [ExaBGP Migration](https://github.com/ze-software/ze/wiki/exabgp-migration): This is the first page to read if you already run ExaBGP.
 - [CLI Tour](https://github.com/ze-software/ze/wiki/cli-tour): The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon.
 - [Web UI Tour](https://github.com/ze-software/ze/wiki/web-ui-tour): The web UI is the same engine as the CLI with a different surface on top.
@@ -93,7 +93,7 @@
 - [Operational Reports](https://github.com/ze-software/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: ze show warnings and ze show errors.
 - [Healthcheck](https://github.com/ze-software/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
 - [Self-Update](https://github.com/ze-software/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
-- [Zero-Touch Provisioning](https://github.com/ze-software/ze/wiki/ze-install): ze install remote is a one-command, zero-touch provisioning (ZTP) server that PXE-boots target machines with a gokrazy appliance image containing Ze.
+- [Zero-Touch Provisioning](https://github.com/ze-software/ze/wiki/ze-install): For an existing Linux distribution, use sudo ./ze install from a built checkout or preview: it installs the binary, initializes absent state and starts the systemd service.
 - [MRT Analysis](https://github.com/ze-software/ze/wiki/mrt-analysis): Ze provides both daemon-side MRT recording and a standalone analysis tool.
 - [Upgrade and Restart](https://github.com/ze-software/ze/wiki/upgrade-and-restart): This page explains how to reload configuration, replace the binary, and restart the daemon.
 

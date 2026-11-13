@@ -35,6 +35,8 @@ A hostname a PEER advertises is untrusted, so it is accepted whatever its octets
 
 ## Interface configuration
 
+The instance `level` limits every interface, including passive ones. In an L2 instance, an omitted interface level or `l1-l2` uses only L2. An `l1-l2` instance can restrict an interface to L1 or L2. An enabled interface with no level in common is refused at startup or commit; set its level to `l1-l2` to use the instance's levels. `show isis interface` reports the effective level.
+
 Interfaces are configured under a single `interfaces { }` container holding a keyed `interface <name>` list. The name is the Ze *logical* interface name, which equals the kernel device by default but can be bound to a different kernel device through an `os-name` selector; IS-IS resolves the logical name to its kernel device through the shared iface resolver.
 
 ```text
@@ -86,6 +88,8 @@ Three parameters decide what the circuit is, and changing one closes and reopens
 | `address-family` | The family set fixes the IPv6 link-local address the Hello carries. |
 
 Changing the NETs, System ID or level set rebuilds every active circuit; the old Hello sender is drained first so the link never transmits the old identity. Removing an interface, or setting `enabled false` or `passive true`, closes its circuit.
+
+Configuration transactions retain the running typed configuration and export chain for rollback. If a later participant rejects a reload, IS-IS restores its previous runtime levels, metrics and circuit set. A circuit-open failure is returned to the transaction; a failed attempt to restore running state is reported rather than accepted as a successful rollback. Retired circuit callbacks and delayed Hello sends cannot act on a replacement circuit that reuses the same interface name.
 
 ## LAN versus point-to-point
 

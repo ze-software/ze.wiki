@@ -1,10 +1,52 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-You have a built `ze` binary. This page gets a BGP session up in about five minutes. By the end you will have a running daemon, one peer, one announced prefix, and a CLI that talks to the daemon over SSH.
+Start with the local two-peer lab to exchange routes without another router. The later sections show initialization and configuration for an external peer.
 
 If you have not built Ze yet, read [Install](install) first.
 
+## Local two-peer lab
+
+Run from the repository root after `./ze version` builds the daemon. The supplied examples use iBGP in AS 65001, explicit import/export policy and opposite documentation prefixes. Their known `lab` / `lab` credentials are for this isolated lab only; management binds loopback and resolver file output is disabled. Each explicit configuration needs its own directory for private state. No `ze init` step is needed for these configured users.
+
+```bash
+mkdir -p tmp
+ZE_LAB_DIR="$(mktemp -d "$PWD/tmp/quickstart.XXXXXX")"
+mkdir "$ZE_LAB_DIR/r1" "$ZE_LAB_DIR/r2"
+cp examples/quickstart/r1.conf "$ZE_LAB_DIR/r1/ze.conf"
+cp examples/quickstart/r2.conf "$ZE_LAB_DIR/r2/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r1/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r2/ze.conf"
+./ze start "$ZE_LAB_DIR/r1/ze.conf" >"$ZE_LAB_DIR/r1.log" 2>&1 &
+R1_PID=$!
+./ze start "$ZE_LAB_DIR/r2/ze.conf" >"$ZE_LAB_DIR/r2.log" 2>&1 &
+R2_PID=$!
+```
+
+Linux provides both loopback addresses. On macOS, add the second address before starting: `sudo ifconfig lo0 alias 127.0.0.2`.
+
+In the same shell, query the sessions and received routes. If a listener is still starting, inspect the logs and retry after it is ready:
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer list"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
+```
+
+Both sessions must establish. The received RIB on r1 must contain `198.51.100.0/24`; r2 must contain `192.0.2.0/24`. This proves control-plane exchange. The synthetic advertised next hops do not establish host forwarding connectivity.
+
+Stop both owned processes before removing their files:
+
+```bash
+kill -TERM "$R1_PID" "$R2_PID"
+wait "$R1_PID" "$R2_PID"
+printf 'Lab files and stores: %s\n' "$ZE_LAB_DIR"
+```
+
+Keep the printed directory to inspect logs and stores or restart the lab. Remove it only after both processes have stopped.
+
 ## Initialize credentials
+
+The remaining example uses an external router. Its configured addresses must exist on your host and peer; use the complete local lab above when no such router is available.
 
 Ze runs an SSH server on localhost for every CLI call. This keeps the control plane authenticated even when multiple users share the host. You set up the credentials once, in the folder that will hold the example config:
 

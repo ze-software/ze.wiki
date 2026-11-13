@@ -56,6 +56,10 @@ The speed comes from the kernel and is re-read on every origination pass, so a l
 
 ## Interface network types
 
+OSPFv2 stub advertisements include secondary IPv4 prefixes. Each topology pass reads the primary address, its mask and secondary prefixes together; the primary still supplies adjacency and DR identity. A passive broadcast interface advertises subnets at its interface cost. An explicit `network-type loopback` advertises each usable address as a zero-cost /32, independent of its kernel prefix length. Host127 addresses such as Linux's `127.0.0.1` are excluded.
+
+If address inventory for a running interface cannot be read, OSPF retains that area's last complete Router and Network LSAs and retries. Other areas can still publish. The runtime warning and doctor finding identify the interface and its detail command.
+
 Both families select an RFC 2328 / RFC 5340 network type per interface. `broadcast` (the default) elects a DR/BDR and floods to the all-routers multicast group; `point-to-point` forms a single adjacency with no DR; `loopback` (IPv4 only) sends no Hellos and opens no socket. Two non-broadcast types are also available:
 
 - `nbma` (non-broadcast multi-access): a multi-access link with no all-routers multicast. Ze discovers peers only through a per-interface `nbma-neighbor` list (IPv4 keyed by `address`; IPv6 keyed by `router-id` with an optional `link-local`), unicasts Hellos to each configured neighbor at `hello-interval`, and polls silent neighbors at the slower `poll-interval` (default 120 s). A DR/BDR is elected over the eligible (priority > 0) configured neighbors, and the DR originates the Network-LSA. A priority-0 neighbor is polled but never elected. Flooding fans out unicast to each flood-eligible neighbor.
@@ -200,6 +204,8 @@ The `ospf filter export` chain judges every redistributed route before Ze origin
 The `ospf redistribute <source>` list now holds only `nssa-propagate` (sources `connected`, `static`, `kernel`, `bgp`, `isis`). The per-source `metric`, `metric-type` and `tag` leaves are gone: set them with a `modify` matching `protocol [ <source> ]` on the export chain. A tag meant only for a route that carries none goes in a second instance that also matches `tag [ 0 ]`.
 
 A reload that changes the export chain judges the routes OSPF already holds again: a route the new chain rejects has its AS-external LSA flushed, a route it now accepts is originated, and a changed metric, type or tag re-originates the LSA. A reload that fails puts the running config's chain back and judges the routes against it again.
+
+The transaction retains the typed configuration and export chain together. If a later participant rejects the reload, OSPF also restores the previous runtime interface costs and configured instance set. The daemon rollback proof checks live candidate state before refusal and live restored state after the failed reload completes.
 
 ```
 ospf {

@@ -1,24 +1,24 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Run Ze in a Docker container for evaluation, lab testing, or lightweight deployments where you don't need interface configuration or kernel-level features (VPP, L2TP, nftables).
+Run Ze in Docker for BGP evaluation or a daemon deployment where the host owns the network interfaces. Start from the repository root with Docker and its Compose plugin installed.
 
 For production on bare metal or a dedicated VM, see [Appliance](appliance).
 
 ## Two images
 
-Ze builds two container images. They carry the same binary and differ in the base.
+Ze builds two container images. They carry the same daemon features and differ in the base.
 
-| Image | Recipe | Target | Base | Size |
-|-------|--------|--------|------|------|
-| `ze:latest` | `docker/Dockerfile` | Deployment | `scratch`: no shell, no libc, no package manager | 119 MB |
-| `netlab/ze:latest` | `docker/Dockerfile.lab` | Labs under netlab and containerlab | `alpine:3.24.3` with `tini` and `iproute2` | 137 MB |
+| Local image | Recipe | Target | Base |
+|-------------|--------|--------|------|
+| `ze:local` | `docker/Dockerfile` | Deployment | `scratch`: no shell, no libc, no package manager |
+| `netlab/ze:latest` | `docker/Dockerfile.lab` | Labs under netlab and containerlab | `alpine:3.24.3` with `tini` and `iproute2` |
 
-The sizes are `docker image ls` values measured on 2026-08-14. Use the deployment image everywhere except a lab. The lab image carries a shell and `ip` because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares, and a scratch base has neither. See [netlab](netlab).
+These are local build tags, not public registry downloads. The lab image carries a shell and `ip` because containerlab and netlab assign topology addresses from outside the node. The scratch image has neither. Both include system CA certificates for outbound HTTPS; deployment images provide a writable temporary directory for provisioning and reload. See [netlab](netlab).
 
 ## Build the deployment image
 
 ```bash
-docker build -f docker/Dockerfile -t ze:latest .
+docker build -f docker/Dockerfile -t ze:local .
 ```
 
 `docker` is the producer. The wrapper that stamped a date-derived tag is gone, so name the image and the tag yourself, and pass the version stamp as build arguments when you want one:
@@ -35,7 +35,7 @@ Without those arguments the binary reports version `dev` and build date `unknown
 Both Dockerfiles derive their build tags from `feature-gates.txt`, the same list the shipped binary is built from, so the container runs the feature set the shipped binary runs. `ZE_TAGS` adds tags on top of that list. It does not replace it:
 
 ```bash
-docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:latest .
+docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:maprib .
 ```
 
 That command builds the default feature set plus `maprib`.
@@ -48,59 +48,39 @@ docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
 
 This produces `netlab/ze:latest`. `-t` names it, and the same three build arguments apply. The image runs `ze` under `tini`, which forwards SIGHUP and SIGTERM to the daemon. SIGHUP is the config-push contract a lab tool uses. See [netlab](netlab).
 
-## Run
+## Initialize and start with Compose
 
-Ze needs a config file. Mount one from the host:
-
-```bash
-docker run --rm -v ./example.conf:/etc/ze/ze.conf ze:latest start /etc/ze/ze.conf
-```
-
-The deployment image `ENTRYPOINT` is `/ze`, so everything after the image name is passed to `ze`. The config path goes behind the `start` keyword: a bare `ze /etc/ze/ze.conf` is rejected with `unknown command`. The lab image keeps the same grammar behind `tini`.
-
-Expose the ports you need:
-
-| Port | Service |
-|------|---------|
-| 179 | BGP |
-| 1790 | SSH CLI |
-| 8080 | Web UI / API |
+Keep the supplied Compose file in place: its build context is relative to that file. Initialization, configuration import and the daemon mount the same named volume at `/etc/ze` and use the same `ZE_CONFIG_DIR`.
 
 ```bash
-docker run -d \
-  --name ze \
-  -p 179:179 \
-  -p 1790:1790 \
-  -p 8080:8080 \
-  -v ./myconfig.conf:/etc/ze/ze.conf \
-  -v ./ze-data:/etc/ze \
-  ze:latest start /etc/ze/ze.conf
+docker compose -f docker/compose.yaml build
+docker compose -f docker/compose.yaml run --rm ze init
+docker compose -f docker/compose.yaml run --rm -T ze config import --yes --name ze.conf - < docker/ze.conf
+docker compose -f docker/compose.yaml up -d
 ```
 
-## Initialize credentials
+Choose a username and strong password at the prompt. Keep the default host `127.0.0.1`, port `2222` and instance name `ze`. Run initialization once; it refuses to replace an existing store. Import replaces only the initial configuration seed, retaining its credential store. No password is built into the image or Compose file.
 
-Ze requires SSH credentials for CLI access. Initialize them before starting the daemon:
+The deployment image's entrypoint is `/ze`. Compose uses bare `start` to read the active stored configuration. Its initial config enables SSH and defines no BGP peer; add peers through the editor and commit. An explicit `start <file>` instead makes that file authoritative, so do not add a competing config-file mount to this stored-config workflow.
+
+## Verify and retain state
 
 ```bash
-docker run --rm -v ./ze-data:/etc/ze ze:latest init
+docker compose -f docker/compose.yaml logs ze
+docker compose -f docker/compose.yaml exec ze /ze status
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+ssh -p 2222 YOUR_USERNAME@127.0.0.1
 ```
 
-This prompts for username and password. For scripting:
+Compose publishes BGP on host port `179` and management SSH on loopback port `2222`. Remote management needs an explicit management-address binding and host access policy. Web/API access needs both Ze listener configuration and Docker port publication.
 
 ```bash
-echo -e "admin\nsecret" | docker run --rm -i -v ./ze-data:/etc/ze ze:latest init
+docker compose -f docker/compose.yaml up -d --force-recreate
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+docker compose -f docker/compose.yaml down
 ```
 
-## Compose
-
-A ready-made `docker/compose.yaml` is included in the repo:
-
-```bash
-cp docker/compose.yaml .
-docker compose up -d
-```
-
-The compose file builds the image from source using `docker/Dockerfile`.
+Configuration commits and login credentials survive recreation on the named volume. Ordinary `down` retains it. `down --volumes` discards that state; back it up before removal or an update. Rebuild the selected source revision and recreate the container during a maintenance window, then verify login, configuration, peers and routes. The completed recreation check used an earlier runtime image without captured source identity; it establishes no current-source preview result.
 
 ## Limitations
 
@@ -118,9 +98,9 @@ For BGP peering without interface management (route server, looking glass, polic
 
 ## Troubleshooting
 
-**Container exits immediately:** Ze needs `start` plus a config path. A bare path (`ze:latest /etc/ze/ze.conf`) exits 1 with `unknown command: /etc/ze/ze.conf`. Check `docker logs ze`.
+**Container exits immediately:** initialize the volume and import its configuration before bare `start`. An explicit config path follows `start`; a bare path is refused. Read `docker compose -f docker/compose.yaml logs ze`.
 
-**Cannot connect to CLI:** Make sure you ran `ze init` first and that port 1790 is published.
+**Cannot connect to CLI:** confirm initialization completed and connect to the configured SSH port. The supplied Compose example publishes loopback port `2222`.
 
 **Peer won't connect:** If peering with the host, use `--network host` or the Docker bridge gateway IP. Container-to-container peering works on a shared Docker network.
 

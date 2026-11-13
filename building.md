@@ -14,13 +14,16 @@ git clone https://github.com/ze-software/ze.git
 cd ze
 ```
 
-If you only want a `ze` binary and no checkout, `go install` works, but it needs the feature tags spelled out because they are off by default:
+For a daemon from this checkout, use its launcher. It selects the feature gates and patched standard library:
 
 ```bash
-go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_mrt ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' github.com/ze-software/ze/cmd/ze@latest
+./ze version
+sudo ./ze install
 ```
 
 ## The shortest path
+
+The [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) lists distribution prerequisites, native installation, and the separate manual bootstrap path. Ordinary Linux installation is `sudo ./ze install`; `sudo ze uninstall` retains configuration by default. See [Install](install) for lifecycle choices.
 
 `./le` builds itself on first use, and every native test action builds the binaries it needs into the calling session's own directory. There is no shared `bin/ze` to build first.
 
@@ -29,12 +32,15 @@ go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_
 ./le test unit bgp
 ```
 
-When you want a `ze` binary of your own, one `go build` produces it. The feature tags are off by default, so derive them from `feature-gates.txt`:
+For a custom `go build`, first select the checkout's patched Go environment. Feature tags are off by default, so derive them from `feature-gates.txt`:
 
 ```bash
+GOROOT="$(./le go stdpatch goroot)"
+export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
 CGO_ENABLED=0 go build \
   -tags "ze_core ze_distro $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')" \
-  -o bin/ze ./cmd/ze
+  -o ./ze-custom ./cmd/ze
+./ze-custom version
 ```
 
 The separate `ze-test`, `ze-chaos`, `ze-perf` and `ze-analyse` programs are gone. Their work now lives in `le`, the development launcher, which is the same `cmd/ze` source built with the `ze_le` tag: `./le test <suite>` runs the functional tests, `./le chaos run` the chaos orchestrator, `./le perf` the benchmarks, and `./le mrt` the MRT and RIB analysis. Every le-driven build injects the version via `ldflags` from the current date, in the form `YY.MM.DD`.
@@ -52,9 +58,9 @@ Regenerating the gRPC API stubs requires `protoc` on the PATH. It is only needed
 
 ## Gokrazy VM appliance
 
-`ze appliance build` assembles the bootable VM image: it builds the ZeFS database, runs `gok`, and formats and injects the `/perm` ext4 partition. `ze appliance run <name>` boots the result in QEMU for testing. The binary that drives these on the build host is `ze-host`, which `./le build host-driver run` produces. The full appliance build walkthrough is on the [appliance](appliance) page.
+`./ze-host appliance build <name>` assembles the bootable image: it builds the ZeFS database, runs `gok`, and formats and injects the `/perm` ext4 partition. `./ze-host appliance run <name>` boots it in QEMU. Build the native host driver with `./le build host-driver` and select the patched Go environment described on the [appliance](appliance#prepare-the-build-host-command) page.
 
-`ze appliance kernel` builds or materializes the runtime kernel the appliance and every QEMU target boot. It goes through a durable cache under `~/.cache/ze`, keyed on architecture and resolved config, so a second build with the same key materializes instead of spending about 30 minutes. `./le build host-driver run` owns that cache key, which is why every QEMU target declares it as a prerequisite.
+`./ze-host appliance kernel` selects the installer target by default; `--target runtime` selects the appliance runtime tree. The durable cache distinguishes target, architecture, profile, configuration and version. A matching request reuses the verified artifact. Cold-cache builds need a host of the selected architecture.
 
 ## Build tags
 
@@ -237,13 +243,13 @@ bin/ze-installer-arm64                  # the same for arm64
 ## Docker
 
 ```bash
-docker build -f docker/Dockerfile -t ze:latest .                              # Build ze:latest
+docker build -f docker/Dockerfile -t ze:local .                               # Build ze:local
 docker build -f docker/Dockerfile -t myregistry/ze:latest .                   # Custom image name
-docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:latest .   # With extra build tags
+docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:maprib .   # With extra build tags
 docker build -f docker/Dockerfile.lab -t netlab/ze:latest .                   # Build netlab/ze:latest
 ```
 
-There are two images. `ze:latest` is a static binary on a scratch base (119 MB) for deployments. `netlab/ze:latest` is an Alpine base with `tini` and `iproute2` (137 MB) for labs under netlab and containerlab. Both derive their feature tags from `feature-gates.txt` inside the build, and `ZE_TAGS` adds to that set rather than replacing it. `--build-arg ZE_VERSION=` and `--build-arg ZE_BUILD_DATE=` stamp the version; without them the image reports `dev`. See [Docker](docker) for the full guide and [netlab](netlab) for the lab image.
+There are two local images. `ze:local` is a static binary on a scratch base for deployments. `netlab/ze:latest` adds a shell, `tini` and `iproute2` for netlab and containerlab. Both derive their feature tags from `feature-gates.txt`; `ZE_TAGS` adds to that set. Version and build-date arguments stamp the selected build; without them it reports `dev`. Public registry downloads are not available. See [Docker](docker) for persistent Compose setup and [netlab](netlab) for the exported lab workflow.
 
 ## Other useful actions
 
