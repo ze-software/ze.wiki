@@ -5,9 +5,9 @@
 ## Contents
 
 - [clear](#clear) (32)
-- [create](#create) (10)
+- [create](#create) (11)
 - [debug](#debug) (4)
-- [delete](#delete) (6)
+- [delete](#delete) (7)
 - [doctor](#doctor) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (8)
@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (311)
+- [show](#show) (313)
 - [system](#system) (8)
 - [update](#update) (19)
 
@@ -668,6 +668,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 | Command | Mode | Description |
 |---------|------|-------------|
+| `create agent skill` | daemon, offline | Install the ze skill for the operator\'s agent harnesses\. |
 | `create bgp peer` | daemon | Add a peer to the running daemon\. |
 | `create interface address` | daemon | Add an IP address to an interface\. |
 | `create interface bridge name` | daemon | Create a Linux bridge for L2 forwarding\. |
@@ -678,6 +679,29 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `create interface dummy name unit` | daemon | Add a VLAN sub\-interface to the dummy\. |
 | `create interface unit` | daemon | Add a VLAN sub\-interface \(802\.1Q tagged\)\. |
 | `create interface veth name` | daemon | Create a veth pair \(two linked virtual Ethernet interfaces\)\. |
+
+### `create agent skill`
+
+At a shell\, installs the ze stub skill for every harness found or
+for the one named\, and with no harness found the shared stub Codex\, OpenCode and Pi read\.
+Through the daemon\, writes nothing and answers the stub a remote agent places\.
+
+Mode: daemon, offline | Wire: `ze-skills:create-agent-skill`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `agent` | `enum` |  | `claude`, `codex`, `opencode`, `pi` | Agent harness\. | The one harness to act on\. Without it create acts on every harness whose configuration directory exists\, and show reports every harness Ze knows\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `create bgp peer`
 
@@ -1030,12 +1054,36 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 | Command | Mode | Description |
 |---------|------|-------------|
+| `delete agent skill` | daemon, offline | Remove the ze skill from the operator\'s agent harnesses\. |
 | `delete bgp peer` | daemon | Remove a peer from the running config\. |
 | `delete debug module` | daemon, offline | Disable debug for a subsystem\, or remove one of its flags or scopes\. |
 | `delete debug profile name` | daemon, offline | Delete a named debug profile\. |
 | `delete interface name` | daemon | Delete an interface from the kernel\. |
 | `delete interface name address` | daemon | Remove an IP address from an interface\. |
 | `delete interface name unit` | daemon | Remove a VLAN sub\-interface\. |
+
+### `delete agent skill`
+
+At a shell\, removes the ze stub skill Ze installed\, for the harness
+named or\, with agent all\, for every harness found\, and leaves every file Ze did not write\.
+Through the daemon\, writes nothing and answers the file a remote agent removes\.
+
+Mode: daemon, offline | Wire: `ze-skills:delete-agent-skill`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `agent` | `enum` | yes | `claude`, `codex`, `opencode`, `pi`, `all` | Agent harness\, or all\. | The harness to remove Ze\'s setup from\, or all\. A bare delete is refused\, so that an early Enter or a completion cannot remove the setup from every harness\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 ### `delete bgp peer`
 
@@ -3535,6 +3583,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | Command | Mode | Description |
 |---------|------|-------------|
 | `show aaa accounting` | read-only | Show AAA accounting counters and any dropped records\. |
+| `show agent context` | read-only, offline | Show what an agent session is told about this Ze\. |
+| `show agent skill` | read-only, offline | Show whether the ze skill is set up for each agent harness\. |
 | `show announcements` | read-only | List active on\-demand announcements\. |
 | `show anomaly detect` | read-only | Show the recent behavioral anomaly incidents\. |
 | `show anomaly observe` | read-only | Show the behavioral anomaly incident lifecycle\, newest first\. |
@@ -3852,6 +3902,46 @@ Tells you whether TACACS\+ accounting is working or if records are being lost
 due to server unreachability\.
 
 Mode: read-only | Wire: `ze-aaa:show-accounting`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show agent context`
+
+The lines a session\-start hook puts in front of the agent\: the Ze
+version\, whether the daemon answers\, and where the guide is\. Through the daemon\, the version
+and that the caller reached the daemon\.
+
+Mode: read-only, offline | Wire: `ze-skills:show-agent-context`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show agent skill`
+
+At a shell\, reports for each harness the plugin knows whether it was
+found and whether the ze stub skill is installed\, and changes no file\. Through the daemon\,
+answers the stub a remote agent places\, since the daemon cannot see the caller\'s home\.
+
+Mode: read-only, offline | Wire: `ze-skills:show-agent-skill`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `agent` | `enum` |  | `claude`, `codex`, `opencode`, `pi` | Agent harness\. | The one harness to act on\. Without it create acts on every harness whose configuration directory exists\, and show reports every harness Ze knows\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -10148,4 +10238,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*500 commands total.*
+*504 commands total.*
