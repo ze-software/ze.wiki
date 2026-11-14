@@ -684,7 +684,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 At a shell\, installs the ze stub skill for every harness found or
 for the one named\, and with no harness found the shared stub Codex\, OpenCode and Pi read\.
-Through the daemon\, writes nothing and answers the stub a remote agent places\.
+For Claude Code and Codex it also adds one session\-start hook to the harness\'s settings file\,
+leaving every other byte of that file as it was\. Through the daemon\, writes nothing and answers the stub a remote agent places\.
 
 Mode: daemon, offline | Wire: `ze-skills:create-agent-skill`
 
@@ -1065,8 +1066,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `delete agent skill`
 
 At a shell\, removes the ze stub skill Ze installed\, for the harness
-named or\, with agent all\, for every harness found\, and leaves every file Ze did not write\.
-Through the daemon\, writes nothing and answers the file a remote agent removes\.
+named or\, with agent all\, for every harness found\, takes its session\-start hook out of the
+harness\'s settings file\, and leaves every file and hook Ze did not write\. Through the daemon\, writes nothing and answers the file a remote agent removes\.
 
 Mode: daemon, offline | Wire: `ze-skills:delete-agent-skill`
 
@@ -3932,7 +3933,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show agent skill`
 
 At a shell\, reports for each harness the plugin knows whether it was
-found and whether the ze stub skill is installed\, and changes no file\. Through the daemon\,
+found and whether the ze stub skill and\, for Claude Code and Codex\, the session\-start hook are
+installed\, and changes no file\. Through the daemon\,
 answers the stub a remote agent places\, since the daemon cannot see the caller\'s home\.
 
 Mode: read-only, offline | Wire: `ze-skills:show-agent-skill`

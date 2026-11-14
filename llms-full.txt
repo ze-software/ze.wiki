@@ -2084,10 +2084,10 @@ Codex does not run a new or changed hook until you trust it: open Codex, run `/h
 
 ```bash
 ze show agent skill                  # what is installed, per harness; changes nothing
-ze delete agent skill agent all      # remove what Ze wrote
+ze delete agent skill                # remove what Ze wrote, from every harness found
 ```
 
-Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and every hook another tool added stay. It needs `agent <name>` or `agent all`. Run `ze create agent skill` again after an upgrade; it rewrites what an older version wrote and leaves a current setup alone.
+Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and every hook another tool added stay. Without `agent` it acts on every harness found, as `agent all` does; `agent <name>` limits it to one harness. Run `ze create agent skill` again after an upgrade; it rewrites what an older version wrote and leaves a current setup alone.
 
 ## What to ask the agent first
 
