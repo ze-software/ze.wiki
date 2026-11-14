@@ -2029,6 +2029,10 @@ If you want an AI coding agent to test Ze for you, one command sets it up. `ze c
 
 Give the agent a lab, not a live network.
 
+## Before you start
+
+`ze` must be installed on the machine the agent runs on, and on the path the agent sees: the skill and the hook both run `ze`. See [Quick Start](quick-start) to build and install it.
+
 ## Set the agent up
 
 Run it as the user who runs the agent, on the machine the agent runs on:
@@ -2054,6 +2058,14 @@ codex hook: created (harness found)
 
 Ze sets up each harness whose configuration directory exists (`~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`). `ze create agent skill agent codex` sets up one harness even before its directory exists. A refused row says how to fix it, and the command then exits 1.
 
+## Trust the hook in Codex
+
+Codex does not run a new or changed hook until you trust it: open Codex, run `/hooks`, and trust the hook that runs `ze show agent context`. Do it again whenever `ze create agent skill` updates the hook. Ze never writes Codex's trust store, so it can tell you the hook is installed, not whether Codex trusts it.
+
+## What to ask the agent first
+
+Ask it to use the ze skill, for example "use the ze skill and check my configuration". The agent reads the guide itself with `ze show skill ze`, the guide built into your binary, which names the entry points: config validation, diagnostic codes, repair plans and the `ze help ai --json` command reference. `ze show skills` lists the other bundled guides, and the agent loads the one it needs with `ze show skill <name>`. As the guides ship inside the binary, they match the code you run.
+
 ## What it changed
 
 | File | What Ze put there |
@@ -2063,7 +2075,7 @@ Ze sets up each harness whose configuration directory exists (`~/.claude`, `~/.c
 | `~/.agents/skills/ze/SKILL.md` | The `ze` skill that Codex, OpenCode and Pi read |
 | `~/.codex/hooks.json` | The same hook, for Codex |
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex files when they are set. Ze appends its hook to the session-start list and keeps every other byte of the file, other tools' hooks included; a file it does not fully understand is refused and left alone. OpenCode and Pi get the skill only, as Ze knows no session-start hook format for them.
+`CLAUDE_CONFIG_DIR` moves both Claude Code files when it is set. `CODEX_HOME` moves only Codex's `hooks.json`: the skill Codex reads stays at `~/.agents/skills/ze/SKILL.md`. Ze appends its hook to the session-start list and keeps every other byte of the file, other tools' hooks included; a file it does not fully understand is refused and left alone. OpenCode and Pi get the skill only, as Ze knows no session-start hook format for them.
 
 At each session start the hook adds a few lines like these to the agent's context:
 
@@ -2076,22 +2088,21 @@ guide: the ze skill, read it with ze show skill ze
 
 It waits at most one second for the daemon and never fails the session. Without `ze` on the harness's path it prints nothing.
 
-## Trust the hook in Codex
-
-Codex does not run a new or changed hook until you trust it: open Codex, run `/hooks`, and trust the hook that runs `ze show agent context`. Do it again whenever `ze create agent skill` updates the hook. Ze never writes Codex's trust store, so it can tell you the hook is installed, not whether Codex trusts it.
-
-## Check and remove
+## Check the setup
 
 ```bash
 ze show agent skill                  # what is installed, per harness; changes nothing
+```
+
+Run `ze create agent skill` again after you upgrade Ze: it rewrites what an older version wrote and leaves a current setup as it is.
+
+## Remove the setup
+
+```bash
 ze delete agent skill                # remove what Ze wrote, from every harness found
 ```
 
 Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and every hook another tool added stay. Without `agent` it acts on every harness found, as `agent all` does; `agent <name>` limits it to one harness. Run `ze create agent skill` again after an upgrade; it rewrites what an older version wrote and leaves a current setup alone.
-
-## What to ask the agent first
-
-Ask it to use the ze skill, for example "use the ze skill and check my configuration". The agent reads the guide itself with `ze show skill ze`, the guide built into your binary, which names the entry points: config validation, diagnostic codes, repair plans and the `ze help ai --json` command reference. `ze show skills` lists the other bundled guides, and the agent loads the one it needs with `ze show skill <name>`. As the guides ship inside the binary, they match the code you run.
 
 ## An agent on another machine
 
