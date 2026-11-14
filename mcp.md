@@ -2,6 +2,8 @@
 
 The MCP server lets an assistant invoke Ze's daemon commands through the [Model Context Protocol](https://modelcontextprotocol.io). Clients discover tools from the running daemon. Typed inputs are available where command metadata supplies them; other generated groups take an `arguments` string. The caller's permissions and the command's supported surface still apply, so an interactive CLI view is not automatically a one-shot MCP operation.
 
+To set a coding agent such as Claude Code or Codex up to use Ze, see [Use Ze with an AI agent](ai-agent).
+
 ## Starting the server
 
 ```bash
@@ -116,6 +118,7 @@ Tool descriptors for command groups carrying a `ze:ui-resource` YANG annotation 
 
 ## See also
 
+- [Use Ze with an AI agent](ai-agent) to give a coding agent the `ze` skill, on its own machine or over this connection.
 - [Introspection](introspection) for `ze help ai` and the schema discovery surfaces.
 - [REST API](rest-api) if you would rather drive Ze with plain HTTP.
 - [CLI](cli) for the human-facing equivalent.

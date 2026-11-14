@@ -24,6 +24,7 @@
 - [netlab](https://github.com/ze-software/ze/wiki/netlab): netlab builds a lab from a short YAML topology and starts each node under containerlab.
 - [Appliance](https://github.com/ze-software/ze/wiki/appliance): Build a bootable appliance image from source with gokrazy.
 - [Quick Start](https://github.com/ze-software/ze/wiki/quick-start): Start with the local two-peer lab to exchange routes without another router.
+- [Use Ze with an AI agent](https://github.com/ze-software/ze/wiki/ai-agent): If you want an AI coding agent to test Ze for you, one command sets it up.
 - [ExaBGP Migration](https://github.com/ze-software/ze/wiki/exabgp-migration): This is the first page to read if you already run ExaBGP.
 - [CLI Tour](https://github.com/ze-software/ze/wiki/cli-tour): The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon.
 - [Web UI Tour](https://github.com/ze-software/ze/wiki/web-ui-tour): The web UI is the same engine as the CLI with a different surface on top.

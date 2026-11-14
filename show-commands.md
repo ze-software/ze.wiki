@@ -244,6 +244,8 @@ ze show geodns                    # GeoDNS server status
 ze show resolve rir <asn>         # Which Regional Internet Registry holds an ASN
 ```
 
+To give a coding agent the bundled `ze` skill, see [Use Ze with an AI agent](ai-agent).
+
 `show config running` answers what the daemon applied, so after a refused reload it still shows the config in force, where `ze config dump` parses a file. `show dns resolver` answers `running false` while the resolver plugin is not running.
 
 ## IPsec

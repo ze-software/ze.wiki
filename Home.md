@@ -15,6 +15,7 @@ Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existin
 | **[Configure](overview)** | YANG model, atomic commits, rollback, hot reload. |
 | **[Plugins](plugins)** | Every plugin shipped in-tree, by category. |
 | **[Automate](mcp)** | MCP, REST, SSH, Looking Glass. Pick your surface. |
+| **[Test with an AI agent](ai-agent)** | `ze create agent skill` sets Claude Code or Codex up to use the Ze you installed. |
 | **[Contribute](contributing)** | Build it, test it, send a patch. |
 
 ## What Ze looks like

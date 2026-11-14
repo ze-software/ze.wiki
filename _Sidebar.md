@@ -13,6 +13,7 @@
 - [netlab](netlab)
 - [Appliance](appliance)
 - [Quick Start](quick-start)
+- [Use Ze with an AI agent](ai-agent)
 - [ExaBGP Migration](exabgp-migration)
 - [CLI Tour](cli-tour)
 - [Web UI Tour](web-ui-tour)
