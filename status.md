@@ -44,6 +44,10 @@ Ze establishes BGP sessions, exchanges routes, and handles the full RFC 4271 FSM
 | Graceful Restart capability | Working. Names the configured families with the correct Forwarding State bit. |
 | RPKI `validation-enabled` | Working. Reflects the real state. |
 | BFD strict mode (capability 74) | Working. Needs both speakers to advertise capability 74. |
+| Session write budget | Working. A peer that accepts no data for a whole write budget (30 s, `ze.fwd.write.deadline`) while it keeps TCP open is dropped, reported as `doctor-bgp-peer-not-reading`; a close while another writer held the write path is `doctor-bgp-write-path-held`. |
+| Reconnect backoff reset | Working. The redial wait starts from 5 seconds again after a session that stayed established for at least 60 seconds. A passive peer added at runtime gets its listener. |
+| Announce with no next hop | Working. Refused before any peer is tried, with the fix. A requested End-of-RIB is always written, `manual-eor true` included. |
+| RFC 2545 link-local next hop | Working. Appended only under the RFC 2545 Section 3 shared-subnet condition, and it is the link-local of the router the global next hop names. |
 
 ### Address families
 
@@ -77,6 +81,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | bgp-rpki (RTR v2 client, origin validation RFC 6811, ASPA path verification with reject/log-only/accept) | Working |
 | bgp-rpki cache sync reporting (`synced`, `sessions-synced`) | Working |
 | RPKI re-validation applied to installed routes on VRP change | Working |
+| bgp-rpki peer AS check | Working. An UPDATE with an unknown or malformed peer AS is refused before validation, counted in `ze_rpki_updates_refused_total`. |
 | bgp-adj-rib-in (raw hex replay) | Working |
 | bgp-route-refresh (RFC 2918 and 7313) | Working |
 | bgp-role (RFC 9234, OTC filtering) | Working |
@@ -87,7 +92,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | bgp-aigp (RFC 7311, AIGP attribute, best-path selection and readvertisement) | Working |
 | bgp-ls-export (RFC 9552 origination), bgp-epe (RFC 9086 PeerNode SIDs) | Working |
 | bgp-filter-path-asn (`reject-asn` lists) | Working |
-| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration) | Working |
+| bgp-bmp (RFC 7854, receiver, sender, Adj-RIB-Out RFC 8671, Loc-RIB RFC 9069, looking glass integration) | Working. Receiver `route-action` accepts only `monitor`. Loc-RIB carries the best path's full stored attributes and needs the internal BMP plugin; an external BMP process is refused for `loc-rib true`. |
 | bgp-filter-community (tag/strip), bgp-filter-community-match | Working |
 | RFC 7454 Section 11 own-GA community scrub, RFC 8195 relation tag | Working. Per-peer ingress leaves, eBGP only. |
 | bgp-filter-prefix (per-prefix modify) | Working |
@@ -108,34 +113,35 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 
 | Subsystem | Status |
 |-----------|--------|
-| L2TP/PPP (RFC 2661, BNG) | Working. Both LNS (answering) and LAC (initiator) roles: originates tunnels and calls with the SCCRQ/SCCRP handshake and mutual CHAP-MD5, plus PPPoE-to-L2TP relay via a kernel channel bridge. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. xl2tpd interop tested. RADIUS accounting reports Framed-IP-Address and a templated NAS-Port-Id. A zero Assigned Tunnel ID in SCCRQ draws a rate-bounded StopCCN. |
+| L2TP/PPP (RFC 2661, BNG) | Working. Both LNS (answering) and LAC (initiator) roles: originates tunnels and calls with the SCCRQ/SCCRP handshake and mutual CHAP-MD5, plus PPPoE-to-L2TP relay via a kernel channel bridge. Tunnel FSM, session FSM, LCP, CHAP/PAP/MS-CHAPv2 auth, IPCP/IPv6CP, kernel data plane via l2tp_ppp. RADIUS auth/acct, traffic shaping, CQM, session observer, Prometheus metrics, web UI. xl2tpd interop tested. RADIUS accounting reports Framed-IP-Address and a templated NAS-Port-Id. RADIUS CoA and Disconnect match one session on the combination of Acct-Session-Id, User-Name and NAS-Port, and a CoA is ACKed only after the shaper and class-of-service owners confirm the change, with rollback on failure (`doctor-radius-coa-apply`). A zero Assigned Tunnel ID in SCCRQ draws a rate-bounded StopCCN. |
 | PPPoE (RFC 2516) | Working. Access concentrator with subscriber authentication (`auth-method` chap-md5 by default, `allow-no-auth` opt-in), AC-Cookie, PADI rate limiting, shared PPP driver, auth handlers and IP pool with L2TP. Historical interop passed in both roles against accel-ppp and pppd with rp-pppoe. Current AC interop against pppd 2.5.5 passed CHAP success, wrong-password refusal, PAP success and replay handling. |
 | L2TP MRU and L2TP/PPPoE authentication policy | Implemented with scoped race and functional proof. L2TP `mru` 64..1500 requests/caps receive MRU while retaining 1500-octet receive capacity; PPPoE MRU stays 1492. L2TP `authentication allow` and PPPoE `authentication-allow` restrict fallback; CHAP defaults are CHAP-only. Proxy policy checks, new-session-only reload, negotiated session output and refusal metrics are implemented. The `l2tp-lns-mru-xl2tpd`, `l2tp-lns-chap-only-xl2tpd` and `pppoe-chap-only-pap-client` scenarios passed against pppd 2.5.5, failed under their rebuilt wrong-MRU or broad-authentication-policy producers, and passed after restoration. |
 | Firewall (nftables + VPP backends) | Working. Stateful firewall rules, conntrack, expression lowering. VPP NAT44-ED (SNAT/DNAT/masquerade), ACL classify pipeline, SetMark, Limit. |
 | Firewall reconcile deadline | Working. nft and VPP backends both bound at 10s (1s to 60s), with `ze_firewall_apply_duration_seconds` and `ze_firewall_apply_timeout_total`. |
 | Traffic control (tc and VPP backends) | Working. Per-interface queueing disciplines, HTB, TBF, FQ, netem. The tc backend snapshots and restores the original root qdisc, including `noqueue`, the default on virtual interfaces. |
-| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry, reload on crash or reconnect. MPLS label programming from labeled unicast. GRE/GRETAP/IPIP/VXLAN tunnels, SPAN port mirroring, WireGuard, Linux Control Plane pairs (shadow a VPP NIC into a Linux TAP), traffic policing by DSCP and multi-class classification steering, static-route programming, and host tuning (poll-sleep, appliance hugepage reservation). Worker cores come from the CPUs the kernel isolated, or from `vpp cpu worker-cores`. |
-| Kernel MPLS FIB | Working. BGP labeled-unicast pushed into the Linux MPLS FIB via netlink lwtunnel, label/stack validation, `show mpls forwarding`. End-to-end and FRR interop on a live kernel still pending. |
+| VPP data plane | Working. Process lifecycle, DPDK NIC binding, FIB programming via GoVPP, stats telemetry, reload on crash or reconnect. MPLS label programming from labeled unicast. GRE/GRETAP/IPIP/VXLAN tunnels, SPAN port mirroring, WireGuard, Linux Control Plane pairs (shadow a VPP NIC into a Linux TAP), traffic policing by DSCP and multi-class classification steering, static-route programming, and host tuning (poll-sleep, appliance hugepage reservation). Worker cores come from the CPUs the kernel isolated, or from `vpp cpu worker-cores`. MPLS transit swap and pop from LDP, RSVP-TE and OSPF-SR in VPP MPLS table 0; an RSVP-TE facility-backup push is refused on VPP. Routes go under the VPP FIB source `ze-fib-vpp`, and routes a previous run left are swept (`doctor-fib-vpp-stale-route`). |
+| Kernel MPLS FIB | Working. BGP labeled-unicast pushed into the Linux MPLS FIB via netlink lwtunnel, label/stack validation, `show mpls forwarding` (VPP MPLS table 0 under `backend vpp`). `net.mpls.ip_ttl_propagate 0` is refused, and `doctor-mpls-ttl-propagate-off` / `-unknown` report the kernel value. End-to-end and FRR interop on a live kernel still pending. |
 | LDP (RFC 5036) | Working. Discovery, session FSM, label information base. Emits to `mpls-fib`. Live-kernel interop pending. |
 | RSVP-TE (RFC 3209/2205) | Experimental. PATH/RESV signaling, ERO, bandwidth admission, soft-state refresh, make-before-break. A native three-daemon test carries it with freeRouter as ingress and Ze as egress. No interop with Ze as ingress. |
 | SRv6 Prefix-SID (RFC 9252, RFC 8669) | Working. PREFIX_SID parse/transposition for VPN/EVPN, Linux SEG6 and VPP SR-steering programming (ingress PE). |
-| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ospf` tree. Extension family across OSPFv2 and OSPFv3: Segment Routing, traffic engineering, TI-LFA and LFA fast reroute, graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-address-family, and OSPFv3 IPsec. FRR ospfd/ospf6d interop tested. RFC 3101 NSSA border-router defaults for OSPFv2 (P-clear Type 7, Type 3 in a no-summary area) and OSPFv3. OSPFv3 IPsec (RFC 4552) is fixed: earlier builds installed a wildcard SA no packet could reach. `reference-bandwidth` auto-cost, and BGP-LS export of the LSDB. Graceful Restart persists its restart fact only when `ze.config.dir` is pinned. |
+| OSPFv2 / OSPFv3 (RFC 2328 / 5340) | Working. Unified engine: areas/ABR, stub and NSSA (RFC 3101 Type 7 translation), SPF, E1/E2 AS-external redistribution with BGP, default-information originate, OSPFv3 Link-LSAs, per-interface key-chain auth (AuType 0/1/2/3). Loc-RIB to sysrib to fibkernel install at distance 110. Web `/ospf`, `show ospf` tree. Extension family across OSPFv2 and OSPFv3: Segment Routing, traffic engineering, TI-LFA and LFA backup computation (shown, not programmed into the kernel, so no fast reroute in the forwarding plane), graceful restart, BFD, LDP-IGP sync, virtual links, NBMA and point-to-multipoint, multi-instance, OSPFv3 multi-address-family, and OSPFv3 IPsec. FRR ospfd/ospf6d interop tested. RFC 3101 NSSA border-router defaults for OSPFv2 (P-clear Type 7, Type 3 in a no-summary area) and OSPFv3. OSPFv3 IPsec (RFC 4552) is fixed: earlier builds installed a wildcard SA no packet could reach. `reference-bandwidth` auto-cost, and BGP-LS export of the LSDB. Graceful Restart persists its restart fact only when `ze.config.dir` is pinned. |
 | IS-IS (ISO/IEC 10589, RFC 1195) | Working. Native link-state IGP: L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6 (RFC 5308), HMAC-MD5/SHA auth, bidirectional redistribution (TLV 135/236). FRR isisd interop tested. Own-LSP marking in `show isis database`, RFC 5301 hostname validation at the config boundary, and clause 7.3.16.4 c) re-origination above another system's claim on our LSP IDs. ISO 9542 ISH on point-to-point circuits, and BGP-LS export of the LSDB. |
 | Flow export | Working. sFlow v5, NetFlow v9 (RFC 3954), IPFIX (RFC 7011), tc/psample sampling, conntrack per-flow records, BGP next-hop enrichment, per-collector `source-address` and `max-datagram-size`. |
-| Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. |
+| Static routes | Working. ECMP, weighted load balancing, BFD failover, blackhole, reject. With no `fib { }` block Ze loads the writer for the selected data plane; with none available, start and reload refuse and doctor reports `doctor-plugin-no-dataplane-writer`. |
 | Policy routing | Working. nftables-based PBR with fwmark, kernel ip rules, auto-managed tables. |
 | MRT recording (RFC 6396) | Working. Daemon-side recording with three independent streams (updates, all messages, periodic TABLE_DUMP_V2 RIB snapshots). YANG config, per-peer and direction filtering, extended timestamps, add-path aware, on-demand CLI dump, async non-blocking writes. |
 | MRT analysis | Working. `./le mrt`, a development command of `le` (the standalone `ze-analyze` program is gone), with show, routes, inject, replay, convert, export, record, serve, statistics, filter commands. HTTP URL support. AS-path and community regex filtering. Per-record AS width from the record type, RFC 8050 add-path RIB and BGP4MP subtypes, and malformed-record reporting on every analysis subcommand. |
-| Class of Service (802.1p QoS, named profiles, RADIUS dynamic CoS) | Working. VLAN QoS maps, named profiles via cos plugin, dynamic per-subscriber CoS via RADIUS Filter-Id/VSA, VPP qos-record/mark. |
+| Class of Service (802.1p QoS, named profiles, RADIUS dynamic CoS) | Working. Inline VLAN QoS maps (they work without the cos plugin), named profiles via cos plugin (refused at verify without it), dynamic per-subscriber CoS via RADIUS Filter-Id/VSA, VPP qos-record/mark. |
 | Connected route redistribution | Working. /32 and /128 from L2TP subscribers. |
-| NTP client | Working. System clock synchronization, clock readiness gate. |
+| NTP client | Working. System clock synchronization, clock readiness gate. `show system ntp`, `show system ntp peers` and `show system date` answer from the running NTP process, inside the daemon or external, and refuse rather than answer empty values. |
 | Sysctl profiles | Working. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | TACACS+ AAA (RFC 8907) | Working. SSH auth, priv-lvl mapping, accounting, local bcrypt fallback. |
 | Host inventory | Working. Hardware inventory, SMART monitoring, tuning engine, observability stack. |
-| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE (RFC 4555) works in IPv4 tunnel mode on Linux 7.2. AES-CCM (RFC 5282) for the IKE SA. SPD bypass and discard entries with an `unmatched` catch-all. EAP-TLS 1.3 revocation (CRL, OCSP stapling, post-authentication OCSP) and session resumption; EAP MD5-Challenge, discouraged. `remote-id` accepts four set forms for PAD sub-tree matching (RFC 4301 Section 4.4.3.1), and `policy-priority` orders SPD entries (RFC 4301 Section 4.4.1). strongSwan interop tested over sixteen scenarios. |
+| IPsec/IKEv2 | Working. Native IKE engine in Go, initiator and responder roles, XFRM dataplane, PSK / X.509 / EAP-MSCHAPv2 / EAP-TLS (TLS 1.2 and 1.3), NAT-T, DPD, real CREATE_CHILD_SA rekeying (child and IKE SA, make-before-break), COOKIE anti-DoS, INVALID_KE retry, traffic-selector narrowing, transport mode, both ESP wire forms on one Child SA, and kernel dataplane read-back. Every gated MUST of RFC 7296 is proven in both polarities. MOBIKE (RFC 4555) works in IPv4 tunnel mode on Linux 7.2. AES-CCM (RFC 5282) for the IKE SA. SPD bypass and discard entries with an `unmatched` catch-all. EAP-TLS 1.3 revocation (CRL, OCSP stapling, post-authentication OCSP) and session resumption; EAP MD5-Challenge, discouraged. `remote-id` accepts four set forms for PAD sub-tree matching (RFC 4301 Section 4.4.3.1), and `policy-priority` orders SPD entries (RFC 4301 Section 4.4.1). Peer certificates must allow IKE use (RFC 4945 extendedKeyUsage and keyUsage) and certificate peers are checked against the PKI store's CRLs. Per-peer `df-bit`, `dscp-map` and `icmp-error-check` (RFC 4301), SPD `icmp-type` / `icmp-code` selectors, ESN transform on every ESP offer with mandatory-transform refusal, and bare ESP served beside the kernel through an eBPF fast path and the `ze-espform` interface. strongSwan interop tested over eighty-five scenarios. |
 | PKI certificate store | Working. X.509 certs, CA chains, health monitoring, Prometheus metrics. A local certificate authority for hub and plugin TLS (`show pki local-ca pem`). |
 | Path MTU diagnostic | Working. `show mtu` measures the path to every IPsec peer and a reference address and sizes each XFRM tunnel. strongSwan interop. See [Path MTU](path-mtu). |
 | Firewall domain groups | Working. DNS-sourced address sets. |
+| Firewall reserved table names | Working. A table whose kernel name a feature installs is refused at verify; an `arp` table refuses IP and transport header matches. |
 | PPPoE `max-sessions-per-mac`, L2TP/PPPoE `upload-rate` policer | Working. |
 | RADIUS subscriber attributes | Working. Event-Timestamp, Calling-Station-Id, Acct-Terminate-Cause, and an attribute `exclude` list. |
 | DHCP server | Working. Multiple named ranges, PXE extensions, static mappings. |
@@ -146,7 +152,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 
 | Subsystem | Status |
 |-----------|--------|
-| DDoS auto-mitigation | Working. Volumetric detection from live traffic stats with packet-rate and bandwidth (BPS) p99 baselines, attack characterization, incident confidence scoring, and direction-aware mitigation (local INPUT drop, transit FORWARD drop, or FlowSpec upstream) governed by an allow/deny traffic policy. `show ddos incidents`. A FlowSpec announce is withdrawn by the leak probe, by `max-mitigation-duration`, by a characterized exemption, or by a victim reclassifying as local. |
+| DDoS auto-mitigation | Working. Volumetric detection from live traffic stats with packet-rate and bandwidth (BPS) p99 baselines, attack characterization, incident confidence scoring, and direction-aware mitigation (local INPUT drop, transit FORWARD drop, or FlowSpec upstream) governed by an allow/deny traffic policy. `show ddos incidents`. A FlowSpec announce is withdrawn by the leak probe, by `max-mitigation-duration`, by a characterized exemption, or by a victim reclassifying as local. `ddos-flowspec` records each rule and withdraws it when the daemon removes the plugin; a recorded rule no running responder holds is reported as `doctor-ddos-flowspec-orphan-announcement`. A detector that sees no traffic is reported as `doctor-ddos-detect-blind`. Severity is graded once, at trigger. |
 | Behavioral anomaly detection | Working. Report-only per-source pattern-of-life detector (deviation and cohort-rarity scoring, incident correlation, freeze-learn) plus a shadow-first responder with surgical per-source firewall rate-limits, arming, timed auto-revert, blast-radius cap, and kill switch. `show anomaly detect`, `show anomaly shape`. |
 | Anomaly incident observability | Working. The `anomaly-observe` plugin holds the incident lifecycle store and answers `show anomaly observe`. Configured under `anomaly { observe { incident-ring-size 1000; stale-incident-timeout 3600; } }`. |
 | AS112 anycast DNS | Working. RFC 7534/7535 sink for misdirected reverse-DNS with watchdog-gated BGP origination of the covering prefixes. FRR and BIRD interop tested. Answer policy is REFUSED / NXDOMAIN / NODATA per RFC 1035 Section 4.1.1, with the zone SOA for negative caching. |
@@ -172,16 +178,19 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | Interactive config editor | Working. Tab completion, rollback, live validation. Dynamic YANG module discovery. Deactivate/activate on containers and leaves. |
 | Structural ops in the editor diff | Working on both filesystem and blob backends. Previously invisible on blob. |
 | Config reload (SIGHUP) | Working. Add, remove, or update peers without a restart. |
-| SSH-based CLI | Working. Interactive and single-command modes. Per-user SSH public key authentication. |
+| SSH-based CLI | Working. Interactive and single-command modes. Per-user SSH public key authentication. `ze cli --remote` verifies the server against OpenSSH `known_hosts` (`ZE_SSH_KNOWN_HOSTS`) and needs no local store. |
+| Plugin restart | Working. `request plugin restart <name>` starts a stopped plugin or stops and starts a running one, with bounded waits; a plugin's own restart request is refused. |
+| Pipe refusal on dispatched commands | Working. A command line holding a pipe outside double quotes is refused on REST, gRPC, MCP and a plugin's dispatch, with the line to send instead. Argument and value refusals list the accepted values and end with a whole-command fix. |
+| `top <command>` in the editor | Working. SSH editor, `ze config edit` and the web terminal. |
 | REST API | Working. Dedicated HTTP(S) server, `/api/v1/execute`, `/api/v1/commands`, Swagger UI. |
 | gRPC API | Working. `ze.api.v1.ZeService`, server reflection, built-in TLS. |
-| gNMI | Working. Capabilities, Get, Set, Subscribe ONCE and STREAM. Bearer token, optional TLS. Env-gated, default port 9339. |
+| gNMI | Working. Capabilities, Get, Set, Subscribe ONCE and STREAM. Bearer token, optional TLS. Env-gated, default port 9339. Once a TLS file is named, gNMI serves TLS or nothing, and `doctor-gnmi-tls-material` reports material that does not load. |
 | Structured answers and the pipe layer | Working. Every command answers with structured data rather than formatted text, and a pipe chain renders or filters it a record at a time. The catalog holds 17 operators. A row operator refuses an answer that holds no rows. `ze help command --json` publishes which operators each command supports. |
 | Pipe aliases | Working. An alias is a name typed after `\|` standing for a fixed operator chain, resolved at registration. Two ship in-tree, both on `show bgp`: `summary` and `peers`. A plugin can declare an alias for its own command. |
 | `show bgp` and `show bgp rib` | Working. `show bgp` answers what `show bgp summary` used to answer, and `show bgp summary` is deleted. `show bgp rib` streams flat rows, one route per row, with columns `peer, direction, family, prefix, next-hop, path-id, as-path, origin, local-pref, med, communities`. |
 | `show plugin list` | Working. Replaces `show plugins` and the removed `ze --plugins` flag, with columns `name, description, outcome, families, rfcs, capabilities, reason`. `outcome` is `succeeded`, `soft-failure`, `hard-failure` or `unknown`. |
 | `send bgp` and `withdraw` | Working. Every form answers at `send bgp <selector>`: `unicast`, `blackhole` and `flowspec`, and `withdraw tag <key> [value <value>]`, `withdraw id <id>` and `withdraw all`. A form with no selector is refused; `send bgp *` reaches every peer. `flowspec` takes seventeen match components, declared by the flowspec plugin itself. |
-| Configuration store backup and restore | Working. `ze data backup` and `ze data restore <file> config \| full` offline, `request data backup` and `request data restore` on a running daemon, and a hub restores a managed client's config. Content-addressed history checked by `ze data check`, `ze data repair` and `ze doctor`. See [Backup and restore](backup-and-restore). |
+| Configuration store backup and restore | Working. `ze data backup` and `ze data restore <file> config \| full` offline, `request data backup` and `request data restore` on a running daemon, and a hub restores a managed client's config. Content-addressed history checked by `ze data check`, `ze data repair` and `ze doctor`, and through the daemon by `show data check` and `request data repair path`. `ze data rm/write/import` and `ze config import` work beside a running daemon through `delete data key`, `update data key` and `update data config`. See [Backup and restore](backup-and-restore). |
 | `ze init --from` | Working. A path, `http` or `https` source, with a `--sha256` pin. |
 | Offline editing of a backup | Working. `ze config edit`, `show`, `diff`, `set` and `list` take `--backup <artifact>`. |
 | Appliance kernel panic capture | Working. pstore/ramoops. |
@@ -195,17 +204,17 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | ExaBGP config migration | Working. `ze exabgp migrate` converts a config, `--env` an env file. |
 | ExaBGP plugin bridge | Partial. The compatibility bridge exists, but not all ExaBGP behavior is equivalent. |
 | Chaos testing (`./le chaos run`) | Working. Deterministic replay, property validation. MCP server, per-family convergence. 6 parameterized action types (v2). |
-| MCP integration | Working. Task-augmented tools/call, Apps resources capability. |
+| MCP integration | Working. Task-augmented tools/call, Apps resources capability. TLS or nothing once a TLS file is named. A tool whose definition cannot be built fails `tools/list` with `-32603`; `tools-size` measures the answer. |
 | MCP protocol 2026-07-28 | Working. Stateless; revisions 2024-11-05 through 2025-11-25 are dropped, not maintained alongside. |
 | Web UI rendering (templ) | Working. 58 templ sources in the web package, 9 in the Looking Glass. No Go file builds markup outside the two Looking Glass SVG drawings. |
 | htmx 4.0.0-beta6 | Working. Serves the web UI, the Looking Glass and the chaos dashboard. htmx 2 is deleted from the tree; no compatibility shim. |
 | Looking Glass TLS and token | Working. TLS on by default; optional bearer token gates every route, compared constant-time. |
 | Secret masking | Working. One predicate gates every display path and every write guard, so a masked value can never overwrite a stored one. |
 | System reboot | Working. `system reboot` for gokrazy/Linux appliances. |
-| Appliance management | Working. `ze install appliance init/build/run/push/config-push`, vendored `go run` builder and OTA updater, encrypted secrets, batch operations, disaster recovery export/import. |
-| Local install | Working. `ze install local` (FHS prefix, systemd auto-detect, config scaffold), `ze service install/uninstall`, `ze uninstall` (`--purge`). |
+| Appliance management | Working. `ze install appliance init/build/run/push/config-push`, vendored `go run` builder and OTA updater, encrypted secrets, batch operations, disaster recovery export/import. ISO installation and image update checks passed on amd64 under KVM and arm64 under HVF. |
+| Local install | Working. `ze install local` (FHS prefix, systemd auto-detect, config scaffold), `ze service install/uninstall`, `ze uninstall` (`--purge`). An install over an existing one upgrades in place and puts the previous binary back if a step fails; a package-owned installation is refused. The systemd unit grants `CAP_BPF`. |
 | Self-update | Working. Platform-aware backend: normal Linux uses SHA-256 verified download, atomic replacement, fleet spread, maintenance windows, rollback; gokrazy reports `gokrazy-ab` and defers to A/B image updates. |
-| System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze show diagnostic` remediation. |
+| System readiness (ze doctor) | Working. Platform-aware offline pre-start checks with stable diagnostic codes, `ze show diagnostic` remediation. The local `ze doctor` asks the running daemon first and warns `doctor-runtime-not-checked` when none answers; each finding names its fix. Covers plugin infrastructure, environment values refused by type or range, MPLS TTL propagation and gNMI TLS material. Plugin codes are `doctor-plugin-crashed` and `doctor-plugin-stopped`. |
 | Doctor config-delivery check | Working. `doctor-config-root-unclaimed` names a config subtree that commits and reaches no plugin. |
 | RFC requirement ledger | Working. One file per RFC under `rfc/requirements/`, an index at `ai/RFC-REQUIREMENTS.md`, regenerated by `./le rfc index-update` and gated for freshness. |
 | Appliance runtime kernel | Working. 59 kernel symbols pinned across two manifests and checked `=y` after every build. Covers L2TP/PPP, nftables `inet`, nine tunnel kinds, policy routing, and traffic control. |
@@ -216,13 +225,13 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | ze pipe | Working. Applies the pipe operators to stdin without a running daemon. |
 | Show enricher registry | Working. Plugins contribute data to show commands via `show.MustRegister()`. External plugins use callback protocol. |
 | Env-key autocomplete | Working. Tab completion for env var keys in operational CLI and shell. |
-| Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. |
+| Audit trail | Working. Local JSON-lines log for config commit/discard, reload, failed auth across all surfaces. `show audit`. Actions are declared at command registration, including `data-key-change` and `data-config-import`, and credential values are redacted. |
 | Crash capture | Working. Automatic panic capture to syslog and crash files with build/runtime metadata and ring buffer context. |
 | Config schema stamp | Working. Schema version stamp with downgrade recovery. |
 | Graceful listener migration | Working. Hot reload of web, LG, REST, gRPC, MCP listeners. |
 | Docker | Working. Two images: `ze:latest`, a static binary on a scratch base (119 MB), and `netlab/ze:latest`, an Alpine lab image (137 MB). Compose support. |
 | Zero-touch provisioning | Working. `ze install remote` with PXE/DHCP/TFTP/HTTP, installer initrd, and first-boot bootstrap mode. |
-| ZeFS integrity | Working. Per-record CRC32c, check/repair CLI. |
+| ZeFS integrity | Working. Per-record CRC32c, check/repair CLI. A key removed while the check runs is a `removed-during-check` warning, not an error. |
 | Remote credentials | Working. Per-service SSH credential storage in ZeFS. |
 
 ### Interface management
@@ -231,7 +240,8 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 |---------|--------|
 | Ethernet, veth, bridge, dummy, loopback | Working. Netlink backend on Linux. |
 | WireGuard interfaces | Working. Config parsing, wgctrl backend, reconciliation, reload. |
-| Tunnel interfaces (GRE, GRETAP, IP6GRE, IP6GRETAP, IPIP, IPIP6, SIT, IP6TNL, VXLAN) | Working. All nine kinds via netlink; the image build fails if any of the seven kernel symbols answers `=m`. |
+| Tunnel interfaces (GRE, GRETAP, IP6GRE, IP6GRETAP, IPIP, IPIP6, SIT, IP6TNL, VXLAN) | Working. All nine kinds via netlink; the image build fails if any of the seven kernel symbols answers `=m`. An unspecified `remote` is refused at config verify. |
+| Interface address replay | Working. A late consumer's `interface/address-replay-request` replays current addresses; an unattributable early address is reported as `doctor-iface-address-unattributed`. |
 | XFRM interfaces | Working. Route-based IPsec via netlink. |
 | Per-interface rate tracking | Working. 1-second sampler, CLI, Prometheus, web. |
 | DHCP client | Working. Config-driven, route/DNS/NTP discovery, route-priority metric. |
@@ -454,6 +464,7 @@ The tables above describe behaviour by area. This one is the status each feature
 | BMP Route Mirroring (sender) | Not implemented on the sender side. |
 | External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | One daemon per config file. |
+| OSPF fast reroute in the forwarding plane | Not implemented. LFA and TI-LFA backups are computed and shown (`show ospf route fast-reroute`) but not programmed into the kernel, so a primary failure recovers only at OSPF reconvergence. `doctor-fib-backup-not-programmed` counts such routes. See [OSPF](ospf). |
 
 ### Known rough edges
 
@@ -462,7 +473,8 @@ The tables above describe behaviour by area. This one is the status each feature
 | ExaBGP compatibility | 17 of 37 compat tests fail. The gaps are in wire encoding for specific attribute combinations. |
 | macOS TCP MD5 | Returns "not supported" because the Darwin kernel lacks it. |
 | Error messages | Some parse errors could point more precisely at the offending input. |
-| Packaging | Docker build support and install commands exist. Binary releases and package-manager workflows are still pre-release. |
+| Packaging | Docker build support and install commands exist. Binary releases and package-manager workflows are still pre-release; a private preview bundle can be built and checked ([Building](building#preview-bundles)). |
+| External ddos-detect | An external `ddos-detect` process never receives the rate feed and fails startup. Run it inside the daemon. |
 
 ## API stability
 

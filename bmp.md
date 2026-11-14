@@ -29,6 +29,7 @@ The BMP receiver binds `::` dual-stack, so `::` alone already accepts IPv4 colle
 | `server` | - | Named listener endpoints (same pattern as SSH/web). |
 | `port` | 11019 | Listen TCP port (IANA assigned for BMP). |
 | `max-sessions` | 100 | Maximum concurrent BMP sessions (1-1000). |
+| `route-action` | monitor | `monitor` is the only value: routes go to the BMP RIB for visibility, never to best-path selection or the FIB. Any other value, such as `redistribute`, is refused at load or reload, naming the leaf and the accepted value. |
 
 Multiple listeners are supported. Port conflicts with other ze listeners are detected at config commit time.
 
@@ -126,6 +127,10 @@ Setting `loc-rib true` on the sender streams the router's own best paths (post b
 - Exactly one Loc-RIB Peer Up is sent per RIB instance, before the first Route Monitoring. RFC 9069 Section 5.2 requires a fabricated sent OPEN whose capabilities "MUST include the 4-octet ASN", so Ze builds one carrying the 4-octet ASN capability, one Multiprotocol capability per family the dump covers, and the Extended Next Hop capability (RFC 8950) for IPv4 unicast with an IPv6 next hop, because an IPv4 best path learned with an IPv6 next hop travels in MP_REACH_NLRI with AFI 1, which a collector decodes only under that capability. The OPEN advertises the same family list the dump closes with an End-of-RIB marker.
 - Enabling monitoring triggers a full-table replay, so a collector that connects later still receives the current Loc-RIB, not just changes from that point on.
 - A Loc-RIB Peer Down is sent on shutdown to signal the end of monitoring.
+- Each Route Monitoring carries the best path's own stored attributes (ORIGIN, LOCAL_PREF, MED, communities and the rest). AS_PATH keeps its stored segment types and four-octet ASNs, including an explicitly empty path for a locally sourced route; the flattened display path never replaces it. The next hop is the resolved one. A best change that lacks its next hop, its attribute set, ORIGIN or AS_PATH is refused and logged with the prefix and the cause, rather than sent with invented values. A stored attribute change is sent even when the selected peer, next hop and metrics stay the same.
+- If a Loc-RIB update cannot be queued for a collector, Ze logs a warning naming the collector and the error and keeps sending to the other collectors. The failure is also kept as an error event, so `show errors` and the daemon's `show doctor` show it even after the collector reconnects. `ze show bmp collectors` shows the collector sessions.
+
+`loc-rib true` needs the internal BMP plugin. Startup and reload refuse the mode, before any BMP session starts, when the live BGP RIB event feed is not available, which is the case for an external BMP process: that process has no transport for the feed. Replace it with `plugin { internal bmp { use bgp-bmp; } }`. Offline config parsing checks only the syntax.
 
 #### Every connection is a fresh session, and the dump always closes
 
@@ -145,11 +150,11 @@ The queue is bounded in bytes, 256 MiB per collector, sized to absorb a full Loc
 
 Stopping a collector session is different. It sends a Termination message (RFC 7854 section 4.5) and then closes the TCP connection. When a socket write is already in flight to a collector that is not reading, Ze gives it one second and closes anyway rather than delaying the shutdown of the other collectors.
 
-Loc-RIB Route Monitoring carries ORIGIN, AS_PATH, and NEXT_HOP with the NLRI. The best-change feed does not carry communities or LOCAL_PREF, so those attributes are absent from the Loc-RIB stream (a documented fidelity limit: RFC 9069 forbids a RIB back-door for the full attribute set).
-
 ## Looking glass integration
 
 When the BMP receiver is enabled, monitored routes are stored in the RIB under a separate "bmp" protocol namespace. These routes are visible through dedicated looking glass endpoints and CLI commands but never enter best-path selection or the FIB.
+
+A BMP receiver is a monitoring station: RFC 7854 defines no use of the routes it is told about, and a Route Monitoring message carries another router's unprocessed Adj-RIB-In over a session with no authentication. That is why `route-action` accepts only `monitor`, and why Ze never feeds those routes to best-path selection.
 
 ### API endpoints
 
@@ -168,12 +173,11 @@ The `{name}` parameter is the composite peer key in `<router>:<peer-address>` fo
 - **Session disconnect**: All routes for all peers of that router are withdrawn.
 - **Best-path isolation**: BMP routes are stored under a separate ProtocolID. The best-path algorithm only iterates BGP peers, so BMP routes are automatically excluded with zero filter code.
 
-BMP routes are separate from BGP routes: `ze bgp rib show` excludes BMP-monitored routes, and `ze show bmp rib` excludes real BGP routes.
+BMP routes are separate from BGP routes: `ze show bgp rib` excludes BMP-monitored routes, and `ze show bmp rib` excludes real BGP routes.
 
 ## Limitations
 
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
-- Loc-RIB Route Monitoring (RFC 9069) omits communities and LOCAL_PREF, which the best-change feed does not carry.
 - Route Mirroring encoding on the sender side is not implemented.
 - Statistics Reports carry only Stat Type 13. The other thirteen RFC 7854 counters describe state the BMP plugin does not hold, and RFC 7854 Section 4.8 forbids an empty report.
 

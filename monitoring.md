@@ -71,6 +71,8 @@ Each of these counts an action Ze took that nothing else reports to an operator.
 | `ze_bgp_update_nlri_malformed_total` | `peer`, `action` | A received typed NLRI (BGP-MUP) had a malformed body: `withdrawn` when treated as withdrawn, `discarded` when no route key forms to withdraw it by. |
 | `ze_bgp_as_set_withdrawn_total` | | A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET (RFC 9774 Section 3), whatever produced it. A warning line, at most one a second per peer, names the peer. |
 | `ze_rib_policy_hidden_paths` | `source` | Paths the Loc-RIB holds but an import chain (`<protocol> filter import`, `rib filter import`) hid. `show rib candidates prefix <prefix>` shows each one and the chain that hid it. |
+| `ze_plugin_delivery_failures_total` | `plugin` | An event batch sent with no caller waiting failed to reach the plugin. `show doctor` reports it under `doctor-plugin-delivery-failed`. |
+| `ze_plugin_delivery_slow_batches_total` | `plugin` | An event batch took over 500 ms to reach the plugin, on any transport. |
 | `ze_rib_policy_rejected_total` | `source`, `chain` | Rejections by an import chain (`chain` is `source` or `central`). A reload counts a stored path again only when its verdict changes. |
 
 ### Contained panics
@@ -218,6 +220,7 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 | SMART disk health | `show storage smart` for per-device health, temperature, and self-test schedule. |
 | PKI certificates | `show pki certificate <name> pem` / `bundle pem` / `fingerprint` for export and inspection. |
 | Structured log query | Slog ring buffer query for recent structured log entries. |
+| Readiness | `ze doctor` / `show doctor`: every known problem, each with a `fix:` line naming the command that clears it. See [Health Checks](health-checks). |
 | Component health | `show health` and `/health` endpoint with per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |
 
 ## See also

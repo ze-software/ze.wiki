@@ -205,5 +205,7 @@ bin/ze signal restart    # graceful restart with GR marker, preserves routes
 - [Web UI Tour](web-ui-tour) for the browser.
 - [Configuration](configuration) when you want more than one peer.
 - [Use Ze with an AI agent](ai-agent) to let Claude Code or Codex test Ze for you.
+- [Install](install#choose-a-deployment-path) to run Ze as a lasting service, in a container or as an appliance, with its upgrade and removal steps.
+- [Archive and rollback](archive-and-rollback) for configuration rollback and recovery.
 
 > Adapted from [main/docs/guide/quickstart.md](https://github.com/ze-software/ze/blob/main/docs/guide/quickstart.md).

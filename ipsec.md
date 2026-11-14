@@ -196,6 +196,8 @@ Ze never gives two peers tunnels that one packet could be sent into (RFC 3948 Se
 
 When Ze is the initiator and the answer overlaps another peer's tunnel, Ze deletes the Child SA pair it just negotiated, keeps the IKE SA, and asks again after 30 seconds, doubling up to 300 seconds. A tunnel keeps its selectors reserved until its kernel policies are gone; if a policy cannot be removed, the warning lists the `ip xfrm policy delete ...` command for each one left.
 
+The same retry applies when Ze started the IKE SA and cannot install or bind the Child SA it negotiated in IKE_AUTH: the kernel refused the install (a transform it lacks, or a container started without `/dev/net/tun` for a Child SA that must receive both ESP forms), the peer's `vti` binding names no XFRM interface, or the Child SA could not be built (no usable proposal in its esp-group, or its keys could not be derived). Ze deletes the Child SA pair, keeps the IKE SA, and asks again after 30 seconds, doubling up to 300 seconds. The warning repeats only at each retry and carries the fix the refusal names, such as `--device /dev/net/tun`. The first attempt after the cause is gone installs the Child SA with no restart. `show doctor` lists each such peer under `doctor-ipsec-child-install-refused` (check `ipsec-child-install`) with the time, the cause, the next attempt and the fix, until a Child SA installs.
+
 The same rule covers a transport-mode peer, whose connection is held from its own address to Ze's: a tunnel another peer negotiates around that address is refused, and so is a transport-mode connection inside another peer's tunnel. Different `policy-priority` values order the two only when the tunnel is exactly a traffic selector configured on the tunnel peer and the transport connection runs exactly between the peer's configured addresses.
 
 ### Gateway reauthentication
@@ -338,6 +340,49 @@ Ze compares six identity types: `ID_IPV4_ADDR`, `ID_IPV6_ADDR`, `ID_FQDN`, `ID_R
 
 Use `certificate-url-allow` to permit a destination the deny list refuses. Run `ze doctor` to check a configured `certificate-url`.
 
+### What a peer certificate must allow
+
+Ze refuses a peer certificate issued for another purpose, as RFC 4945 requires. The rules apply to the peer's own certificate, not to its CAs:
+
+| Extension in the peer certificate | Accepted when |
+|---|---|
+| no extendedKeyUsage | always |
+| extendedKeyUsage | it names id-kp-ipsecIKE (1.3.6.1.5.5.7.3.17) or anyExtendedKeyUsage, beside any other purpose |
+| no keyUsage | always |
+| keyUsage | it sets digitalSignature or nonRepudiation |
+
+A certificate whose extendedKeyUsage names only TLS purposes is refused. That includes a Let's Encrypt certificate (serverAuth, and clientAuth on older ones) and strongSwan's recipe for Windows clients (`pki --issue --flag serverAuth --flag ikeIntermediate`). strongSwan and libreswan accept such a peer, so a tunnel that worked against them can fail against Ze. The refusal names the extension it found.
+
+To fix it, reissue the peer certificate with no extendedKeyUsage, or add id-kp-ipsecIKE to it. With openssl, put this line in the extension file given to `openssl x509 -req -extfile` or `openssl ca -extfile`, adding `serverAuth` after a comma when the same certificate also serves a Windows client:
+
+```text
+extendedKeyUsage = 1.3.6.1.5.5.7.3.17
+```
+
+strongSwan's `pki --issue` cannot write id-kp-ipsecIKE: issue that certificate with openssl, or with strongSwan and no `--flag`, which writes no extendedKeyUsage.
+
+### Revoking a peer certificate
+
+Ze checks a certificate peer against the revocation lists in the PKI store, the same `crl` leaf-list EAP-TLS uses. To revoke a peer certificate, add the list its CA published to the `pki ca` entry that holds that CA:
+
+```text
+pki {
+    ca corp-root { certificate "<pem>"; crl "<pem>"; }
+}
+```
+
+Every certificate on the peer's chain, except the trust anchor, is checked against the lists of each `pki ca` entry whose certificate is on that chain. A revoked peer is refused, and the log names the certificate, its serial number and the CA that revoked it. When the peer's certificate comes from an intermediate it sends in its CERT payloads, add that intermediate as a `pki ca` entry with its own `crl`: Ze finds it on the chain with no other reference.
+
+| What the chain's CAs hold | Result |
+|---|---|
+| No `ca` on the chain holds a list | Established, with a warning that revocation status was not checked |
+| A current list that does not name the chain | Established |
+| A list naming a certificate on the chain | Refused |
+| A list on one CA, and an issuer on the chain with no current list | Refused: once any CA on the chain holds a list, the check is strict |
+| A list with a critical extension Ze cannot process (a delta CRL, an issuing distribution point) | Refused |
+
+Publish a fresh list before the `nextUpdate` of the configured one passes. Ze fetches no list from a CRL distribution point and asks no OCSP responder for an IKE peer.
+
 ### Pre-shared secret encoding
 
 `pre-shared-secret-encoding` reads the secret as `ascii`, the default, or as `hex`. RFC 7296 Section 2.15 requires the management interface to accept both. Use `hex` for a secret that holds non-printable octets.
@@ -444,8 +489,11 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 
 | Feature | Detail |
 |---|---|
-| ESP proposals | AES-GCM-16 (128/256), AES-CBC + HMAC-SHA-256/384/512. AES-CCM is refused for ESP. |
+| ESP proposals | AES-GCM-16 (128/256), AES-CBC + HMAC-SHA-256/384/512. AES-CCM is refused for ESP. Every ESP offer carries an ESN transform. As responder Ze skips a peer proposal that lacks a mandatory transform type (encryption or ESN, RFC 7296 Section 3.3.3) and answers NO_PROPOSAL_CHOSEN when none is left; as initiator it refuses an answer that selects no ESN transform, before any Child SA is installed. |
 | Traffic selectors | IPv4 and IPv6 CIDR prefixes, an optional IP protocol, and an optional single port. |
+| DF bit | `df-bit copy` (default), `clear` or `set`: the DF bit of the IPv4 tunnel header. See DF bit and DSCP of the tunnel header below. |
+| Tunnel DSCP | `dscp-map copy` (default) or a value 0 to 63 written into every tunnel header. |
+| ICMP errors | `icmp-error-check true` (default) or `false`: whether an ICMP error a Child SA carries has its payload checked. See ICMP error messages below. |
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode (RFC 7296 Section 1.3.1). |
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
 | Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
@@ -462,6 +510,73 @@ vpn { ipsec { site-to-site { peer branch-1 {
 ```
 
 The value is a `uint32` in the range 101 to 2147483647, and it defaults to 2000. A LOWER value is searched first. Ze maps the value onto the kernel XFRM policy order. A rekeyed Child SA inherits the value of the Child SA it replaces.
+
+### ICMP error messages
+
+An ICMP error reports a packet, and its own headers name the router that sent it, not the flow the packet belonged to. RFC 4301 Section 6.2 asks for two things, and by default Ze does both:
+
+- an ICMP error addressed to Ze that arrives on a Child SA is delivered only when its embedded header, with addresses and ports reversed, falls inside the selectors of the SA it arrived on. Otherwise it is dropped.
+- an ICMP error Ze generates about a packet of a tunnelled flow is sent through the Child SA that carries the return traffic of that packet.
+
+To turn both off for a peer:
+
+```text
+set vpn ipsec site-to-site peer branch icmp-error-check false
+```
+
+An ICMP error is then carried only where a traffic selector or a `vpn ipsec policy` entry covers its own headers, and every other one is dropped unread, which Section 6.2 also allows.
+
+A forwarded ICMP error (one Ze routes between two other hosts) that arrives on a Child SA with headers the selectors do not cover is dropped whatever the leaf says. One leaving towards a Child SA is mapped to the return SA under `unmatched bypass` and dropped under `unmatched discard`.
+
+Linux cannot tell a bypass entry from no entry when it maps an outbound error to the return SA, so an error a bypass entry would carry in clear would go into the tunnel. Commit therefore refuses a peer whose `icmp-error-check` is true beside `unmatched bypass`, or beside a bypass entry that is `out` or `both`, has protocol 0 or the ICMP protocol of its family, has `icmp-type any` or an ICMP error type, and has a remote prefix that overlaps the peer's remote selectors. It also refuses an `in` or `both` discard entry that can match ICMP of a family the peer's selectors carry, because the kernel delivers a message whose quoted header matches the SA whatever that entry says. A route-based peer (`vti bind`) is exempt from both: the kernel's lookups for it run at the XFRM interface's `if_id`, where no `vpn ipsec policy` entry applies.
+
+The refusal names the peer and the entry, and prints the command that fixes it: `icmp-error-check false` on the peer, `unmatched discard`, or a `remote prefix`, `icmp-type` or `protocol` for the entry that no longer overlaps. `ze config validate` refuses the same configuration. A configuration the daemon starts with is logged at Error level instead, and `ze doctor` reports it under `config-plugin-verify`. The VPP dataplane performs neither check, so there commit refuses `icmp-error-check true` and names `false` as the fix.
+
+### DF bit and DSCP of the tunnel header
+
+RFC 4301 Section 8.1 makes the DF treatment of each tunnel-mode SA configurable, and Section 5.1.2.1 requires the inner DSCP to be mapped when the outer domain needs another value. `df-bit` and `dscp-map` under a peer are those settings:
+
+```text
+vpn { ipsec { site-to-site { peer branch {
+    remote-address 198.51.100.1
+    df-bit clear
+    dscp-map 0
+} } } }
+```
+
+| Value | Effect | Linux | VPP |
+|---|---|---|---|
+| `df-bit copy` (default) | the inner IPv4 header's DF bit | yes | yes |
+| `df-bit clear` | always clear, so a router on the path may fragment the tunnel packet | yes | yes |
+| `df-bit set` | always set | refused at commit | refused at commit |
+| `dscp-map copy` (default) | the inner DSCP | yes | yes |
+| `dscp-map 0` | DSCP 0 in every tunnel header | yes | yes |
+| `dscp-map 1` to `63` | that DSCP in every tunnel header | refused at commit: the kernel can only copy or write 0 | yes |
+
+`df-bit clear` is for a path that drops large tunnel packets and never returns Fragmentation Needed: the routers fragment instead, and the far end reassembles. Commit refuses `clear` or `set` on a `mode transport` peer, which builds no tunnel header, and on a peer with an IPv6 outer address, whose header has no DF bit. A `dscp-map` value on a `mode transport` peer is refused too. Changing either leaf restarts the peer.
+
+### Path MTU of a tunnel
+
+On Linux the path MTU of a tunnel-mode SA is the path MTU of its outer route. When a router on the path returns Fragmentation Needed or Packet Too Big about an ESP packet, the kernel finds the SA from the SPI in the quoted packet, lowers the outer route's PMTU, and takes the ESP overhead off it to give the inner MTU (RFC 4301 Section 8.2.1):
+
+| Packet larger than the inner MTU | What happens |
+|---|---|
+| IPv4 with DF set | dropped, and the sender gets Fragmentation Needed carrying the inner MTU |
+| IPv4 with DF clear | encrypted, then the ESP packet is fragmented and forwarded |
+| IPv6 | dropped, and the sender gets Packet Too Big carrying the inner MTU |
+
+With `df-bit clear` no PMTU is learned from the path, and the SA's PMTU is the MTU of the outer route. The kernel also clears the DF bit of every IPv4 outbound SA while `net.ipv4.ip_no_pmtu_disc` is set, whatever `df-bit` says. `ze doctor` reports that as `doctor-ipsec-no-pmtu-disc`, naming each IPv4 `df-bit copy` peer it affects, with the fix `set sysctl setting net.ipv4.ip_no_pmtu_disc value 0`.
+
+A learned PMTU expires after the kernel's route PMTU expiry (RFC 4301 Section 8.2.2), 600 seconds by default, set per address family through `sysctl`:
+
+```text
+sysctl {
+    setting net.ipv4.route.mtu_expires { value 300; }
+    setting net.ipv6.route.mtu_expires { value 300; }
+}
+```
+
+Commit refuses a period below 1 second or above 2147483. The period applies to every PMTU the box learns. The VPP dataplane learns no PMTU from ICMP: over VPP the SA's PMTU is the MTU of the outgoing interface.
 
 ## Security Policy Database entries
 
@@ -484,12 +599,33 @@ set vpn ipsec policy drop-guest order 800
 | `local port` | 1 to 65535, or `any` | `any` | Local port selector |
 | `remote prefix` | CIDR | none, required | The far side |
 | `remote port` | 1 to 65535, or `any` | `any` | Remote port selector |
+| `icmp-type` | 0 to 255, or `any` | `any` | ICMP message type, under protocol 1 or 58 |
+| `icmp-code` | 0 to 255, `start-end`, or `any` | `any` | ICMP code or inclusive code range, under one `icmp-type` |
 
-The default order of 1000 sits between the IKE control-plane bypass at 100 and a peer's default of 2000, so an entry with no order carves its hole out of the tunnels. Refused at commit: prefixes of different families, a port without a protocol that has ports (6, 17 or 132), a port range, and a missing `action`. On Linux a discard entry is an XFRM `block` policy and a bypass is `allow` with no template. The entries are installed when the configuration is applied, whether or not any tunnel is up, and removed when they leave the configuration or the engine stops.
+The default order of 1000 sits between the IKE control-plane bypass at 100 and a peer's default of 2000, so an entry with no order carves its hole out of the tunnels. Refused at commit: prefixes of different families, a port without a protocol that has ports (6, 17 or 132), a port range (Ze does not split one entry into several kernel selectors), a missing `action`, an `icmp-type` or `icmp-code` without protocol 1 or 58, an `icmp-code` without an `icmp-type`, and an `out` or `both` entry with `icmp-type 0` and a code range that includes 0 (Linux classifies every IP fragment as type 0 code 0, so such an entry would decide every forwarded ICMP fragment; write it `direction in`, or start the code range at 1). On Linux a discard entry is an XFRM `block` policy and a bypass is `allow` with no template. The entries are installed when the configuration is applied, whether or not any tunnel is up, and removed when they leave the configuration or the engine stops.
+
+### ICMP type and code selectors
+
+Ze installs an ICMP type as one exact kernel match, and a code range as the fewest mask-aligned blocks that cover exactly that range, one kernel policy per block, added and removed together. No code outside the range matches (RFC 4301 Section 4.4.1.1). A `both` entry installs the same type and code in each direction.
+
+These entries are also the ICMP controls of RFC 4301 Section 6.1. An `in` entry with `discard` rejects one ICMP type arriving at Ze, and with `bypass` accepts it:
+
+```text
+set vpn ipsec policy no-redirect action discard
+set vpn ipsec policy no-redirect direction in
+set vpn ipsec policy no-redirect protocol 1
+set vpn ipsec policy no-redirect icmp-type 5
+set vpn ipsec policy no-redirect local prefix 0.0.0.0/0
+set vpn ipsec policy no-redirect remote prefix 0.0.0.0/0
+```
+
+With the protected-side subnet as the remote prefix (`remote prefix 10.1.0.0/16`, `icmp-type 3`), the same kind of entry refuses Destination Unreachable from the hosts behind Ze. An ICMP message that arrives on a Child SA is decided by that SA's peer, under its `icmp-error-check` (see ICMP error messages above). These entries install inbound and outbound policies only: ICMP Ze forwards between two other hosts is not reached by them yet. The VPP dataplane compares ports only for TCP, UDP and SCTP, so Ze refuses an ICMP type entry there rather than install it wider than written.
+
+A tunnel can negotiate an ICMP selector too: IKE carries the type in the high eight bits of the port and the code in the low eight.
 
 ### The catch-all entry
 
-With no matching policy the Linux kernel passes a packet in the clear, while RFC 4301 Section 5 says it "MUST be discarded". Ze therefore installs a last wildcard entry itself, in, out and forward, for IPv4 and IPv6, at the largest priority the kernel holds. Its disposition is one leaf:
+With no matching policy the Linux kernel passes a packet in the clear, while RFC 4301 Section 5 says it "MUST be discarded". Ze therefore installs last IN and OUT entries for IPv4 and IPv6 at the largest priority the kernel holds. Forwarding uses the namespace's XFRM default disposition, applied after ordinary policies and the ICMP quoted-header lookup; Ze restores the previous forwarding default when it releases the SPD, and `doctor-ipsec-forward-default` reports a missing permission, an unreadable default, a conflicting XFRM policy manager or an unfinished restoration. The disposition is one leaf:
 
 ```text
 set vpn ipsec unmatched discard
@@ -518,9 +654,9 @@ set vpn ipsec policy icmp6 local prefix ::/0
 set vpn ipsec policy icmp6 remote prefix ::/0
 ```
 
-Order 3000 ranks the ICMP entries after a tunnel's default 2000, so ICMP a tunnel covers still goes through it. Or write `set vpn ipsec unmatched bypass` to pass all of that traffic.
+Order 3000 ranks the ICMP entries after a tunnel's default 2000, so ICMP a tunnel covers still goes through it. These ICMP entries carry errors in clear, so commit refuses them beside a site-to-site peer whose `icmp-error-check` is true and that has no `vti bind` (see ICMP error messages above): set `icmp-error-check false` on each such peer. Or write `set vpn ipsec unmatched bypass` to pass all of that traffic, with the same `icmp-error-check false` on each such peer.
 
-**A commit that would turn the discard on while `unmatched` is unset is refused**, so configuring `vpn ipsec` over SSH cannot cut your own session by default. The refusal names what stays open and the two commands that settle it. A written `unmatched` leaf, either value, always passes. The check runs on commit only: a daemon starting with `unmatched` unset applies the discard and logs it at error level with the same facts and commands. A box with no `vpn ipsec` block keeps a `bypass` catch-all.
+**A commit that would turn the discard on while `unmatched` is unset is refused**, so configuring `vpn ipsec` over SSH cannot cut your own session by default. The refusal names what stays open and the two commands that settle it. A written `unmatched` leaf, either value, always passes. The check runs on commit only: a daemon starting with `unmatched` unset applies the discard and logs it at error level with the same facts and commands, and `ze doctor` reports the error `doctor-ipsec-implicit-discard` for as long as it lasts, naming `set vpn ipsec unmatched discard` as the fix that confirms the default. A box with no `vpn ipsec` block keeps a `bypass` catch-all.
 
 To turn `discard` on without a gap, commit the `bypass` entries while `unmatched` is still `bypass`, then set `unmatched discard` in a later commit: the catch-all is installed before the `policy` entries of the same configuration, so entries added in the same commit leave a short window where their traffic is dropped.
 
@@ -530,7 +666,7 @@ A catch-all that cannot be installed (the VPP backend, a kernel without XFRM, a 
 
 Linux keeps one policy database per XFRM `if_id`, and the catch-all lives at `if_id` 0, which a packet routed into an XFRM interface meets first. So for every XFRM interface a peer binds, Ze installs `bypass` entries at `if_id` 0, ranked just above the catch-all: out and fwd for any address leaving through the interface, and out for each IPv6 address the interface holds as source. None is installed under `unmatched bypass`.
 
-Each bound XFRM interface's own database also gets a final `discard` (in, out and fwd, both families), ranked last, under both values of `unmatched`: a packet routed into the interface that no Child SA covers is dropped there and counted in `XfrmOutPolBlock`. If it cannot be installed, the apply fails. The entries follow the interface's index, addresses and `if_id` as they change.
+Each bound XFRM interface's own database also gets final `discard` entries in IN and OUT (both families) at the interface's `if_id`, ranked last, under both values of `unmatched`: a packet routed into the interface that no Child SA covers is dropped there and counted in `XfrmOutPolBlock`. Its forward lookup uses the namespace default after the Child SA policies and the ICMP quoted-header lookup, and a tunnel-mode packet no policy covers is still rejected even when that default accepts. If it cannot be installed, the apply fails. The entries follow the interface's index, addresses and `if_id` as they change.
 
 The IPv6 source entry is wider than the interface it stands for, so under `discard` Ze guards each such address: a `from <address>/128` rule into a routing table Ze owns (tables 3000 to 3999, routes marked `ze-ipsec-guard`, ending in `unreachable ::/0`), and the nft table `ze_ipsec_source_guard`, which drops IPv6 from the address leaving any other interface. Routing table IDs 1000 to 3999 are therefore reserved. A peer whose `local-address` belongs to an interface some peer binds with `vti bind` is refused at commit; use a WAN address.
 
@@ -543,7 +679,7 @@ RFC 4301 Section 4.4.1 says the administrator "MUST be able to specify whether o
 | `deny` (default) | Ze attaches a cgroup BPF program to the cgroup2 root that refuses those four options with `EPERM` to every process in Ze's network namespace except Ze itself |
 | `allow` | No program; Linux's `CAP_NET_ADMIN` check is the only gate |
 
-`deny` needs `CAP_BPF` and `CAP_NET_ADMIN`, a cgroup2 mount, and a kernel with `CONFIG_CGROUP_BPF`, Linux 6.10 or later; Ze's kernel carries both. When any is missing the apply fails rather than run without the guard, and `ze doctor` reports `doctor-ipsec-override-guard`. A reload moves between the two values with no restart.
+`deny` needs `CAP_BPF` and `CAP_NET_ADMIN`, a cgroup2 mount, and a kernel with `CONFIG_CGROUP_BPF`, Linux 6.10 or later; Ze's kernel carries both. When any is missing the apply fails rather than run without the guard, and `show doctor` (or a `ze doctor` the running daemon answers) reports `doctor-ipsec-override-guard` until an apply succeeds. Under systemd, a ze unit written by an older ze does not grant `CAP_BPF`: stop ze with `sudo systemctl stop ze`, then rewrite the unit with `sudo ze install systemd --force --start`. The check reads what the IKE engine recorded in the daemon, so it reports nothing in a `ze doctor` no daemon answered, or when the IKE engine runs as an external plugin. A reload moves between the two values with no restart.
 
 | Limit | Doctor |
 |---|---|
@@ -590,7 +726,11 @@ The same floor applies to a rekey Ze starts. Ze installs the selectors the peer 
 | `any` (the default) | every port | start 0, end 65535 |
 | `1`..`65535` | one port | start N, end N |
 
-A port other than `any` needs `protocol` to name a protocol that defines ports, such as 6 for TCP or 17 for UDP. Section 3.13.1 requires the port fields to be 0 and 65535 whenever the protocol is 0, so the combination is refused at commit rather than widened silently. Opaque ports are refused for the same reason: no dataplane backend can express an exact match on port 0.
+A port other than `any` needs `protocol` to name a protocol that defines ports: TCP (6), UDP (17), SCTP (132) or UDP-Lite (136). Section 3.13.1 requires the port fields to be 0 and 65535 whenever the protocol is 0, so the combination is refused at commit rather than widened silently. DCCP (33) defines ports, but Linux XFRM cannot select them, so a specific DCCP port is refused and DCCP with `port any` is accepted. Protocols without ports, such as GRE (47) and ESP (50), require `port any`. Opaque ports are refused at commit: Ze does not yet map OPAQUE onto a dataplane selector, so it refuses rather than install a guess.
+
+For ICMP the port value is the IKE type/code value, type times 256 plus code. For the IPv6 Mobility Header (protocol 135) the value is the MH Type times 256; Ze refuses every specific MH Type at config verify and in negotiation, because the Linux receive path does not fill the Type XFRM matches, and `protocol 135` with `port any` stays usable. The VPP backend refuses constrained MH and UDP-Lite selectors.
+
+A proposed or answered selector of exactly port 0, or ICMP type 0 code 0, is dropped from the answer as responder and refused as initiator. Linux classifies every IP fragment as port 0, type 0 and code 0, so a Child SA with such a selector would carry every fragment between its prefixes, which RFC 4301 Section 7.3 forbids; Ze negotiates no `NON_FIRST_FRAGMENTS_ALSO`.
 
 ### IPv6 inside an IPv4 tunnel
 
@@ -656,9 +796,38 @@ All three NAT fields false on a transport tunnel that will not come up behind a 
 
 RFC 7296 Section 2.23 requires a device that supports NAT traversal to receive UDP-encapsulated ESP and bare ESP at any time. One Linux XFRM state serves one form: a state that carries the encapsulation template refuses bare ESP, and a state without one refuses encapsulated ESP.
 
-Ze serves the second form beside the kernel. A raw IPPROTO_ESP reader takes the datagram XFRM refused and re-presents it through port 4500, which carries UDP_ENCAP, so the kernel hands XFRM the form its template wants. One established Child SA therefore keeps carrying traffic when its peer changes ESP form mid-session, with no rekey and no delete. The reader carries a per-socket inbound policy exemption, because Linux applies the inbound IPsec policy check before it queues a packet to a raw socket. XFRM still decrypts, still owns the replay window, and still applies the policy to the re-presented datagram.
+Ze serves the second form beside the kernel, on a Child SA whose inbound state is UDP-encapsulated (its IKE SA runs on port 4500, with or without a NAT). One established Child SA therefore keeps carrying traffic when its peer changes ESP form mid-session, with no rekey and no delete. Bare ESP for such a Child SA reaches XFRM through one of two paths, and on both the decrypted packet arrives on an interface where Linux runs the inbound IPsec policy check, so the Child SA's selectors and `unmatched discard` hold for it (RFC 4301 Section 5.2):
 
-The second-form reader serves IPv4. The form Ze SENDS is a separate decision and follows the NAT verdict alone.
+| Path | What it carries | Interface the decrypted packet arrives on |
+|---|---|---|
+| Fast path, a tc ingress program in the kernel | Every whole bare ESP datagram from the SA's peer to its local address, on a link the program is attached to. It adds the UDP header in place | The link the datagram arrived on |
+| Complete path, in Ze | What the fast path leaves alone: fragmented datagrams (after reassembly), an IPv4 header with options, a VLAN-tagged frame, and a link the program is not attached to. IPv4 only. A raw `IPPROTO_ESP` reader writes the datagram again with the UDP header into Ze's TUN interface `ze-espform`. Bounded to 5000 datagrams per second, burst 10000 | `ze-espform` |
+
+Ze attaches the fast path to every interface except `lo` and `ze-espform` while any Child SA is served this way, and to interfaces created later. When the program cannot load, the complete path carries all bare ESP. Both paths keep the outer TOS octet, so an ECN congestion mark reaches the decrypted packet (RFC 7296 Section 2.24). A peer that encapsulates ESP itself (strongSwan `encap = yes`) uses neither path. Traffic usage accounting attaches behind the fast path, so while it rewrites, the peer's ingress bare ESP is counted under `protocol="udp"` and `dst_port="4500"`, 8 bytes larger per datagram; the Child SA's own `bytes-in` and `packets-in` count its ESP in either form.
+
+**The complete path needs a usable `ze-espform`.** It needs `/dev/net/tun` (Ze creates a missing node when the process holds `CAP_MKNOD` and the device cgroup grants it, as a default Docker container does; otherwise start the container with `--device /dev/net/tun`, or `modprobe tun` on a host), `CAP_NET_ADMIN`, and `disable_policy` 0 and `rp_filter` other than strict on the interface. In a container whose `/proc/sys` is read-only, start it with `--sysctl net.ipv4.conf.default.disable_policy=0 --sysctl net.ipv4.conf.default.rp_filter=2`. Without these, every Child SA on UDP port 4500 is refused at install with the cause and the fix, because it must receive both forms. The IKE engine checks this on every configuration apply that configures a peer on the Linux dataplane.
+
+**The fast path does not take a decision away from the firewall.** tc ingress runs before every netfilter hook, so a rewritten datagram would reach a rule on `protocol esp` as UDP to port 4500. Ze therefore reads the kernel's nftables ruleset (its own tables and any added with `nft` alike) and rewrites only while no rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop or change the peer's ESP. A rule Ze cannot read in full, a jump, a set or map lookup, a mark set or any other change on a rule that can match ESP counts as one that could. While one could, bare ESP takes the complete path, after the input chain, and the rule keeps deciding. Ze's own firewall commits hold the fast path off while they land, and any other commit turns it off until Ze has read the ruleset again. To keep the fast path, and only if that ESP should be accepted, accept `protocol esp` ahead of the site that could drop it.
+
+Ze reads only nftables. Rules loaded with iptables-legacy or ebtables-legacy, BPF programs attached to a netfilter hook, tc programs Ze did not install, and an `ip rule` that selects on `ipproto esp` see the rewritten datagram as UDP to port 4500: write the rule in nftables (or with iptables-nft or ebtables-nft), or match UDP to port 4500 from the peer as well as ESP. A rule that drops all UDP fails closed: it drops the rewritten ESP too, so accept the peer's IKE on UDP 4500 ahead of it, as the IKE SA needs anyway.
+
+On a distribution kernel the module `esp4_offload` can consume bare ESP during GRO before either path sees it. The fix is `sudo systemctl stop ze && sudo modprobe -r esp4_offload && sudo systemctl start ze`, or `offload { gro false; }` on the receiving interfaces when another IPsec owner needs the module. Ze's own kernel does not enable ESP GRO.
+
+The doctor checks name each condition with its cause and fix:
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `doctor-ipsec-esp-form-fast-path` | warning | The fast path could not load (`CAP_BPF` and `CAP_NET_ADMIN`, or a kernel with TCX), stopped following new interfaces, detached itself because its firewall gate could not be shut, or two Child SAs drew the same inbound SPI (fix: `ze clear vpn ipsec sa peer <name>` for one of them) |
+| `doctor-ipsec-esp-form-link` | warning | An interface the fast path does not serve, with the reason |
+| `doctor-ipsec-esp-form-firewall` | warning | A firewall site that could drop ESP keeps the fast path off, naming the table, chain and term and who owns the table; also a ruleset that keeps changing for ten seconds or more (fix line `sudo nft monitor`) |
+| `doctor-ipsec-esp-form-tun` | error | Ze could not open its complete-path receiver or create a usable `ze-espform` |
+| `doctor-ipsec-esp-form-reader-stopped` | error event | The raw ESP socket failed after it opened; Ze reopens it by itself, backing off up to 30 seconds |
+| `doctor-ipsec-esp-form-offload` | warning | `esp4_offload` is loaded while a dual-form SA is installed |
+| `doctor-ipsec-esp-form-offload-unknown` | warning | The receiver state or the module list could not be read |
+
+These are runtime checks the IKE engine answers: `show doctor` runs them, and a `ze doctor` no daemon answered reports `doctor-runtime-not-checked` instead.
+
+Receiving both forms over an IPv6 outer header is not built: the IKE listener opens IPv4 sockets only, and an SA that asks for both forms over IPv6 is refused rather than installed with one form. The form Ze SENDS is a separate decision and follows the NAT verdict alone.
 
 ## Reading the kernel dataplane
 
@@ -666,11 +835,13 @@ Every other IPsec command reports what the IKE engine believes it installed. The
 
 | Command | What it reads |
 |---|---|
-| `show vpn ipsec dataplane sa [spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, and timestamps. SPI 0 is refused, because RFC 4303 Section 2.1 reserves it. |
+| `show vpn ipsec dataplane sa [spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. SPI 0 is refused, because RFC 4303 Section 2.1 reserves it. |
 | `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, tunnel endpoints, and the peer that installed each policy. A policy Ze did not install reports its owner as unknown. |
 | `show vpn ipsec dataplane drift` | Each Child SA the engine counts as installed whose SPI the kernel does not hold. The command exits non-zero on drift, so a script can test it. |
 
 A read that cannot happen is an error, never an empty table. No backend loaded, a backend that cannot enumerate, and a process without CAP_NET_ADMIN each get their own message. An empty table answers "is my tunnel programmed?" with "no", and that is wrong when the truth is that nobody asked the kernel.
+
+The `df-bit`, `dscp-map` and `icmp-error-check` of each SA row are read back from the kernel's state flags, never from the config, so the row says what the kernel does: while `net.ipv4.ip_no_pmtu_disc` is set, an IPv4 outbound SA reads `df-bit clear`. A backend that cannot read them sets `options-known: false` and the three keys to null. A row's `direction` is `in` or `out` only when the kernel recorded one, and `unknown` otherwise (Ze installs its states without one). Each policy row carries `icmp-error-return`: whether the kernel may send an outbound ICMP error through the SA the entry resolves to, the RFC 4301 Section 6.2 mapping Ze sets on a peer with `icmp-error-check true`.
 
 Drift is compared in ONE direction. An SPI the kernel holds that the engine does not name is not drift: RFC 7296 Section 2.8 keeps the old and the new Child SA alive together until the old one is deleted, so a rekey window holds two SPIs.
 
@@ -726,9 +897,13 @@ The IPsec component registers with the health registry. It reports `healthy` whe
 | `ze_ipsec_error_notify_sent_total{type,protected}` | Error notifications sent, by notify type and by whether the carrying message was encrypted. |
 | `ze_ipsec_error_notify_suppressed_total{reason}` | Error notifications a guard stopped, by the name of the guard. |
 
+Four `reason` values of the suppressed counter count IKE messages that failed their integrity check, which Ze drops without answering and without changing the SA (RFC 7296 Section 2.4): `handshake-unauthenticated` during IKE_AUTH, in either role; `established-unauthenticated` on an established SA; `invalid-msgid-unauthenticated` for an out-of-window request on an established SA; and `held-successor-decrypt-failed` on a re-authenticated IKE SA held before adoption. A forged IKE_AUTH response no longer ends the initiator's handshake. A rising count means someone is sending datagrams under the SPIs of a live SA, or a path is damaging them.
+
+`ze doctor` warns under `ipsec-unauthenticated-input` for each peer whose handshake in progress dropped such a message, naming the peer, the count and the handshake state: the handshake keeps waiting for the genuine answer, so the tunnel can come up late. It also warns under `ipsec-peer-malformed-message` for each peer whose live IKE SA received messages that passed their integrity check and do not parse. Only the peer can build such a message, so collect the peer's log and report it to its vendor.
+
 ## Interop testing
 
-The IKE implementation includes interop tests against strongSwan 6.1.0, built from the upstream release (`test/interop-ipsec/Dockerfile.strongswan`). The infrastructure lives in `test/interop-ipsec/` and drives Docker containers running strongSwan as the remote IKE peer. Thirty-seven scenarios exist today, including:
+The IKE implementation includes interop tests against strongSwan 6.1.0, built from the upstream release (`test/interop-ipsec/Dockerfile.strongswan`). The infrastructure lives in `test/interop-ipsec/` and drives Docker containers running strongSwan as the remote IKE peer. Eighty-five scenarios exist today, including:
 
 | Area | Scenarios |
 |---|---|
@@ -741,8 +916,8 @@ The IKE implementation includes interop tests against strongSwan 6.1.0, built fr
 | MOBIKE | `mobike-initiator` and `mobike-responder`: the mobile peer loses its original address and traffic resumes on the same SPIs. |
 | Algorithms and EAP | AES-CCM for the IKE SA, EAP Nak method negotiation, and an EAP-TLS 1.3 client refused for a revoked certificate. |
 | Path MTU | Tunnel sizing, the negotiated transform, a NAT-installed endpoint, and the padded IKE probe. |
-
-There is no certificate-only (`mode x509`) scenario. The certificate paths are proven by unit tests and by the EAP-TLS scenarios, which authenticate both ends with certificates.
+| Certificates (`mode x509`) | A peer certificate refused for a TLS-only extendedKeyUsage and accepted with id-kp-ipsecIKE, and a peer refused and accepted against a CA's `crl` (`x509-eku-*`, `x509-crl-*`). |
+| RFC 4301 outer header and ICMP | `tunnel-df-treatment` (the outer DF bit under `df-bit copy` and `clear`), `icmp-error-payload-check` (an ICMP error's quoted header checked against the SA), and `esp-form-firewall-drop` (a firewall rule on bare ESP keeps deciding). |
 
 ## A WAN address that comes and goes
 

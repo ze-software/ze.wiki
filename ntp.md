@@ -28,6 +28,18 @@ Each `server` entry is keyed by a name you choose, and its `address` is an IPv4 
 
 The plugin synchronizes the system clock on startup and every `interval` thereafter. A server that reports itself unsynchronized (leap indicator 3, stratum 0 on the wire, RFC 5905 Section 11.1) is rejected: the clock is not stepped and the error is recorded. The client is tested against a real chrony server for both outcomes. `show system ntp peers` lists the servers with offset, round-trip time, stratum and reachability.
 
+## Status commands
+
+| Command | Answer |
+|---------|--------|
+| `show system ntp` | The client's synchronization state. |
+| `show system ntp peers` | Each server with offset, round-trip time, stratum and reachability. |
+| `show system date` | The time; an enabled client adds `ntp-synced`, `ntp-source` and `ntp-offset`. |
+
+These answers come from the running NTP process, whether it runs inside the daemon or as an external plugin. An active client with no published state yet, a disabled worker that disagrees with the accepted configuration, a failed command connection or a malformed reply is refused rather than answered with empty values. The first unsynchronized state can carry a zero offset before any server exchange; it does not claim a successful synchronization.
+
+`show system date` refuses when the NTP state provider is unavailable, including a build without NTP support: install a build with NTP and retry `ze show system date`. A registered but unconfigured or disabled client still gives the date, without the synchronization keys. An enabled client reports what it published, including `ntp-synced false` and a zero offset.
+
 ## Clock readiness gate
 
 The NTP plugin signals clock readiness via the event bus. Components that depend on accurate time (BFD timers, certificate validation) can wait for the clock to be synchronized before proceeding.

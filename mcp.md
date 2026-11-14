@@ -34,6 +34,8 @@ The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only 
 | `oauth { authorization-server; audience; required-scopes; }` | Validate JWT access tokens issued by an external authorization server. |
 | `tls { cert; key; }` | Serve the endpoint over native TLS. |
 
+Naming either `tls cert` or `tls key` asks for TLS, and MCP then serves TLS or nothing: it never falls back to plain text. A half-named pair, a file that cannot be read, or a certificate and key that do not match keeps the MCP listener from starting, with an error naming the file and the fix, while the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. See [System](system) for the same rule on gNMI.
+
 With `auth-mode oauth`, `iss` and `aud` must equal the configured `authorization-server` and `audience` exactly: Ze does not normalise case, ports, path escaping or a trailing slash. Discovery fetches `/.well-known/oauth-authorization-server` inserted before the issuer's path (RFC 8414), over HTTPS only, and the listener does not start if discovery or key loading fails. The JWKS is cached for 15 minutes. Tokens are validated locally, so revoking one at the authorization server does not revoke it in Ze immediately.
 
 Ze publishes its RFC 9728 protected-resource metadata at the well-known suffix inserted between the host and the path of `audience`. An audience of `https://mcp.example/mcp` publishes at `https://mcp.example/.well-known/oauth-protected-resource/mcp`, and the 401 challenge names that URL in `resource_metadata`. Set `audience` to the URL clients use for the endpoint, because a client checks the published `resource` against it. The `resource` value keeps the configured spelling and never comes from the request's Host header.
@@ -53,6 +55,10 @@ Two tools are fixed: `ze_execute` and `ze_reference`. Generated tool groups read
 | Generated groups | Names, actions and input schemas discovered through `tools/list`. |
 
 A plugin command registered with `Hidden` true reaches no tool list. The flag already removed the command from completion and from help, and one function builds the metadata both the MCP tool list and the [REST](rest-api) command list read, so the flag now means one thing on every surface.
+
+When Ze cannot build one tool's definition, `tools/list` does not return the list without it. It answers JSON-RPC error `-32603` (internal error) naming the tool and why its input schema cannot be written as JSON, so a client sees no tool at all rather than an incomplete list that looks complete. No command Ze registers causes this today; if you see it, report the full message at <https://github.com/ze-software/ze/issues>.
+
+`ze_execute` sends the command line whole, so a line holding a pipe character outside double quotes is refused, with the line to send instead (the command's own filters as arguments, or the bare command). A refused argument names the accepted values and ends with a `fix:` line restating the whole command. See [REST API](rest-api#refused-commands).
 
 `ze_execute` uses the daemon command grammar. Offline commands may have a different daemon path, and interactive or streaming-only operations are not automatically equivalent MCP calls. Notification metadata in `ze_reference` describes the schema; it does not itself provide an event subscription.
 
@@ -84,6 +90,8 @@ Listings read this binary's registrations and schemas. Descriptions can still be
 
 `./le test mcp` (formerly `ze-test mcp`) provides a functional test client with a `wait-established` synchroniser that is what you want in a CI pipeline if you want to test that MCP-driven changes apply correctly without racing the BGP FSM.
 
+The `tools-size` directive measures the `tools/list` answer a running daemon serves: tool count, total bytes, the largest tool, and each tool's input schema size and depth. It prints a violation line for each tool that breaks a limit strict clients enforce: an input schema above 13,312 bytes, nesting deeper than 10 levels, an `enum` with no sibling `type`, or a `oneOf`, `allOf` or `anyOf`. A functional test refuses a catalog that prints a violation.
+
 It also provides a `probe-*` directive family, which drives deliberately malformed requests at the conformance surface: header mismatch, unsupported version, malformed `_meta`, GET and DELETE. Task behavior is driven by `task-call`, its twin `call-sync` (which requires a synchronous answer and no taskId), then `task-get`, `task-update`, `task-cancel` and `task-wait`. The `--tasks` flag declares the Tasks extension on every request; a run without the flag is itself a test, because the server must still serve an undeclaring client synchronously.
 
 ## Protocol revision 2026-07-28
@@ -91,6 +99,8 @@ It also provides a `probe-*` directive family, which drives deliberately malform
 Ze speaks MCP protocol revision `2026-07-28` and no other. Revisions 2024-11-05 through 2025-11-25 were dropped rather than maintained alongside it.
 
 The profile is stateless. Every message is its own HTTP POST to `/mcp`, carrying its own protocol version, client capabilities and credential in three standard headers and a `_meta` block inside `params`. Four things the old transport was built on are gone, because the revision removes them: the `initialize` handshake, protocol-level sessions and `Mcp-Session-Id`, the GET stream, and server-initiated JSON-RPC requests.
+
+A client that opens with the `initialize` handshake of an earlier revision gets error `-32020`, which names the revision Ze speaks, and cannot connect until it updates. In the first recorded round of real-client checks (2026-11-11), Claude Code 2.1.322 connected and called `ze_reference`; Codex 0.167.1 opened with the `2025-06-18` handshake and could not connect.
 
 Two consequences are worth stating plainly.
 

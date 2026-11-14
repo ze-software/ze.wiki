@@ -50,7 +50,24 @@ system {
 5. **FAIL**: explicit rejection. Local bcrypt is NOT tried.
 6. **Connection error / ERROR**: next server tried. When all servers fail, chain falls through to local bcrypt.
 
-A shared secret that differs from the server's is not a denial. The reply's lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an ERROR, so Ze treats that server as unreachable: the next server is tried, then the local accounts. The log line `TACACS+ server unreachable` names the cause as `bad secret: body length mismatch after decryption`. Fix it by setting `tacacs.server <ip>.key` to the secret the server holds for this device.
+A shared secret that differs from the server's is not a denial. The reply's lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an ERROR, so Ze treats that server as unreachable: the next server is tried, then the local accounts. The log line `TACACS+ server unreachable` names the cause as `bad secret: body length mismatch after decryption`.
+
+When every server fails, the error names each server in the order tried, with its cause, and the fix for the first server's cause:
+
+| Cause | The error says | Fix line |
+|-------|----------------|----------|
+| Nothing listens on the port | `<address> refused the connection` | `set system authentication tacacs server <ip> port <the port the server listens on>` |
+| No answer within `timeout` | `<address> did not answer in time` | `show ping <ip>` |
+| Wrong shared secret | `<address> sent a reply that does not decode with the configured key` | `set system authentication tacacs server <ip> key <the server's shared secret>` |
+| Any other error | `<address> failed (<the error>)` | `ze doctor` |
+
+The error never shows either secret. With one server whose key differs from the server's:
+
+```text
+no TACACS+ server answered the authentication request
+Ze tried each configured server in order, and each one failed: 192.0.2.1:49 sent a reply that does not decode with the configured key
+fix: set system authentication tacacs server 192.0.2.1 key <the server's shared secret>
+```
 
 ### Interop
 

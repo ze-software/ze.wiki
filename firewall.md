@@ -71,6 +71,16 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 
 `ip` and `ip6` tables need no guard: a config referencing one of those families is already split by family before it reaches the backend.
 
+A table of family `arp` sees the ARP header where the other families see the IP header, so a match that reads the IP header or the transport header behind it is refused there at verify: `source-address`, `destination-address`, `source-port`, `destination-port`, `protocol`, `connection-state`, `connection-mark`, `tcp-flags`, a named-set match, and the IRR and domain-group leaves. The error names the leaf and says "family arp carries no IP header"; move the term to a table of family `ip`, `ip6` or `inet`. `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
+
+### Reserved table names
+
+A table name a feature installs is reserved for that feature, in every family, whether or not the feature is configured. A table of yours whose kernel name (`ze_` plus its name) is one of them, such as `vrrp`, `vrrp_owner_arp`, `vrrp_owner_nd`, `copp` or `iface_rpf`, is refused at verify, naming the owner that holds it: two owners in one kernel table would overwrite each other's chains. Rename the table. The reserved set depends on the features the build includes, because a feature compiled out reserves nothing.
+
+```text
+firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner "iface-rpf", and two owners in one kernel table would overwrite each other's chains; rename the table
+```
+
 ### Chain types
 
 `filter`, `nat`, `route`.
@@ -102,6 +112,8 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 | `destination-domain-group` | Destination against a DNS-sourced group | `destination-domain-group cdn;` |
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
+
+On a host that runs IPsec, a rule on `protocol esp` keeps deciding on the peer's bare ESP. Ze's ESP form fast path adds a UDP header to bare ESP at tc ingress, before every firewall hook, so it rewrites only while no nftables rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop the peer's ESP. A term that drops or rejects `protocol esp` there, or a chain with `policy drop` that ESP reaches without an accept, keeps the fast path off: bare ESP reaches the rule as ESP, and what the rule lets through goes to the complete path, which is bounded to 5000 datagrams per second and arrives on input interface `ze-espform`. `show doctor` reports it as `doctor-ipsec-esp-form-firewall`, naming the table, chain and term. To keep the fast path, accept `protocol esp` in a term ahead of the one that could drop it. Rules loaded with iptables-legacy or ebtables-legacy and other non-nftables filters are not read; see [IPsec: Both ESP wire forms](ipsec#both-esp-wire-forms).
 
 A PPPoE client is matched by its configured name: the session device of `pppoe-client pppoe0` is the kernel device `pppoe0` on every session and reconnect, so `output-interface "pppoe0"` matches the WAN, as in a masquerade rule. Do not write `ppp*` for the client: the kernel names `pppN` only the subscriber sessions of an L2TP LNS or a PPPoE access concentrator, so on such a box `ppp*` matches the subscribers and never the client.
 

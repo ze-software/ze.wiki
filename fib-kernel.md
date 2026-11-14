@@ -24,6 +24,18 @@ Three operational behaviours worth knowing about:
 
 **Stale-mark-sweep on startup.** When the plugin starts, it marks every existing `RTPROT_ZE` route in the kernel as stale, then sweeps any route that Ze has not re-programmed within a timeout. This is the crash recovery path: if Ze dies and restarts, the kernel routes Ze owned that BGP has not re-computed are cleared.
 
+The sweep lists Ze's routes in every routing table, not only main (the private MPLS push-context tables are left to their own lifecycle), and removes a stale route from the table it was listed in. A route the system RIB refreshed is kept only in the table its change names, so a previous run's route for the same prefix in another table is still removed. The sweep deletes only what startup listed and nothing has removed since: a prefix that was installed or withdrawn in that table in the meantime is left alone.
+
+A stale route the kernel refuses to delete is not counted as removed: the sweep raises one `doctor-fib-sweep-incomplete` error that counts the prefixes left and names the lowest with the kernel's error. The route stays one of Ze's own, so the stop flush tries its delete again and an install of the same prefix into that table replaces it rather than being refused by it. When the startup listing itself fails, nothing is marked stale and nothing is swept, and startup raises the same error carrying the listing's error, so the stale routes are never left unreported.
+
+**Removal at any scope.** Every removal of a Ze route (a withdraw, the sweep, the stop flush) asks the kernel for Ze's route on that prefix and table at any scope. Linux deletes an IPv4 route only when the request names its scope or names none, so a delete naming universe scope would miss a link-scope route. An IPv4 route whose whole forwarding group names devices without gateways is installed with link scope, so it can resolve a recursive gateway outside the interface's subnet.
+
+**Stop flush.** With `flush-on-stop true`, the stop removes every route the writer installed, from the table it went into, and every route a previous run left that the sweep has not yet removed. It then lists Ze's routes in every table. A delete the kernel refused, or a flushed prefix the kernel still lists, raises one `doctor-fib-flush-incomplete` error and one WARN line with the counts, the first prefix and its table, and the command that removes what is left: `ip route flush proto 250 table all; ip -6 route flush proto 250 table all`. When the listing fails, the error says the kernel could not be read and gives no count.
+
+**Fast-reroute backups are not programmed.** The kernel has no standby next hop in a multipath route and refuses the link-down flag from userspace, so `fib-kernel` installs the primary path only and no longer sends a backup next hop Linux refuses. While any installed route holds a backup that is not programmed, `show warnings` carries one `doctor-fib-backup-not-programmed` warning with the number of such routes. See [OSPF](ospf) fast reroute.
+
+**MPLS label TTL.** While MPLS is in use on the kernel FIB, the doctor check `mpls-ttl-propagate` reads `net.mpls.ip_ttl_propagate` and reports `0` as `doctor-mpls-ttl-propagate-off` (error), because Linux would then push labels with the default TTL against RFC 3032 Section 2.4.3. See [MPLS](mpls).
+
 **External change monitoring.** `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a route owned by Ze. A Ze route deleted externally is restored.
 
 **Ownership.** `fib-kernel` refuses to replace a route another protocol owns (a different `rtm_protocol`). Main-table static routes are programmed here with `RTPROT_ZE=250`; static routes in named tables are programmed by the static plugin itself with protocol 251.
@@ -55,7 +67,7 @@ Registered via `ConfigureMetrics`.
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `ze_fibkernel_routes_installed` | gauge | Ze-installed kernel routes currently present. |
+| `ze_fibkernel_routes_installed` | gauge | Ze-installed kernel routes currently present, including a route an update installed where none was. |
 | `ze_fibkernel_route_installs_total` | counter | Routes successfully added to the kernel. |
 | `ze_fibkernel_route_updates_total` | counter | Routes successfully replaced in the kernel. |
 | `ze_fibkernel_route_removals_total` | counter | Routes successfully removed from the kernel. |

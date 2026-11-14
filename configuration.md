@@ -6,6 +6,20 @@ A keyword Ze no longer accepts is refused at parse, and the error names its repl
 
 Ze accepts one syntax and converts no old one. `ze config migrate [format set|hierarchical] <file>` only rewrites a current config between the set form (the default) and the hierarchical form, hashing plaintext passwords on the way. A config in an older Ze syntax is refused as a parse error, never rewritten. ExaBGP configs go through `ze exabgp migrate` instead ([ExaBGP migration](exabgp-migration)).
 
+A value the schema does not accept is refused the same way wherever it is written: a config file, `ze start`, a reload, the editor, the web, REST, gRPC and gNMI. The refusal names the setting's full path and the value, lists what the leaf accepts, proposes the closest value when one is close, and ends with the exact line that fixes it. A range gives its bounds and a pattern its format in words, never a regular expression:
+
+```text
+line 18: bgp peer peer1 session capability route-refresh: "requre" is not an accepted value (did you mean require?)
+route-refresh accepts only these values:
+  enable   Advertise the capability; no enforcement
+  disable  Do not advertise the capability; no enforcement
+  require  Advertise the capability; refuse the session when the peer does not offer it
+  refuse   Do not advertise the capability; refuse the session when the peer offers it
+fix: route-refresh require;
+```
+
+A reload that refuses a config reports `reload error: reload: config validation failed: ...` with the same text, and the daemon keeps the config it runs. The editor's form of the refusal, with a `set` to type, is in [Editor Workflow](editor-workflow#refused-values).
+
 In the editor, `commit` always takes a subcommand: `commit now`, `commit now force`, `commit confirmed <N>` (optionally `force`), `commit accept`, `commit abort`, or `commit verify`. A bare `commit` is refused with that list, so a typo never applies a configuration. See [Editor Workflow](editor-workflow).
 
 Route policy has one shape: filters are defined in the top-level `policy { }` block and attached per direction with `filter { import { filters [ ... ]; final accept; } }` at bgp, group or peer level. An EBGP peer with no policy in a direction rejects announcements in that direction (RFC 8212). See [Route Policy](route-policy).

@@ -36,12 +36,16 @@ The YANG schema supports ethernet, dummy, veth, bridge, and loopback interface t
 
 On startup the plugin loads a backend (netlink on Linux by default), applies the declared interface configuration, and starts a monitor that watches for OS-level interface changes. The monitor publishes events to the bus:
 
-- `interface/created` and `interface/deleted` for link lifecycle.
-- `interface/up` and `interface/down` for link state transitions.
-- `interface/addr/added` and `interface/addr/removed` for IP address changes.
-- `interface/dhcp/lease-acquired`, `interface/dhcp/lease-renewed`, and `interface/dhcp/lease-expired` for DHCP events.
+- `interface/created` for a new link.
+- `interface/up` and `interface/down` for link state transitions. A deleted link publishes `interface/down`, carrying its type and MTU.
+- `interface/addr-added` and `interface/addr-removed` for IP address changes. `addr-added` also fires once for every address the kernel holds when the monitor starts, and for each retained address a replay publishes; `addr-removed` also fires when the address's interface is deleted.
+- `interface/dhcp-acquired`, `interface/dhcp-renewed`, and `interface/dhcp-expired` for DHCP events.
 
-Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface-rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
+A consumer that starts late subscribes to the address events, then emits `interface/address-replay-request`. The active monitor answers by publishing its current usable addresses as ordinary `addr-added` events. Replay and live changes share one publication order, so a removed address cannot come back from an older snapshot, and requests coalesce while a replay is pending. A request starts no backend and gets no answer while the interface provider is inactive. The VPP monitor seeds the addresses it retains from the interface and address API dumps.
+
+An address the kernel announces before its link (an interface created and addressed straight away, `ip link add` then `ip addr add`) is no longer lost: the monitor asks the kernel for that link by index and announces the address under its name. If that lookup fails for any reason other than the link being gone, the monitor logs it at WARN and raises a `doctor-iface-address-unattributed` error naming the address, the index and the kernel's error, with the commands that add the address again.
+
+Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface/rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
 
 Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
 

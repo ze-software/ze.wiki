@@ -143,6 +143,15 @@ show system cpu
 show system conntrack
 ```
 
+### A plugin stopped, or a reload was refused
+
+```text
+ze doctor
+ze request plugin restart <name>
+```
+
+`doctor-plugin-stopped` names each configured plugin that is not running, with why and since when; `ze request plugin restart <name>` brings it back without restarting ze, and works on a running plugin too. A refused reload is reported as `doctor-config-reload-refused`, with the refusal's own fix or `ze show errors`. See [Plugin development](plugin-development#restarting-a-plugin).
+
 ### Config accepted, feature does nothing
 
 A config block that commits cleanly and changes no behavior usually reaches nobody. Ze picks the plugins for a config change by matching the changed path against the config roots each plugin declares, and a path that matches nothing is stored and delivered to no one.
@@ -179,6 +188,14 @@ Ze captures a Go panic's stack trace, with the last 64 log entries before it, an
 | `doctor-gtsm-kernel-state` | A GTSM peer (`connection ttl`) whose host route with hop limit 255, or whose `ze_gtsm` nftables table, did not install. |
 | `doctor-redistribute-unknown-source`, `doctor-redistribute-unknown-destination` | A redistribution rule that loads but can produce nothing, because no component registers its source or no protocol consumes its destination. |
 | `doctor-crash-capture-unarmed`, `doctor-crash-capture-pstore` | Appliance kernel crash capture configured but not armed on this boot, or its record store unreadable. |
+| `doctor-plugin-stopped` and the other `doctor-plugin-*` codes | A configured plugin that is down, a command or subscription a plugin lost, events not delivered, a commit a plugin was never told about. Most are fixed by `ze request plugin restart <name>`. |
+| `doctor-config-reload-refused` | A reload ze refused; ze keeps the configuration it was running. |
+| `doctor-env-invalid-value` | An environment value ze could not parse or that was out of range, so ze used the default or clamped it. |
+| `doctor-mpls-ttl-propagate-off` | `net.mpls.ip_ttl_propagate` set to 0 outside ze, so pushed labels do not carry the IP TTL (RFC 3032). |
+| `doctor-gnmi-tls-material` | gNMI TLS files that cannot load; gNMI refuses to start rather than serve in clear text. |
+| `doctor-ddos-detect-blind`, `doctor-ddos-flowspec-orphan-announcement` | A DDoS detector that sees no traffic, or a FlowSpec rule left at the peers with no responder. See [DDoS](ddos). |
+
+Each finding prints a `fix:` line under its message with the command that clears it. Checks that read live daemon state run only inside the daemon, so `ze doctor` asks the running daemon first and, when none answers, says so with a `doctor-runtime-not-checked` warning. See [Health Checks](health-checks).
 
 A config that uses a subsystem the running kernel cannot carry (IPsec without XFRM, MPLS without the label modules) is refused at start, naming the subsystem and the missing kernel feature. A capability that could not be determined is a doctor warning, never a refusal.
 

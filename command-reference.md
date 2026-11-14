@@ -349,8 +349,9 @@ ze schema protocol               # Show protocol version and format info
 Manage ZeFS blob stores.
 
 ```bash
-ze data [--path <store>] import <file>...   # Import files into the blob store
-ze data [--path <store>] rm <key>...        # Remove entries from the blob store
+ze data [--path <store>] import <file>...   # Import as the config <basename>, a new version when it exists
+ze data [--path <store>] write <key> <file> # Write one key; a file of "-" reads stdin
+ze data [--path <store>] rm <key>...        # Remove entries from the store
 ze data [--path <store>] list [prefix]      # List entries in the blob store
 ze data [--path <store>] cat <key>          # Print entry content to stdout
 ze data [--path <store>] registered [key]   # List registered key patterns (or show one)
@@ -364,9 +365,21 @@ ze init --from <path|URL> [--sha256 <hex>]  # Seed a store from a local file or 
 
 A running daemon owns its store, so the offline `ze data backup` and `ze data restore` give way to `request data backup` and `request data restore` inside the CLI. See [Backup and restore](backup-and-restore).
 
+`ze data rm`, `ze data write`, `ze data import` and `ze config import` work beside a running daemon: the store refuses a second writer, so each sends its work to the daemon, as `ze doctor` reaches it, and prints the same lines and exit codes. The daemon commands behind them run on every command surface:
+
+```bash
+delete data key <key>                             # Remove one runtime-state key
+update data key <key> content <base64>            # Create or replace one runtime-state key
+update data config name <name> content <base64>   # Import one config as a new version
+show data check                                   # The store's integrity verdict, from the daemon
+request data repair path <absolute-output>        # Write a salvage copy on the daemon's host
+```
+
+A configuration key is refused by the two `data key` commands, which name `update data config`. `ze data check` reports a key a writer removed during the walk as `removed-during-check`, a warning, never an error. See [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router) and [Through the daemon](backup-and-restore#through-the-daemon).
+
 | Flag | Purpose |
 |---|---|
-| `--path <store>` | Path to the blob store (default: `{configDir}/database.zefs`). |
+| `--path <store>` | The exact store tree directory or `.zefs` artifact (default: `database/` under the configured directory). |
 
 `ze data ls` and `ze data registered` answer with structured data and run through the pipe layer (`ze data ls | json`, `ze data registered | count`). `ze data cat` answers the raw bytes of one stored entry, which may not be JSON at all, so it keeps its plain handler and reaches no pipe layer.
 
@@ -627,6 +640,8 @@ ze show diagnostic <code>        # Remediation guidance for a diagnostic code
 
 With no argument, `ze doctor` checks the active config in the store. A file takes the `config` keyword: `ze doctor router.conf` is refused with an error that names `ze doctor config <file>`. Inside the daemon, `show doctor [config <file>] [kernel-capabilities]` runs the same checks together with the daemon's plugin checks.
 
+The local `ze doctor` asks the running daemon first, over SSH with the credentials `ze init` stored, and prints the daemon's answer, runtime and plugin rows included. When no daemon answers it runs its own checks and adds one `doctor-runtime-not-checked` warning whose fix says how to get the full answer. A finding with a known fix prints it on a `fix:` line under the message (`fix` in JSON). See [Health checks](health-checks#the-local-ze-doctor-asks-the-running-daemon-first).
+
 Exit code 0 means ready; exit code 1 means at least one error-severity issue. See [Health Checks](health-checks) for the full check list.
 
 Diagnostic codes added since the last sync, each with `ze show diagnostic <code>` guidance:
@@ -665,6 +680,27 @@ Diagnostic codes added since the last sync, each with `ze show diagnostic <code>
 | `doctor-sysctl-procfs` | Sysctl procfs is unavailable. |
 | `doctor-hub-unreachable` | The management hub is unreachable. |
 | `doctor-iface-macvlan` | Kernel macvlan support is unavailable on the netlink interface backend. |
+| `doctor-runtime-not-checked` | The local `ze doctor` reached no daemon, so the runtime checks did not run. |
+| `doctor-plugin-crashed`, `doctor-plugin-stopped` | A plugin crashed, or is stopped and needs `request plugin restart <name>` (these replace `plugin-crash` and `plugin-down`). |
+| `doctor-plugin-delivery-failed`, `doctor-plugin-subscription-dropped`, `doctor-plugin-claim-unbacked`, `doctor-plugin-panic`, `doctor-plugin-enricher-unavailable`, `doctor-plugin-restart-overlap` and the other `doctor-plugin-*` codes | Plugin infrastructure: delivery, subscriptions, claims, panics, enrichers, restart overlap. See [Health checks](health-checks). |
+| `doctor-config-reload-refused` | A config reload was refused; ze keeps the config it was running. |
+| `doctor-env-invalid-value` | An environment value refused by its type or range. |
+| `doctor-recent-events`, `doctor-report-bus-full` | Recent errors and active warnings from the report bus, each with its fix; a full report bus. See [Operational reports](operational-reports). |
+| `doctor-plugin-no-dataplane-writer` | A loaded plugin whose routes need a data-plane writer (static, bgp-epe) and nothing programs the selected data plane (replaces `doctor-static-no-fib-writer`). |
+| `doctor-fib-vpp-stale-route` | A stale route fib-vpp could not remove from VPP. |
+| `doctor-fib-sweep-incomplete`, `doctor-fib-flush-incomplete` | fib-kernel could not sweep or flush every table. |
+| `doctor-fib-backup-not-programmed` | Installed routes hold a fast-reroute backup the kernel does not program. |
+| `doctor-fib-mpls-no-writer` | An OSPF Segment Routing label entry no writer carried out (check `ospf-sr-label-entries`). |
+| `doctor-mpls-ttl-propagate-off`, `doctor-mpls-ttl-propagate-unknown` | `net.mpls.ip_ttl_propagate` is 0, or could not be read, while MPLS is in use. |
+| `doctor-bgp-peer-not-reading`, `doctor-bgp-write-path-held` | Ze closed a session whose peer stopped reading, or whose write path another writer held. |
+| `doctor-isis-interface-level-mismatch` | An enabled IS-IS interface shares no level with its instance. |
+| `doctor-gnmi-tls-material` | The gNMI certificate and key do not load, or are expired or near expiry. |
+| `doctor-radius-coa-apply` | A RADIUS CoA change the shaper or class-of-service owner failed to apply or restore. |
+| `doctor-iface-address-unattributed` | An address the kernel announced before its link, whose link lookup failed. |
+| `doctor-ddos-detect-blind`, `doctor-ddos-flowspec-orphan-announcement` | The DDoS detector cannot see traffic; a recorded FlowSpec rule no running responder holds. |
+| `doctor-managed-client-rejected`, `doctor-managed-listener-unbound`, `doctor-managed-client-notify-dropped` | On a hub: a refused client, an unbound listener, an undelivered `config-changed`. |
+| `doctor-audit-record-failed` | An audit record could not be written to its file. |
+| `doctor-local-admin-credentials` | The stored local recovery account cannot be read. |
 
 ## ze secret
 
@@ -694,7 +730,8 @@ show diagnostic <code>                    # Explain a diagnostic code and the co
 show skills                               # List the bundled agent skills
 show skill <name>                         # Load one skill's version-matched content
 request support archive                   # Tech-support bundle (was `ze support`)
-request wireguard keypair                 # Print a new WireGuard key pair
+request wireguard keypair                 # Print a new WireGuard key pair, made in process (no wg binary needed)
+request plugin restart <name>             # Start a stopped plugin, or stop and start a running one
 show policy chain peer <selector> [import|export]          # Effective filters and final per direction
 show policy test peer <selector> import update <HEX>       # Dry-run the import chain against an UPDATE
 show rib candidates [prefix <prefix>]     # Every Loc-RIB path each protocol offered, selected or hidden, and which chain hid it
@@ -705,6 +742,8 @@ show dns resolver                         # LAN resolver config, listeners, cach
 clear dns resolver cache all              # Empty the answer and negative caches; counters kept
 show resolve rir <asn>                    # Which Regional Internet Registry holds an ASN
 ```
+
+`request wireguard keypair` generates the private key and derives its public key inside Ze, so it works on the appliance, which ships no `wg` tool. `request plugin restart <name>` (also `request plugin restart name <name>`) is the fix `ze doctor` names for `doctor-plugin-stopped`. It refuses a name no configuration started, a restart a plugin asks for itself, a restart during a config transaction, and a plugin whose removal is pending, and it waits at most 3 seconds for the old process's cleanup. Tab offers every configured plugin, marked running or not running. See [Plugin development](plugin-development#restarting-a-plugin).
 
 On a daemon surface, `show config dump`, `validation`, `diff`, `history`, `graph` and `fmt` read only a file inside the directories `show config list` searches, never standard input, and never rewrite a file; the refusal names the local `ze` command to run. `show config running` differs from `ze config dump`: it answers what the daemon applied, so after a refused reload it still shows the config in force. The old `generate` verb is gone: `request` produces artifacts.
 

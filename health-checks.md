@@ -19,7 +19,35 @@ With no argument, `ze doctor` checks the active config in the store. `config <fi
 
 `ze doctor` is platform-aware: it detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities (read-only root, /perm writability, systemd availability, gokrazy update socket, reboot, persistent storage), then runs coherence checks for that platform. It is also config-driven: it reads the config to verify the runtime dependencies it declares, including BGP MD5 support, the VPP API socket path, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, random-seed persistence, and (on Linux) machine-id presence.
 
-Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), severity (`error` or `warning`), and message. Use `ze show diagnostic <code>` for remediation guidance.
+Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), severity (`error` or `warning`), and message. When a command clears the problem, the finding also names it as its fix, on a line of its own under the message (JSON carries it under `fix`):
+
+```
+ERROR [doctor-fixture-down] fixture is down
+      fix: ze start
+```
+
+Use `ze show diagnostic <code>` for remediation guidance.
+
+### The local `ze doctor` asks the running daemon first
+
+Some checks read live daemon state (plugins running, event delivery, the report bus). They are in the `runtime` phase and only the daemon runs them, as `show doctor`. So `ze doctor` first asks the running daemon over SSH, with the credentials `ze init` stored (it never prompts), and draws the daemon's answer, runtime and plugin rows included. `--json` still works, and the exit code is computed locally.
+
+When no daemon answers, `ze doctor` runs its own checks and adds one `doctor-runtime-not-checked` warning, whose fix says how to get the full answer:
+
+| Why no daemon answered | Fix |
+|------------------------|-----|
+| Nothing listens at the daemon's SSH address | `ze start` |
+| A daemon listens, but this account has no stored credentials, or the login failed | `ze cli --user <name> -c "show doctor"` |
+| The daemon's answer is not a doctor result this `ze` reads | `ze show doctor` |
+| The daemon's SSH address could not be read from the store | `ze status` |
+| `config <file>` names stdin or a file outside the daemon's config directories | `ze doctor` |
+
+```
+WARN  [doctor-runtime-not-checked] runtime checks did not run: they need the running daemon, and none answered: no daemon listens at 127.0.0.1:2222 (...); this answer holds only the checks ze doctor runs in its own process
+      fix: ze start
+```
+
+The warning never makes a box not ready on its own.
 
 ### Checks
 
@@ -31,6 +59,19 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-config-reference` | Dangling policy/filter references, reported before load validation can refuse the config. |
 | `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair. |
 | `doctor-plugin-missing` | Plugin binary on PATH. |
+| `doctor-plugin-shell-missing` | The shell an external plugin is started with. Ze runs the `run` string as `/bin/sh -c <run>`, so a host with no shell, such as a gokrazy image, starts none of them. |
+| `doctor-plugin-setup-failed` | A plugin's setup step recorded a failure: an error when it stops ze starting, a warning when the plugin runs degraded. |
+| `doctor-plugin-fatal-stop` | The last stop of ze was a plugin whose failure policy is `fatal`, or a boot ze refused: the plugin, what happened and when. |
+| `doctor-plugin-stop-cleanup-late` | Warning: the last stop went on before a plugin finished its cleanup, so state it installed may remain. |
+| `doctor-plugin-autoload-unresolved` | A plugin the config loads needs a plugin this build does not carry, so ze would refuse to start; the row carries the refusal. |
+| `doctor-plugin-no-dataplane-writer` | The config loads a plugin whose routes need a data-plane writer (static, bgp-epe) and nothing programs the selected data plane, or the build lacks it. An explicit `fib { ... }` block is never reported. |
+| `doctor-plugin-removal-unrecovered` | A plugin a refused reload removed could not be restored; `ze request reload` retries it. |
+| `doctor-plugin-capabilities-not-restored` | A refused reload could not restore the plugins' capability declarations, so a BGP OPEN may carry what it declared. |
+| `doctor-audit-record-failed` | The audit log's last write failed (file, error, time, count). |
+| `doctor-env-invalid-value` | Daemon only: an environment variable holds a value its type cannot parse (int, duration, bool), so ze used the default, or a value outside its range, so ze used the default or clamped it. Names key, value, type and what ze used; the fix is the corrected export. A secret's value is never echoed, and the row clears once the variable is corrected. |
+| `doctor-mpls-ttl-propagate-off` / `doctor-mpls-ttl-propagate-unknown` | The kernel FIB pushes MPLS labels and `net.mpls.ip_ttl_propagate` is 0 (error: RFC 3032 Section 2.4.3 needs the IP TTL copied; fix `sysctl -w net.mpls.ip_ttl_propagate=1`), or it could not be read or holds an unexpected value (warning). |
+| `doctor-gnmi-tls-material` | gNMI is set to start and its TLS settings name material it cannot serve: one file of the pair only, an unreadable file, a pair that does not load, or an expired or near-expiry certificate. gNMI then refuses to start rather than serve in clear text, and the daemon logs the refusal under the same code. |
+| `doctor-ddos-detect-blind` / `doctor-ddos-flowspec-orphan-announcement` | The DDoS detector sees no traffic, or a FlowSpec rule may still be at the peers with no responder to withdraw it. See [DDoS Mitigation](ddos). |
 | `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary, and every `ExecReload` program exists and is executable. |
 | `doctor-service-stop` | The stop settings systemd applies to `ze.service` (drop-ins included) give ze its whole stop: a timeout of at least 90 s (60 s drain plus 30 s teardown) and `KillMode=mixed`. |
 | `doctor-listener-set-unknown` | The listen addresses cannot be derived because the YANG schema built into ze failed to load, so no listener was checked. An error: the binary is incomplete. |
@@ -45,7 +86,6 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-clock-skew` | System clock vs NTP (>5 min). |
 | `doctor-vpp-unreachable` | VPP API socket (Linux). |
 | `doctor-mpls-unavailable` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table. `unavailable` (error) when the config asks the kernel FIB to forward MPLS and the table is absent: ze refuses to start. `unknown` (warning) when the probe could not be read. A table sized zero is no longer reported: ze sizes it itself before the first label. See [MPLS](mpls). |
-| `doctor-static-no-fib-writer` | The config selects a data plane no FIB plugin programs, so main-table static routes stop at the system RIB. Error. |
 | `doctor-ospf-graceful-restart-nvs` | OSPF Graceful Restart's non-volatile restart state. |
 | `doctor-vrrp-config-invalid` | A VRRP cross-leaf rule is broken, such as `accept-mode` with `version 2`, or `track` on the address-owner group. |
 | `doctor-vpp-version` | VPP version compatibility (Linux). |
@@ -61,6 +101,22 @@ Each check produces a diagnostic with a code (e.g., `doctor-config-reference`), 
 | `doctor-iface-ra-forwarding` | A unit sends Router Advertisements while IPv6 forwarding is off. |
 | `doctor-ipsec-iface` | The `vpn ipsec` section cannot be parsed, or its interface leaf is empty, invalid, or absent from the host. |
 
+These run only inside the daemon (`show doctor`, or `ze doctor` when a daemon answers):
+
+| Code | What it checks |
+|------|----------------|
+| `doctor-plugin-stopped` | Each configured plugin that is not running, with why (failure policy after an exit, respawn limit, failed restart, failed startup handshake), the exit status and since when. Fix: `ze request plugin restart <name>`. |
+| `doctor-plugin-command-not-registered` | A command or deprecated alias a plugin declared was refused because another plugin, or a builtin, owns the name. |
+| `doctor-plugin-subscription-dropped` | A plugin's event subscriptions were dropped (unknown namespace, no default namespace, ready parameters that did not parse). |
+| `doctor-plugin-delivery-disagreement` | A peer's `attach process` block and the events a plugin declared do not meet, so the event is never delivered. |
+| `doctor-plugin-claim-unbacked` | An exclusive role is claimed and no claimant runs, so nobody performs it. |
+| `doctor-plugin-poststartup-undelivered` | A plugin's post-startup callback failed, so the work it starts after startup never ran. Fix: `ze request plugin restart <name>`. |
+| `doctor-plugin-panic` | A plugin failed to apply an event, or an engine event handler panicked and was recovered. Reported for five minutes. |
+| `doctor-plugin-delivery-failed` | In the last five minutes, event batches failed with no caller waiting, or took over 500 ms. |
+| `doctor-plugin-enricher-unavailable` | A plugin's `show` enricher failed to register or its last call failed, so the command answers without its field. |
+| `doctor-plugin-config-unapplied` | A plugin was not told its last transaction committed. Fix: `ze request plugin restart <name>`; a reload of an unchanged config tells no plugin anything. |
+| `doctor-recent-events` | The report bus's recent errors and active warnings, one row per code and subject, with count, last time and the fix the event carried. Always a warning, because the component may have recovered. |
+
 Three of those are worth reading in full, because each names a failure that is otherwise silent.
 
 **`doctor-config-root-unclaimed`.** Ze picks the plugins for a config change by matching the changed path against the config roots each plugin declares. A path that matches nothing is stored, logged at info level, and delivered to no one, so the config commits and the feature does nothing. The usual cause is a plugin that is not in this binary or did not start; check `ze plugin list`.
@@ -69,7 +125,7 @@ Three of those are worth reading in full, because each names a failure that is o
 
 **`doctor-ipsec-iface`.** This check used to return nothing when the `vpn ipsec` config failed to parse, and no other layer reported that either: the IPsec validator hangs off a callback the config system deliberately does not run for a live plugin. A config with an unparseable `esp-group` and a nonexistent interface reported `"ready": true` and exit 0. It is now an error, because that parse fails from exactly one cause, a malformed `esp-group` or `ike-group`. An **empty** interface leaf is also an error, since it passes `ze config validate` and resolves to nothing at runtime; an **absent** leaf stays silent.
 
-Plugins can register their own doctor checks via the `DoctorChecks` field on the plugin `Registration` struct. This makes the health check system extensible: a plugin that knows about its own runtime dependencies (e.g., an external service, a kernel module, a file path) can declare checks that run alongside the built-in ones.
+Plugins can register their own doctor checks via the `DoctorChecks` field on the plugin `Registration` struct. A plugin check that reads live state declares the `runtime` phase and answers through the SDK's `OnDoctorCheck` callback, and each finding sets `Fix` to the command that clears it. See [Plugin Development](plugin-development). This makes the health check system extensible: a plugin that knows about its own runtime dependencies (e.g., an external service, a kernel module, a file path) can declare checks that run alongside the built-in ones.
 
 Exit code 0 means ready; exit code 1 means at least one error-severity issue.
 
@@ -125,7 +181,7 @@ The `/health` HTTP endpoint returns the same data as JSON, with HTTP 503 when an
 | `fib` | Sync failure, orphan routes, programming lag. |
 | `firewall` | Stale ze_* tables, chain drift vs config. |
 | `iface` | RX/TX error counter increases. |
-| `plugins` | Plugin crashes and disabled-by-respawn-limit. |
+| `plugins` | Reads down while a configured plugin is down on any path (failure policy, respawn limit, failed restart, failed startup). |
 | `vpp` | Present only while `interface { backend vpp; }` is the loaded backend. Down, naming the socket path, when the vpp component is not running or the configured `vpp { api-socket }` is missing or refuses connections. |
 | `ipsec` | IPsec SA state. |
 | `pki` | Certificate expiry. |
@@ -163,9 +219,16 @@ show warnings source bgp
 | `fib-programming-lag` | fib | warning | Routes pending >30s. |
 | `firewall-stale-table` | firewall | warning | ze_* table in kernel not in config. |
 | `firewall-drift` | firewall | warning | Chain count mismatch vs config. |
-| `plugin-crash` | plugin | error | Plugin process exited unexpectedly. |
-| `plugin-down` | plugin | warning | Plugin disabled (respawn limit). |
+| `doctor-plugin-crashed` | plugin | error | Plugin process exited unexpectedly; carries the exit status and the failure policy applied, and clears every warning the plugin raised itself. |
+| `doctor-plugin-stopped` | plugin | warning | A configured plugin is down on any path; fix `ze request plugin restart <name>`. Cleared when the plugin runs again or leaves the config. |
+| `doctor-plugin-stderr-relay-stopped` | plugin | error | The relay copying a plugin's stderr into ze's log stopped while the plugin runs; fix `ze request plugin restart <name>`. |
+| `doctor-plugin-restart-overlap` | plugin | error | A plugin was restarted before ze finished stopping its previous process (2 s for a forked plugin, 1 s in the daemon). The message says what was left; the fix shows it (`ze show system goroutines full`, or `ze show log recent component plugin.relay`). |
+| `doctor-config-reload-refused` | plugin-server | error | A config reload was refused (a plugin refused or did not answer, or the plugins the new config needs could not start). ze keeps the config it was running. The fix is the refusal's own command when it names one, else `ze show errors`. |
 | `iface-errors` | iface | warning | RX/TX error counters increasing. |
+
+The bus holds at most `ze.report.warnings.max` active warnings (default 1024) and `ze.report.errors.max` error events (default 256), both clamped to 10000. Past the cap the oldest entry is lost, `ze doctor` reports `doctor-report-bus-full` with the cap, the loss count and the export that raises it, and a health row whose code may have been dropped reads degraded "report bus full" rather than healthy.
+
+A producer can attach a fix command to a raise; `show errors`, `show warnings` and `doctor-recent-events` show it.
 
 ## See also
 

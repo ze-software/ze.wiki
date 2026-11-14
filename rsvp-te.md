@@ -4,7 +4,7 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP t
 
 ## Status
 
-Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop. A native Linux carrier exercises those paths end to end with three Ze daemons. Independent-peer coverage is freeRouter only, in the Docker suite `./le test integration interop-rsvpte` (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
+Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and under `interface { backend netlink; }` `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop; under `backend vpp` `fib-vpp` installs them in VPP, which has no form for a facility-backup push (see [VPP](vpp#mpls-label-programming)). A native Linux carrier exercises those paths end to end with three Ze daemons. Independent-peer coverage is freeRouter only, in the Docker suite `./le test integration interop-rsvpte` (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
 
 ## Configuration
 

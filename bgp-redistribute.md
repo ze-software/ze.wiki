@@ -42,12 +42,18 @@ A source is a name a component registers at startup, so which names a build acce
 | `bgp`, `ibgp`, `ebgp` | Loc-RIB best paths: all sessions, internal only, or external only. A locally originated path moves through `bgp` alone. |
 | `static` | Forward static routes in the default table. |
 | `kernel` | Externally-installed kernel routes (DHCP, PPP, manual). Filters RTPROT_KERNEL and RTPROT_REDIRECT. |
-| `connected` | Interface subnets, except loopback, link-local, multicast and zero-network prefixes. |
+| `connected` | Prefixes of addresses the active interface provider reports, except loopback, link-local, multicast and zero-network prefixes. |
 | `isis`, `ospf` | That protocol's SPF-selected routes. |
 | `l2tp`, `as112` | Per-session subscriber routes, and the AS112 covering prefixes. |
 | `ipsec` | Each remote traffic selector of every established Child SA. |
 
 A protocol is never redistributed into itself: `destination isis { import isis }` parses and moves nothing.
+
+**Connected needs an interface provider.** An empty `interface { }` root is enough: it starts the configured backend's monitor, addresses already on the host included. When `connected` starts or restarts it subscribes before it asks for that inventory, so existing addresses reach the Loc-RIB and redistribution without waiting for a new change, for the internal and the external plugin alike. Without a provider, `connected` has no initial inventory and carries on without waiting. When the internal plugin stops, it removes its own Loc-RIB paths and keeps the paths other protocols hold for the same prefixes. A live removal drains accepted address changes and replays first, then withdraws the connected prefixes before acknowledging, so a late event cannot announce them again; if that publication fails, the plugin tries to restore its announcements, refuses the removal and keeps running so a later removal can retry. A failed connected-route replay logs the prefix and raises an active "Event handler failed" warning naming the error and the log command to inspect it; a complete successful replay clears it.
+
+### Next hop toward each BGP peer
+
+A redistributed route with a gateway gets its next hop chosen per destination peer. An internal peer normally keeps the gateway. An external peer gets this router's address on its BGP session, so a gateway on another internal link does not make the announcement unusable. When the gateway is the internal peer itself, or an IGP IPv6 link-local gateway (whose interface scope does not carry across sessions), the session address is used for internal and external peers alike. A route with no gateway, such as a connected prefix, uses the session address. The peer's configured next-hop policy can override the default, and every selected address must still pass the wire-format and negotiated-capability checks.
 
 ### Metric and MED
 

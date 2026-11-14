@@ -4,7 +4,7 @@ Ze can act as a Linux MPLS label-switching router (LSR). BGP labeled-unicast rou
 
 ## Kernel MPLS forwarding
 
-Labeled-unicast next-hops become label-push entries in the Linux MPLS FIB. Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel`. Other control-plane components (BGP labeled-unicast, LDP, RSVP-TE) emit push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). This keeps `fib-kernel` the single kernel-FIB owner.
+Labeled-unicast next-hops become label-push entries in the Linux MPLS FIB. Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel`. Other control-plane components (BGP labeled-unicast, LDP, RSVP-TE) emit push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). This keeps `fib-kernel` the single kernel-FIB owner. Under `interface { backend vpp; }` the same entries go to `fib-vpp` instead (see [On VPP](#on-vpp)).
 
 ### BGP labeled-unicast to the kernel
 
@@ -37,7 +37,13 @@ The Linux kernel needs MPLS support (`mpls_router` and `mpls_iptunnel`, as modul
 
 RSVP-TE transit routes carry the LSP's path MTU only on a kernel with `CONFIG_MPLS_IP_MTU`, which Ze's appliance kernel adds. On a stock kernel Ze still installs every transit swap and pop without the MTU, so the LSP comes up and forwards, but an oversized labeled packet is dropped rather than fragmented or answered with ICMP (Linux limitation `LL-MPLS-FORWARD-NO-PMTU`). The daemon logs this once, and `ze doctor` reports `doctor-mpls-transit-mtu-unenforced` at warning severity; neither refuses a start.
 
-A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table: the requirement belongs to the plugin the `fib { kernel { } }` block activates.
+A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The requirement belongs to `fib-kernel`, the plugin that programs kernel labels. LDP and RSVP-TE load it under `interface { backend netlink; }` with no `fib { }` block, and a `fib { kernel { } }` block loads it too.
+
+**Label TTL.** The sysctl `net.mpls.ip_ttl_propagate 0` is refused in the `sysctl {}` block: with it, Linux writes `net.mpls.default_ttl` into every label Ze pushes instead of the packet's IP TTL, which RFC 3032 Section 2.4.3 forbids. Leave the key unset (the kernel default is 1) or set it to 1. A value written outside Ze is caught too: while MPLS is in use on the kernel FIB, `ze doctor` reads the key and reports `0` as `doctor-mpls-ttl-propagate-off` (error, with the sysctl command that fixes it), and an unreadable or unexpected value as `doctor-mpls-ttl-propagate-unknown` (warning).
+
+### On VPP
+
+On `interface { backend vpp; }`, `fib-vpp` programs the LDP and RSVP-TE swap and pop entries into VPP's MPLS table 0, and `mpls { enable true; }` on a unit enables MPLS input on the VPP interface instead of only writing the sysctl. Each entry is installed twice, once per value of the S bit, so `show mpls fib` in `vppctl` lists each label as `eos` and `neos`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in the IP table of its FEC's family. Labels are pushed in uniform mode, so the label TTL is copied from the IP TTL. VPP has no per-route MTU, so labeled frames are bounded by the interface MTU (fib-vpp warns once), and an RSVP-TE facility-backup push into a private table is refused, because VPP has no packet-mark context. See [VPP](vpp#mpls-label-programming).
 
 ## Inspecting the forwarding table
 
@@ -46,7 +52,7 @@ ze show mpls forwarding              # all installed MPLS entries
 ze show mpls forwarding --limit 500  # cap the response size
 ```
 
-Each row reports the incoming label (`in-label`), the `operation` (`swap` or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. The data is read directly from the kernel AF_MPLS routing table.
+Each row reports the incoming label (`in-label`), the `operation` (`swap` or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. The command reads the data plane the interface backend selects: the kernel AF_MPLS table under `backend netlink`, and VPP MPLS table 0 plus VPP's labeled IP routes, in the same row format, under `backend vpp`. When VPP does not answer, the command fails and names `ze doctor`; it never answers an empty table.
 
 ## Metrics
 
@@ -92,7 +98,9 @@ ldp {
 
 **Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). Earlier builds retried at the Hello rate. A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
 
-Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry in the kernel MPLS FIB toward that neighbor.
+Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry toward that neighbor, in the kernel MPLS FIB under `interface { backend netlink; }` and in VPP under `backend vpp`.
+
+With the LDP log at info (`environment { log { ldp info } }`), Ze logs `ldp: session operational` with the peer address when a session reaches OPERATIONAL, and `ldp: session ended` with the peer and the cause when a session ends on an error, so the log shows when each session came up and went down.
 
 LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) when the port cannot be bound: it needs `CAP_NET_BIND_SERVICE` or root, or the port is already in use.
 

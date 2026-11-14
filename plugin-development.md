@@ -48,6 +48,13 @@ Whichever path you pick, the capabilities are the same.
   publishes the pipe operators it supports and refuses the rest by name.
 - Answer a command with a row-by-row record sequence instead of one document,
   so a large walk is never held twice.
+- Raise and clear problems on the daemon's report bus (`RaiseIssue`,
+  `ClearIssue`), each with the command that fixes it, so `show doctor`
+  reports them.
+- Declare doctor checks. A check that reads the plugin's live state declares
+  the `runtime` phase and runs only in `show doctor` on the daemon. Every
+  finding sets `fix` to the command that clears it, alone, with no `fix:`
+  label. See [Health checks](health-checks).
 
 ## The 5-stage startup protocol
 
@@ -61,13 +68,27 @@ Whichever surface a plugin uses, the startup is the same five-stage handshake.
 
 After ready, the engine can `deliver-batch` (BGP events) and `execute-command` to the plugin, and the plugin can `update-route` and `emit-event` to the engine. `bye` means the plugin was removed live or its subsystem stopped. A daemon stop sends no `bye`: the engine closes the connection and the SDK's `Run` returns nil.
 
-Stage 1 also carries a `protocol-version`. The engine answers with the lower of its own and the plugin's, and refuses a declaration that states none. The Go SDK declares version 1.
+Stage 1 also carries a `protocol-version`. The engine answers with the lower of its own and the plugin's, and refuses a declaration that states none. The Go SDK declares version 1. The answer also carries `plugin-name`, the configured instance name of the process, which can differ from the implementation's name; the Go SDK exposes it as `Plugin.InstanceName()` from `OnConfigure` on. Use it in recovery commands such as `ze request plugin restart <name>`.
 
 Stage 2 carries more than config. It is the last point in the sequential handshake at which the engine can tell a plugin something that must be settled before peers start, so it also delivers the union of the [exclusive role claims](go-plugins#exclusive-roles) declared by the startup set. A decision that must not race session establishment belongs there and not in a post-startup callback.
 
 In Go the declaration is passed by pointer: `p.Run(ctx, &sdk.Registration{...})`. `Run` copies it at entry and refuses `nil`. The same value feeds `sdk.RunOrDeclare`, which answers query mode (`ZE_PLUGIN_MODE=declare`) by printing the declaration without starting the plugin.
 
 Each stage is bounded by progress rather than by a flat per-tier budget: the engine fails a stage only when the whole tier goes `ze.plugin.stage.timeout` (default 5s) with no plugin completing one. See [Go plugins](go-plugins#startup-timing).
+
+## Restarting a plugin
+
+`ze request plugin restart <name>` restarts a configured plugin without restarting ze, whether it runs or not. It is the fix `ze doctor` names for a plugin left stopped (failure policy, respawn limit, failed restart, failed startup) and for a running plugin holding state only a new process clears. A running plugin is stopped and started again without its failure policy, the respawn limit and count are reset, and the startup handshake delivers the running configuration. The answer says `plugin <name> started again` or `plugin <name> was running: stopped and started again`.
+
+| Refusal | When |
+|---------|------|
+| `plugin <name> is not a configured plugin` | No plugin of that name was started by the config or its auto-load |
+| `plugin <name> cannot restart itself` | The plugin sent the command for its own name; type it at the CLI |
+| `plugin <name> was not restarted: a config transaction is in flight` | A reload or commit is running; retry once it answered |
+| `plugin <name> was not restarted: its removal is still pending` | A reload removed it and the removal has not settled; `ze request reload` retries |
+| `plugin <name> did not start again` | The restart failed; the plugin stays down under `doctor-plugin-stopped` |
+
+The restart waits at most 3 seconds for the stopped process to finish its calls into ze. When one has not returned, the restart fails with `the stopped process has not finished its cleanup`, and every restart or reload that would start the plugin is refused the same way until that call returns (or `ze signal restart`). If the old process outlives the bound anyway, `ze doctor` reports `doctor-plugin-restart-overlap`. Tab after `request plugin restart` offers every configured plugin, marked running or not running.
 
 ## Pages
 

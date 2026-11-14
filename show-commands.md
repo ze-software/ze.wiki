@@ -177,7 +177,11 @@ ze show log levels                # Subsystem log levels
 ze show log recent                # Recent entries from the in-memory log ring
 ze show plugin list               # Plugins in this binary and their setup outcome
 ze show plugin declarations       # What each plugin declares
+ze show doctor                    # Readiness, runtime and plugin checks, each finding with its fix
+ze show data check                # Store integrity verdict, from the daemon
 ```
+
+`show doctor` runs the offline checks together with the daemon's runtime and plugin checks, and lists recent errors and active warnings from the report bus as `doctor-recent-events` rows, each with its fix. The local `ze doctor` asks the daemon for the same answer first. A stopped plugin (`doctor-plugin-stopped`) comes back with `ze request plugin restart <name>`. See [Health checks](health-checks).
 
 `show plugin list` replaces `show plugins`. `show mtu` measures the path to every IPsec peer and a reference address and sizes each XFRM tunnel; see [Path MTU](path-mtu). `traceroute` takes the same `do-not-fragment` option as `ping`.
 
@@ -188,11 +192,12 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ## Routing and forwarding
 
 ```bash
-ze show rib                       # Protocol RIB as sysrib holds it
+ze show rib                       # Protocol RIB as the system RIB plugin (`rib`) holds it
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
-ze show mpls forwarding           # Kernel AF_MPLS label table (push/swap/pop)
+ze show mpls forwarding           # MPLS label table (push/swap/pop): kernel AF_MPLS, or VPP under backend vpp
 ze show ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
+ze show ospf route fast-reroute   # LFA / TI-LFA backups (computed and shown, not programmed into the kernel)
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
 ze show isis database [detail]    # LSDB; every row carries own
 ze show vrrp                      # VRRP groups, with effective-priority and tracked-down
@@ -228,6 +233,9 @@ ze show pki certificate name <name> bundle pem # Export the full chain as PEM
 ze show pki certificate name <name> fingerprint
 ze show pki local-ca pem          # The local CA certificate for hub and plugin TLS
 ze show firewall domain-group [<name>]  # DNS-sourced firewall address groups
+ze show system ntp                # NTP synchronization state, from the running NTP process
+ze show system ntp peers          # NTP servers: offset, round-trip time, stratum, reachability
+ze show system date               # Time; an enabled NTP client adds ntp-synced, ntp-source, ntp-offset
 ```
 
 ## Config, DNS, and discovery
@@ -264,7 +272,7 @@ ze monitor vpn ipsec
 
 `show vpn ipsec sa` and `show vpn ipsec peer name <name>` report `bytes-in`, `packets-in`, `bytes-out`, `packets-out`, and `counters-known` inside `child-sa`, plus `peer-window-size`. A counter is null, never zero, when the SAD could not be read, so a null says "unknown" and a zero says "no traffic".
 
-The three `dataplane` commands read the kernel rather than the engine's own belief about what it installed. `dataplane sa` refuses SPI 0, which RFC 4303 Section 2.1 reserves. `dataplane drift` exits non-zero when it finds a Child SA the engine counts as installed whose SPI the kernel SAD does not hold, so a script can test it. A rekey window holds two SPIs and is not drift.
+The three `dataplane` commands read the kernel rather than the engine's own belief about what it installed. `dataplane sa` refuses SPI 0, which RFC 4303 Section 2.1 reserves. `dataplane sa` rows also carry `df-bit`, `dscp-map` and `icmp-error-check`, read back from the kernel's state flags, with `options-known` false when the backend could not read them; `dataplane policy` rows carry `icmp-error-return`. See [IPsec](ipsec). `dataplane drift` exits non-zero when it finds a Child SA the engine counts as installed whose SPI the kernel SAD does not hold, so a script can test it. A rekey window holds two SPIs and is not drift.
 
 ## Traffic, anomaly, and DDoS
 

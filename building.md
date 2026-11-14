@@ -251,6 +251,37 @@ docker build -f docker/Dockerfile.lab -t netlab/ze:latest .                   # 
 
 There are two local images. `ze:local` is a static binary on a scratch base for deployments. `netlab/ze:latest` adds a shell, `tini` and `iproute2` for netlab and containerlab. Both derive their feature tags from `feature-gates.txt`; `ZE_TAGS` adds to that set. Version and build-date arguments stamp the selected build; without them it reports `dev`. Public registry downloads are not available. See [Docker](docker) for persistent Compose setup and [netlab](netlab) for the exported lab workflow.
 
+## Preview bundles
+
+A preview lets a reviewer evaluate one source tree before a signed release exists. Preparing it publishes nothing. From the main checkout, choose a new output directory:
+
+```bash
+./le --name preview build preview run output /absolute/path/to/new-preview images
+./le --name preview build preview check path /absolute/path/to/new-preview
+```
+
+`run` builds static Linux amd64 and arm64 daemon binaries with the default features and Ze's patched Go toolchain. Each archive holds `ze`, its licence and installation instructions. `manifest.json` records the targets, the source identity (preview version, commit, dirty flag and input hashes, captured when preparation starts) and the artifact hashes, and `SHA256SUMS` covers the manifest too. An existing output directory is refused, and so is a bundle whose selected inputs changed while the binaries and archives were built: the refusal names the first differing input. Both commands print the bundle directory, the manifest and checksum paths, the identity and the artifact inventory.
+
+The optional `images` keyword packages the already checked binary for the Docker daemon's architecture into deployment and lab images, through `docker/Dockerfile.runtime`, with no Go compile and no source checkout sent. The preview images carry the binary's exact tags, `ze_distro` and its native installation commands included, so their command inventory differs from images built by `docker/Dockerfile` and `docker/Dockerfile.lab`. Each image is exported as a Docker archive, and `check` binds each archive to its manifest record: identity, OS and architecture, blob hashes and sizes, and layer hashes. These checks do not authenticate an unsigned bundle's sender, so transfer the bundle and its identity over a trusted channel.
+
+To use a received bundle, verify it, then install the archive for the machine's architecture:
+
+```bash
+sha256sum --check SHA256SUMS
+tar -xzf ze-preview-<identity>-linux-amd64.tar.gz
+./ze version
+sudo ./ze install
+```
+
+Load an exported image and tag it by the immutable ID the manifest records, `sha256:` prefix included:
+
+```bash
+docker load --input ze-preview-<identity>-deployment-linux-amd64.docker.tar
+docker tag '<image-id-from-manifest>' ze-local:preview
+```
+
+Then follow [Docker](docker) for the deployment image, or [netlab](netlab) for the lab image.
+
 ## Other useful actions
 
 ```bash

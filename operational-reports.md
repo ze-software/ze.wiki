@@ -59,12 +59,13 @@ Every entry, regardless of severity or source, has the same shape.
 | `subject` | What the issue is about: peer address, file path, transaction id. |
 | `message` | One-line human-readable description. Safe for banners and dashboards. |
 | `detail` | Optional structured context. Producer-dependent. Absent when empty. |
+| `fix` | Optional: the command that fixes the subject, when the producer knows one. Absent when empty. `show doctor` shows it as the fix line of the event's row; an entry with no `fix` is listed there with `show errors` or `show warnings` as its fix. |
 | `raised` | RFC 3339 UTC timestamp of the first observation. |
 | `updated` | For warnings, the most recent re-raise. For errors, equals `raised`. |
 
 ## BGP vocabulary
 
-The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-failure`, `firewall-drift`, `plugin-crash`, `iface-errors` and more): the full list is in [Health checks](health-checks). Any subsystem can add its own by calling the push API documented in the architecture reference. The `bgp/` prefix below is the `source` field; the `code` field holds the rest.
+The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-failure`, `firewall-drift`, `doctor-plugin-crashed`, `iface-errors` and more): the full list is in [Health checks](health-checks). Any subsystem can add its own by calling the push API documented in the architecture reference. The `bgp/` prefix below is the `source` field; the `code` field holds the rest.
 
 ### Warnings
 
@@ -85,9 +86,13 @@ The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-
 | `bgp/notification-sent` | Ze sends any BGP NOTIFICATION to a peer. Includes operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
 | `bgp/notification-received` | A peer sends a NOTIFICATION to Ze. |
 | `bgp/session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). `detail.reason` is `tcp-failure` when the transport ended, `local-close` when Ze closed the session and no NOTIFICATION reached the peer, or `adj-rib-in-invalid` when Ze could not publish an UPDATE the peer sent. |
+| `bgp/doctor-bgp-peer-not-reading` | Ze closed a session because the peer accepted no data for a whole write budget while it kept the TCP connection open. `detail.budget` is the budget that passed (such as `30s`). The event carries its fix, and is raised in place of `session-dropped`. See [Debugging](debugging). |
+| `bgp/doctor-bgp-write-path-held` | Ze closed a session while another writer still held its write path (a route write blocked on a peer that stopped reading, or a writer waiting on a plugin). `detail.notification` is `not-sent` when a NOTIFICATION was due and could not go out, otherwise `detail.waited` says how long the close waited. |
 | `bgp/route-count-anomaly` | A peer's prefix count drops by more than half in a single UPDATE. |
 
-`session-dropped` is suppressed when a `notification-sent` or `notification-received` was already raised in the same session, so you do not see both.
+`session-dropped` is suppressed when a `notification-sent` or `notification-received` was already raised in the same session, or when the close was raised as `doctor-bgp-peer-not-reading` or `doctor-bgp-write-path-held`, so one close gives one event.
+
+`show doctor` turns the recent errors and active warnings into `doctor-recent-events` rows, one per code and subject, with the count, the last time and the fix (see [Health checks](health-checks)).
 
 ## Operator workflows
 
@@ -140,9 +145,9 @@ The bus is bounded so that a producer bug (infinite raise loop, runaway string) 
 | `ze.report.warnings.max` | 1024 active warnings | 10000 |
 | `ze.report.errors.max`   | 256 retained events  | 10000 |
 
-At cap, new warnings evict the oldest-by-`updated`. New errors evict the oldest event in the ring buffer. Eviction is logged at `warn` level, at most once per minute per source, so the eviction log itself cannot flood.
+At cap, new warnings evict the oldest-by-`updated`, and each eviction is logged at `warn` level under the code `doctor-report-bus-full`. New errors overwrite the oldest event in the ring buffer. Both losses are counted: `show doctor` reports `doctor-report-bus-full` with the cap, how many entries were lost and the export that raises the cap, and a health row whose warning may have been evicted reads degraded "report bus full" instead of healthy.
 
-Per-field length limits (source 64, code 64, subject 256, message 1024, detail 16 keys) prevent multi-megabyte entries from reaching the bus at all.
+Per-field length limits (source 64, code 64, subject 256, message 1024, detail 16 keys, fix 256) prevent multi-megabyte entries from reaching the bus at all.
 
 ## See also
 

@@ -114,6 +114,8 @@ request data restore path /var/backups/fleet.zefs config name edge-01.conf clien
 
 The config becomes a new version of `client-edge-01.conf`, the hub pushes `config-changed` to that client, and the client fetches and applies it. The hub's own config does not change and the hub does not reload. `client <name>` is refused when the hub has no `client <name>` entry under `plugin hub server`. See [Backup and restore](backup-and-restore).
 
+A running hub also takes a client config straight from a file, through the daemon. `ze data import client-edge-01.conf` on the hub's host, or `update data config name client-edge-01.conf content <base64>` on any command surface, commits it as a new version of that client's config and pushes `config-changed` to the client, with no hub reload. The name is refused when the hub has no `client edge-01` entry or serves no managed client, because no client would fetch it. See [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router).
+
 When you commit an edit, the hub notifies the connected client. The client fetches the new config, runs the same validators the editor ran, and applies it through its local commit workflow. If validation fails on the client, the change is rejected there and the client keeps the previous config.
 
 ## Resilience
@@ -123,6 +125,8 @@ When you commit an edit, the hub notifies the connected client. The client fetch
 **Fallback.** If the hub is unreachable at startup, the client starts with the cached config. If the hub becomes unreachable mid-operation, the client keeps running with its current config until the hub comes back.
 
 **Reconnect.** Clients detect connection loss, back off, and reconnect automatically. When the connection is re-established, they fetch any updated config.
+
+**Doctor on the hub.** The hub admits only the names it has a `client` entry for, each with its own secret. A client that connects under any other name is refused whatever token it sends, and so is a configured name with the wrong secret. `show doctor` on the hub lists each refusal under `doctor-managed-client-rejected` with the name the client claimed and the fix, never the token. The same check reports a second ze connecting under a name already connected, and a client that refused to apply the config the hub serves it. `doctor-managed-listener-unbound` reports a managed listen address the hub could not bind, and `doctor-managed-client-notify-dropped` a `config-changed` the hub could not deliver: that client runs its previous config until it fetches again, which it does each time it connects.
 
 **Doctor.** On a managed client, `ze doctor` reports `doctor-hub-unreachable` (warning) when a bounded TCP dial to the configured hub fails. The probe uses the same `source-address` as the daemon, so its verdict matches what the daemon sees. TLS and authentication are not part of the probe.
 

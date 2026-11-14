@@ -142,17 +142,21 @@ Type=simple
 User=ze
 Group=ze
 ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'
-ExecReload=/bin/kill -HUP $MAINPID
+ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=90
+KillMode=mixed
 LimitNOFILE=65536
 LimitCORE=infinity
 LimitMEMLOCK=infinity
 WorkingDirectory=/etc/ze
 Environment=ZE_CONFIG_DIR=/etc/ze
 Environment=XDG_RUNTIME_DIR=/run/ze
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
+# Host tuning may need CAP_SYS_NICE. Future VRF/netns support may need CAP_SYS_ADMIN.
+# Add those capabilities only when the configured feature requires them.
 NoNewPrivileges=true
 ProtectSystem=true
 ProtectHome=true
@@ -164,6 +168,8 @@ WantedBy=multi-user.target
 
 The `sh -c 'trap "" HUP; exec ...'` wrapper is there because systemd has no directive that starts a process with a signal ignored, and a SIGHUP in the first moments after exec would otherwise kill ze (see above). If you write your own unit, keep the wrapper, or never send SIGHUP before ze is ready.
 
+`CAP_BPF` is granted for the eBPF programs of the IPsec ESP form fast path, the IPsec application override guard and traffic-usage, which the kernel refuses to load without it.
+
 `LimitNOFILE` matters: Ze can hold a lot of file descriptors under load. Letting the systemd default cap you at 1024 is a common reason a large deployment drops sessions.
 
 The daemon socket is `/run/ze/ze.socket`. Local commands that read the stored credentials run as the service account:
@@ -172,7 +178,7 @@ The daemon socket is `/run/ze/ze.socket`. Local commands that read the stored cr
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
 
-Offline maintenance (`ze data backup`, `ze data restore`, `ze data repair`) needs the daemon stopped: stop `ze.service` as root, then run the storage command with `sudo -u ze`. `ze doctor` checks that the unit's `ExecStart` binary exists and that its `User` and `Group` exist.
+Offline maintenance (`ze data backup`, `ze data restore`) needs the daemon stopped: stop `ze.service` as root, then run the storage command with `sudo -u ze`, or use the live forms `request data backup` and `request data restore ... config` instead. `ze data check` and `ze data repair` run beside the daemon, and `ze data rm`, `ze data write`, `ze data import` and `ze config import` send their work to it; see [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router). `ze doctor` checks that the unit's `ExecStart` binary exists and that its `User` and `Group` exist.
 
 ## Health checks
 

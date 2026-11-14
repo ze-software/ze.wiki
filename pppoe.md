@@ -172,7 +172,17 @@ The kernel device takes the name of the `pppoe-client` key (`pppoe0` above), so 
 
 A PADT from the access concentrator ends the session. PAP authentication is retried up to five times, and CHAP accepts only a Success or Failure that answers the challenge it responded to.
 
-### Keepalive and redial
+### LCP, keepalive and redial
+
+The `lcp` block sets how the client negotiates LCP. `restart-timer` is the wait before an unanswered Configure-Request is sent again (100 to 60000 milliseconds, default 3000), and `max-configure` is how many unanswered requests end the negotiation (1 to 255, default 10, the first request included). Both defaults are the values RFC 1661 Section 4.6 recommends. A valid negotiation reply renews the request budget. A separate deadline of twice the timer times the budget bounds a peer that Naks every request. A change to these leaves alone keeps the running session: the next session, and its later LCP renegotiations, use the new values.
+
+```text
+pppoe-client pppoe0 {
+    source-interface eth2
+    authentication { username user@isp.example; password secret; }
+    lcp { restart-timer 500; max-configure 3; }
+}
+```
 
 The client detects a dead access concentrator with LCP Echo-Requests. `keepalive interval` sets the seconds between two requests (default 10) and `keepalive failures` how many unanswered requests in a row end the session (default 3), about 30 seconds in all. These match pppd's `lcp-echo-interval` and `lcp-echo-failure`, except that Ze ends the session when it sends the request that reaches `failures`: pppd's `lcp-echo-failure 3` matches `keepalive failures 4`.
 

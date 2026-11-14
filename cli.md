@@ -143,6 +143,13 @@ export ZE_SSH_PORT=2222
 ze cli
 ```
 
+`ze cli --remote <host>:<port> --user <name>` talks to a daemon on another box, with credentials from the environment (`ZE_SSH_PASSWORD`) and no local Ze store needed. Ze verifies the server's host key against the current user's OpenSSH `~/.ssh/known_hosts`; `ZE_SSH_KNOWN_HOSTS` (env `ze.ssh.known.hosts`) names another trust file. An unknown, changed or revoked key is refused, and no key is ever enrolled automatically, so provision the file from a trusted source first. Hashed hosts and `[host]:port` entries work, and an IPv6 address forms a correct endpoint. Loopback keeps its local trust policy.
+
+```bash
+ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
+    ze cli --remote router.example:2222 --user operator -c "show version"
+```
+
 ## Commands
 
 The full list lives in [reference/command-reference.md](command-reference). The most-used groups are these.
@@ -214,6 +221,8 @@ insert <path> before <ref>      # Insert into an ordered list
 rename <old> <new>              # Rename a keyed list entry
 copy <src> <dst>                # Copy a keyed list entry
 ```
+
+`top <command>` runs one editor command from the root and leaves you where you were: inside `edit bgp peer peer1`, `top show | errors` lists every issue in the whole configuration. It works in the SSH editor, `ze config edit` and the web terminal. See [Editor workflow](editor-workflow#running-one-command-from-the-root).
 
 `deactivate` and `activate` work on both containers and leaf nodes. An inactive node is kept in the config file but skipped at apply time.
 
@@ -302,7 +311,12 @@ help command                    # Self-documenting command catalog
 help command --json             # Machine-readable catalog
 show command list
 show command help <name>
+request plugin restart <name>   # Start a stopped plugin, or restart a running one
 ```
+
+A compact `monitor bgp` line names the peer as `AS unknown` until its AS is known, as it is before the session negotiates.
+
+`request plugin restart <name>` starts a plugin its failure policy or respawn limit left stopped, and stops then starts a running one with the running configuration. A name no configuration started, a restart a plugin asks for itself, a restart during a config transaction and a plugin whose removal is pending are refused. The restart waits at most 3 seconds for the old process to finish its cleanup. Tab completion offers every configured plugin, marked running or not running. See [Plugin development](plugin-development#restarting-a-plugin).
 
 `show host` and `show crashes` are served by the daemon when it is running and fall back to the same in-process detection when it is not, so both work whether or not the daemon is up. That matters most for `show crashes`: you inspect a crash exactly when the process has died. The traffic-visibility verbs (`show traffic stat`, `show traffic usage`, `show traffic feature`), the report-only `show anomaly detect` and `show anomaly shape`, and `show ddos status` / `show ddos incidents` are all read-only and safe in scripts.
 
@@ -339,6 +353,8 @@ A row operator acts on rows, and it is refused when the answer holds none. `matc
 `| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest by field name instead, and `| fill alpha reverse` turns that order around. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
 
 `| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
+
+A command sent whole through a programmatic surface (REST `execute`, MCP `ze_execute`, gRPC, or a plugin's dispatched command) is refused when it holds a pipe character outside double quotes, because those surfaces answer data and a pipe chain renders text. The refusal gives the line to send instead: the command's own filters as arguments, or the bare command. An argument outside its accepted values is refused on every surface with the accepted values, a closest match, and a `fix:` line restating the whole command. See [REST API](rest-api#refused-commands) and [Editor workflow](editor-workflow#refused-values).
 
 ### Pipe aliases
 

@@ -108,6 +108,22 @@ If a colleague commits while you have the page open, a Server-Sent Events stream
 
 A refused action raises a toast carrying the status and the message the daemon wrote, and the same message lands in the field or panel the action came from. A request that gets no answer at all raises a different toast: the daemon is unreachable, and nothing was changed. The two cases are told apart on the response, because htmx 4 requests with `fetch` and merges both into one error event.
 
+### Refused values
+
+Every value set from the web (a form field, the add form, the CLI bar and the terminal `set`) is judged when it is set, not at commit, with the checks a config file gets: the YANG enumeration, range, length and pattern, a union's members, and each leaf-list member. The refusal names the setting path and the value, lists the accepted values (each with its one-line help) or the accepted bounds or format, and ends with the command that fixes it:
+
+```text
+bgp peer peer1 session capability route-refresh: "requre" is not an accepted value (did you mean require?)
+route-refresh accepts only these values:
+  enable   Advertise the capability; no enforcement
+  disable  Do not advertise the capability; no enforcement
+  require  Advertise the capability; refuse the session when the peer does not offer it
+  refuse   Do not advertise the capability; refuse the session when the peer offers it
+fix: set bgp peer peer1 session capability route-refresh require
+```
+
+The same refusal reads the same on the SSH CLI, REST, gRPC and gNMI. A form or the commit modal has no editor position, so its fix is the `set` from the root; the terminal and the CLI bar frame the fix for the position the line was typed at (`top set <full path> ...` for a commit refusal inside a context). The add form judges every field before it creates the entry, so a refused field never leaves a partial entry. A key refused by `rename`, `copy`, `insert`, `activate` or `deactivate` gets that same command, corrected, as its fix. Fix commands quote keys and values that hold spaces or quotes, and mask a secret that follows a refused key.
+
 The editor manager allows up to 50 concurrent draft sessions. Idle sessions (no activity for one hour) are evicted when capacity is reached.
 
 ## Config download and upload
@@ -137,9 +153,10 @@ Every page has a CLI bar at the bottom that takes the same grammar as the SSH sh
 |---|---|
 | `edit <path>` | Navigate to a config path. |
 | `set [path] <leaf> <value>` | Set a value under the current context. The last token is the value and the one before it the leaf, as in the SSH CLI; quote a value that holds spaces. |
-| `delete <leaf>` | Delete a value at the current context. |
+| `delete <path> [member]` | Delete the schema node at the path relative to the current view, or only the named leaf-list member. The rest of the leaf-list and its section stay. |
 | `show [path]` | Display config text at the current or given path. |
 | `top` / `up` | Navigate to root or up one level. |
+| `top <command>` | Run one command as if at the root, whatever it is (`top set ospf router-id 192.0.2.9`, `top show`), and stay where you were unless the command moves you (`top edit ospf`). `top` is read before a pipe is split, so `top show \| format config` shows the root. |
 | `commit now` / `discard` | Apply or abandon pending changes. `commit` takes the same subcommands as the SSH editor (`now`, `now force`, `confirmed <N>`, `accept`, `abort`, `verify`). |
 | `discard [all \| <path>]` | Drop every pending change, or only those at or under a path (the command a conflict's `fix:` line prints). A path holding none of your changes is refused. Each discard writes a `config-discard` audit record listing what it dropped. |
 | `who` | List active web editing sessions. |

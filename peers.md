@@ -254,6 +254,10 @@ session {
 
 `reconnect` with no value means `timer` when `idle-timeout` is above zero, and `never` when it is zero. A family that configured neither leaf therefore keeps the peer down after a teardown. The peer state reads `idle-hold`, the log line names the family and the reason, and `ze show warnings` carries the prefix-hold warning until an operator recreates the peer.
 
+**Both reconnect waits forget their history after a stable session.** Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A `timer` wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the `timer` wait from `idle-timeout`. A session that ends sooner keeps the longer wait, so a flapping peer is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.
+
+**A peer added at runtime gets its listener.** A passive peer with a local address added while Ze runs, or in the start window before peers start, gets its listener opened then; a connection it accepts waits for the peer to start. A listener that cannot start removes the peer again and the add fails with the `listen on <address>:<port>` error.
+
 The teardown NOTIFICATION and the error carry the family that exceeded its maximum.
 
 `ze resolve peeringdb max-prefix <ASN>` queries PeeringDB for each peer's ASN and updates the maximums automatically with a configurable margin. Review the change with `ze config diff` and commit it like any other edit.
@@ -433,6 +437,18 @@ Adding a peer no longer restarts other sessions. When a reload changes only a bi
 
 **Every read-loop exit ends the session.** An import policy teardown, an OPEN that fails to unpack, an OPEN the peer-level validator rejects, and a local capability parse error each close the connection and mark the peer down. A peer left marked up behind a dead socket, with its routes retained and replayed on reconnect, cannot happen through these paths.
 
+**A peer that stops reading is dropped.** Every write to a session socket carries a write budget, armed once the writer holds the session's write path:
+
+| Writer | Budget of the write |
+|---|---|
+| UPDATE, raw message, ROUTE-REFRESH and forward-pool batches | 30 seconds, set by `ze.fwd.write.deadline` |
+| An API route batch | the earlier of the request's deadline and that 30 seconds |
+| KEEPALIVE, OPEN, NOTIFICATION | a third of the hold time, held between 10 and 30 seconds; one second for the NOTIFICATION of a hold timer or Send Hold Timer expiry |
+
+A write that passes its budget fails and the session is closed, and the peer reconnects. The budget bounds one write, never a run of them, so a long initial sync to a peer that keeps reading is not cut. An expiry is reported once: a WARN line with the peer, the budget and a fix under the code `doctor-bgp-peer-not-reading`, the same problem as an error event, and the peer's last error, which `show bgp peer` shows until a later NOTIFICATION replaces it.
+
+A close never waits for a writer it would unblock. When a writer is stuck in a socket write, the close logs at ERROR, raises `doctor-bgp-write-path-held`, fails the blocked write and closes the socket; the NOTIFICATION it owed is not sent, and the line says so. On Send Hold Timer expiry Ze tries the NOTIFICATION for one second and closes the connection either way (RFC 9687 Section 5). A writer waiting on a slow or stopped plugin rather than on the socket is not woken by the close; the fix on `doctor-bgp-write-path-held` then sends you to `ze show doctor` for that plugin.
+
 ## Behaviour
 
 The `behavior { }` container holds operational knobs that affect how Ze builds and sends UPDATEs for a peer. It can live at the group or peer level.
@@ -448,7 +464,7 @@ behavior {
 | Leaf | Type | Default | Description |
 |---|---|---|---|
 | `group-updates` | boolean | `true` | Batch NLRI that share the same path attributes into a single UPDATE rather than one UPDATE per prefix. |
-| `manual-eor` | boolean | — | Manual End-of-RIB. When set, Ze does not send EOR automatically after the initial table dump; trigger it from a plugin or the CLI. |
+| `manual-eor` | boolean | `false` | Manual End-of-RIB. `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends, and the one a plugin's replay (route server, route reflector) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. RFC 4724 Section 4 still owes the peer the marker once the initial update completes, so the process that originates the routes must ask for it. |
 | `auto-flush` | boolean | — | Auto-flush routes. When set, Ze flushes pending outbound updates to the peer immediately rather than waiting for the reactor loop. |
 
 ## RIB tuning

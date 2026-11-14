@@ -55,6 +55,8 @@ p.OnConfigure(func(sections []sdk.ConfigSection) error {
 
 Return `nil` to accept the config. Return an error to reject it: that aborts startup, and the engine logs the failure.
 
+`OnConfigure` can call the engine operations declared configure-safe, such as `RouteViewOpen` and `RouteViewDistances`; other engine methods are refused during configure. Engine calls made from `OnShareRegistry` still wait for that callback's answer, so they belong in `OnStarted`.
+
 ### `OnShareRegistry`
 
 Stage 4. The engine hands you the command registry from every other loaded plugin. The handler is informational: use the registry to route command dispatches or to know which commands are available to `DispatchCommand`.
@@ -76,6 +78,10 @@ p.OnStarted(func(ctx context.Context) error {
     return p.EmitEvent(ctx, "my-plugin", "ready", "", "", `{"ok":true}`)
 })
 ```
+
+`OnStarted` is also where a plugin first raises problems for the operator. `p.RaiseIssue(ctx, sdk.Issue{...})` puts a warning or an error on the daemon's report bus under the plugin's configured name, with the command that fixes it, and `p.ClearIssue(ctx, code, subject)` clears a warning. `show warnings`, `show errors` and `show doctor` read them. Never import `internal/core/report` directly: in a forked plugin that bus is a private copy nothing reads. The code must be a registered event code; the engine refuses an unknown code, an oversized field, a flood (more than 60 raises a minute) and a warning past the plugin's share, answering with an error naming the field.
+
+Every error `Run` returns before stage 5 completes is an `*sdk.StartupError` naming the stage, so a plugin can tell "never started" (log under `doctor-plugin-startup-phase-failed`) from "started then stopped" (`doctor-plugin-stopped`) with `errors.As`.
 
 ## The runtime handlers
 
@@ -100,12 +106,12 @@ The CLI and API dispatch path. When a user runs a command that your plugin decla
 ```go
 p.OnExecuteCommand(func(serial, command string, args []string, peer string) (string, any, error) {
     switch command {
-    case "my-plugin status":
+    case "show my-plugin status":
         return "done", map[string]any{"status": "running", "uptime": 3600}, nil
 
-    case "my-plugin check":
+    case "request my-plugin check":
         if len(args) < 1 {
-            return "error", "usage: my-plugin check <target>", nil
+            return "error", "usage: request my-plugin check <target>", nil
         }
         result := performCheck(args[0])
         return "done", result, nil
@@ -115,6 +121,8 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string) (str
     }
 })
 ```
+
+A command name starts with a canonical verb (`show`, `request`, `clear`, ...); the engine refuses any other name at registration.
 
 The return tuple is `(status, data, error)`. `status` is a short string (`done`, `error`, or a custom status). `data` is `any`: a Go value the SDK marshals once, or an `sdk.Records` for a command that walks a large collection. If `error` is non-nil, the SDK sends an error response and the `status` and `data` values are ignored.
 

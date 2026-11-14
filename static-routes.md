@@ -167,6 +167,8 @@ An interface the configuration does not declare is resolved at commit: if no suc
 
 Routes are grouped under named tables for policy-based routing. The `default` table maps to the kernel main table. Non-default tables require a routing-table registry entry mapping names to kernel table IDs.
 
+`static filter import` and `rib filter import` apply only to main-table routes. A named-table route bypasses the Loc-RIB and goes straight to its configured backend, so neither import chain filters it. Use a main-table route when it must take part in Loc-RIB policy or compete with another protocol.
+
 ```text
 routing-table {
     table custom {
@@ -234,7 +236,7 @@ A pending change is scoped to the transaction that produced it. If another plugi
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1). The kernel carries the share in one octet, so a `weight` above 255 is capped at 255.
 
-**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }` or `fib { vpp { } }` block you write always wins. A config whose static routes are all in named tables needs no FIB plugin. `ze doctor` reports `doctor-static-no-fib-writer` at error severity when the config selects a data plane no plugin programs; the routes then stop at the system RIB.
+**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }` or `fib { vpp { } }` block you write always wins. A config whose static routes are all in named tables needs no FIB plugin. When the config selects a data plane no plugin programs, or one this build was compiled without, Ze refuses to start or reload it, and `ze doctor` reports `doctor-plugin-no-dataplane-writer` at error severity beforehand, in the same words and with the same fix. The same check covers every route producer that needs a writer (static, `bgp-epe`). An explicit `fib { ... }` block is never reported: its plugin is the writer.
 
 ### Administrative distance
 

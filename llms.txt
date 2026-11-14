@@ -19,7 +19,7 @@
 ## First Steps
 
 - [First Steps](https://github.com/ze-software/ze/wiki/first-steps): This section takes you from an empty Linux box to a Ze daemon with its first BGP peer up.
-- [Install](https://github.com/ze-software/ze/wiki/install): Build Ze from source or use a privately supplied preview bundle.
+- [Install](https://github.com/ze-software/ze/wiki/install): Build Ze from source or use a privately supplied preview bundle (how to verify and install one).
 - [Docker](https://github.com/ze-software/ze/wiki/docker): Run Ze in Docker for BGP evaluation or a daemon deployment where the host owns the network interfaces.
 - [netlab](https://github.com/ze-software/ze/wiki/netlab): netlab builds a lab from a short YAML topology and starts each node under containerlab.
 - [Appliance](https://github.com/ze-software/ze/wiki/appliance): Build a bootable appliance image from source with gokrazy.

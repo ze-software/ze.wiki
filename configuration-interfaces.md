@@ -208,7 +208,7 @@ Each apply builds the complete set of reverse-path checks, one per unit and fami
 | IPv4 | `net.ipv4.conf.<dev>.rp_filter` | VPP uRPF on the interface's receive path (strict or loose), read back so a check no longer configured is turned off. DHCP from 0.0.0.0 and multicast still pass |
 | IPv6 | nftables table `ip6 ze_iface_rpf` | refused at commit: VPP's link-local entry carries an empty uRPF list, so strict and loose would both drop neighbor discovery, DHCPv6 and link-local BGP |
 
-An unprivileged ze with no IPv6 check configured still applies its interfaces: the refusal to remove `ip6 ze_iface_rpf` without `CAP_NET_ADMIN` is logged as a warning. An external VPP without `urpf_plugin.so` refuses an IPv4 `rpf-check` and names the plugin; the startup.conf Ze writes always enables it.
+The table name is reserved for the reverse-path check: a firewall table named `iface_rpf` (kernel name `ze_iface_rpf`) is refused at verify, naming the owner `iface-rpf`, because the firewall backend and the reverse-path check would each delete and recreate the shared table. An unprivileged ze with no IPv6 check configured still applies its interfaces: the refusal to remove `ip6 ze_iface_rpf` without `CAP_NET_ADMIN` is logged as a warning. An external VPP without `urpf_plugin.so` refuses an IPv4 `rpf-check` and names the plugin; the startup.conf Ze writes always enables it.
 
 ### Renumbering inside one subnet
 
@@ -420,6 +420,8 @@ interface {
     }
 }
 ```
+
+The `remote` is mandatory and must be a specific address on every tunnel kind. Config verify refuses `0.0.0.0` and `::` (and a remote that is not an address), so `ze config validate` and a commit refuse it on either backend, naming the `set interface tunnel <name> encapsulation <kind> remote ip <address>` command that fixes it. The decapsulator matches the outer source address against the remote, and an unspecified remote would accept packets from any source (RFC 4213 Section 3.6 requires the decapsulator to verify the tunnel source). The netlink and VPP backends run the same check again before they program a tunnel.
 
 | Type | Description |
 |------|-------------|

@@ -30,6 +30,8 @@ sysctl {
 
 A known key is checked against its type and range at commit (a bool key takes 0 or 1). An unknown key is accepted, and the kernel then refuses a value it cannot take. Ze turns each dot into a path separator under `/proc/sys`, except inside an interface name under `net.ipv4.conf` or `net.ipv6.conf`, so `eth0.100` reaches `net/ipv4/conf/eth0.100`.
 
+A few known keys also refuse a value Ze cannot run with. `net.mpls.ip_ttl_propagate 0` is refused: with it, Linux writes `net.mpls.default_ttl` into every MPLS label Ze pushes instead of the packet's IP TTL, which RFC 3032 Section 2.4.3 forbids. Leave the key unset (the kernel default is 1) or set it to 1. `net.ipv4.route.mtu_expires` and `net.ipv6.route.mtu_expires`, the aging period of a learned path MTU (IPsec tunnels included, see [IPsec: Path MTU of a tunnel](ipsec#path-mtu-of-a-tunnel)), are known keys taking 1 to 2147483 seconds.
+
 A unit applies up to ten profiles with `sysctl-profile`. They apply in order, and the last one wins on a key two profiles both set:
 
 ```

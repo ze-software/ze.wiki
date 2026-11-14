@@ -80,7 +80,7 @@ docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
 docker compose -f docker/compose.yaml down
 ```
 
-Configuration commits and login credentials survive recreation on the named volume. Ordinary `down` retains it. `down --volumes` discards that state; back it up before removal or an update. Rebuild the selected source revision and recreate the container during a maintenance window, then verify login, configuration, peers and routes. The completed recreation check used an earlier runtime image without captured source identity; it establishes no current-source preview result.
+Configuration commits and login credentials survive recreation on the named volume. Ordinary `down` retains it. `down --volumes` discards that state; back it up before removal or an update. Rebuild the selected source revision and recreate the container during a maintenance window, then verify login, configuration, peers and routes. The completed recreation check used an earlier runtime image without captured source identity; it establishes no current-source preview result. `./le test deployment docker-compose` now walks this journey with `docker/compose.yaml` itself: it builds the image from the checkout (or runs a loaded image given as `image <reference>`), runs `ze init` and `ze config import` on the named volume, logs in over SSH, commits a change in the editor, removes the container and starts a new one, and requires the same login, the same SSH host key, a refused wrong password and the committed value in `show config running`. A pass prints `DEPLOYMENT-COMPOSE: PASS`. It removes only what its run-unique project created.
 
 ## Limitations
 

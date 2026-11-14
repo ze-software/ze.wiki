@@ -64,6 +64,8 @@ interface {
 }
 ```
 
+Inline maps belong to the interface schema, on Ethernet, dummy, veth and bridge units, so they keep working in a build without the `cos` plugin. Named profiles need the plugin: in a build without it, a unit that references a profile is refused at verify, naming the profile and the missing plugin. A unit with no reference, or with `class-of-service none` overriding its parent's reference, still works without the plugin.
+
 ## Dynamic per-subscriber CoS via RADIUS
 
 For L2TP/PPPoE subscribers, the CoS profile can be assigned dynamically at session establishment through RADIUS attributes:

@@ -12,6 +12,7 @@ Debugging Ze is mostly a matter of knowing which tool to reach for. The daemon h
 | `ze cli monitor event` | Live event stream, filterable. |
 | `ze cli monitor bgp` | Live peer dashboard. |
 | `ze show warnings`, `ze show errors` | Operational report bus. |
+| `ze doctor`, `show doctor` | Every known problem with its cause and the command that fixes it. |
 | `ze bgp decode` | Decode raw BGP wire bytes into structured JSON. |
 | `ze bgp encode` | Encode route commands into BGP wire bytes. |
 | `ze debug <module>` | Granular debug toggle (persistent in `debug.zefs`). |
@@ -110,6 +111,38 @@ ze show errors   | json
 ```
 
 Full coverage is in [operational reports](operational-reports).
+
+`ze doctor` (or `show doctor` inside the CLI) reads the same bus and adds the daemon's live checks: plugins that are down, refused reloads, events not delivered, environment values ze could not use. Each finding carries a `fix:` line with the command that clears it. See [Health checks](health-checks).
+
+### A session closed because the peer stopped reading
+
+Ze logs this at WARN, with no debug logging needed, when it closes a session whose peer accepted no data:
+
+```
+level=WARN msg="BGP session closed: the peer accepted no data for the write budget; ze connects to it again by itself" subsystem=bgp.reactor.session peer=192.0.2.1 budget=30s fix="..." code=doctor-bgp-peer-not-reading
+```
+
+Ze had data to send, and for the whole write budget the peer took none of it while it kept the TCP connection open: its BGP process is not reading. Ze closes the connection with no NOTIFICATION, because the peer could not read one, and connects again by itself.
+
+When a hold timer, a send hold timer or an operator ends the session first, the blocked route write still holds the session; ze then logs at ERROR with the code `doctor-bgp-write-path-held`, fails the blocked write and closes the connection.
+
+| Where | What it shows |
+|-------|---------------|
+| `ze show errors`, `ze show doctor` | One event per close, code `doctor-bgp-peer-not-reading`, with the peer and the budget |
+| `ze show bgp peer`, field `last-error` | `peer accepted no data for the write budget (no NOTIFICATION sent)`, until a later NOTIFICATION replaces it |
+| `ze show diagnostic doctor-bgp-peer-not-reading` | The description of the code |
+
+On the peer, find why its BGP process stopped reading (CPU load, a stalled process, a full input queue). The budget of a route write is `ze.fwd.write.deadline` (30 s by default); a KEEPALIVE, OPEN or NOTIFICATION gets a third of the hold time, between 10 s and 30 s. Raise `ze.fwd.write.deadline` only for a peer known to be slow and healthy.
+
+### A message batch no plugin received
+
+With `ze.log.bgp.server=debug`, every BGP message batch that reached no plugin is logged with its reason, instead of being dropped without trace:
+
+```
+level=DEBUG msg="OnMessageBatchReceived: batch not delivered" reason="no subscriber and no monitor" peer=192.0.2.1 type=UPDATE dir=received msgs=4
+```
+
+The reason is `no subscriber and no monitor`, `unknown message type` or `server shutting down`. The check costs nothing with debug off.
 
 ## Profiling with pprof
 

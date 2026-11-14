@@ -47,7 +47,9 @@ sudo apt-get install -y e2fsprogs qemu-system-x86   # Debian, Ubuntu
 sudo dnf install -y e2fsprogs qemu-system-x86       # Fedora
 ```
 
-For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) and `xorriso`; `./ze-host appliance iso` checks for them before staging.
+For ISO creation, also install `grub-mkstandalone` (or `grub2-mkstandalone`) with the GRUB EFI modules for the target (`x86_64-efi` or `arm64-efi`), plus `xorriso`. `./ze-host appliance iso` checks the tools and the modules before staging. An installed GRUB executable alone is not enough: Debian and Ubuntu supply the modules in `grub-efi-amd64-bin` or `grub-efi-arm64-bin`.
+
+`./ze-host appliance iso` cannot build an ISO on a stock macOS host. Homebrew has no GRUB package with `arm64-efi` modules, and its `x86_64-elf-grub` installs the `x86_64-efi` modules under `lib/x86_64-elf/grub`, which the ISO build does not search. The build looks for `<target>/modinfo.sh` under `lib/grub`, `lib/grub2`, `lib64/grub`, `lib64/grub2` or `share/grub`, below the builder's prefix, `/usr`, `/usr/local` and `/opt/homebrew`. Build the ISO on a Linux host, or pass `--builder` a `grub-mkstandalone` whose GRUB installation has the target's modules in one of those places.
 
 ### Where the build finds e2fsprogs
 
@@ -223,7 +225,7 @@ Push validates the GPT image, writes bounded root, shared boot-filesystem and bo
 
 `--testboot` leaves the previous root selected for the next reboot; ordinary push selects the new root persistently. A root-slot recovery does not undo configuration edits. After update and recovery, query the selected image's version and doctor through authenticated SSH, then inspect configuration, peers and routes. Upload completion alone is not a routing-health check. A partition-layout change requires reinstalling the disk image.
 
-Native amd64/KVM checks passed selected-disk ISO installation, preservation of another disk, installed SSH access, real image upload and previous-slot recovery with live health and retained login/configuration. These checks establish no arm64 or physical-hardware boot result.
+The ISO installation check and the image update check have passed on both architectures, each on its native accelerator: amd64 under KVM, and arm64 under HVF on macOS. The ISO check covered selected-disk installation, preservation of another disk, the installed GPT layout and SSH access to the installed disk. The update check covered real image upload, reboot, live health, retained login and configuration, and previous-slot recovery. Neither proves routing or VPN traffic, and neither is a physical-hardware result.
 
 ## Removing an appliance
 
@@ -321,7 +323,7 @@ An appliance built by a `ze` older than this validation can already carry a cert
 
 `config-push` authenticates with the operator's `ssh-agent` and verifies the device against `~/.ssh/known_hosts`. Verify the fingerprint through a trusted channel before pinning a host key. The account needs configuration commit permission. The daemon validates the complete replacement and applies it through its source-aware transaction, updating both the running configuration and its selected persistent source. Preserve the required management listeners and credentials in that replacement.
 
-A push succeeds after an acceptance receipt and zero SSH exit status. If the connection ends without a receipt, inspect the live configuration through a fresh authenticated connection before retrying. The error prints the command for that check. `config-push --dry-run` prints the merged build configuration without contacting the device. Protect that output because it can contain secrets. Live upload has no automatic health-window rollback.
+A push succeeds after an acceptance receipt and zero SSH exit status. If the connection ends without a receipt, inspect the live configuration through a fresh authenticated connection before retrying. The error prints the command for that check, `ssh -p <port> <user>@<host> 'show config running'`; a daemon that refuses the upload, or an SSH operation that ends before its receipt, names `show config running` the same way. The device accepts a replacement of up to four MiB, set-format lines of any length included, and refuses a larger body with `configuration upload exceeds four MiB`, applying nothing. `config-push --dry-run` prints the merged build configuration without contacting the device. Protect that output because it can contain secrets. Live upload has no automatic health-window rollback.
 
 Stored startup follows the canonical active-version pointer. The legacy active entry is a fallback only when no pointer exists. The separate boot-time `/perm/ze/config-pushed.conf` inbox and its 30-second BGP peer-close monitor write only that legacy entry. These writes neither promote the active pointer nor reload the daemon. The startup hash is stored at `meta/config/active-hash` inside the live store and describes the legacy entry.
 
@@ -375,7 +377,7 @@ With more than one fixed disk, pass an explicit whole-disk target at ISO creatio
 ./ze-host appliance iso --target /dev/vda prod
 ```
 
-The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
+On arm64, the QEMU `virt` machine has no IDE bus and attaches the ISO as a SCSI CD-ROM, so the `qemu` installer kernel profile builds virtio SCSI in. The ISO can be written with `dd`, Etcher, or Rufus in DD mode. Ventoy works when the installer kernel includes loop and FAT/exFAT support (the `hardware` profile has this; the `qemu` profile does not).
 
 ## Installer initrd (pure Go)
 
@@ -398,7 +400,7 @@ The installer kernel (`./ze-host appliance kernel`, for PXE and ISO installs) su
 
 | Profile | Drivers | Use case |
 |---|---|---|
-| `qemu` (default) | virtio NIC + block | QEMU tests, fast build. |
+| `qemu` (default) | virtio NIC + block + SCSI | QEMU tests, fast build. |
 | `hardware` | virtio + EFI + framebuffer + Intel/Realtek/Broadcom/Mellanox NICs + AHCI + NVMe | Bare-metal PXE/ISO install. |
 | `hardware-kms` | `hardware` plus Intel iGPU KMS | Boxes with integrated graphics. |
 

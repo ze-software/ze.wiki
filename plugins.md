@@ -96,7 +96,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 
 | Plugin | Description |
 |---|---|
-| `bgp-rpki` | RPKI origin validation (RFC 6811), ASPA path verification with policy enforcement (reject/log-only/accept), RTR v2 (RFC 9582). |
+| `bgp-rpki` | RPKI origin validation (RFC 6811), ASPA path verification with policy enforcement (reject/log-only/accept), RTR v2 (RFC 9582). An UPDATE with an unknown or malformed peer AS is refused before validation (`ze_rpki_updates_refused_total`). See [RPKI](rpki). |
 | `bgp-rpki-decorator` | Correlates UPDATE and RPKI events into merged `update-rpki` events. |
 
 ## Capabilities
@@ -140,7 +140,7 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | Plugin | Description |
 |---|---|
 | `bfd` | Bidirectional Forwarding Detection (RFC 5880/5881/5882/5883). Echo mode, keyed SHA1/MD5 auth, BGP peer opt-in. See [BFD](bfd). |
-| `bgp-bmp` | BGP Monitoring Protocol (RFC 7854). Receiver and sender with Adj-RIB-Out (RFC 8671). Loads for a `bgp` config or for `environment bmp`, and no longer for any other `environment` block. See [BMP](bmp). |
+| `bgp-bmp` | BGP Monitoring Protocol (RFC 7854). Receiver and sender with Adj-RIB-Out (RFC 8671). Loads for a `bgp` config or for `environment bmp`, and no longer for any other `environment` block. The receiver's `route-action` accepts only `monitor`. The Loc-RIB sender (RFC 9069) carries the best path's full stored attributes and needs the internal plugin: `loc-rib true` is refused for an external BMP process. See [BMP](bmp). |
 
 ## Subsystems
 
@@ -155,16 +155,16 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `firewall-irr` | IRR-based prefix-list filtering for firewall rules. |
 | `firewall-domain` | DNS-sourced address groups for firewall rules. `show`, `update` and `clear firewall domain-group`. See [Firewall](firewall). |
 | `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
-| `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. |
+| `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. `show system ntp`, `show system ntp peers` and `show system date` answer from the running process, inside the daemon or external. See [NTP](ntp). |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
 | `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. See [DHCP Server](dhcp-server). |
-| `static` | Static route management with ECMP, BFD failover, routing tables, per-route isolation for routes that cannot be programmed. See [Static Routes](static-routes). |
+| `static` | Static route management with ECMP, BFD failover, routing tables, per-route isolation for routes that cannot be programmed. With no `fib { }` block Ze loads the writer for the selected data plane; when none can program it, start and reload refuse and doctor reports `doctor-plugin-no-dataplane-writer`. See [Static Routes](static-routes). |
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6. Netlink backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
 | `ospf` | Native OSPFv2 (IPv4) and OSPFv3 (IPv6) engine: areas/ABR, stub/NSSA, SPF, redistribution with BGP, key-chain auth, web views. See [OSPF](ospf). |
 | `isis` | Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195). L1/L2 levels, DIS/pseudo-node LANs, LSDB + SPF, ECMP, wide metrics, dual-stack IPv6, key-chain auth, redistribution. See [IS-IS](isis). |
 | `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `authentication-allow`, `allow-no-auth`), a fixed 1492-octet MRU ceiling, AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
-| `cos` | Class of Service: 802.1p VLAN QoS maps, named profiles, dynamic per-subscriber CoS via RADIUS. See [Class of Service](class-of-service). |
+| `cos` | Class of Service: named profiles and dynamic per-subscriber CoS via RADIUS. Inline 802.1p VLAN QoS maps belong to the interface schema and work without it; a unit that references a named profile is refused at verify in a build without it. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
 | `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
 | `connected` | Connected routes: redistributes directly connected interface prefixes. |
@@ -194,9 +194,9 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 
 | Plugin | Description |
 |---|---|
-| `ddos-detect` | Automatic volumetric DDoS detection from live traffic stats: per-source packet-rate and bandwidth (BPS) p99 baselines, attack characterization, and incident confidence scoring. See [DDoS Mitigation](ddos). |
+| `ddos-detect` | Automatic volumetric DDoS detection from live traffic stats: per-source packet-rate and bandwidth (BPS) p99 baselines, attack characterization, and incident confidence scoring. Detection reads the trafficstat rate feed, a same-process subscription, so the plugin runs inside the daemon; a detector that sees no traffic is reported as `doctor-ddos-detect-blind`. See [DDoS Mitigation](ddos). |
 | `ddos-local` | Local firewall responder (INPUT drop) for box-directed attacks. |
-| `ddos-flowspec` | FlowSpec origination responder for transit attacks, announced upstream to peers. |
+| `ddos-flowspec` | FlowSpec origination responder for transit attacks, announced upstream to peers. Records each rule it announces and withdraws it when the daemon removes the plugin; a recorded rule no running responder holds is reported as `doctor-ddos-flowspec-orphan-announcement`. |
 | `ddos-flowtriq` | Flowtriq incident reporter. |
 | `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
 | `copp` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
@@ -219,7 +219,7 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `ldp` | Label Distribution Protocol (RFC 5036): UDP multicast discovery, TCP session FSM, label information base. Emits MPLS forwarding entries on the `mpls-fib` bus. See [MPLS / LDP / RSVP-TE](mpls). |
 | `rsvp-te` | RSVP-TE (RFC 3209/2205) signaling engine over raw IP (protocol 46): PATH/RESV, ERO explicit routing, bandwidth admission control, soft-state refresh, make-before-break. See [RSVP-TE](rsvp-te). |
 
-The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus.
+The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single owner of the kernel FIB and consumes push/swap/pop entries from the `mpls-fib` event bus. Under `interface { backend vpp; }`, `fib-vpp` consumes the same entries into VPP MPLS table 0.
 
 ## Recording
 
@@ -243,14 +243,14 @@ The kernel MPLS FIB itself is programmed by `fib-kernel`, which stays the single
 | Plugin | Description |
 |---|---|
 | `interface` | OS network interface monitoring through netlink (Linux). Publishes interface and address events to the bus. |
-| `fib-kernel` | Programs the Linux FIB through netlink, including AF_MPLS push/swap/pop entries from the `mpls-fib` bus. Loads automatically when the interface backend is netlink and no `fib` block is written. |
-| `fib-vpp` | Programs the VPP FIB through GoVPP binary API. See [VPP](vpp). |
+| `fib-kernel` | Programs the Linux FIB through netlink, including AF_MPLS push/swap/pop entries from the `mpls-fib` bus. Loads automatically when the interface backend is netlink and no `fib` block is written. The startup sweep and the stop flush cover every table it programs (`doctor-fib-sweep-incomplete`, `doctor-fib-flush-incomplete`). It installs the primary path only: an OSPF fast-reroute backup is not programmed (`doctor-fib-backup-not-programmed`). See [fib-kernel](fib-kernel). |
+| `fib-vpp` | Programs the VPP FIB through GoVPP binary API, including label pushes and the LDP, RSVP-TE and OSPF-SR transit swap and pop in MPLS table 0. Loads automatically under `backend vpp` with no `fib` block. Installs under the VPP FIB source `ze-fib-vpp` and sweeps the routes a previous run left (`doctor-fib-vpp-stale-route`). See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
 | `iface-ra` | IPv6 Router Advertisement sender (RFC 4861): prefixes for SLAAC, the M and O flags, and RDNSS resolvers (RFC 8106) on an interface unit. Linux and the netlink backend only. See [Interfaces](configuration-interfaces). |
 | `iface-netlink` | Netlink-driven interface manager (WireGuard, tunnels, bridges, VLAN). |
 | `iface-vpp` | VPP interface backend via GoVPP (lifecycle, addressing, monitor). |
-| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. Sources: BGP, OSPF, IS-IS, static (main table) and connected. `fib-withhold` keeps a protocol's routes out of the FIB. |
+| `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB. Sources: BGP, OSPF, IS-IS, static (main table) and connected. `fib-withhold` keeps a protocol's routes out of the FIB. The registered name is `rib`, a different plugin from `bgp-rib`; it runs inside the daemon or as an external process (`ze plugin rib`). See [System RIB](sysrib). |
 | `host` | Hardware inventory library and `show host` surface. |
 | `vpp` | VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
 | `crashes` | Crash capture: harvests kernel crash records at daemon start and serves crash reports through `show crashes [latest \| name <file>]`, which also answers offline when the daemon is down. Three `ze doctor` checks. |
@@ -277,6 +277,14 @@ The engine and the config code never name these: each plugin declares its insert
 The daemon starts an external plugin with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, a per-plugin token in `ZE_PLUGIN_HUB_TOKEN`, and `ZE_PLUGIN_CA_PEM`, the certificate authority root that issued the engine's certificate. The SDK validates the engine's chain against that root and nothing else. `sdk.NewFromEnv` reads all of them. `ZE_PLUGIN_CERT_FP`, the older single-certificate pin, is gone.
 
 A plugin that declares `WantsConfig` must register `OnConfigApply`, or call `DeclareAppliesNothing(reason)` when it holds nothing a reload can apply. Without either, every reload that reaches the plugin is refused at config-verify. See [Go plugins](go-plugins).
+
+## Restarting and diagnosing a plugin
+
+`ze request plugin restart <name>` starts a configured plugin again without restarting ze: one its failure policy or the respawn limit left stopped, or a running one, which is stopped first and started with the running configuration. A plugin's own request to restart itself is refused, and the restart waits at most 3 seconds for the old process's cleanup. See [Plugin development](plugin-development#restarting-a-plugin).
+
+`show doctor` reports a crashed plugin as `doctor-plugin-crashed` and a stopped one as `doctor-plugin-stopped`, with the restart command as its fix, along with the rest of the plugin infrastructure: failed deliveries, dropped subscriptions, unbacked claims, panics, unavailable enrichers, refused reloads and restart overlap. A plugin raises and clears its own report-bus issues with `RaiseIssue` and `ClearIssue`, each with the command that fixes it, and declares `runtime`-phase doctor checks that only the daemon runs. See [Health checks](health-checks).
+
+A command a plugin dispatches is refused when it holds a pipe character outside double quotes, as on REST, gRPC and MCP. See [REST API](rest-api#refused-commands).
 
 ## Plugin health metrics
 

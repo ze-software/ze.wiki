@@ -50,6 +50,8 @@ On characterization the detector computes a 0 to 100 confidence from the peak-to
 
 Each signal also carries a graded severity from the peak-to-threshold ratio: `medium` (at least 1x), `high` (at least 2x), `critical` (at least 5x). The FlowSpec responder can use `critical` to engage an immediate blackhole.
 
+The severity is graded once, when the detector triggers, from the highest rate seen above the threshold up to that moment. It is not revised while the attack continues: the `AttackOngoing` events that follow carry the current rates and no severity.
+
 ## Attack characterization
 
 The fast trigger fires first with a coarse target. A second, finer pass then classifies the attack and narrows the rule in place. Characterization feeds the surgical responders so they install a rule that matches the attack, not the whole victim prefix.
@@ -66,7 +68,20 @@ The fast trigger fires first with a coarse target. A second, finer pass then cla
 
 The attack-target prefix is pulled from live on-box traffic stats. The detector reads the attacked destination from `traffic usage` (with `track-ip` enabled on the exposed interfaces) for the fast IPv4 target, and from the `flow-export` conntrack recent-flow ring for the classifier (protocol, ports, TCP flags, IPv6, top sources). The recent-flow ring is IPv4 and IPv6 capable, so IPv6 victims (invisible to the IPv4-only traffic-usage map) are resolved from the ring.
 
-Without a reachable flow source the detector still fires but emits a generic signal with no target, and the coarse destination-prefix drop is used. If characterization is enabled with neither source configured, `ze doctor` reports `doctor-ddos-detect-no-flow-source`.
+Without a reachable flow source the detector still fires but emits a generic signal with no target, and the coarse destination-prefix drop is used. If characterization is enabled with neither source configured, `ze doctor` reports `doctor-ddos-detect-no-flow-source`. ddos local then degrades to a coarse generic-flood drop, and ddos-flowspec announces only a `critical` attack under `blackhole-fallback` (see "When characterization does not happen" below).
+
+### When the detector is blind
+
+Detection itself does not read the flow sources. Its only input is the per-interface receive rate from the trafficstat rate feed (the older interface counter-poll feed is gone). A feed that delivers nothing, or reports zero traffic, fills the baseline with zeros: the baseline reads as ready, the threshold sits at `absolute-floor`, and the detector cannot tell an attack from no traffic. When this lasts one baseline window (`baseline-window` times `check-interval` seconds, 300 s by default), `ze doctor` reports `doctor-ddos-detect-blind` as a warning, and the log carries one WARN line at the onset and one INFO line when traffic returns.
+
+| Case | What to check |
+|------|---------------|
+| ddos-detect runs as an external plugin process | Remove the `plugin { external ddos-detect { ... } }` block. The feed is a same-process subscription, so an external ddos-detect never receives it. Today an external ddos-detect never arms at all: it fails startup with `ddos-detect: event bus not configured` |
+| No sample from the feed for a whole window | `ze show interface rate` |
+| The feed reports no interface | `ze show interface` |
+| Zero received packets and bytes on every interface | `ze show interface rate`. An idle lab or standby router shows this legitimately |
+
+The warning clears on the first sample with traffic. `ddos detect enabled false` silences it.
 
 The flow sources are the `traffic-usage` plugin (build tag `ze_trafficusage`) and `flow-export` (`ze_flowexport`). A build that carries neither refuses `ddos detect enabled true` at `ze config validate`, at commit, at daemon start and at reload, naming both tags in its fix line. `ddos flowspec response-level enforce` announces through BGP, so a build without `ze_bgp` refuses it the same way; `response-level alert` announces nothing and is accepted in every build.
 
@@ -146,7 +161,7 @@ A local drop rule is bounded even when the attack's clear never arrives:
 | The attack clears | Removed |
 | The rule reaches `max-mitigation-duration` (default 3600 s, checked once a second) | Removed. `0` means no cap, and the rule then stays until the attack clears |
 | A config apply that keeps `ddos local` | The live rule is kept and stays bounded by the cap and the clear |
-| The `ddos local` block is deleted | Removed with it |
+| The `ddos local` block, or its parent `ddos` block, is deleted | Removed at once |
 | The daemon starts | A drop rule left by a previous process is swept before the plugin is configured |
 
 Earlier builds parsed `max-mitigation-duration` and enforced nothing, so an attack whose clear never came blackholed the victim prefix for the life of the daemon. Ze makes no claim at shutdown: the rule is not saved, and after a restart protection comes from detection running again, inside the `startup-grace` rules above.
@@ -167,7 +182,11 @@ ddos {
 }
 ```
 
-**Blackhole fallback.** With `blackhole-fallback true`, a `critical` attack (peak at least 5x threshold) engages an immediate upstream `discard` on the fast signal without waiting for characterization. This fast path is never gated by `confidence-min`.
+**Blackhole fallback.** With `blackhole-fallback true`, a `critical` attack (peak at least 5x threshold) engages an immediate upstream `discard` on the fast signal without waiting for characterization. This fast path is never gated by `confidence-min`. Because the grade is fixed when the detector triggers, an attack that triggers below five times the threshold and then grows is not treated as `critical`, and blackhole-fallback does not fire for it.
+
+**When characterization does not happen.** ddos-flowspec announces on the fast signal only when `blackhole-fallback` is `true` and the attack is `critical`. Every other detection waits for the characterized event. With `characterize-enable false`, or when characterization finds no classifiable flows within `characterize-timeout`, no characterized event comes, so a `medium` or `high` attack is never announced upstream. The only trace is the INFO line `ddos-flowspec: awaiting characterization before announcing`; a run with no flows also counts in `ze_ddos_detect_characterize_fallback_total`. If you rely on FlowSpec below `critical`, keep `characterize-enable true` with a flow source configured. ddos local does not wait: it installs its coarse drop on the fast signal.
+
+**A detection while the plugin starts.** ddos-flowspec acts on detections only after its start has withdrawn any rule a previous run left recorded (see below). A detection that fires before that, during the startup handshake, is not seen; that attack is announced only if its characterized event arrives later, or once it clears and triggers again.
 
 **Leak-probe.** Once the upstream drops the attack, Ze's local sensors go blind (the traffic never arrives), so the detector's clear signal is not trustworthy. The responder ignores it and runs its own leak-probe cycle: after `hold-down` it periodically narrows the rule to a small non-zero rate (`probe-rate`, default 1 Mbps) and observes whether the leaked traffic saturates it. If it does, the flood is still arriving and the rule is re-tightened with exponential backoff. If not, the rule is withdrawn.
 
@@ -182,7 +201,43 @@ The probe reads the detector's attack-ongoing events, which carry the bandwidth 
 | Characterization carries the exemption decision | The traffic policy exempts this attack from the mitigation action, so a blackhole fallback installed on the fast signal is taken back |
 | Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
 
-The last two follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
+Deleting the `ddos flowspec` block, or its parent `ddos` block, withdraws the live announcement at once (log line `the ddos flowspec section was removed, withdrawing the announcement`).
+
+The last two table rows follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
+
+### The live-announcement record and the plugin's exit
+
+ddos-flowspec runs only inside the daemon. Run as its own process (a `plugin { external ddos-flowspec { ... } }` block), it fails its configuration stage with `ddos-flowspec: event bus not configured` and never runs.
+
+Each announcement is recorded in the runtime state key `meta/ddos-flowspec/announcement` before the plugin goes on, and every withdrawal the BGP engine accepts removes the record. A withdrawal the engine refuses (for example, no peer gives the plugin permission to send) leaves the record. One record holds one rule: a new announcement first withdraws a rule still recorded, and if that fails, nothing new is announced and the plugin logs `not announcing, because an earlier FlowSpec rule is still recorded` at WARN.
+
+When the plugin starts and finds a record, it withdraws that rule, logs `a previous run left a FlowSpec rule announced, withdrawing it` at WARN with the victim, and removes the record. It adopts nothing: protection after a restart comes from fresh detection. If that withdrawal fails, the rule stays recorded and the WARN line carries the plugin restart as its fix.
+
+| How the plugin ends | The live announcement |
+|---------------------|-----------------------|
+| Removed while the daemon runs (the engine's `bye`) | Withdrawn before the plugin answers the `bye` (400 ms budget inside the engine's 500 ms wait). A withdrawal that fails leaves the record, and the plugin logs one WARN line with code `doctor-ddos-flowspec-orphan-announcement` and the exact withdrawal to send by hand under `fix` |
+| A daemon stop | Not withdrawn: the daemon refuses the plugin's calls before its run ends. The record stays, the next start withdraws the rule, and the plugin logs one INFO line saying the rule stays recorded. The BGP sessions end with the daemon, so a peer drops the rule with the session, or keeps it stale under graceful restart until its timer runs out |
+| The plugin stops on its own (a panic, a failed run) | Not withdrawn. The plugin logs a WARN line with `doctor-ddos-flowspec-orphan-announcement`. It declares no failure policy, so the daemon does not start it again: `ze show doctor` reports it under `doctor-plugin-stopped` and the recorded rule under `doctor-ddos-flowspec-orphan-announcement`, both fixed by `ze request plugin restart ddos-flowspec` |
+| The plugin is killed | Not withdrawn. The rule stays recorded, and the next start withdraws it |
+
+When the record cannot be written, the announcement still goes out (refusing to mitigate would be worse), and the WARN line carries the withdrawal to send by hand. If the plugin then ends without withdrawing the rule, its exit line says it could not confirm a record of it.
+
+#### The orphan record report
+
+`ze doctor` reports a recorded rule that no running responder holds under `doctor-ddos-flowspec-orphan-announcement`, naming the victim and why the rule may still be at the peers. A record beside a running plugin's live announcement is the normal state of a mitigation and is not reported. Doctor decides "configured" from the saved configuration it reads, never the one the daemon runs.
+
+| `ddos flowspec` | Fix |
+|-----------------|-----|
+| Configured, the plugin runs and its withdrawal failed | `ze request plugin restart ddos-flowspec`. If the cause is still there, the restart fails the same way and the report stays |
+| Configured, the plugin is not running | `ze request plugin restart ddos-flowspec`; its start withdraws the recorded rule. While a stopped process has not finished its cleanup, ze refuses the restart and the report says so |
+| Configured, the daemon has not started its plugins yet | `ze show doctor` again once they have |
+| Configured, `ze doctor` runs without a daemon | No check judges the record; the `doctor-runtime-not-checked` row says why (see [Health Checks](health-checks)) |
+| Not configured in the saved configuration | The exact withdrawal, `ze cli -c "send bgp * update text mp ipv4/flow del ..."`. It removes the rule from the peers, not the record |
+| Configured, but the daemon holds no process named `ddos-flowspec` | `ze show config running`: doctor cannot tell whether the daemon runs another configuration or a block runs the plugin under another name, so it offers no withdrawal |
+
+To remove the record by hand, send the withdrawal first, then run `ze data rm meta/ddos-flowspec/announcement`, which works while ze runs. Keep that order: a record removed before its rule is withdrawn leaves the rule at the peers with no trace. ze refuses the removal while a `ddos-flowspec` plugin runs, because the plugin manages the record; restart the plugin instead.
+
+A record that does not decode is reported as corrupt and never sent. A restart does not clear it: `ze data cat meta/ddos-flowspec/announcement` prints it so the victim can be withdrawn by hand, then remove it with `ze data rm`.
 
 ## Receiving a FlowSpec route from a peer
 

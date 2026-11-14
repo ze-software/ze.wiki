@@ -60,7 +60,7 @@ A stale route that Ze forwards on is governed by RFC 9494 sections 4.3 and 4.6. 
 
 ## Interactions
 
-- Depends on `bgp-rib` for the stale route handling. The engine starts `bgp-rib` first.
+- Depends on `bgp-rib` for the stale route handling, and on `policy`, which holds the filter instances its chains name. The engine starts both first.
 - The RIB retains eligible sent history in process memory for peer reconnects, not across a daemon or RIB plugin restart. GR does not turn that history into durable storage.
 - The RIB has its own timeout as a fail-safe: for a nonzero Restart Time, stale routes are expired at `restart-time + 5s` even if the plugin never issues `purge-stale`.
 

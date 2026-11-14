@@ -113,7 +113,19 @@ When VPP is ze-owned (not external):
 
 ## MPLS label programming
 
-The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration.
+The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration. Every label is pushed in uniform mode, so the label TTL is copied from the IP TTL.
+
+Transit swap and pop entries from LDP, RSVP-TE and OSPF Segment Routing arrive on the `mpls-fib` bus, as they do for `fib-kernel`. fib-vpp creates MPLS table 0 and installs each entry as two MPLS routes, one per value of the S bit (so `vppctl show mpls fib` lists `eos` and `neos`), never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so an entry's path MTU is not installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enable true; }` on an interface unit enables MPLS input on the VPP interface. `show mpls forwarding` reads VPP's tables under `backend vpp`. See [MPLS](mpls#on-vpp).
+
+## Routes a previous run left in VPP
+
+VPP keeps its FIB when Ze stops, and fib-vpp does not flush on stop, so routes a previous run installed keep forwarding after a restart. fib-vpp installs every IP route, labeled pushes included, under a VPP FIB source of its own named `ze-fib-vpp`, so a delete removes only fib-vpp's contribution: an interface, DHCP, CLI or other API client's route for the same prefix stays. When the writer opens, before it installs anything, it lists every route under that source in every IPv4 and IPv6 table. After the system RIB and the label sources replay what they want, it waits 30 seconds and removes each listed route nobody announced again. The label table is swept the same way. When a table cannot be read, nothing is marked, so nothing is swept.
+
+The runtime doctor check `fib-vpp-stale-routes` reports `doctor-fib-vpp-stale-route` (error) for a stale route VPP refused to remove, for IP tables the writer could not read, and for a writer that could not open because VPP gave it no FIB source. Each finding's fix is `ze signal restart`, after a VPP release that serves `fib_source_add` and `ip_route_add_del_v2` for the last case.
+
+## Interface names
+
+A configured interface name can differ from VPP's name: a VLAN named `qos0.100` may appear as `loop1.100` in VPP. Link and address reads resolve the configured name through the same registered interface index the writes use, so a reload updates the existing VLAN. If that index cannot be read, the reload refuses rather than treating the VLAN as absent and creating it again. An unregistered name is looked up as an exact VPP interface name.
 
 ## Firewall VPP backend
 
@@ -197,7 +209,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| vpp-3 | MPLS label stacks on IP routes | In tree for label push on IP route installs and replacements. Transit label swap and pop are not dispatched. |
+| vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
 | vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |

@@ -143,6 +143,8 @@ The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-on
 
 **Every `server` entry under `environment { mcp { } }` must name its port explicitly.** One entry with an `ip` and no `port` makes MCP start no listener at all, and both `ze config validate` and `ze doctor` name the entries that are missing one. The YANG `refine port { default 8080; }` in `ze-mcp-conf.yang` does NOT reach the daemon, unlike the same refine on `environment.web` and `environment.gnmi`, so following it is exactly the mistake the message reports. Before this check existed such an entry reached the binder as `127.0.0.1:` and bound a kernel-chosen port that nothing could probe.
 
+**MCP and gNMI serve TLS or nothing once a TLS file is named.** Naming either `tls cert` or `tls key` asks for TLS. A half-named pair, a file that cannot be read, or a certificate and key that do not match disables that listener, which never falls back to plain text; the error names the file, why, and the fix, and the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. For gNMI the error carries `doctor-gnmi-tls-material`, which `ze doctor` also reports before the daemon starts; see [gNMI: TLS](gnmi#tls).
+
 ## Management listener guard
 
 Ze refuses to start an unauthenticated management service on a non-loopback listener. The guard runs once at boot, after every address and credential is resolved and before anything binds, so a refusal leaves the daemon fully stopped rather than half-started. It exits with status 1 and prints one line per offending listener.

@@ -142,6 +142,8 @@ Without that read, Ze went deaf to the peer's control plane once the first sessi
 
 The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up.
 
+A session's events reach their readers (accounting, the subscriber registry, route redistribution) in the order its state changed, per tunnel. Before, a teardown from the operator, a timeout or a CoA Disconnect could publish the session's down event ahead of its address or up event, which re-created the subscriber entry, started a RADIUS accounting session nothing stopped, and re-injected the subscriber route. A slow reader delays only the later events of its own tunnel.
+
 ## PPP negotiation
 
 When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.
@@ -243,15 +245,19 @@ A Ze defect (a Go panic) met while handling a login denies that login with `inte
 
 | Check | Failure answer |
 |-------|----------------|
-| Every fixed-length attribute has its length | NAK 407 |
+| Every attribute is one Ze supports | NAK 401 |
+| Every supported fixed-length attribute (NAS-Port, Acct-Terminate-Cause, Event-Timestamp) has its length | NAK 407 |
 | CoA-Request: every Filter-Id and Vendor-Specific is a rate or CoS profile Ze applies, at most one of each | NAK 407 |
-| The identification attributes Ze evaluates match exactly one session | NAK 503 for none, NAK 508 for several |
+| The identification attributes match exactly one session | NAK 503 for none, NAK 508 for several |
 | Every part of the change can be carried out (a CoS profile needs an access interface) | NAK 506 |
+| Each owner (shaper, class of service) confirmed it applied the change to its backend | NAK 506 |
 | Disconnect-Request: the matched session was torn down | NAK 504 |
 
-Ze accepts fourteen identification attributes and evaluates three: Acct-Session-Id (matched on its `tunnelID-sessionID-` prefix), User-Name and NAS-Port (the local session ID). The other eleven are accepted and not compared, so a request whose attributes together name no session can still act on the session those three name. This does not meet RFC 5176 Section 3, which requires the whole combination to match. A Disconnect-Request refuses Framed-IP-Address, Framed-Interface-Id, Framed-IPv6-Prefix and any Vendor-Specific with NAK 401. A Disconnect-Request for a PPPoE session gets NAK 504: PPPoE teardown from it is not connected yet.
+Ze supports three identification attributes, in both CoA and Disconnect requests: Acct-Session-Id, User-Name and NAS-Port. Every occurrence narrows the match: User-Name must equal the session's user name and NAS-Port its local session ID. A request carrying none of the three matches no session and gets NAK 503. Every other identification attribute, NAS-Identifier and Framed-IP-Address included, gets NAK 401, so no identification attribute a request carries is ignored. A Disconnect-Request also refuses any Vendor-Specific with NAK 401.
 
-A CoA-Request is atomic (RFC 5176 Section 2.3): every check runs before the first change, so a NAK never follows a partial change. A retransmission (same source address, source port, Identifier and Request Authenticator) is answered from a five-minute cache. A request whose handling hits a Ze defect is answered with NAK 506 when it had passed authentication, the listener keeps serving, and the panic is counted in `ze_task_panics_total{component="radius-coa",task="request"}`.
+Acct-Session-Id is compared whole. A subscriber registry hit must also match every User-Name and NAS-Port the request carries (NAS-Port is the local L2TP or PPPoE session ID), so a conflicting selector cannot bypass the combination match. On a registry miss an L2TP session is found by the full accounting ID Ze issued, `tunnelID-sessionID-boottag-sequence`: an ID issued to a session that has ended never selects a later session that reuses the same tunnel and session numbers. A matching Disconnect-Request for a PPPoE session gets NAK 504: PPPoE teardown from it is not connected yet.
+
+A CoA-Request prepares every requested control before changing any, then asks the shaper and class-of-service owners to apply and waits for their backend results before it sends the ACK. A failure rolls the prepared owners back in reverse order: the shaper restores both rates and the queueing discipline it last programmed, and the class-of-service owner the VLAN maps it read. A pending rate change holds a one-minute lease, after which the shaper rolls it back. When restoring itself fails, the listener sends NAK 506. `show doctor` keeps a `doctor-radius-coa-apply` finding after an owner fails to apply or restore a change, with the backend cause and `show l2tp shaper` as the next step; a successful retry for the same session, its teardown or provider shutdown clears it. A retransmission (same source address, source port, Identifier and Request Authenticator) is answered from a five-minute cache. A request whose handling hits a Ze defect is answered with NAK 506 when it had passed authentication, the listener keeps serving, and the panic is counted in `ze_task_panics_total{component="radius-coa",task="request"}`.
 
 #### Accounting attributes
 

@@ -49,6 +49,10 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string) (sta
 })
 ```
 
+## Dispatching another plugin's command
+
+When a plugin calls `DispatchCommand`, it sends the command's own filters as arguments, never as a pipe chain: `show bgp rib received first 3 count`, not the operator's spelling with pipes. The engine refuses a line holding a pipe character outside double quotes, because the answer is data and a pipe chain renders text; the refusal names the line to send instead. A pipe inside double quotes is an ordinary argument value.
+
 ## Return values
 
 `OnExecuteCommand` returns `(status string, data any, err error)`.

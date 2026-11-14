@@ -76,6 +76,8 @@ Transparency is a step in the destination's export chain: `bgp-rs` declares an e
 
 `behavior { rs-fast-path true; }` forwards a client's UPDATE inside the reactor, bypassing the plugin dispatch chain, for lower latency. The fast path runs the export chain itself and obeys the route server's attach grants: it forwards only from a peer that attaches the route server with `receive [ update-received ]`, and only to a peer that attaches it with `send [ update ]`. A peer missing either grant is handed back to the normal path and logged once with a warning naming the missing grant.
 
+The fast path writes under the same write budget as every other writer: it never waits for a busy destination (the UPDATE goes to that destination's forward worker instead), and a destination that stops reading is dropped and reported as `doctor-bgp-peer-not-reading` while the source's read loop carries on to its other destinations. See [Peers](peers#session-end-conditions).
+
 ```text
 peer client-a {
     behavior { rs-fast-path true; }

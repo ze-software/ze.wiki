@@ -234,7 +234,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **StopCCN.** The L2TPv2 control message that tears down a control connection. Ze also sends one, outside any tunnel, to refuse an SCCRQ whose Assigned Tunnel ID is zero.
 
-**TI-LFA (Topology-Independent Loop-Free Alternate).** A fast-reroute technique that computes a guaranteed loop-free backup path using segment routing. Ze's OSPF supports both LFA and TI-LFA.
+**TI-LFA (Topology-Independent Loop-Free Alternate).** A fast-reroute technique that computes a guaranteed loop-free backup path using segment routing. Ze's OSPF computes both LFA and TI-LFA backups and shows them with `show ospf route fast-reroute`, but does not program them into the kernel, so they carry no traffic when the primary fails. See [OSPF](ospf).
 
 **Traffic-selector narrowing.** RFC 7296 Section 2.9. The responder reduces the initiator's proposed TSi and TSr to a subset its own policy allows, rather than accepting or rejecting them whole.
 
@@ -320,7 +320,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Register.** Every plugin calls `registry.Register()` in its `init()`. This is how the plugin, its families, its commands, and its schema become visible to the rest of the binary.
 
-**Report bus.** The cross-subsystem operator-visible issue bus. Producers push warnings and errors, `ze show warnings` and `ze show errors` read, the CLI login banner reads the BGP subset.
+**Report bus.** The cross-subsystem operator-visible issue bus. Producers push warnings and errors, each optionally with a `fix` (the command that clears it), `ze show warnings` and `ze show errors` read, the CLI login banner reads the BGP subset, and `show doctor` lists them as `doctor-recent-events` rows. A plugin raises and clears its own with `RaiseIssue` and `ClearIssue`.
 
 **Setup outcome.** The value `show plugin list` reports in its `outcome` column for one plugin. It is `succeeded`, `soft-failure`, `hard-failure` or `unknown`.
 
@@ -397,6 +397,18 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 **Offline fallback.** A command that answers in-process when no daemon is reachable, and only then, so it never shadows the daemon command. `show crashes` and `show host` are the examples: a crash is inspected exactly when the daemon has died.
 
 **RFC 8212 default.** An EBGP session with no import policy contributes no route, and one with no export policy is sent none. Ze applies it at run time, logs one warning per closed direction with the `set` command that opens it, and has no switch to turn it off. IBGP is unchanged.
+
+**System RIB plugin (`rib`).** The plugin that consumes the routes the daemon's Loc-RIB selects, resolves their next hops and builds the FIB output. It registers as `rib`, runs inside the daemon or as an external process, and is a different plugin from `bgp-rib`, which stores BGP routes. See [System RIB](sysrib).
+
+**Runtime doctor check.** A doctor check that reads live daemon state, declared in the `runtime` phase. Only the daemon runs it, as `show doctor`; the local `ze doctor` asks the daemon first and warns `doctor-runtime-not-checked` when none answers. See [Health checks](health-checks).
+
+**Write budget.** The time a BGP session write may take, 30 seconds by default (`ze.fwd.write.deadline`). A peer that accepts no data for a whole budget while keeping TCP open is dropped as `doctor-bgp-peer-not-reading`. See [Peers](peers).
+
+**Orphan announcement.** A FlowSpec rule `ddos-flowspec` recorded as announced that no running responder holds, so it may still be at the peers with nobody to withdraw it. `ze doctor` reports it as `doctor-ddos-flowspec-orphan-announcement`, naming the victim and the fix. See [DDoS](ddos).
+
+**ze-espform.** The TUN interface Ze creates to carry bare ESP for a Child SA whose inbound kernel state is UDP-encapsulated: a raw ESP reader rewrites the datagram with its UDP header into it, so XFRM accepts both ESP wire forms. An eBPF fast path does the same at tc ingress, and stays off while an nftables rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop the peer's ESP. See [IPsec](ipsec#both-esp-wire-forms).
+
+**removed-during-check.** The `ze data check` finding kind for a key a writer removed after the walk listed it and before it read it. It is a warning, never an error, and the summary counts it apart from what was read. See [Backup and restore](backup-and-restore).
 
 **`$9$` secret.** The reversible form passwords are stored in. Every display path masks it; `ze secret decode` and `ze secret encode` convert by hand.
 

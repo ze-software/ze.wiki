@@ -126,6 +126,8 @@ bgp {
 
 A converted configuration carries every ExaBGP process under the `exabgp` root, and the bridge starts one child per block. A block with no `run` is refused.
 
+A process keeps its ExaBGP name, underscores and dots included: every process binds the in-process bridge, so no ExaBGP name becomes a `plugin external` name (the one key that allows only letters, digits and hyphens). The bridge holds a name of at most 64 characters and ExaBGP sets no limit, so `ze exabgp migrate` cuts a longer name to its first 64 characters, and a cut another process already holds is cut shorter and given `-2`, then `-3`. The migration prints one warning for each name it changed, and the process's feed blocks follow the new name.
+
 ```text
 exabgp {
     bridge {
@@ -160,6 +162,8 @@ Each script gets its own `done` for every command it writes, and `disable-ack` s
 ### Commands the bridge answers
 
 Route commands (`announce`, `withdraw`) are translated and acknowledged only after the route is flushed to the wire. They may name their peers in the API 4 form, `neighbor <ip> announce ...`, or the API 6 form, `peer <selector> announce ...`. An announce carrying an attribute Ze cannot encode is refused by name rather than sent without it; `atomic-aggregate`, `aggregator`, `originator-id`, `cluster-list` and `aigp` are carried.
+
+An `announce eor` becomes `update text nlri eor` or `mp <family> eor`. One that arrives during Ze's initial sync is held in the peer's forward queue and written after the routes already queued, never dropped, and with `manual-eor true` it is the only marker that peer receives, as in ExaBGP. One difference remains: Ze sends one automatic marker per family per session, and a requested one that reaches the family first takes its place, where ExaBGP would send both. The peer reads the same thing either way.
 
 These other commands are answered, each in its API 4 spelling and, where ExaBGP 6.0 has one, its API 6 spelling:
 

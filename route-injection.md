@@ -122,6 +122,10 @@ An unknown keyword is refused with an error that names the keywords Ze does acce
 
 `nhop self` resolves to the local bind address of each destination peer at wire time. This is usually what you want on route servers and iBGP next-hop-self configurations.
 
+### An announce must name a next hop
+
+An `update text` announce that names no next hop is refused before any peer is tried, established or still coming up, with the error `the announce of <family> routes names no next hop`, the reason, and the fix: put `next-hop <address>` or `next-hop self` before the first `nlri` or `mp` section (`nhop set` in `update hex` or `b64`). A family whose routes carry no next hop, such as FlowSpec, is not refused. A next hop the session cannot carry for the route's family is skipped for that peer, with an error naming the family, the next hop, the session's address family and the peer, and the fixes: a next hop of the route's own address family (IPv4-mapped for an IPv6 route on an IPv4 session), `next-hop self` on a session of the route's family, each in its text and hex/b64 form, or the extended next hop capability.
+
 ### A peer never receives its own address as next hop
 
 RFC 4271 Section 5.1.3 states that a route originated by a speaker shall not be advertised to a peer using an address of that peer as NEXT_HOP. Ze asks that question of the built body, after the export filter chain, on every rail that originates a next hop: configured static routes, default-originate, the RIB queue drain, the announce batch, and the RFC 9494 stale re-advertise.
@@ -139,6 +143,8 @@ nlri eor                                         # IPv4 unicast End-of-RIB marke
 mp ipv6/unicast add 2001:db8::/32                # Announce an IPv6 unicast prefix
 mp ipv6/unicast eor                              # IPv6 unicast End-of-RIB marker
 ```
+
+A requested End-of-RIB is never dropped. One that arrives during the peer's initial sync is held in its forward queue and written after the routes already queued for it. Ze sends one automatic marker per family per session; a requested marker that reaches the family first takes that place, so the initial sync sends none of its own for it. With `behavior { manual-eor true; }` the requested marker is the only one the peer receives.
 
 Multiple families in one command:
 

@@ -60,7 +60,7 @@ Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 
 ```text
 #1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"commands":[{"name":"flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
-#1 ok {"protocol-version":1}
+#1 ok {"protocol-version":1,"plugin-name":"flowspec"}
 
 #1 ze-plugin-callback:configure {"sections":[{"root":"bgp","data":"{\"bgp\":{\"peer\":{...}}}"}]}
 #1 ok
@@ -68,6 +68,8 @@ Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 #42 ze-plugin-callback:deliver-event {"event":"{\"type\":\"state\",\"bgp\":{\"peer\":{\"address\":\"10.0.0.1\"},\"state\":\"up\"}}"}
 #42 ok
 ```
+
+The Stage 1 answer names the plugin's configured instance name (`plugin-name`), which can differ from the implementation's name. Use it in recovery commands such as `ze request plugin restart <name>`.
 
 The correlation id is reset per direction: the engine and the plugin each allocate their own id space, and `MuxConn` routes by verb.
 
@@ -132,7 +134,17 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
 - Emit events onto the bus for other plugins to consume.
-- Dispatch commands through the engine.
+- Dispatch commands through the engine. A dispatched line holding a pipe character outside double quotes is refused: send the command's own filters as arguments.
+- Raise and clear problems on the daemon's report bus with `ze-plugin-engine:report-issue` (fields `action`, `severity`, `code`, `subject`, `message`, `fix`). The engine sets the source from the plugin's configured name and refuses an unregistered code, an oversized field and more than 60 raises a minute. A forked plugin must use this route: its own copy of the report bus is read by nothing.
+- Answer doctor checks (`ze-plugin-callback:doctor-check`), each finding carrying `fix`, the command that clears it.
+
+### Naming and placement
+
+An `external` name is 1 to 64 letters, digits and hyphens, the first a letter or digit: `collector` and `looking-glass` are accepted, `my_plugin` and `feed.v2` are not. The forked process authenticates under that name, so the commit refuses any other form. A process that connects back under a refused name, or with a token ze did not issue for that name, is refused; `ze doctor` lists it under `doctor-plugin-connect-back-refused`, naming the claimed name and never the token.
+
+A plugin whose registration says it works only inside the daemon cannot run from an `external` block: it would start and do nothing. `ze doctor` reports such a block under `doctor-plugin-external-unsupported`, with the `internal` block to use instead.
+
+A plugin left stopped by its failure policy or the respawn limit comes back with `ze request plugin restart <name>`, without restarting ze (see [Plugin development](plugin-development#restarting-a-plugin)).
 
 ## Query mode
 
@@ -140,7 +152,7 @@ Ze can start a plugin only to ask what it declares, with no daemon and no hub. I
 
 ## Show enricher callbacks
 
-External plugins can contribute data to `show` commands via the enricher protocol. At registration (Stage 1), declare enricher support in the `declare-registration` payload. At runtime, the engine sends `ze-plugin-callback:enrich-show` requests when a `show` command needs plugin-contributed data. The plugin returns a JSON object with its fields within a 2-second timeout. If the plugin does not respond in time, the show command proceeds without its data.
+External plugins can contribute data to `show` commands via the enricher protocol. At registration (Stage 1), declare enricher support in the `declare-registration` payload. At runtime, the engine sends `ze-plugin-callback:enrich-show` requests when a `show` command needs plugin-contributed data. The plugin returns a JSON object with its fields within a 2-second timeout. If the plugin does not respond in time, the show command proceeds without its data. An enricher that failed to register or whose last call failed is reported by `show doctor` under `doctor-plugin-enricher-unavailable`, naming the plugin, the command and the key.
 
 ## Writing one in a language that is not Go
 

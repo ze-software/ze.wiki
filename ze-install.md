@@ -17,11 +17,11 @@ Select the named appliance's architecture and installer profile, then build on a
 ./ze-host appliance iso --target /dev/vda lab
 ```
 
-The ISO needs `grub-mkstandalone`, matching target EFI modules and `xorriso`. On Debian/Ubuntu the module packages are `grub-efi-amd64-bin` or `grub-efi-arm64-bin`. `--check lab` checks that appliance's target; a custom builder must exist and be executable. The ISO uses the selected image's existing credentials and persistent seed.
+The ISO needs `grub-mkstandalone`, matching target EFI modules and `xorriso`. On Debian/Ubuntu the module packages are `grub-efi-amd64-bin` or `grub-efi-arm64-bin`. A stock macOS host cannot build the ISO, because Homebrew packages no GRUB with modules where the build looks; build it on Linux (see [Appliance prerequisites](appliance#prerequisites)). `--check lab` checks that appliance's target; a custom builder must exist and be executable. The ISO uses the selected image's existing credentials and persistent seed.
 
 Choose the target disk for the actual VM or machine. Without an explicit target, installation proceeds only when one eligible fixed disk remains after excluding the installer media. Optical devices can provide the ISO but cannot be installation targets. The installer matches its media identity, writes the selected image and powers off. Remove the ISO before booting from the written disk.
 
-After boot, authenticate through the provisioned SSH address and port, inspect `show version --extended` and `show doctor`, and verify configuration and routing. Native amd64/KVM checks covered selected-disk installation, preservation of an extra disk and installed-disk SSH. No arm64 or physical-hardware installation result follows from those checks.
+After boot, authenticate through the provisioned SSH address and port, inspect `show version --extended` and `show doctor`, and verify configuration and routing. The ISO check has passed on both architectures, each on its native accelerator: amd64 under KVM, and arm64 under HVF on macOS. It covered selected-disk installation, preservation of an extra disk, the installed GPT layout and installed-disk SSH. The installer scenarios and Ventoy media have no recorded pass on either architecture, and no physical-hardware installation result follows from these checks.
 
 > **Warning: the provisioning network MUST be isolated.** Run `./ze-host install remote` only on a dedicated segment with no other DHCP server. On a shared network a foreign DHCP server (for example a corporate one) can win the boot-time race and hand the target a lease with no route back to `ze.server`. See [Foreign DHCP recovery](#foreign-dhcp-recovery).
 

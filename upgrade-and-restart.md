@@ -96,6 +96,8 @@ If you are doing a real upgrade in front of customers, the order is this.
 5. `ze start`, watching `ze cli monitor bgp` from a second window for sessions to come back.
 6. Confirm prefix counts have returned to baseline before walking away.
 
+On a native installation made with `ze install`, step 4 is the new build's `sudo ./ze install` with the same prefix: it stops `ze.service`, replaces the binary atomically, puts the previous one back if a step fails, and starts the service again. [Install](install#upgrading) gives the refusals and the checks after it. On an appliance, push the new image instead ([Appliance](appliance#updating)).
+
 ## See also
 
 - [Configuration overview](overview) for hot reload and the commit workflow.

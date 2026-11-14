@@ -7,18 +7,18 @@
 - [clear](#clear) (32)
 - [create](#create) (11)
 - [debug](#debug) (4)
-- [delete](#delete) (7)
+- [delete](#delete) (8)
 - [doctor](#doctor) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (62)
+- [request](#request) (63)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (313)
+- [show](#show) (314)
 - [system](#system) (8)
-- [update](#update) (19)
+- [update](#update) (21)
 
 ## clear
 
@@ -1057,6 +1057,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 |---------|------|-------------|
 | `delete agent skill` | daemon, offline | Remove the ze skill from the operator\'s agent harnesses\. |
 | `delete bgp peer` | daemon | Remove a peer from the running config\. |
+| `delete data key` | daemon | Remove one runtime\-state key from the daemon\'s store\. |
 | `delete debug module` | daemon, offline | Disable debug for a subsystem\, or remove one of its flags or scopes\. |
 | `delete debug profile name` | daemon, offline | Delete a named debug profile\. |
 | `delete interface name` | daemon | Delete an interface from the kernel\. |
@@ -1066,7 +1067,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `delete agent skill`
 
 At a shell\, removes the ze stub skill Ze installed\, for the harness
-named or\, with agent all\, for every harness found\, takes its session\-start hook out of the
+named or\, with no agent or agent all\, for every harness found\, takes its session\-start hook out of the
 harness\'s settings file\, and leaves every file and hook Ze did not write\. Through the daemon\, writes nothing and answers the file a remote agent removes\.
 
 Mode: daemon, offline | Wire: `ze-skills:delete-agent-skill`
@@ -1075,7 +1076,7 @@ Mode: daemon, offline | Wire: `ze-skills:delete-agent-skill`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `agent` | `enum` | yes | `claude`, `codex`, `opencode`, `pi`, `all` | Agent harness\, or all\. | The harness to remove Ze\'s setup from\, or all\. A bare delete is refused\, so that an early Enter or a completion cannot remove the setup from every harness\. |
+| `agent` | `enum` |  | `claude`, `codex`, `opencode`, `pi`, `all` | Agent harness\, or all\. | The one harness to remove Ze\'s setup from\. Without it\, or with all\, delete acts on every harness whose configuration directory exists\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1098,6 +1099,35 @@ Mode: daemon | Wire: `ze-bgp:peer-delete`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | One peer\: its address or peer name | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\. It names one peer\: \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer are refused\, and a pattern or glob that matches exactly one peer is accepted\. Ze tears down and deletes that peer\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `delete data key`
+
+Removes one runtime\-state key \(a key under meta\/ outside meta\/config\/\) through
+the store the daemon owns\, so it works while ze runs\. A configuration key \(under
+file\/ or meta\/config\/\, or outside both\) is refused before the store is touched\,
+because a raw removal bypasses its versions\, pointers and history\. A key a
+plugin is granted is refused while that plugin runs\, because the plugin manages
+the key while it runs\; the refusal names the plugin and its restart\. Until the
+daemon has started its plugins\, such a key is refused\, because the daemon
+cannot tell yet whether the plugin runs\. A key the store does not hold is an
+error\.
+
+Mode: daemon | Wire: `ze-config:data-key-delete`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `key` | `string` | yes |  | Store key\, as show data list prints it | The key to remove\, as show data list prints it\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -1684,6 +1714,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request commit` | daemon | Group route changes into named atomic commits\. |
 | `request config archive` | daemon | Save a snapshot of the current running configuration\. |
 | `request data backup` | daemon | Write a backup of the whole store to a file on the daemon\'s host\. |
+| `request data repair` | daemon | Write a salvage copy of the store to a new path on the daemon\'s host\. |
 | `request data restore` | daemon | Restore a config from a backup file on the daemon\'s host\. |
 | `request halt` | daemon | Dump goroutine stacks to stderr\, then shut down as \'request shutdown\' does\. |
 | `request interface down` | daemon | Shut down an interface\. |
@@ -1715,7 +1746,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request subscribe` | daemon | Start receiving events of one or more types\. |
 | `request support archive` | daemon, offline | Collect logs\, config\, state and diagnostics into one archive\. |
 | `request unsubscribe` | daemon | Stop receiving events you previously subscribed to\. |
-| `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair with the system wg binary\. |
+| `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair\. |
 
 ### `request as112 healthcheck`
 
@@ -2228,6 +2259,32 @@ Mode: daemon | Wire: `ze-config:data-backup`
 | `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact\. A relative path\, a \'\.\.\' element\, a symlink\, and every name the store owns in its folder are refused\, each naming the rule it broke\. |
 | `spare` | `uint` |  |  | Spare capacity percent \(0\-100\) | Spare capacity in percent that each key and data slot carries\. An artifact is normally copied whole\, so the default is 0\. |
 | `force` | `flag` |  |  | Replace an existing file | Replace an existing file at path\. It never lifts a refusal of a name the store owns\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request data repair`
+
+Writes a salvage copy of the live store to a new store at path\, holding every
+entry that reads\, while the daemon runs\. The daemon holds its own writes for
+the walk\, so the copy is one moment of the store\. The history of the copy is
+then repaired the way ze data repair repairs it\. The answer carries the
+recovered and skipped counts and the path\. The live store is not changed\:
+installing the copy needs ze stopped\.
+
+Mode: daemon | Wire: `ze-config:data-repair`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `path` | `string` | yes |  | Absolute path of the new store | Absolute path of the new store\. A relative path\, a \'\.\.\' element\, a symlink\, a path that exists\, every name the store owns in its folder and a path inside the live tree are refused\, each naming the rule it broke\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2930,7 +2987,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `request wireguard keypair`
 
 The private key is written on the first line and the public key on the
-second\. The wg binary must be installed on this host\.
+second\. Ze makes the keys itself\, so no other program is needed\.
 
 Mode: daemon, offline | Wire: `ze-diag:request-wireguard-keypair`
 
@@ -3659,6 +3716,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show config validation` | read-only, offline | Check a config for errors without applying it\. |
 | `show crashes` | read-only | View saved crash reports\, and whether kernel capture is armed\. |
 | `show data cat` | read-only, offline | Print the value of a storage key\. |
+| `show data check` | read-only, offline | Check the integrity of the store\'s entries and config history\. |
 | `show data list` | read-only, offline | List the keys in the selected store\. |
 | `show data registered` | read-only, offline | List the key patterns registered by all subsystems\. |
 | `show ddos flowspec` | read-only | Show the upstream FlowSpec and RTBH DDoS mitigation status\. |
@@ -5371,6 +5429,25 @@ Answer shape: `blob`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `key` | `string` | yes |  | Storage key to print | The key of one entry\, as show data list prints it\. The bytes stored under it are written out unchanged\, and a key the store does not hold is an error\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show data check`
+
+Checks every entry of the store and\, when every entry decodes\, its config
+history\. The answer is the entry count and one row per corrupt entry and
+per history finding\, with an error status when any row is an error\. It
+reads the store and changes nothing\, so it runs while ze runs\; the
+daemon holds its own writes for the walk\. ze data check prints the same
+rows on the host that holds the store\.
+
+Mode: read-only, offline | Wire: `ze-config-storage:show-data-check`
+Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9855,6 +9932,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `update bgp irr as-set` | daemon | Refresh IRR prefix\-list for a specific AS\-SET\. |
 | `update bgp irr asn` | daemon | Refresh IRR prefix\-list for a specific ASN\. |
 | `update bgp peer prefix` | daemon | Refresh max\-prefix limits from PeeringDB\. |
+| `update data config` | daemon | Import one config into the daemon\'s store as a new version\. |
+| `update data key` | daemon | Write one runtime\-state key into the daemon\'s store\. |
 | `update firewall domain-group` | daemon | Resolve a domain group\'s DNS names now and program its set\. |
 | `update firewall irr all` | daemon | Refresh all cached IRR prefix\-lists\. |
 | `update firewall irr as-set` | daemon | Fetch or refresh IRR prefix\-list for an AS\-SET\. |
@@ -9966,6 +10045,72 @@ Mode: daemon | Wire: `ze-bgp:update-peer-prefix`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'prefix\' refreshes the maximums of each peer it matches\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `update data config`
+
+Imports one config through the store the daemon owns\, so it works while ze
+runs\. For the daemon\'s own config\, the content is staged as the candidate and
+the same reload a SIGHUP runs promotes it\: the config becomes active only when
+the reload accepts it\, and a refused config leaves the active config\, its
+pointers and the daemon unchanged\, with the reload\'s reason in the refusal\.
+The import is refused while a confirmed\-commit window is open\, with the
+window\'s own refusal\, and while another change is staged\. For any other name\,
+the content is committed as a new active version\, the previous one kept as
+rollback\, and nothing reloads\. The answer carries the name\, the version stamp
+and the byte count\. The content is never recorded\: the audit log\, the
+accounting record\, the SSH exec log and the session transcript hold a
+placeholder in its place\.
+
+Mode: daemon | Wire: `ze-config:data-config-update`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Config file name\, with no directory | The config\'s file name with no directory\, as show config list prints it\. A path\, \. and \.\. are refused\. |
+| `content` | `string` | yes |  | Config bytes in base64\, at most 195\,840 bytes | The config\'s bytes\, base64\-encoded \(RFC 4648 Section 4\, with padding\)\: 1 to 195\,840 bytes\, at most 261\,120 characters\. The value is never recorded\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `update data key`
+
+Writes one runtime\-state key \(a key under meta\/ outside meta\/config\/\) through
+the store the daemon owns\, so it works while ze runs\. The key is created\, or
+replaced when it exists\, with the bytes content decodes to\, and the answer
+carries the key and the byte count\. A configuration key \(under file\/ or
+meta\/config\/\, or outside both\) is refused before the store is touched\, because
+a raw write bypasses its versions\, pointers and history\. A key a plugin is
+granted is refused while that plugin runs\, because the plugin manages the key
+while it runs\; the refusal names the plugin and its restart\. Until the daemon
+has started its plugins\, such a key is refused\, because the daemon cannot tell
+yet whether the plugin runs\. The content is never recorded\: the audit log\, the
+accounting record\, the SSH exec log and the session transcript hold a
+placeholder in its place\.
+
+Mode: daemon | Wire: `ze-config:data-key-update`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `key` | `string` | yes |  | Store key\, as show data list prints it | The key to write\, as show data list prints it\. |
+| `content` | `string` | yes |  | Key bytes in base64\, at most 195\,840 bytes | The bytes to write\, base64\-encoded \(RFC 4648 Section 4\, with padding\)\: 1 to 195\,840 bytes\, at most 261\,120 characters\. The value is never recorded\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -10240,4 +10385,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*504 commands total.*
+*509 commands total.*

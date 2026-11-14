@@ -347,6 +347,16 @@ closes and the attempt counts as a failed query: the next cache in preference
 order takes the load, and this cache is asked again after its Retry Interval.
 The validation data stays as the last completed sync left it.
 
+### UPDATEs Without a Known Peer AS
+
+An UPDATE must name the negotiated peer AS before RPKI validates its routes.
+An UPDATE event whose peer AS is unknown or malformed is refused before any
+route is recorded or any validation result is emitted, and is counted in
+`ze_rpki_updates_refused_total` with reason `unknown-peer-as` or
+`malformed-peer-as`. These refusals add no per-prefix validation outcome. A
+session-down event still removes the retained routes even when its peer AS is
+unknown.
+
 ### AS_PATH Edge Cases
 
 | AS_PATH | Origin AS | Result |

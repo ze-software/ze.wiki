@@ -108,6 +108,12 @@ Response:
 }
 ```
 
+### Refused commands
+
+A command line holding a pipe character outside double quotes is refused: the answer is data, and a pipe chain renders text. The error names the command and the chain and gives the line to send instead: the command's own filters folded in as arguments when every operator is one it registered (`show bgp rib received first 3 count`), otherwise the bare command, with the `ze cli -c` form of the original line named in the explanation. A pipe inside double quotes is an ordinary argument. The same refusal applies to MCP `ze_execute`, gRPC and a plugin's dispatched command.
+
+An argument outside its YANG enumeration, union, range, length or pattern is refused like a config value: the argument and the refused value, the accepted values with their help (or the bounds or format), a closest match, and a last `fix:` line restating the whole command with a placeholder where the bad value was. When several mandatory arguments are missing, each is listed with its usage, and the fix line gives the whole command.
+
 ### Convenience routes
 
 Most of these map to the generic `execute` endpoint internally, and the data they return is identical to the equivalent `execute` call. The refresh row is the exception: it gives the generic `execute` command to send instead.
@@ -141,6 +147,8 @@ Config changes go through explicit sessions, same model as the CLI editor: enter
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes. |
 | `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes. |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard the session. |
+
+A session refuses a value its YANG type does not accept, including a new list key, before changing the candidate. The answer lists the accepted values with their help and ends with the complete corrected `set` command: setting `ospf.redistribute.bogus.nssa-propagate` to `true` proposes `fix: set ospf redistribute <connected|static|kernel|bgp|isis> nssa-propagate true`. REST answers HTTP 400 and gRPC `InvalidArgument`; gNMI `Set` uses the same editor and answers the same refusal.
 
 Sessions are owned by the authenticated user. A different user cannot touch a session they did not create (the server returns 403). Idle sessions expire after 30 minutes.
 

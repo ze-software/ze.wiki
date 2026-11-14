@@ -47,6 +47,12 @@ A leaf the YANG model marks `ze:sensitive` (a BGP MD5 password, a TACACS+ or RAD
 
 Set accepts a sensitive value either in clear or in the `$9$` form a Get returned. A `$9$` value is decoded to the key the daemon uses, and the config keeps the `$9$` text exactly as written, so a value read with Get and sent back with Set leaves the config file unchanged.
 
+### When Set is refused
+
+An update the session refuses (a path the schema does not hold, a list key outside its type) ends the Set with status `InvalidArgument`, and nothing it carried is applied. The message is the refusal Ze prints on every surface, so its last line is the fix.
+
+A value the schema refuses (outside an enumeration, a range, a length or a format) is refused when the Set commits: the status is `Aborted`, the message starts `commit: config validation failed:`, and each refusal follows as its own block, ending with the `set` command from the root that fixes it.
+
 ### When a call meets an internal defect
 
 Every call and every Subscribe stream runs behind a panic boundary. If a Ze defect is reached while one is served, only that call or stream ends, with status `Internal` and a message naming the `ze show crashes` command that finds its crash record. A Set that ends this way discards its uncommitted edits, so nothing it changed is applied. The listener and every other call keep running, and the panic is counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and `ze_gnmi_errors_total{code="Internal"}`.
@@ -82,6 +88,10 @@ environment {
 ```
 
 TLS certificates are loaded once at startup. Certificate rotation requires restarting the gNMI server.
+
+Naming either file asks for TLS, and gNMI then serves TLS or nothing: it never falls back to clear text. When only one of the two files is set, when a file cannot be read, or when the certificate and key are not a valid pair, gNMI does not start. Nothing listens on its port, and Ze logs an error with the code `doctor-gnmi-tls-material` naming the file, why, and the fix. The rest of the daemon keeps running. Restore the file or correct `environment gnmi tls cert` / `key` (or `ze.gnmi.tls.cert` / `ze.gnmi.tls.key`), then run `ze signal restart`: a reload does not restart gNMI.
+
+`ze doctor` reports the same cause before the daemon starts. Its `gnmi-tls-material` check loads the pair gNMI would serve, environment overrides included, and also reports a certificate that is expired or not yet valid as an error, and one within 30 days of expiry as a warning. It reports nothing when gNMI does not start or names no TLS file. `ze show diagnostic doctor-gnmi-tls-material` explains the code.
 
 ## External config commits
 

@@ -100,7 +100,7 @@ Commit successful.
 
 With nothing pending, `commit now` answers "no changes to commit" and applies nothing, and `commit confirmed <N>` opens no window, because a window over no change would revert nothing.
 
-A refused commit says so on the status line: how many errors and warnings block it, then each one. When only warnings block it, the line names the forced form of what you typed, and a forced commit reports how many warnings it skipped. `show | errors` runs the same checks on the current candidate, with line numbers referring to the hierarchical view, and applies nothing; run it again after a repair. Inline validation hints follow the highlighted configuration line rather than replacing it.
+A refused commit says on the status line how many errors and warnings block it. When only warnings block it, that line names the forced form of what you typed, and a forced commit reports how many warnings it skipped. The viewport shows the same header, then each issue on its own indented lines: the problem, why, and a `fix:` line you can type where you are. At the root the fix is `set <full path> <value>`; inside an `edit` context it is `top set <full path> <value>`, which works from any position. A refused member of a leaf-list gets `delete <path> <member>` instead, and a missing mandatory leaf names its `set` the same way. `commit confirmed` validates its candidate first and shows the same corrections. A commit refused because of an API-supplied value keeps that value and your other pending changes, and a stored candidate holding an invalid value stays readable and editable, so you repair it without discarding. `show | errors` runs the same checks on the current candidate, with line numbers referring to the hierarchical view, and applies nothing; run it again after a repair. Inline validation hints follow the highlighted configuration line rather than replacing it.
 
 `commit now` runs every validator on the draft, applies the draft atomically to the committed tree, notifies every subsystem of the change, and writes an archive revision. If validation fails, the commit is rejected and the draft stays as it was. If application fails (which is rare, because the validators caught the common cases), the change is rolled back and the commit is rejected.
 
@@ -109,6 +109,20 @@ The whole-config validator (the cross-peer checks, for example) runs on the exac
 A weak password is set, never refused. When a commit sets a `plaintext-password` shorter than 8 characters, or one of the handful of passwords an attacker tries first, the commit succeeds and its status line carries `(warning: ...)` naming the leaf and the rule. The warning never carries the password. See [System: users and SSH](system#users-and-ssh).
 
 Commit is atomic at the tree level. Either the entire draft applies or none of it does. You cannot land a half-applied config.
+
+### Refused values
+
+A `set` or `insert` the schema refuses (a value outside an enumeration, a range, a length or a format), and a `rename` or `copy` whose new key the list refuses, names the setting path, lists what the leaf accepts, proposes the closest value when one is close, and ends with the command you typed, corrected, in the form you typed it: relative inside an `edit` context, and behind `top` when you typed it behind `top`. A range gives its bounds and a pattern its format in words, never a regular expression. Inside `edit bgp peer peer1`, a mistyped `set session capability route-refresh requre` ends with:
+
+```text
+fix: set session capability route-refresh require
+```
+
+A refusal of several lines is shown whole in the viewport, and the line above the prompt keeps its first line. The web terminal and the web CLI bar give the same text. An offline `ze config set <file> ...` refuses an invalid value or a new list key before it writes the file, exits 2, and prints the same refusal on stderr, ending with the corrected `set` from the root.
+
+### Quoting
+
+Command input in the SSH editor, the web terminal and the web CLI bar uses the config token codec. Double-quoted words decode `\"`, `\\`, `\n`, `\r` and `\t`. Single-quoted words keep their contents raw, so `'C:\Users\test'` keeps each backslash; the double-quoted form is `"C:\\Users\\test"`. A quoted `"|"` is a literal key or value, while a bare `|` starts a pipe: `show | match "|"` shows only the lines holding a literal pipe. Printed fixes keep these boundaries, including behind `top`, so a group named `"edge routers"` keeps its name when you type the proposed correction.
 
 Under the hood, a commit is a transaction over three named pointers: `active` (the config the running daemon considers live), `candidate` (the version staged for the in-flight commit), and `rollback` (the previous active version). The commit writes the proposed config as an immutable versioned blob, sets the `candidate` pointer, runs the per-plugin verify and apply phases, and only promotes `candidate` to `active` once the full subsystem reload succeeds. If any plugin rejects or the reload fails, the candidate is discarded and `active` is left untouched, so the running config never reflects a partial apply. A stale candidate left by a crash is ignored on the next boot, which loads `active`. See [Archive and rollback](archive-and-rollback) for the persistence side of these pointers.
 
@@ -219,6 +233,7 @@ Full list of editor commands:
 | `commit verify` | Validate and apply nothing. |
 | `rollback <N>` | Restore revision N. |
 | `top` | Navigate to the tree root. |
+| `top <command>` | Run one command as if at the root, and stay where you are unless the command moves you. |
 | `up` | Navigate up one level. |
 | `edit <path>` | Navigate into a subtree. |
 | `discard [all \| <path> [<member>]]` | Throw away your pending changes, all of them or under one path. |
@@ -256,7 +271,22 @@ There are two kinds of conflict. LIVE means another user has a pending change on
 
 `commit now force` applies your change anyway. Each pending change of another user that it overrides is removed from that user's change file, or from the shared draft when they had already saved it, and nothing else of theirs is touched. Every editor session of theirs, SSH or web, is told once: "Your change at <path> was discarded by <you>'s forced commit". The notice stays on disk until each of their sessions has shown it, and the log keeps their 64 newest discards. Validation errors still block a forced commit. If the commit applies but the discard fails, the answer says so with the cause: "commit applied, but the changes it overrode were not discarded and stay pending for their owners".
 
-`discard <path>` drops your pending changes under a path, and `discard` alone or `discard all` drops every change. A path holding none of your changes is refused with the command that lists them (`show | changes`).
+`discard <path>` drops your pending changes at or under a path and keeps every other change, and `discard all` drops every change of this session. In an editing session a bare `discard` is refused and names both forms. Without an editing session, a bare `discard` drops every change, and `discard <path>` puts back the committed content at the path, or removes what the path holds when the committed config has nothing there. A path holding none of your changes is refused with the command that lists them (`show | changes`).
+
+## Running one command from the root
+
+`top <command>` runs any command the editor accepts once, with the position at the root, then leaves you where you were. Inside `edit bgp peer peer1`, `top set bgp router-id 192.0.2.9` sets the root path, `top show` displays the whole configuration, and `top show | errors` lists every issue. Only a command that moves you keeps its move: `top edit bgp` goes to `bgp`. `top run <cmd>`, `top exit`, `top clear`, `top stop` and `top restart` do what they do without `top`, and `top load terminal relative merge` pastes at the root. History keeps the line as you typed it, and completion after `top ` offers what the root offers. It works in the SSH editor and `ze config edit`. The help overlay, Tab completion and `ze config edit --help` read one command table, so their wording for a command is the same.
+
+## Importing a config file
+
+```bash
+ze config import router.conf
+ze config import --name edge-01.conf ./edge.conf
+```
+
+`ze config import` lands a file in the store as a new active version, the previous one kept for `ze config rollback`. A name is a plain config name: not `.`, `..`, a path or `-`. While a running daemon owns the destination store, the import goes through that daemon. The name checks and the confirmation run first, over a reader of the store. Every input is then read and encoded before anything is sent, so an unreadable input, or one over 195,840 bytes (the most one command carries), stops the import with nothing sent; restore a larger config with `request data restore path <file> config` on the daemon's host. Each input goes to the daemon as `update data config name <name> content <base64>`: the daemon stages its own config and reloads, accepting it only when the reload does, or commits another name as a new version. The command prints the same `imported` or `replaced` lines and file count. The first refusal ends the import with the daemon's reason and fix, leaving the inputs before it imported. When no daemon answers, the command keeps the store's refusal, says why the daemon did not answer and names the fix. `--dir` naming a store no daemon owns stays offline.
+
+Offline, an import into a config whose `commit confirmed` window a stopped daemon left open is refused, as `ze config rollback` is, naming `ze start <config>`: that daemon's next start reverts the commit and would undo the import. [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router) covers `update data config` and its refusals.
 
 A newly created list entry is a pending change even when it holds no leaves, so an empty dummy interface survives save and commit without a placeholder leaf. Renaming and copying entries keep your pending child edits and their order, and string keys containing spaces or `#` keep their boundaries through save, rename, copy, commit and discard.
 
