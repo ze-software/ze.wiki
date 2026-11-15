@@ -274,6 +274,8 @@ ddos {
 
 The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://github.com/ze-software/ze/blob/main/docs/integrations/flowtriq-api.md) for the full field list.
 
+Each request carries the bearer token, so Ze is strict about where it goes. `api-base` must be an `https` URL naming a host; an `http` URL is refused at verify, a loopback one included. Ze follows no redirect: a 3xx answer is a failure counted on the circuit breaker, and its error names the `Location` so you configure the final `api-base`. Only a 2xx answer is success.
+
 ## Control-plane protection
 
 Detection and mitigation defend forwarded and box-local traffic. Three lower-level features keep the BGP control plane itself alive under load.
@@ -384,7 +386,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 | `enabled` | `false` | bool | Enable Flowtriq reporting |
 | `api-key` | (required) | 1-512 chars | Flowtriq API bearer token |
 | `node-uuid` | (required) | 1-128 chars | Node UUID from Flowtriq setup |
-| `api-base` | `https://flowtriq.com/api/v1` | URL | API base URL |
+| `api-base` | `https://flowtriq.com/api/v1` | https URL | API base URL. An `http` URL is refused, and no redirect is followed |
 
 ## See also
 

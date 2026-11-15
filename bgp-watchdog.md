@@ -24,6 +24,8 @@ bgp {
 
 When `withdraw true`, the route is announced on UP and withdrawn on DOWN. When `withdraw false`, the route is re-announced with a different MED instead of withdrawn.
 
+`withdraw` also sets the route's initial state. With `withdraw true` the route stays held until the group is announced (by a healthcheck probe or `request bgp watchdog announce`). With `withdraw` omitted or `false`, the route is announced when the BGP session reaches Established, matching ExaBGP. Earlier builds ignored the configured value. A reload preserves the runtime state of an existing route; a newly added route uses its configured initial state.
+
 ## Behaviour
 
 The plugin tracks a set of named watchdog groups. Each route attached to a group is held in a deferred state until the group becomes active. When the group flips to UP, the plugin dispatches the announce. When it flips to DOWN, the plugin dispatches the withdraw (or re-announce, depending on `withdraw`).

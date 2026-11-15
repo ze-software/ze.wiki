@@ -349,10 +349,14 @@ The plugin, not the configuration, decides what its own failure means. It declar
 |---|---|
 | `restart` | Starts it again, up to 5 times in 60 seconds and 20 in the life of the daemon. Past that it is disabled and `show health` reports `plugin-down`. |
 | `ignore` | Logs it and carries on without the plugin. |
-| `fatal` | Stops Ze. |
+| `fatal` | Stops Ze, which exits with status 1 so a service manager sees a failure. |
 | nothing | The same as `ignore`. |
 
 The operator's `respawn` leaf on an `external` block can ask for less than the plugin permits, never more. `respawn false` on a `restart` plugin leaves it stopped when it exits. `respawn true` on a plugin that declares `ignore`, `fatal` or nothing stops Ze at startup, with an error naming the plugin and the policy it declared, rather than silently picking a side. The leaf is spelled as in ExaBGP, so a migrated process block keeps working.
+
+`ze start` exits 0 after a stop nothing failed in. A stop a plugin caused exits 1, as a refused startup does: a plugin under the `fatal` policy failed, or a plugin declares it must not be restarted while its block asks for `respawn true`. The error on stderr names the plugin and the reason, so `Restart=on-failure` restarts Ze and a script sees the failure. For a `fatal` plugin the fix is `ze doctor`; when the store could not record the stop, doctor cannot name it, and the error sends you to the log lines that name the plugin instead. For the respawn disagreement the fix is the config change: remove the `respawn` leaf, or run a plugin that declares `restart`. A fatal plugin that fails on every boot therefore restarts Ze in a loop under `Restart=on-failure` until systemd's start limit (`StartLimitBurst` within `StartLimitIntervalSec`) stops it. A plugin that exits after the stop has begun does not change the exit status, and a forced exit (a signal during teardown) is also 1.
+
+An explicit `plugin { hub { ... } }` block is validated before Ze starts its components: an invalid block stops startup with its name, the reason and a repair command. Removing the hub settings selects the automatic local transport when a plugin needs it.
 
 ## See also
 

@@ -32,6 +32,8 @@ When candidates tie under multipath selection, the winner and its equal-cost sib
 
 RFC 4271 Section 5.1.3 states that a BGP speaker shall not install a route with itself as the next hop, because the route tells it to forward through itself. Ze removes such a route from best-path candidacy rather than refusing it at install, so a sound alternative still wins instead of the prefix being blackholed. That is what Section 9.1.2 already does with a next hop it cannot resolve.
 
+Before ranking, the RIB excludes a next hop that cannot resolve, and for CIDR routes it also resolves against the routing table that would result from installing that candidate, previewed through the Loc-RIB's import policy, administrative distance and selection rules without storing anything. A candidate whose next hop would resolve through the route itself is excluded, while a more-specific interior route and a preferred connected or static route for the same prefix still resolve it. Unresolved paths stay in Adj-RIB-In: when next-hop reachability changes, selection runs again, so a reachable alternative replaces the winner, and restored reachability can select the retained path without another UPDATE.
+
 "Itself" is the set of local addresses of the sessions this speaker holds, derived from the peer metadata the RIB already receives on every peer event and rebuilt when a session is added or removed. There is no second source of truth and no host-interface read.
 
 Only Adj-RIB-In entries are tested, so every candidate is a route another speaker sent. Static, connected and redistributed routes never enter that map and are untouched. Each exclusion logs the peer, the next hop, the family and the section, so a missing route is visible rather than silent.

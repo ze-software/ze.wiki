@@ -101,7 +101,7 @@ ze data rm meta/example/key meta/example/other
 | Command | Effect |
 |---|---|
 | `ze data write <key> <file>` | Creates or replaces one key with the file's bytes (`-` reads stdin), and prints `wrote <key> (<n> bytes) into <store>`. |
-| `ze data import <file>...` | Imports each file as the config named by its file name, under `file/active/<basename>`. A config the store already holds gets a new active version, and the previous one is kept as rollback, so a daemon started afterwards runs the imported config. |
+| `ze data import <file>...` | Imports each file as the config named by its file name, under `file/active/<basename>`. A config the store already holds gets a new active version, and the previous one is kept as rollback, so a daemon started afterwards runs the imported config. Stdin (`-`) is refused, while the daemon runs and with it stopped, because it has no file name to name the config: import it with `ze config import --name <name> -`. |
 | `ze data rm <key>...` | Removes each key, printing `removed <key>` and then a count. A key the store does not hold is an error line, and the next key is still removed. |
 
 `rm` and `import` exit `0` when at least one key or file was handled and `2` when none was. With ze stopped, these commands reach any key, of any size. An import into a config whose `commit confirmed` window a stopped daemon left open is refused, naming `ze start <config>`, as an offline restore is.

@@ -284,6 +284,7 @@ show crashes                    # Panic crash reports
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
+show irr                        # Stored IRR datasets, schedule and consumers
 show traffic stat               # Aggregated traffic snapshot (top talkers, ports)
 show traffic usage              # Per-interface eBPF byte accounting
 show traffic feature            # Neutral per-source traffic signals (facts, not verdicts)

@@ -56,7 +56,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 
-**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze ships `bgp-filter-irr` to filter prefixes against IRR data. See [bgp-filter-irr](bgp-filter-irr).
+**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze's `irr` plugin fetches and stores IRR prefix lists, which `bgp-filter-irr` and `firewall-irr` enforce. See [bgp-filter-irr](bgp-filter-irr).
 
 **iBGP.** Internal BGP. Peers in the same AS. Ze uses the same peer configuration as eBGP, with matching `local { as }` and `remote { as }`.
 

@@ -113,6 +113,8 @@ firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner 
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
+Literal source and destination prefixes must use the network address. `source-address 10.10.10.1/30` is refused because it matches the network `10.10.10.0/30`; the error identifies the term and gives the corrected statement, `source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host, use `/32` for IPv4 or `/128` for IPv6. Named-set references such as `source-address @trusted-hosts` are not affected. Offline validation, startup and configuration verify apply this check before the firewall changes, so a refused reload keeps the active configuration and rules.
+
 On a host that runs IPsec, a rule on `protocol esp` keeps deciding on the peer's bare ESP. Ze's ESP form fast path adds a UDP header to bare ESP at tc ingress, before every firewall hook, so it rewrites only while no nftables rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop the peer's ESP. A term that drops or rejects `protocol esp` there, or a chain with `policy drop` that ESP reaches without an accept, keeps the fast path off: bare ESP reaches the rule as ESP, and what the rule lets through goes to the complete path, which is bounded to 5000 datagrams per second and arrives on input interface `ze-espform`. `show doctor` reports it as `doctor-ipsec-esp-form-firewall`, naming the table, chain and term. To keep the fast path, accept `protocol esp` in a term ahead of the one that could drop it. Rules loaded with iptables-legacy or ebtables-legacy and other non-nftables filters are not read; see [IPsec: Both ESP wire forms](ipsec#both-esp-wire-forms).
 
 A PPPoE client is matched by its configured name: the session device of `pppoe-client pppoe0` is the kernel device `pppoe0` on every session and reconnect, so `output-interface "pppoe0"` matches the WAN, as in a masquerade rule. Do not write `ppp*` for the client: the kernel names `pppN` only the subscriber sessions of an L2TP LNS or a PPPoE access concentrator, so on such a box `ppp*` matches the subscribers and never the client.
@@ -282,6 +284,10 @@ firewall {
 
 Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
 
+Each stored answer also keeps when it expires: the time it arrived plus its TTL, never less than `ttl-floor` and never more than a day. A restart asks again only for the names whose stored answer has expired, and asks for each of the others when its own expiry comes, so a reboot enforces the same addresses it enforced before. Every answer renews the stored expiry, including one that confirms the same addresses, so a name at the 60-second floor writes its entry up to 1,440 times a day per family. A name stored by a Ze that predates the expiry is asked for once at start.
+
+`ze doctor` reports `doctor-firewall-domain-group-unreadable-data` when a stored answer of a referenced group cannot be read (its addresses are missing from the set until the next answer rewrites it), and `doctor-firewall-domain-group-unsaved-answer` when an answer could not be written to the store: the name goes on enforcing the addresses it held before, and a restart does not have the newer answer. Fix the store error the finding names, then run `update firewall domain-group <name>`; the next write that succeeds clears the finding. Only the running daemon reports the unsaved answer, because only the plugin's process knows the write failed.
+
 | Command | Purpose |
 |---|---|
 | `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
@@ -337,18 +343,18 @@ These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are app
 
 ## IRR prefix-list filtering
 
-The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data, and populates nftables interval sets that firewall terms match against.
+
+The `firewall-irr` plugin fetches nothing. The `irr` plugin fetches, schedules and stores every list a consumer enforces, under the settings of `system irr` (see [bgp-filter-irr](bgp-filter-irr#configuration)); `firewall-irr` tells it which lists the firewall rules name, reads what it stored, and programs the sets. BGP and the firewall naming the same AS-SET share one stored copy, and the stored copy survives a restart: the firewall programs it at start without asking the IRR server again.
 
 Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
 
-The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
-
 ### Operator workflow
 
-1. Fetch prefix data: `update firewall irr asn 13335`
-2. Inspect cached data: `show firewall irr`
+1. Fetch prefix data: `update irr asn 13335`
+2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
 3. Commit config referencing the ASN or AS-SET in a term's `from` block.
-4. Refresh all cached entries: `update firewall irr all`
+4. Fetch every referenced list again now: `update irr all`
 
 ### Match leaves
 
@@ -362,12 +368,13 @@ These leaves are used inside a term `from` block:
 | `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
 
 ```text
-firewall {
+system {
     irr {
         server whois.radb.net;
-        peeringdb-url "https://www.peeringdb.com";
-        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+        refresh-interval 3600;   // 0 = manual only; 60 to 86400 = seconds
     }
+}
+firewall {
     table wan {
         family inet;
         chain forward {
@@ -388,13 +395,22 @@ firewall {
 }
 ```
 
-Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+`firewall irr` holds only the interface bindings (below); it has no server, URL or interval of its own. A commit is refused when a referenced ASN or AS-SET has nothing stored, or a stored list holding no prefixes, with an error naming the reference and the command to run:
 
-Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+```text
+firewall irr: nothing is stored for as-set AS-CUSTOMER-A
+fix: update irr as-set AS-CUSTOMER-A
+```
 
-A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short. Earlier builds truncated it and programmed a partial filter with only a log line. Now the commit is refused, or, for data that reached the cache through a refresh, a restart or the BGP IRR filter, the apply is refused and the working filter stays in place. `show firewall irr` reports such a reference with status `oversized`. A scheduled refresh that panics is recovered and logged rather than stopping the refresh loop.
+A commit sends no IRR query itself. A daemon start reads its configuration without that check, because a commit is what runs it: the firewall programs what is stored, and a reference with nothing stored is held back until the `irr` plugin stores its list. On a fresh install the `irr` plugin fetches every referenced list at its first start.
 
-Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
+A refresh that fails, or that succeeds without returning prefixes, keeps the stored list in force: an empty answer never replaces a stored prefix list, because a filter built from an empty list drops everything the operator wrote it to accept.
+
+A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short: the commit fails, the apply fails, and the sets already programmed stay in force. A set that holds part of the list drops traffic an `accept` rule was written to pass. Narrow the reference, or clear it. `show firewall irr` reports such a reference with status `oversized`.
+
+Changing `system irr server` fetches every referenced AS-SET from the new server, and the old server's list stays enforced until the new one is stored.
+
+`show firewall irr` reports each reference as `ok`, `stale`, `oversized`, `unreadable` or `missing`, with the stored copy's `as-set`, `server`, `generation`, counts, `data-age-seconds`, and `stale-since` for a stale one. `ze doctor` reports the same conditions: `doctor-firewall-irr-stale-data`, `doctor-firewall-irr-no-data`, `doctor-firewall-irr-oversized-data`, and `doctor-firewall-irr-stored-copy-unreadable`, `-stored-copy-behind`, `-interest-unsaved` and `-not-programmed` for what the running plugin could not read, apply or save. Prefixes are removed only on purpose: `clear irr asn <N>` and `clear irr as-set <name>` remove the stored copy, and the firewall drops the list on the notice.
 
 A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
 
@@ -417,7 +433,7 @@ firewall {
 }
 ```
 
-The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with nothing stored rejects the commit. A binding whose AS-SET has no prefixes produces no terms at all rather than a lone drop term that would take the port down. Removing an interface binding removes its filter on the next apply.
 
 ## FlowSpec-to-firewall bridge
 
@@ -449,18 +465,20 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
-| `show firewall irr` | IRR filter status for all cached entries, including `oversized` for a list too large to program. |
+| `show firewall irr` | The IRR list the firewall enforces for each reference, including `oversized` for a list too large to program. |
 | `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
 | `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
 | `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
-| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
-| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
-| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
-| `update firewall irr all` | Refresh all cached IRR entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
+| `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
+| `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
+| `update irr all` | Fetch every referenced list again now. |
+| `clear irr asn <asn>` | Remove an ASN's binding and stored list. |
+| `clear irr as-set <as-set>` | Remove an AS-SET's stored list. |
 
 ## See also
 
-- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same stored IRR lists, and the `system irr` settings.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.

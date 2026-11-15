@@ -286,7 +286,17 @@ OSPFv3 Link-LSAs (`0x0008`) are stored in a link-scoped LSDB keyed by the receiv
 
 The OSPFv3 family can carry several address families over one link, each as a separate OSPFv3 instance distinguished by its Instance ID range: IPv6-unicast 0-31, IPv6-multicast 32-63, IPv4-unicast 64-95, IPv4-multicast 96-127. Configure each under `ospf { address-family { <af> { instance-id N; areas {...} interfaces {...} } } }`, where `<af>` is `ipv6-unicast` (or the bare `ipv6`), `ipv6-multicast`, `ipv4-unicast`, or `ipv4-multicast`. The Instance ID must fall inside the chosen AF's range. Each configured AF runs its own engine instance with a private LSDB, neighbor table, SPF, and Loc-RIB install family.
 
-A router running more than one address family sets the AF-bit in its Hello and DD Options; a non-default AF requires the AF-bit to form an adjacency, while the default IPv6-unicast AF ignores a missing AF-bit for backward interoperability (so a lone IPv6-unicast instance keeps the same on-wire bytes and peers with a legacy `ospf6d`). IPv4-over-OSPFv3 (Instance ID 64-95) carries a 0-32-bit IPv4 prefix and derives its next-hop from the IPv6 link-local adjacency. `show ospf ipv6` lists each running AF instance with its address family and Instance ID.
+A router running more than one address family sets the AF-bit in its Hello and DD Options; a non-default AF requires the AF-bit to form an adjacency, while the default IPv6-unicast AF ignores a missing AF-bit for backward interoperability (so a lone IPv6-unicast instance keeps the same on-wire bytes and peers with a legacy `ospf6d`). IPv4-over-OSPFv3 (Instance ID 64-95) carries a 0-32-bit IPv4 prefix and takes its next hop from the IPv4 address in the leading 32 bits of the neighbor's Link-LSA (RFC 5838 Section 2.5). `show ospf ipv6` lists each running AF instance with its address family and Instance ID.
+
+Every other `show ospf ipv6` view answers for each running address family: `neighbor`, `neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`, `route`, `graceful-restart`, `segment-routing` and the `database` views. Each row, or each database record, carries the `address-family` and `instance-id` of the instance it came from, and each view declares the two as its leading columns, so `| table` and `| text` show them first. `show ospf ipv6 route` lists the routes each OSPFv3 instance computed; `show ospf route` lists the OSPFv2 ones. Add `address-family <af>` to read one instance only:
+
+```text
+show ospf ipv6 neighbor
+show ospf ipv6 neighbor address-family ipv4-unicast
+show ospf ipv6 route address-family ipv4-unicast
+```
+
+The keyword takes exactly the four names `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast` and `ipv4-multicast`, on every view and on `debug ipv6 ospf inject lsa` (which otherwise injects into the IPv6-unicast instance); the bare `ipv6` the config accepts is refused there, with the four names. A family that is not running is refused with the running ones named and the command that lists them, `show ospf ipv6 instance`. With no OSPFv3 address family configured, the list views answer an empty list and the database views the empty `ipv6-unicast` record, and the two segment-routing views answer one record, the IPv6 Segment Routing state of the OSPFv2 Router ID, which belongs to no OSPFv3 instance and carries neither key. `show ospf database router-information` takes the same keyword for its OSPFv3 part, leaves the OSPFv2 entries whole, and leads its table with `af`, `address-family` and `instance-id`; `show ospf ipv6 database router-information` shows the OSPFv3 entries alone.
 
 ## Multi-instance (OSPFv2, RFC 6549)
 
@@ -598,7 +608,7 @@ Operational state is available through the `show ospf` command tree.
 | `show ospf segment-routing` | Configured SRGB/SRLB, advertised algorithm, Prefix-SIDs, and Adjacency-SIDs. |
 | `show ospf graceful-restart` | Restarter and helper state. |
 | `show ospf ldp-sync` | Per-interface LDP-IGP synchronization state. |
-| `show ospf ipv6 ...` | The OSPFv3 (IPv6-family) equivalents: `interface`, `neighbor`, `database`, `spf`, `instance`, `graceful-restart`, `segment-routing`. Per-interface RFC 4552 IPsec status appears in `show ospf ipv6 interface`. |
+| `show ospf ipv6 ...` | The OSPFv3 (IPv6-family) equivalents: `interface`, `neighbor`, `database`, `spf`, `route`, `instance`, `graceful-restart`, `segment-routing`. Each answers for every running address family, and takes `address-family <af>` to read one. Per-interface RFC 4552 IPsec status appears in `show ospf ipv6 interface`. |
 
 The runtime can be reset without reconfiguring:
 

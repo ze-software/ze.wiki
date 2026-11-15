@@ -243,6 +243,21 @@ Gokrazy has no shell and no `PATH`. Ze's external plugin mechanism uses `/bin/sh
 
 Gokrazy's init restarts Ze if it exits with a non-zero status, except exit code 125 which means "don't restart". Ze handles `SIGTERM` for graceful shutdown. Logs (stdout/stderr) are captured in ring buffers visible through the gokrazy web UI.
 
+### The gokrazy management UI
+
+Ze's authenticated web UI shows the gokrazy management UI at `/gokrazy/`. The proxy reads gokrazy's password from its standard password-file locations and adds it to each request it forwards. gokrazy knows only that one credential, and it opens every gokrazy handler, the image update included, so Ze's own authorization decides what each web account reaches: the proxy forwards a gokrazy page only when the account's authorization profile grants the Ze command that does the same thing on the device. A refused request never reaches gokrazy and never carries the password.
+
+| gokrazy page | Methods | Granted by the Ze command | Profile section |
+|--------------|---------|---------------------------|-----------------|
+| `/gokrazy/`, `/gokrazy/status`, `/gokrazy/log`, `/gokrazy/assets/...` | GET, HEAD | `show status` | `run` |
+| `/gokrazy/update/...` | any | `update system firmware apply` | `edit` |
+| `/gokrazy/reboot` | any | `request reboot` | `edit` |
+| `/gokrazy/stop`, `/gokrazy/restart` | any | `request shutdown` | `edit` |
+| `/gokrazy/divert`, `/gokrazy/uploadtemp/...` | none | never forwarded | |
+| `/gokrazy/poweroff` | none | never forwarded | |
+
+The built-in `read-only` profile therefore sees the status pages and nothing that changes the device, and `admin` reaches every forwarded page. A page not in the table, a path that is not clean (`..`, a doubled slash) and a write to a read-only page are refused too. `divert` and `uploadtemp` start a program uploaded through the browser, outside the image the appliance was built from, so no profile grants them: to change the software, push an image with `./ze-host appliance push <name>`. No Ze command powers off the device, so `poweroff` is refused as well. A refusal names the Ze command the page needs, so an administrator knows which entry to allow (see [Authorization](authorization#web-pages-that-a-command-grants)).
+
 ### Persistent storage
 
 The `/perm` partition (ext4) survives image updates. Ze stores its live store (`database/`), TLS certificates, and config state there. The pointer is `ze.config.dir=/perm/ze`.

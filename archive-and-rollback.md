@@ -91,7 +91,7 @@ system {
 | When | After each successful write by an archive block: an editor commit, `ze config archive <name>`, and each `daily` or `hourly` archive, the boot archive included. |
 | What counts | Files in the block's `file://` directory whose whole name matches the block's filename format plus `.conf` (`{date}` as 8 digits, `{time}` as 6, every other token as its value). Subdirectories and files of another name are not counted. |
 | What goes | The files with the oldest modification time, until the count is down to the cap; ties go in name order. |
-| Failure | An unreadable directory or a file that cannot be removed is reported as an error of the archive block for a commit or `ze config archive`, and as a log warning for a scheduled archive. The copy just written stays. |
+| Failure | An unreadable directory or a file that cannot be removed is reported as an error of the archive block for a commit or `ze config archive`, and, for a scheduled archive, as a log warning and an event in `ze show errors`, both under `doctor-archive-scheduled-failed`. The copy just written stays. |
 | HTTP | An `http://` or `https://` location is never pruned; the receiving server decides what to keep. |
 
 Two blocks writing to the same directory with the same filename format share one count. Put `{archive}` in the format to give each block its own.
@@ -101,6 +101,20 @@ Two blocks writing to the same directory with the same filename format share one
 **`file:///path`** writes to the local filesystem. Parent directories are created as needed. Files are written with `0600` permissions. Use absolute paths: Go's URL parser does not handle `file://./relative` correctly.
 
 **`http://host/path`** and **`https://host/path`** POST the config as `text/plain`. The filename goes in the `X-Archive-Filename` header. Any HTTP 2xx response is treated as success.
+
+An HTTP or HTTPS upload follows no redirect, to the same host included. The upload carries the whole config with its reversible `$9$` secrets, so it goes only to the location the config names, never to one a server answers with. When the server answers a 3xx with a `Location`, the upload fails with an error that names the status and that `Location` (any password redacted), and ends with the command that configures it:
+
+```text
+archive offsite: the archive server at https://archive.example.com/configs answered HTTP 308, a redirect to https://backup.example.com/configs, and Ze did not follow it
+the upload carries the whole config with its reversible $9$ secrets, so Ze sends it only to the location you configured, never to one a server names
+fix: set system archive offsite location https://backup.example.com/configs
+```
+
+Run that command only when you trust the server the redirect names. `ze doctor` probes each HTTP or HTTPS location the same way and reports one that redirects as `doctor-archive-redirected`, with the same fix.
+
+### When a scheduled archive fails
+
+A scheduled archive has no command to answer, so its failure is reported in two places: a warning in the log, and an error event in `ze show errors` that the recent-events row of `ze show doctor` also lists. Both carry the code `doctor-archive-scheduled-failed`, the archive block (or `config` when the config file could not be read), the error, and the command that fixes it: `ze config validate <file>` for a config that could not be read or parsed, and `ze config archive <name>` for a copy that could not be written or old copies that could not be removed. The next scheduled run tries again.
 
 ## Triggers
 

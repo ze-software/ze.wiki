@@ -241,6 +241,10 @@ The built-in `read-only` profile denies every `edit` command, and the `edit` sec
 
 Every surface reads the user list of the running config. Removing a user and reloading revokes that user on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. A web session records which backend authenticated it, so a session a RADIUS or TACACS+ backend granted is not revoked by the local list. A connection that is already open outlives the removal until it closes; removal governs new connections.
 
+### Web pages that a command grants
+
+Some web pages act on the device without running a command. They are judged by the Ze command that does the same thing, in the section that command lands in. The gokrazy management UI at `/gokrazy/` is one: its update handlers need `update system firmware apply` and its reboot handler `request reboot`, both judged in `edit`. The table of every page is in [Appliance](appliance#the-gokrazy-management-ui).
+
 ## Audit trail
 
 Config commits and discards, daemon reloads, and failed authentication are recorded in a local audit log across SSH, web, REST, gRPC, MCP, CLI, and system surfaces. See [Audit Trail](audit) for storage and `show audit` query details.

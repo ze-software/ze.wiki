@@ -327,6 +327,8 @@ Applied directly via kernel ioctl (SIOCETHTOOL) or sysfs. No `ethtool` binary re
 
 Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `mirror` container under an interface names the source and the destination, and Ze manages the `tc` setup and cleanup.
 
+A mirror's `ingress` or `egress` must name an interface the config declares (an entry, a veth peer, or a VLAN unit written `<interface>.<vlan-id>`): the commit refuses any other name, and names the set command that declares it. A VLAN unit target is the VLAN on the device its parent entry selects, so a mirror toward `capture.100` of a `mac match` entry copies to `<selected device>.100`, and waits, with a warning, while the parent selects no device.
+
 **A mirror the config drops is torn down.** Ze compares the mirrors the new config
 asks for against the mirrors the previous config installed, and removes every one
 that was dropped or changed before it installs the new set. A changed destination

@@ -106,6 +106,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | system-dns-cmd (`show system dns`) | Working. Answers the learned resolver records and every `dns-source` consumer's selection from the daemon. |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
 | bgp-filter-irr (IRR-based prefix filtering, AS-SET expansion, periodic refresh) | Working |
+| irr (IRR data owner: one stored copy per AS-SET for BGP and the firewall, kept across a restart; `show irr`, `update irr`, `clear irr`) | Working |
 | bgp-nlri-srpolicy (SR-Policy NLRI SAFI 73, Tunnel Encap) | Working |
 | All ten NLRI plugins | Working, decode and encode |
 

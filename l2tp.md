@@ -37,6 +37,23 @@ Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `en
 
 `mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
 
+### LCP retransmission limits
+
+```text
+l2tp {
+    lcp {
+        restart-timer 3000;      // milliseconds, 100..60000
+        max-terminate 2;         // transmissions, including the first
+        max-configure 10;        // transmissions without a valid reply
+        max-failure 5;           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The `lcp` settings control RFC 1661 retransmission on local PPP sessions, and the PPPoE access concentrator shares them and their defaults. Each limit accepts 1 through 255. The Restart timer is restarted by each Configure-Request or Terminate-Request transmission, and by the Zero-Restart-Count action after the peer stops LCP. A silent peer receives exactly `max-configure` requests before negotiation ends; the defaults give a 30-second budget. `max-failure` counts Configure-Naks sent since the last Configure-Ack: after that many, further unacceptable peer options are rejected with their original bytes. An accepted proxy LCP starts already Opened and sends no initial requests, and keeps the configured budget for a later peer-triggered renegotiation.
+
+A responding peer can renew the request budget with valid negotiation replies, so each LCP negotiation also has a convergence deadline of twice the Restart timer times `max-configure`, 60 seconds at the defaults. A new negotiation after Opened gets a new deadline; replies within one negotiation do not extend it.
+
 The supported configuration range is 68..1500. IPv6CP is enabled by default and requires a configured MRU of at least 1280. For an IPv4-only MRU smaller than 1280, explicitly set `l2tp ncp enable-ipv6cp false`. If the peer negotiates a receive MRU below 1280, Ze retains supported IPv4 service but withholds IPv6 negotiation and addresses; an IPv6-only session with an unsupported size fails.
 
 ## Originating tunnels (LAC / initiator)
@@ -441,6 +458,7 @@ policy {
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
 | `max-retransmit` | Hot-apply; new tunnels use the new count, live tunnels keep theirs. |
 | `proxy-lcp` | Hot-apply to new PPP sessions; a started session keeps its policy and outcome. |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Hot-apply to new PPP sessions. A running session retains all four admitted values, including across LCP renegotiation. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |

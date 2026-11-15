@@ -4,7 +4,7 @@ Building Ze from source is a single command if you have Go and a working toolcha
 
 ## Prerequisites
 
-`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.3 today). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
+`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.4 today, the release that carries the `net/http` security fix). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
 
 `./le` builds Ze against a patched copy of that standard library, which it prepares itself under the per-user cache (`$XDG_CACHE_HOME/ze`, else `~/.cache/ze`). Put the Go toolchain's `bin` and the `go install` directory (`$(go env GOPATH)/bin`) on PATH, then run `./le setup install`, which installs `golangci-lint`, `staticcheck`, `goimports`, `gopls` and `govulncheck` and writes the editor shims. `./le setup check` reports what is still missing.
 

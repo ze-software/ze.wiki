@@ -68,6 +68,8 @@ Any HTTP server returning the manifest JSON works. Required fields:
 
 Optional fields: `minimum-version` (sequential upgrade enforcement), `download-url` (override download location, under the same URL rule as `url` below).
 
+The server answers each request where it is asked. Ze follows a redirect of the manifest or of the binary only within the scheme and host of the request: a redirect to another host, or from `https` to `http`, is refused, and the target receives nothing. Configure the `url` the manifest really lives at, and name a binary on another host in `download-url`. The refusal reads "redirects to ..., and Ze did not follow it", and its `fix:` line sets `url` to the final manifest location, or asks the server to publish the binary's location as `download-url`, or to answer over `https` with no redirect.
+
 ## Client configuration
 
 ### Check-only (default)

@@ -87,6 +87,8 @@ route the collector holds for that peer.
 
 Each Peer Up, including the Peer Up a configuration change sends, is followed by a snapshot of that peer's Adj-RIB and an End-of-RIB marker, so the collector's view of a monitored peer is rebuilt at once rather than staying empty until the peer's next UPDATE. A receiver-side reload that adds, moves, or disables a listener rebinds it without disturbing the other listeners.
 
+Receiver listeners change atomically. Startup installs every requested listener or returns a configuration error without leaving a partial set. A commit that changes the listeners binds every added address before closing any removed one; if one bind fails, the commit is refused and the previous listeners and session limits stay in force. A reload keeps unchanged listener sockets and their sessions, and closing a removed listener stops new connections while the sessions it already accepted continue. When the kernel cannot bind a replacement while the old listener is active, such as an incompatible specific-address and wildcard pair on one port, the replacement is refused and the old listener stays; the refusal names the endpoint and prints the exact repair command. An explicit external BMP process follows its plugin failure policy, so its failure does not always stop the daemon.
+
 ## CLI commands
 
 | Command | Description |

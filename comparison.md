@@ -84,7 +84,7 @@ A short list, all from the in-tree comparison.
 - **Protocol event capture and replay.** A peer writes every inbound message to a bounded JSONL file, with the config operations applied alongside, and `le test replay <file>` drives the same read path with an injected clock. This is not MRT: MRT records decoded routes for analysis, a capture records the bytes the peer sent, the malformed UPDATE included.
 - **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Two images: a static binary on a scratch base (119 MB) for deployments, and an Alpine lab image (137 MB) for netlab and containerlab. Compose included.
-- **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. CLI commands for inspection and manual refresh.
+- **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. One stored copy per AS-SET serves the BGP import filter and the firewall, and survives a restart without a new query. CLI commands for inspection and manual refresh.
 - **PATHS-LIMIT capability.** Per-family path count limit for ADD-PATH (draft-abraitis-idr-addpath-paths-limit). Sender enforcement, RS fast-path suppression.
 - **Class of Service.** 802.1p VLAN QoS maps with named profiles, dynamic per-subscriber CoS via RADIUS (Filter-Id, Cisco/Juniper/Nokia/Huawei VSAs), VPP qos-record/mark integration.
 - **SR-Policy NLRI.** SAFI 73 with Tunnel Encapsulation attribute.

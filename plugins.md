@@ -79,7 +79,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
 | `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (BCP 194). `show bgp reject-asn`. See [Policies](policies). |
-| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
+| `bgp-filter-irr` | IRR-based prefix filtering against the lists the `irr` plugin fetches and stores (AS-SET expansion via whois, scheduled refresh, PeeringDB AS-SET discovery). Enrolls only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `redistribute-orchestrator` | Dispatches protocol route events (static, kernel, connected, L2TP, AS112 and the IGPs) to every registered redistribution consumer, BGP included. There is no separate `bgp-redistribute` plugin. |
 | `policy` | Route policy library: the `policy` config root, named filter instances and the route field vocabulary. Publishes the Loc-RIB import chains. |
@@ -152,7 +152,8 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. |
 | `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions. |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
-| `firewall-irr` | IRR-based prefix-list filtering for firewall rules. |
+| `firewall-irr` | IRR-based prefix-list filtering for firewall rules. Fetches nothing: it reads the lists the `irr` plugin stores. `show firewall irr`. |
+| `irr` | IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer (`bgp-filter-irr`, `firewall-irr`) enforces, under `system irr`. The stored lists survive a restart. `show irr`, `update irr`, `clear irr`. See [bgp-filter-irr](bgp-filter-irr). |
 | `firewall-domain` | DNS-sourced address groups for firewall rules. `show`, `update` and `clear firewall domain-group`. See [Firewall](firewall). |
 | `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. `show system ntp`, `show system ntp peers` and `show system date` answer from the running process, inside the daemon or external. See [NTP](ntp). |

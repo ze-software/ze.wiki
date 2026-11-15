@@ -512,6 +512,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | system-dns-cmd (`show system dns`) | Working. Answers the learned resolver records and every `dns-source` consumer's selection from the daemon. |
 | bfd (RFC 5880/5881/5882/5883, echo, auth) | Working |
 | bgp-filter-irr (IRR-based prefix filtering, AS-SET expansion, periodic refresh) | Working |
+| irr (IRR data owner: one stored copy per AS-SET for BGP and the firewall, kept across a restart; `show irr`, `update irr`, `clear irr`) | Working |
 | bgp-nlri-srpolicy (SR-Policy NLRI SAFI 73, Tunnel Encap) | Working |
 | All ten NLRI plugins | Working, decode and encode |
 
@@ -1679,6 +1680,21 @@ Gokrazy has no shell and no `PATH`. Ze's external plugin mechanism uses `/bin/sh
 ### Process supervision
 
 Gokrazy's init restarts Ze if it exits with a non-zero status, except exit code 125 which means "don't restart". Ze handles `SIGTERM` for graceful shutdown. Logs (stdout/stderr) are captured in ring buffers visible through the gokrazy web UI.
+
+### The gokrazy management UI
+
+Ze's authenticated web UI shows the gokrazy management UI at `/gokrazy/`. The proxy reads gokrazy's password from its standard password-file locations and adds it to each request it forwards. gokrazy knows only that one credential, and it opens every gokrazy handler, the image update included, so Ze's own authorization decides what each web account reaches: the proxy forwards a gokrazy page only when the account's authorization profile grants the Ze command that does the same thing on the device. A refused request never reaches gokrazy and never carries the password.
+
+| gokrazy page | Methods | Granted by the Ze command | Profile section |
+|--------------|---------|---------------------------|-----------------|
+| `/gokrazy/`, `/gokrazy/status`, `/gokrazy/log`, `/gokrazy/assets/...` | GET, HEAD | `show status` | `run` |
+| `/gokrazy/update/...` | any | `update system firmware apply` | `edit` |
+| `/gokrazy/reboot` | any | `request reboot` | `edit` |
+| `/gokrazy/stop`, `/gokrazy/restart` | any | `request shutdown` | `edit` |
+| `/gokrazy/divert`, `/gokrazy/uploadtemp/...` | none | never forwarded | |
+| `/gokrazy/poweroff` | none | never forwarded | |
+
+The built-in `read-only` profile therefore sees the status pages and nothing that changes the device, and `admin` reaches every forwarded page. A page not in the table, a path that is not clean (`..`, a doubled slash) and a write to a read-only page are refused too. `divert` and `uploadtemp` start a program uploaded through the browser, outside the image the appliance was built from, so no profile grants them: to change the software, push an image with `./ze-host appliance push <name>`. No Ze command powers off the device, so `poweroff` is refused as well. A refusal names the Ze command the page needs, so an administrator knows which entry to allow (see [Authorization](authorization#web-pages-that-a-command-grants)).
 
 ### Persistent storage
 
@@ -3064,9 +3080,11 @@ This is the safety net for changes you suspect might lock you out. Tightening au
 
 `commit abort` rolls back a pending confirmed commit immediately instead of waiting for the timer.
 
-In an SSH session editor or the web editor of the daemon's own configuration, the daemon owns the window, not your session. Closing or losing the session leaves the countdown running. The window belongs to the user who opened it: from any session as that user, `commit accept` and `commit abort` answer it. While it is open, `commit now` and a second plain `commit confirmed` are refused, every other user's commit verbs are refused with "A confirmed commit by <user> is pending: <N>s left.", and the other config writers (a REST, gRPC or gNMI config session, `request data restore` of the daemon's config, `update bgp config`, the web raw-source editor, a managed hub push, and `rollback <N>` in a session editor) are refused for every user, because the revert would wipe what they wrote. Inside your own window, `commit confirmed <N> force` applies your new changes and restarts the countdown; the revert still restores the configuration from before the first commit.
+In an SSH session editor or the web editor of the daemon's own configuration, the daemon owns the window, not your session. Closing or losing the session leaves the countdown running. The window belongs to the user who opened it: from any session as that user, `commit accept` and `commit abort` answer it. While it is open, `commit now` and a second plain `commit confirmed` are refused, every other user's commit verbs are refused with "A confirmed commit by <user> is pending: <N>s left.", and the other config writers (a REST, gRPC or gNMI config session, `request data restore` of the daemon's config, `update bgp config`, the web raw-source editor, a managed hub push, and `rollback <N>` in a session editor) are refused for every user, because the revert would wipe what they wrote. Inside your own window, `commit confirmed <N> force` applies your new changes and restarts the countdown at `<N>`, counted from when they have applied; the revert still restores the configuration from before the first commit.
 
-The open window is recorded in the store before the commit applies, so no commit is applied without its revert. A daemon that stopped during a window reverts it when it starts. `ze config rollback <N> <file>` from the shell refuses while such a window is recorded and names `ze start <file>` to revert it first.
+The daemon's countdown starts when the commit has applied, not when you typed it: validating and reloading a large change can take a while, and that time is not taken from your `<N>` seconds. A commit whose apply met a Ze defect keeps the deadline it was given before the apply began, so a part-applied commit reverts no later than the countdown you asked for.
+
+The open window is recorded in the store before the commit applies, so no commit is applied without its revert. Once the commit has applied, the record is saved again with the deadline the countdown started at. If that save fails, the commit stays applied and its window stays open and counting down, the record saved before the apply still makes a restart revert the commit, and the commit answers with the store's error and says to run `commit accept` or `commit abort`. The SSH session editor and the web editor report such a commit as committed, with its countdown, and show that answer after it as one warning on the same line: the advice first, then the store's error. A daemon that stopped during a window reverts it when it starts. `ze config rollback <N> <file>` from the shell refuses while such a window is recorded and names `ze start <file>` to revert it first.
 
 File mode (`ze config edit -f`) keeps the countdown in the editor itself, with the same nested `commit confirmed <N> force` form.
 
@@ -3264,7 +3282,7 @@ system {
 | When | After each successful write by an archive block: an editor commit, `ze config archive <name>`, and each `daily` or `hourly` archive, the boot archive included. |
 | What counts | Files in the block's `file://` directory whose whole name matches the block's filename format plus `.conf` (`{date}` as 8 digits, `{time}` as 6, every other token as its value). Subdirectories and files of another name are not counted. |
 | What goes | The files with the oldest modification time, until the count is down to the cap; ties go in name order. |
-| Failure | An unreadable directory or a file that cannot be removed is reported as an error of the archive block for a commit or `ze config archive`, and as a log warning for a scheduled archive. The copy just written stays. |
+| Failure | An unreadable directory or a file that cannot be removed is reported as an error of the archive block for a commit or `ze config archive`, and, for a scheduled archive, as a log warning and an event in `ze show errors`, both under `doctor-archive-scheduled-failed`. The copy just written stays. |
 | HTTP | An `http://` or `https://` location is never pruned; the receiving server decides what to keep. |
 
 Two blocks writing to the same directory with the same filename format share one count. Put `{archive}` in the format to give each block its own.
@@ -3274,6 +3292,20 @@ Two blocks writing to the same directory with the same filename format share one
 **`file:///path`** writes to the local filesystem. Parent directories are created as needed. Files are written with `0600` permissions. Use absolute paths: Go's URL parser does not handle `file://./relative` correctly.
 
 **`http://host/path`** and **`https://host/path`** POST the config as `text/plain`. The filename goes in the `X-Archive-Filename` header. Any HTTP 2xx response is treated as success.
+
+An HTTP or HTTPS upload follows no redirect, to the same host included. The upload carries the whole config with its reversible `$9$` secrets, so it goes only to the location the config names, never to one a server answers with. When the server answers a 3xx with a `Location`, the upload fails with an error that names the status and that `Location` (any password redacted), and ends with the command that configures it:
+
+```text
+archive offsite: the archive server at https://archive.example.com/configs answered HTTP 308, a redirect to https://backup.example.com/configs, and Ze did not follow it
+the upload carries the whole config with its reversible $9$ secrets, so Ze sends it only to the location you configured, never to one a server names
+fix: set system archive offsite location https://backup.example.com/configs
+```
+
+Run that command only when you trust the server the redirect names. `ze doctor` probes each HTTP or HTTPS location the same way and reports one that redirects as `doctor-archive-redirected`, with the same fix.
+
+### When a scheduled archive fails
+
+A scheduled archive has no command to answer, so its failure is reported in two places: a warning in the log, and an error event in `ze show errors` that the recent-events row of `ze show doctor` also lists. Both carry the code `doctor-archive-scheduled-failed`, the archive block (or `config` when the config file could not be read), the error, and the command that fixes it: `ze config validate <file>` for a config that could not be read or parsed, and `ze config archive <name>` for a copy that could not be written or old copies that could not be removed. The next scheduled run tries again.
 
 ## Triggers
 
@@ -3473,7 +3505,7 @@ ze data rm meta/example/key meta/example/other
 | Command | Effect |
 |---|---|
 | `ze data write <key> <file>` | Creates or replaces one key with the file's bytes (`-` reads stdin), and prints `wrote <key> (<n> bytes) into <store>`. |
-| `ze data import <file>...` | Imports each file as the config named by its file name, under `file/active/<basename>`. A config the store already holds gets a new active version, and the previous one is kept as rollback, so a daemon started afterwards runs the imported config. |
+| `ze data import <file>...` | Imports each file as the config named by its file name, under `file/active/<basename>`. A config the store already holds gets a new active version, and the previous one is kept as rollback, so a daemon started afterwards runs the imported config. Stdin (`-`) is refused, while the daemon runs and with it stopped, because it has no file name to name the config: import it with `ze config import --name <name> -`. |
 | `ze data rm <key>...` | Removes each key, printing `removed <key>` and then a count. A key the store does not hold is an error line, and the next key is still removed. |
 
 `rm` and `import` exit `0` when at least one key or file was handled and `2` when none was. With ze stopped, these commands reach any key, of any size. An import into a config whose `commit confirmed` window a stopped daemon left open is refused, naming `ze start <config>`, as an offline restore is.
@@ -3817,7 +3849,21 @@ system {
 }
 ```
 
-Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors.
+Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors. The `irr` plugin also uses `url` to discover the AS-SET of a peer that names none.
+
+## IRR data
+
+```text
+system {
+    irr {
+        server           whois.radb.net;   // hostname or host:port, port 43 by default
+        source-address   192.0.2.1;        // optional; the kernel picks one when absent
+        refresh-interval 3600;             // seconds; 0 = manual only, else 60..86400
+    }
+}
+```
+
+The `irr` plugin fetches, schedules and stores the IRR prefix lists every consumer enforces (the BGP import filter and the firewall), so an AS-SET both name is fetched once and stored once. A stored list is loaded at start and fetched again only when its refresh is due. See [bgp-filter-irr](bgp-filter-irr#configuration).
 
 ## SSH server
 
@@ -4576,6 +4622,8 @@ Applied directly via kernel ioctl (SIOCETHTOOL) or sysfs. No `ethtool` binary re
 ## Traffic mirroring
 
 Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `mirror` container under an interface names the source and the destination, and Ze manages the `tc` setup and cleanup.
+
+A mirror's `ingress` or `egress` must name an interface the config declares (an entry, a veth peer, or a VLAN unit written `<interface>.<vlan-id>`): the commit refuses any other name, and names the set command that declares it. A VLAN unit target is the VLAN on the device its parent entry selects, so a mirror toward `capture.100` of a `mac match` entry copies to `<selected device>.100`, and waits, with a warning, while the parent selects no device.
 
 **A mirror the config drops is torn down.** Ze compares the mirrors the new config
 asks for against the mirrors the previous config installed, and removes every one
@@ -6180,7 +6228,17 @@ OSPFv3 Link-LSAs (`0x0008`) are stored in a link-scoped LSDB keyed by the receiv
 
 The OSPFv3 family can carry several address families over one link, each as a separate OSPFv3 instance distinguished by its Instance ID range: IPv6-unicast 0-31, IPv6-multicast 32-63, IPv4-unicast 64-95, IPv4-multicast 96-127. Configure each under `ospf { address-family { <af> { instance-id N; areas {...} interfaces {...} } } }`, where `<af>` is `ipv6-unicast` (or the bare `ipv6`), `ipv6-multicast`, `ipv4-unicast`, or `ipv4-multicast`. The Instance ID must fall inside the chosen AF's range. Each configured AF runs its own engine instance with a private LSDB, neighbor table, SPF, and Loc-RIB install family.
 
-A router running more than one address family sets the AF-bit in its Hello and DD Options; a non-default AF requires the AF-bit to form an adjacency, while the default IPv6-unicast AF ignores a missing AF-bit for backward interoperability (so a lone IPv6-unicast instance keeps the same on-wire bytes and peers with a legacy `ospf6d`). IPv4-over-OSPFv3 (Instance ID 64-95) carries a 0-32-bit IPv4 prefix and derives its next-hop from the IPv6 link-local adjacency. `show ospf ipv6` lists each running AF instance with its address family and Instance ID.
+A router running more than one address family sets the AF-bit in its Hello and DD Options; a non-default AF requires the AF-bit to form an adjacency, while the default IPv6-unicast AF ignores a missing AF-bit for backward interoperability (so a lone IPv6-unicast instance keeps the same on-wire bytes and peers with a legacy `ospf6d`). IPv4-over-OSPFv3 (Instance ID 64-95) carries a 0-32-bit IPv4 prefix and takes its next hop from the IPv4 address in the leading 32 bits of the neighbor's Link-LSA (RFC 5838 Section 2.5). `show ospf ipv6` lists each running AF instance with its address family and Instance ID.
+
+Every other `show ospf ipv6` view answers for each running address family: `neighbor`, `neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`, `route`, `graceful-restart`, `segment-routing` and the `database` views. Each row, or each database record, carries the `address-family` and `instance-id` of the instance it came from, and each view declares the two as its leading columns, so `| table` and `| text` show them first. `show ospf ipv6 route` lists the routes each OSPFv3 instance computed; `show ospf route` lists the OSPFv2 ones. Add `address-family <af>` to read one instance only:
+
+```text
+show ospf ipv6 neighbor
+show ospf ipv6 neighbor address-family ipv4-unicast
+show ospf ipv6 route address-family ipv4-unicast
+```
+
+The keyword takes exactly the four names `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast` and `ipv4-multicast`, on every view and on `debug ipv6 ospf inject lsa` (which otherwise injects into the IPv6-unicast instance); the bare `ipv6` the config accepts is refused there, with the four names. A family that is not running is refused with the running ones named and the command that lists them, `show ospf ipv6 instance`. With no OSPFv3 address family configured, the list views answer an empty list and the database views the empty `ipv6-unicast` record, and the two segment-routing views answer one record, the IPv6 Segment Routing state of the OSPFv2 Router ID, which belongs to no OSPFv3 instance and carries neither key. `show ospf database router-information` takes the same keyword for its OSPFv3 part, leaves the OSPFv2 entries whole, and leads its table with `af`, `address-family` and `instance-id`; `show ospf ipv6 database router-information` shows the OSPFv3 entries alone.
 
 ## Multi-instance (OSPFv2, RFC 6549)
 
@@ -6492,7 +6550,7 @@ Operational state is available through the `show ospf` command tree.
 | `show ospf segment-routing` | Configured SRGB/SRLB, advertised algorithm, Prefix-SIDs, and Adjacency-SIDs. |
 | `show ospf graceful-restart` | Restarter and helper state. |
 | `show ospf ldp-sync` | Per-interface LDP-IGP synchronization state. |
-| `show ospf ipv6 ...` | The OSPFv3 (IPv6-family) equivalents: `interface`, `neighbor`, `database`, `spf`, `instance`, `graceful-restart`, `segment-routing`. Per-interface RFC 4552 IPsec status appears in `show ospf ipv6 interface`. |
+| `show ospf ipv6 ...` | The OSPFv3 (IPv6-family) equivalents: `interface`, `neighbor`, `database`, `spf`, `route`, `instance`, `graceful-restart`, `segment-routing`. Each answers for every running address family, and takes `address-family <af>` to read one. Per-interface RFC 4552 IPsec status appears in `show ospf ipv6 interface`. |
 
 The runtime can be reset without reconfiguring:
 
@@ -7879,6 +7937,8 @@ firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner 
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
+Literal source and destination prefixes must use the network address. `source-address 10.10.10.1/30` is refused because it matches the network `10.10.10.0/30`; the error identifies the term and gives the corrected statement, `source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host, use `/32` for IPv4 or `/128` for IPv6. Named-set references such as `source-address @trusted-hosts` are not affected. Offline validation, startup and configuration verify apply this check before the firewall changes, so a refused reload keeps the active configuration and rules.
+
 On a host that runs IPsec, a rule on `protocol esp` keeps deciding on the peer's bare ESP. Ze's ESP form fast path adds a UDP header to bare ESP at tc ingress, before every firewall hook, so it rewrites only while no nftables rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop the peer's ESP. A term that drops or rejects `protocol esp` there, or a chain with `policy drop` that ESP reaches without an accept, keeps the fast path off: bare ESP reaches the rule as ESP, and what the rule lets through goes to the complete path, which is bounded to 5000 datagrams per second and arrives on input interface `ze-espform`. `show doctor` reports it as `doctor-ipsec-esp-form-firewall`, naming the table, chain and term. To keep the fast path, accept `protocol esp` in a term ahead of the one that could drop it. Rules loaded with iptables-legacy or ebtables-legacy and other non-nftables filters are not read; see [IPsec: Both ESP wire forms](ipsec#both-esp-wire-forms).
 
 A PPPoE client is matched by its configured name: the session device of `pppoe-client pppoe0` is the kernel device `pppoe0` on every session and reconnect, so `output-interface "pppoe0"` matches the WAN, as in a masquerade rule. Do not write `ppp*` for the client: the kernel names `pppN` only the subscriber sessions of an L2TP LNS or a PPPoE access concentrator, so on such a box `ppp*` matches the subscribers and never the client.
@@ -8048,6 +8108,10 @@ firewall {
 
 Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
 
+Each stored answer also keeps when it expires: the time it arrived plus its TTL, never less than `ttl-floor` and never more than a day. A restart asks again only for the names whose stored answer has expired, and asks for each of the others when its own expiry comes, so a reboot enforces the same addresses it enforced before. Every answer renews the stored expiry, including one that confirms the same addresses, so a name at the 60-second floor writes its entry up to 1,440 times a day per family. A name stored by a Ze that predates the expiry is asked for once at start.
+
+`ze doctor` reports `doctor-firewall-domain-group-unreadable-data` when a stored answer of a referenced group cannot be read (its addresses are missing from the set until the next answer rewrites it), and `doctor-firewall-domain-group-unsaved-answer` when an answer could not be written to the store: the name goes on enforcing the addresses it held before, and a restart does not have the newer answer. Fix the store error the finding names, then run `update firewall domain-group <name>`; the next write that succeeds clears the finding. Only the running daemon reports the unsaved answer, because only the plugin's process knows the write failed.
+
 | Command | Purpose |
 |---|---|
 | `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
@@ -8103,18 +8167,18 @@ These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are app
 
 ## IRR prefix-list filtering
 
-The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data, and populates nftables interval sets that firewall terms match against.
+
+The `firewall-irr` plugin fetches nothing. The `irr` plugin fetches, schedules and stores every list a consumer enforces, under the settings of `system irr` (see [bgp-filter-irr](bgp-filter-irr#configuration)); `firewall-irr` tells it which lists the firewall rules name, reads what it stored, and programs the sets. BGP and the firewall naming the same AS-SET share one stored copy, and the stored copy survives a restart: the firewall programs it at start without asking the IRR server again.
 
 Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
 
-The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
-
 ### Operator workflow
 
-1. Fetch prefix data: `update firewall irr asn 13335`
-2. Inspect cached data: `show firewall irr`
+1. Fetch prefix data: `update irr asn 13335`
+2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
 3. Commit config referencing the ASN or AS-SET in a term's `from` block.
-4. Refresh all cached entries: `update firewall irr all`
+4. Fetch every referenced list again now: `update irr all`
 
 ### Match leaves
 
@@ -8128,12 +8192,13 @@ These leaves are used inside a term `from` block:
 | `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
 
 ```text
-firewall {
+system {
     irr {
         server whois.radb.net;
-        peeringdb-url "https://www.peeringdb.com";
-        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+        refresh-interval 3600;   // 0 = manual only; 60 to 86400 = seconds
     }
+}
+firewall {
     table wan {
         family inet;
         chain forward {
@@ -8154,13 +8219,22 @@ firewall {
 }
 ```
 
-Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+`firewall irr` holds only the interface bindings (below); it has no server, URL or interval of its own. A commit is refused when a referenced ASN or AS-SET has nothing stored, or a stored list holding no prefixes, with an error naming the reference and the command to run:
 
-Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+```text
+firewall irr: nothing is stored for as-set AS-CUSTOMER-A
+fix: update irr as-set AS-CUSTOMER-A
+```
 
-A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short. Earlier builds truncated it and programmed a partial filter with only a log line. Now the commit is refused, or, for data that reached the cache through a refresh, a restart or the BGP IRR filter, the apply is refused and the working filter stays in place. `show firewall irr` reports such a reference with status `oversized`. A scheduled refresh that panics is recovered and logged rather than stopping the refresh loop.
+A commit sends no IRR query itself. A daemon start reads its configuration without that check, because a commit is what runs it: the firewall programs what is stored, and a reference with nothing stored is held back until the `irr` plugin stores its list. On a fresh install the `irr` plugin fetches every referenced list at its first start.
 
-Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
+A refresh that fails, or that succeeds without returning prefixes, keeps the stored list in force: an empty answer never replaces a stored prefix list, because a filter built from an empty list drops everything the operator wrote it to accept.
+
+A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short: the commit fails, the apply fails, and the sets already programmed stay in force. A set that holds part of the list drops traffic an `accept` rule was written to pass. Narrow the reference, or clear it. `show firewall irr` reports such a reference with status `oversized`.
+
+Changing `system irr server` fetches every referenced AS-SET from the new server, and the old server's list stays enforced until the new one is stored.
+
+`show firewall irr` reports each reference as `ok`, `stale`, `oversized`, `unreadable` or `missing`, with the stored copy's `as-set`, `server`, `generation`, counts, `data-age-seconds`, and `stale-since` for a stale one. `ze doctor` reports the same conditions: `doctor-firewall-irr-stale-data`, `doctor-firewall-irr-no-data`, `doctor-firewall-irr-oversized-data`, and `doctor-firewall-irr-stored-copy-unreadable`, `-stored-copy-behind`, `-interest-unsaved` and `-not-programmed` for what the running plugin could not read, apply or save. Prefixes are removed only on purpose: `clear irr asn <N>` and `clear irr as-set <name>` remove the stored copy, and the firewall drops the list on the notice.
 
 A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
 
@@ -8183,7 +8257,7 @@ firewall {
 }
 ```
 
-The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with nothing stored rejects the commit. A binding whose AS-SET has no prefixes produces no terms at all rather than a lone drop term that would take the port down. Removing an interface binding removes its filter on the next apply.
 
 ## FlowSpec-to-firewall bridge
 
@@ -8215,18 +8289,20 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
-| `show firewall irr` | IRR filter status for all cached entries, including `oversized` for a list too large to program. |
+| `show firewall irr` | The IRR list the firewall enforces for each reference, including `oversized` for a list too large to program. |
 | `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
 | `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
 | `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
-| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
-| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
-| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
-| `update firewall irr all` | Refresh all cached IRR entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
+| `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
+| `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
+| `update irr all` | Fetch every referenced list again now. |
+| `clear irr asn <asn>` | Remove an ASN's binding and stored list. |
+| `clear irr as-set <as-set>` | Remove an AS-SET's stored list. |
 
 ## See also
 
-- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same stored IRR lists, and the `system irr` settings.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.
@@ -8501,6 +8577,23 @@ Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `en
 `max-retransmit` is the number of retransmissions of an unacknowledged control message before the tunnel and all its sessions are cleared (RFC 2661 Section 5.8 recommends 5 and asks for it to be configurable). The first retransmission waits 1 second and each later one doubles the wait up to 16 seconds, so each retransmission above the default adds 16 seconds to the time a silent tunnel takes to clear.
 
 `mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
+
+### LCP retransmission limits
+
+```text
+l2tp {
+    lcp {
+        restart-timer 3000;      // milliseconds, 100..60000
+        max-terminate 2;         // transmissions, including the first
+        max-configure 10;        // transmissions without a valid reply
+        max-failure 5;           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The `lcp` settings control RFC 1661 retransmission on local PPP sessions, and the PPPoE access concentrator shares them and their defaults. Each limit accepts 1 through 255. The Restart timer is restarted by each Configure-Request or Terminate-Request transmission, and by the Zero-Restart-Count action after the peer stops LCP. A silent peer receives exactly `max-configure` requests before negotiation ends; the defaults give a 30-second budget. `max-failure` counts Configure-Naks sent since the last Configure-Ack: after that many, further unacceptable peer options are rejected with their original bytes. An accepted proxy LCP starts already Opened and sends no initial requests, and keeps the configured budget for a later peer-triggered renegotiation.
+
+A responding peer can renew the request budget with valid negotiation replies, so each LCP negotiation also has a convergence deadline of twice the Restart timer times `max-configure`, 60 seconds at the defaults. A new negotiation after Opened gets a new deadline; replies within one negotiation do not extend it.
 
 The supported configuration range is 68..1500. IPv6CP is enabled by default and requires a configured MRU of at least 1280. For an IPv4-only MRU smaller than 1280, explicitly set `l2tp ncp enable-ipv6cp false`. If the peer negotiates a receive MRU below 1280, Ze retains supported IPv4 service but withholds IPv6 negotiation and addresses; an IPv6-only session with an unsupported size fails.
 
@@ -8906,6 +8999,7 @@ policy {
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
 | `max-retransmit` | Hot-apply; new tunnels use the new count, live tunnels keep theirs. |
 | `proxy-lcp` | Hot-apply to new PPP sessions; a started session keeps its policy and outcome. |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Hot-apply to new PPP sessions. A running session retains all four admitted values, including across LCP renegotiation. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |
@@ -8961,7 +9055,20 @@ pppoe {
 
 Discovery runs only when `enabled` is true and the block lists at least one `interface`. A `pppoe` block with no `interface` entry answers no PADI.
 
-A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one Restart time later (3 seconds) the AC sends the PADT, with User Request as the accounting cause.
+A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one configured Restart time later (3 seconds by default) the AC sends the PADT, with User Request as the accounting cause.
+
+```text
+pppoe {
+    lcp {
+        restart-timer 3000      // milliseconds, 100..60000
+        max-terminate 2         // transmissions, including the first
+        max-configure 10        // transmissions without a valid reply
+        max-failure 5           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The access concentrator shares its LCP settings and defaults with the L2TP server. Each counter accepts 1 through 255. A silent subscriber receives exactly `max-configure` Configure-Requests before the session ends; the defaults give ten requests over 30 seconds. `max-terminate` bounds unanswered Terminate-Requests, and `max-failure` bounds Naks sent without a Configure-Ack before unacceptable options are rejected. Valid negotiation replies can renew the request budget, so a convergence deadline of twice the Restart timer times `max-configure` (60 seconds at the defaults) bounds each LCP negotiation; a later negotiation after Opened gets a fresh deadline.
 
 ### Changing the configuration
 
@@ -8974,6 +9081,7 @@ A committed change to the `pppoe` block applies to the running access concentrat
 | A removed `interface` | Stops answering PADI. Each of its sessions gets a PADT and its PPP session is stopped |
 | `enabled true`, or a first `interface` | Starts discovery, even when the daemon booted with PPPoE disabled |
 | `enabled false`, or no `interface` left | Ends every session with a PADT and stops discovery |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Apply to newly admitted PPP sessions. A running session retains its timing and limits, including during LCP renegotiation |
 
 ## Subscriber authentication
 
@@ -9103,6 +9211,8 @@ A PADT from the access concentrator ends the session. PAP authentication is retr
 
 The `lcp` block sets how the client negotiates LCP. `restart-timer` is the wait before an unanswered Configure-Request is sent again (100 to 60000 milliseconds, default 3000), and `max-configure` is how many unanswered requests end the negotiation (1 to 255, default 10, the first request included). Both defaults are the values RFC 1661 Section 4.6 recommends. A valid negotiation reply renews the request budget. A separate deadline of twice the timer times the budget bounds a peer that Naks every request. A change to these leaves alone keeps the running session: the next session, and its later LCP renegotiations, use the new values.
 
+`lcp max-failure` limits consecutive Configure-Naks sent to the access concentrator (1 to 255, default 5). Further unacceptable options receive a Configure-Reject containing the original options, and a Configure-Ack renews the Nak budget. It follows the same session snapshot and reload behavior as the other LCP settings.
+
 ```text
 pppoe-client pppoe0 {
     source-interface eth2
@@ -9117,7 +9227,7 @@ After a session ends or a dial fails, the client waits `reconnect delay-min` (de
 
 ### IPv6 and prefix delegation
 
-`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
+`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. `interface pppoe-client <name> ipv6cp restart-timer`, beside the `ipv6` container rather than inside it, sets the IPv6CP retry wait in milliseconds (100 to 60000, default 3000), independent of IPCP's timer; ten unanswered requests stop IPv6CP while IPv4 continues, and a timing-only reload keeps the established session and changes the next session's timing. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
 
 ```text
 pppoe-client pppoe0 {
@@ -12127,6 +12237,10 @@ REST and gRPC callers without a configured token or per-user authenticator run a
 The built-in `read-only` profile denies every `edit` command, and the `edit` section judges every command whose verb is not a read verb, whether or not it touches config. Under that profile the store maintenance commands `delete data key`, `update data key`, `update data config` and `request data repair` are therefore refused before their handler runs, while `show data check` is allowed.
 
 Every surface reads the user list of the running config. Removing a user and reloading revokes that user on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. A web session records which backend authenticated it, so a session a RADIUS or TACACS+ backend granted is not revoked by the local list. A connection that is already open outlives the removal until it closes; removal governs new connections.
+
+### Web pages that a command grants
+
+Some web pages act on the device without running a command. They are judged by the Ze command that does the same thing, in the section that command lands in. The gokrazy management UI at `/gokrazy/` is one: its update handlers need `update system firmware apply` and its reboot handler `request reboot`, both judged in `edit`. The table of every page is in [Appliance](appliance#the-gokrazy-management-ui).
 
 ## Audit trail
 
@@ -16150,6 +16264,8 @@ ze show class-of-service                  # CoS profiles and assignments
 ze show bgp irr                           # IRR filter status per ASN
 ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
 ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
+ze show irr                               # Stored IRR datasets, their schedule and consumers
+ze show firewall irr                      # IRR lists the firewall enforces, per reference
 ```
 
 ## Live monitoring
@@ -17099,6 +17215,8 @@ ddos {
 
 The reporter authenticates with a bearer `api-key` and an `X-Node-UUID` header, against `api-base` (default `https://flowtriq.com/api/v1`). Incidents flow through open (`POST /agent/incidents`), update (`POST /agent/incidents/{uuid}`), and resolve (`POST /agent/incidents/{uuid}/resolve`) endpoints, carrying peak PPS and BPS, attack family, top source IPs, and top destination ports. See [Flowtriq API reference](https://github.com/ze-software/ze/blob/main/docs/integrations/flowtriq-api.md) for the full field list.
 
+Each request carries the bearer token, so Ze is strict about where it goes. `api-base` must be an `https` URL naming a host; an `http` URL is refused at verify, a loopback one included. Ze follows no redirect: a 3xx answer is a failure counted on the circuit breaker, and its error names the `Location` so you configure the final `api-base`. Only a 2xx answer is success.
+
 ## Control-plane protection
 
 Detection and mitigation defend forwarded and box-local traffic. Three lower-level features keep the BGP control plane itself alive under load.
@@ -17209,7 +17327,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 | `enabled` | `false` | bool | Enable Flowtriq reporting |
 | `api-key` | (required) | 1-512 chars | Flowtriq API bearer token |
 | `node-uuid` | (required) | 1-128 chars | Node UUID from Flowtriq setup |
-| `api-base` | `https://flowtriq.com/api/v1` | URL | API base URL |
+| `api-base` | `https://flowtriq.com/api/v1` | https URL | API base URL. An `http` URL is refused, and no redirect is followed |
 
 ## See also
 
@@ -18499,6 +18617,8 @@ Any HTTP server returning the manifest JSON works. Required fields:
 
 Optional fields: `minimum-version` (sequential upgrade enforcement), `download-url` (override download location, under the same URL rule as `url` below).
 
+The server answers each request where it is asked. Ze follows a redirect of the manifest or of the binary only within the scheme and host of the request: a redirect to another host, or from `https` to `http`, is refused, and the target receives nothing. Configure the `url` the manifest really lives at, and name a binary on another host in `download-url`. The refusal reads "redirects to ..., and Ze did not follow it", and its `fix:` line sets `url` to the final manifest location, or asks the server to publish the binary's location as `download-url`, or to answer over `https` with no redirect.
+
 ## Client configuration
 
 ### Check-only (default)
@@ -19515,6 +19635,7 @@ show crashes                    # Panic crash reports
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
+show irr                        # Stored IRR datasets, schedule and consumers
 show traffic stat               # Aggregated traffic snapshot (top talkers, ports)
 show traffic usage              # Per-interface eBPF byte accounting
 show traffic feature            # Neutral per-source traffic signals (facts, not verdicts)
@@ -21030,7 +21151,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | `bgp-filter-modify` | Route attribute modifier on import/export: set/increment/decrement local-preference, MED, AIGP; community add/remove (standard, large, extended). |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
 | `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (BCP 194). `show bgp reject-asn`. See [Policies](policies). |
-| `bgp-filter-irr` | IRR-based prefix filtering: AS-SET expansion via whois, periodic refresh, PeeringDB AS-SET discovery. Resolves only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
+| `bgp-filter-irr` | IRR-based prefix filtering against the lists the `irr` plugin fetches and stores (AS-SET expansion via whois, scheduled refresh, PeeringDB AS-SET discovery). Enrolls only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). |
 | `redistribute-orchestrator` | Dispatches protocol route events (static, kernel, connected, L2TP, AS112 and the IGPs) to every registered redistribution consumer, BGP included. There is no separate `bgp-redistribute` plugin. |
 | `policy` | Route policy library: the `policy` config root, named filter instances and the route field vocabulary. Publishes the Loc-RIB import chains. |
@@ -21103,7 +21224,8 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. |
 | `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions. |
 | `firewall` | Stateful packet filtering with nftables backend. See [Firewall](firewall). |
-| `firewall-irr` | IRR-based prefix-list filtering for firewall rules. |
+| `firewall-irr` | IRR-based prefix-list filtering for firewall rules. Fetches nothing: it reads the lists the `irr` plugin stores. `show firewall irr`. |
+| `irr` | IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer (`bgp-filter-irr`, `firewall-irr`) enforces, under `system irr`. The stored lists survive a restart. `show irr`, `update irr`, `clear irr`. See [bgp-filter-irr](bgp-filter-irr). |
 | `firewall-domain` | DNS-sourced address groups for firewall rules. `show`, `update` and `clear firewall domain-group`. See [Firewall](firewall). |
 | `traffic` | Per-interface queueing disciplines with tc and VPP backends. See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. `show system ntp`, `show system ntp peers` and `show system date` answer from the running process, inside the daemon or external. See [NTP](ntp). |
@@ -21294,6 +21416,8 @@ When candidates tie under multipath selection, the winner and its equal-cost sib
 ### A route naming this speaker is not a candidate
 
 RFC 4271 Section 5.1.3 states that a BGP speaker shall not install a route with itself as the next hop, because the route tells it to forward through itself. Ze removes such a route from best-path candidacy rather than refusing it at install, so a sound alternative still wins instead of the prefix being blackholed. That is what Section 9.1.2 already does with a next hop it cannot resolve.
+
+Before ranking, the RIB excludes a next hop that cannot resolve, and for CIDR routes it also resolves against the routing table that would result from installing that candidate, previewed through the Loc-RIB's import policy, administrative distance and selection rules without storing anything. A candidate whose next hop would resolve through the route itself is excluded, while a more-specific interior route and a preferred connected or static route for the same prefix still resolve it. Unresolved paths stay in Adj-RIB-In: when next-hop reachability changes, selection runs again, so a reachable alternative replaces the winner, and restored reachability can select the retained path without another UPDATE.
 
 "Itself" is the set of local addresses of the sessions this speaker holds, derived from the peer metadata the RIB already receives on every peer event and rebuilt when a session is added or removed. There is no second source of truth and no host-interface read.
 
@@ -22042,16 +22166,18 @@ Each value must be a positive integer. Increment saturates at the uint32 maximum
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists derived from Internet Routing Registry (IRR) data. For each eBGP peer, it resolves the peer's AS-SET (via RADB whois by default) into a set of allowed prefixes, and rejects routes whose prefix is not in that set.
+The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists derived from Internet Routing Registry (IRR) data. For each enrolled eBGP peer it enforces the prefix list of the peer's AS-SET, and rejects routes whose prefix is not in that list.
+
+The filter fetches nothing itself. The `irr` plugin owns IRR data for every consumer: it resolves each AS-SET through the IRR whois server (RADB by default), stores the IPv4 and IPv6 prefixes in Ze's state store, refreshes them on schedule, and announces each stored list. The BGP filter and the firewall's `firewall-irr` plugin each tell it which AS-SETs they name and read what it stored, so an AS-SET both name is fetched once and stored once.
 
 ## How it works
 
-1. On startup and at each refresh interval, the plugin queries the configured IRR server for each peer's AS-SET.
-2. The AS-SET is expanded to member ASNs, then each ASN's announced prefixes are resolved.
-3. The resulting prefix list becomes the import filter for that peer.
+1. The filter records which AS-SETs its enrolled peers need, and the `irr` plugin fetches each one that is not stored yet.
+2. The AS-SET is expanded to member ASNs, then each ASN's announced prefixes are resolved and stored.
+3. The filter reads the stored list and makes it the import filter for that peer.
 4. Routes not matching any prefix in the list are rejected on the import path.
 
-When a peer's ASN has no registered AS-SET, the plugin falls back to looking up prefixes directly under the peer's ASN. PeeringDB is queried to discover the AS-SET name when it is not configured explicitly.
+When a peer has no configured AS-SET, the `irr` plugin asks PeeringDB for the AS-SET the remote ASN registered, and falls back to the origin object `AS<asn>` when PeeringDB returns none.
 
 ## Which peers are resolved
 
@@ -22064,14 +22190,16 @@ Having a remote ASN is not enough. The plugin's config root is `bgp`, so it auto
 
 ## Configuration
 
-Global IRR settings go under the top-level `policy { irr { ... } }` root. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
+The IRR server, the source address and the refresh period are the `irr` plugin's, set once under `system irr` for BGP and the firewall. The PeeringDB endpoint is `system peeringdb url`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
 
 ```text
-policy {
+system {
     irr {
         server whois.radb.net;
-        peeringdb-url "https://www.peeringdb.com";
         refresh-interval 3600;
+    }
+    peeringdb {
+        url https://www.peeringdb.com;
     }
 }
 
@@ -22098,22 +22226,32 @@ bgp {
 
 | Setting | Default | Description |
 |---|---|---|
-| `server` | `whois.radb.net` | IRR whois server for AS-SET and prefix queries |
-| `peeringdb-url` | `https://www.peeringdb.com` | PeeringDB API URL for AS-SET discovery |
-| `refresh-interval` | `3600` | Seconds between prefix list refreshes (range: 60 to 86400) |
-| `as-set` (per-peer) | (auto-discovered) | Explicit AS-SET name for this peer |
-| `enable` (per-peer) | `enable` | Set to `disable` to skip IRR filtering for this peer |
+| `system irr server` | `whois.radb.net` | IRR whois server, hostname or `host:port` (port 43 when none is given). A dataset is stored per server, so changing the server fetches every referenced AS-SET from the new one, and the old server's list stays enforced until the new one is stored. |
+| `system irr source-address` | (kernel's choice) | Source IP for the outbound whois connection. |
+| `system irr refresh-interval` | `3600` | Seconds after the server last answered before a stored list is fetched again: 0 (manual only) or 60 to 86400. With 0, an AS-SET with nothing stored is still fetched once, and `update irr` fetches on demand. A failed fetch keeps the stored list and is retried every minute. |
+| `system peeringdb url` | `https://www.peeringdb.com` | PeeringDB API URL for AS-SET discovery. |
+| `as-set` (per-peer) | (auto-discovered) | Explicit AS-SET name for this peer. |
+| `enable` (per-peer) | `enable` | Set to `disable` to skip IRR filtering for this peer. |
+
+The `policy irr` block of earlier builds is gone, and so are the firewall's own `server`, `peeringdb-url` and `refresh-interval` leaves: `system irr` replaces them for every consumer.
+
+Where you type an AS-SET name (the peer's `session irr as-set`, the firewall's AS-SET leaves, and `update irr as-set` or `clear irr as-set`), Tab offers the AS-SETs the `irr` plugin knows: every name a consumer references and every name it has stored, in upper case, each marked as stored or only referenced so far. The suggestion refuses nothing: an AS-SET nothing references yet stays valid, because writing it is how you ask for it.
 
 ## CLI commands
 
 | Command | Mode | Description |
 |---|---|---|
-| `show bgp irr` | read-only | Per-ASN IRR filter status: AS-SET, prefix count, server, last and next refresh |
-| `show bgp irr prefix <peer>` | read-only | List all IRR-resolved prefixes for a peer |
-| `show bgp irr check <peer> <prefix>` | read-only | Test whether a prefix would be accepted by the IRR filter |
-| `update bgp irr all` | write | Refresh all IRR prefix-lists immediately |
-| `update bgp irr asn <asn>` | write | Refresh IRR prefix-list for a specific ASN |
-| `update bgp irr as-set <as-set>` | write | Refresh IRR prefix-list for a specific AS-SET |
+| `show bgp irr` | read-only | Per-ASN IRR filter status: AS-SET, prefix count, and the stored copy enforced (server, generation, checked-at, refreshed-at). |
+| `show bgp irr prefix <peer>` | read-only | List all IRR-resolved prefixes for a peer. |
+| `show bgp irr check <peer> <prefix>` | read-only | Test whether a prefix would be accepted by the IRR filter. |
+| `show irr` | read-only | The `irr` plugin's view: server, refresh interval, schedule (`automatic` or `manual`), and one row per stored or referenced AS-SET with its status (`stored`, `stale`, `pending`, `failing` or `cleared`), counts, `refreshed-at`, `checked-at`, `next-refresh`, `generation` and `consumers`. |
+| `update irr all` | write | Fetch every referenced AS-SET now. |
+| `update irr asn <asn>` | write | Ask PeeringDB for the AS-SET of an ASN, then fetch it now. |
+| `update irr as-set <as-set>` | write | Fetch one AS-SET now, referenced or not. |
+| `clear irr asn <asn>` | write | Remove the ASN's binding and its stored list. |
+| `clear irr as-set <as-set>` | write | Remove one stored list. |
+
+`update bgp irr ...`, `update firewall irr ...` and `clear firewall irr ...` are gone: `update irr` and `clear irr` serve BGP and the firewall alike. AS-SET names are stored in upper case, whatever case a consumer or the operator wrote.
 
 ## Filter behaviour
 
@@ -22125,42 +22263,42 @@ When the IRR data changes on refresh, sessions are not reset. A route rejected b
 
 ### After a restart
 
-The BGP filter keeps its prefix-lists in memory only and writes nothing to disk, so a restarted Ze starts with no list and resolves every enrolled ASN again. A configuration reload keeps the lists already resolved, except for an ASN whose AS-SET changed. Until an ASN's first resolution completes, its peer's announced routes are rejected at once and kept for another evaluation; `show bgp irr` reports the ASN `pending`. When the IRR server cannot be reached at startup, the filter retries every minute while it holds a rejected route.
+The prefix lists survive a restart. The `irr` plugin stores each list in Ze's state store, and the BGP filter reads the stored lists when it starts. A restarted Ze sends no IRR or PeeringDB query at start for a set that is stored: `show bgp irr` reports the same AS-SETs, counts, `generation` and `refreshed-at` as before the restart, and an UPDATE is judged against the stored list at once. A refresh happens only when `system irr refresh-interval` says it is due, counted from the last time the server answered (`show irr` gives the next refresh), or when you run `update irr`. When the IRR server cannot be reached, the stored list stays enforced.
+
+A configuration reload keeps the lists already enforced, except for an ASN whose AS-SET changed, which starts from no list until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the `irr` plugin at once. Until it arrives, an UPDATE from its peer has its announced routes rejected at once and kept for another evaluation; its withdrawals still apply, and `show bgp irr` reports the ASN `pending`. A stored list the filter cannot read, for example one that failed its integrity check, is reported by `ze show doctor` under `doctor-bgp-irr-stored-copy-unreadable`, and the filter keeps the list it read before.
+
+Each dataset is stored under its own digest, and the pointer to it moves only after the dataset is written, so a refresh whose write fails part way keeps the previous list enforced, across a reboot too. The firewall's stored lists from earlier builds are converted once into the `irr` plugin's store at its first start; an old list that cannot be converted stays where it is.
 
 ### Changing IRR settings on a running router
 
-A commit that changes a peer's `as-set`, the IRR `server`, or a peer's `filter import filters` reference takes effect on the running filter. A changed as-set does not inherit the old one's list. Deleting the `as-set` counts as a change: Ze asks PeeringDB again, and if PeeringDB does not answer, queries `AS<asn>` itself. PeeringDB answers are cached for an hour, so a registered AS-SET change is followed within about two hours at the default `refresh-interval`; `clear peeringdb cache asn <asn>` empties the cached answer without a reload.
+A commit that changes a peer's `as-set` or a peer's `filter import filters` reference takes effect on the running filter. A changed as-set does not inherit the old one's list: when the new set is stored the filter enforces it at once; when it is not, the `irr` plugin fetches it right after the commit. Deleting the `as-set` counts as a change: the filter then enforces the set the `irr` plugin's PeeringDB answer for the remote ASN names, as for a peer that never named one. The `irr` plugin stores that answer, so a restart queries the same set without asking PeeringDB, and asks PeeringDB again when the set is due for a refresh; if PeeringDB does not answer, the stored set is kept.
 
-A refresh that returns more than 500000 prefixes across both families is refused whole, keeping the last known good list, and `show bgp irr` records the IPv4 and IPv6 counts. Narrow the AS-SET.
+A refresh that returns more than 500000 prefixes across both families is refused whole by the BGP filter, keeping the last known good list, and `show bgp irr` records the IPv4 and IPv6 counts. Narrow the AS-SET.
+
+### Removing a list
+
+Removing prefixes is always deliberate. When an AS-SET is deregistered upstream for good, run `clear irr as-set <name>` (or `clear irr asn <asn>`). The `irr` plugin removes the stored copy, and BGP and the firewall stop enforcing it on its notice; the answer names every consumer that still references it. A cleared set is not fetched again until `update irr` runs or a commit newly names it, and until then the filter rejects and holds that set's announcements, as for a set not stored yet.
 
 ## Metrics
 
-The plugin registers Prometheus metrics for prefix list sizes and refresh timing under the `ze_bgp_filter_irr_*` namespace.
+The `irr` plugin counts each fetch under `ze_irr_refresh_outcomes_total` (a fetch that panics costs that fetch, not the plugin, and counts under its `panic` label), and `ze_irr_data_age_seconds` is the age of the oldest stored data.
 
-## Shared prefix store
+## An empty answer keeps the last known good data, per family
 
-IRR expansion lives in a shared store (the `resolve` IRR client). The firewall's `firewall-irr` plugin reuses the same store and also writes its lists to ZeFS; the BGP filter does not persist its lists. See [Firewall](firewall#irr-prefix-list-filtering) for the firewall side.
+The IRR client distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply. A failure, and an answer that names no prefix at all, keep the stored list in force and mark it `stale`, because an empty allow-list rejects every route the peer sends.
 
-### Forced refresh reaches the server
-
-`update bgp irr all`, `update bgp irr asn <asn>`, and `update bgp irr as-set <as-set>` now issue the IRR query. The client also holds a short in-memory cache in front of the two read-only lookup commands, and a forced refresh used to be answered from that cache without touching the server at all, so a refresh reported as done had changed nothing. The refresh path bypasses that cache and writes what it learns back into it, so the read-only commands see the refreshed data immediately.
-
-### An empty answer keeps the last known good data, per family
-
-The IRR store distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply used to all reduce to an empty prefix list with no error, which then overwrote a populated cache entry on the next refresh. A query failure now keeps the entry's last known good data instead of emptying it, and the entry records its own staleness and data age.
-
-The keep-last-known-good decision is per address family, not per whole entry. An AS-SET that announces IPv4 space and no IPv6 space is the ordinary case, and its IPv6 query legitimately answers "nothing here," which is not an error. Keeping last-known-good only when BOTH families came back empty meant a refresh that got fresh IPv4 data and an honest empty IPv6 answer replaced the entry wholesale, discarding whatever IPv6 prefixes were cached before. Each family's data is now kept or replaced independently.
+The keep-last-known-good decision is per address family, not per whole entry. An AS-SET that announces IPv4 space and no IPv6 space is the ordinary case, and its IPv6 query legitimately answers "nothing here," which is not an error. Each family's data is kept or replaced independently, so a refresh that got fresh IPv4 data and an empty IPv6 answer keeps the IPv6 prefixes stored before.
 
 ## See also
 
-- [Firewall](firewall) for IRR-based packet filtering and per-interface source validation using the same prefix store.
+- [Firewall](firewall#irr-prefix-list-filtering) for IRR-based packet filtering and per-interface source validation using the same stored lists.
 - [Route Filters](redistribution) for the filter chain overview.
 - [bgp-filter-prefix](bgp-filter-prefix) for static prefix filters.
 - [bgp-filter-aspath](bgp-filter-aspath) for AS-path regex filters.
 - [Plugins](plugins) for the plugin catalogue.
 - [Command Reference](command-reference) for the full CLI reference.
 
-> Adapted from the bgp-filter-irr plugin source code and YANG schema.
+> Adapted from the bgp-filter-irr and irr plugin source code, their YANG schemas, and [docs/guide/irr-filtering.md](https://github.com/ze-software/ze/blob/main/docs/guide/irr-filtering.md).
 
 # bgp-redistribute
 
@@ -22448,6 +22586,8 @@ Peer startup is deferred until all higher-tier plugins have completed their hand
 
 Configuration changes use a three-phase transaction protocol (verify, apply, rollback). The apply phase reconciles the running peer set against the new config tree through a journaled operation that can be rolled back on failure. The global `router-id` and local AS are applied first, with an undo, so a reload that changes them takes effect in `show bgp` and the metrics as well as in the re-OPENed sessions. A session a change stops is sent a Cease first (RFC 4486 Section 4, subcode 6 for a restart, 3 for a removal). See [Peers](peers#configuration-changes-and-reload).
 
+A message that is not allowed in the session's current state is answered with the RFC 6608 Finite State Machine Error subcode for that state (1 in OpenSent, 2 in OpenConfirm, 3 in Established), carrying the received message type as one data octet, and the connection is closed. A second OPEN on the same connection is diagnosed this way whatever TCP collision handling is pending, and a ROUTE-REFRESH that arrives before Established is refused before capability filtering. A received NOTIFICATION reaches plugins only after the UPDATEs accepted before it, so a plugin sees the peer's routes before the session ends; if that wait fails, only the NOTIFICATION event is skipped, recorded as `doctor-bgp-received-notification-skipped`. An API announcement made while a session is being torn down is queued for the next session rather than written to the one that is closing.
+
 When the reactor runs embedded in the daemon it borrows the plugin process server the hub already owns, instead of starting its own. Shutdown and reload stop that server only when the reactor started it: stopping a borrowed server made the reactor's own host process wait on itself, which could deadlock a reload and, on daemon shutdown, tear down the hub's shared server while the rest of the daemon kept running.
 
 ## Four-octet AS numbers (RFC 6793)
@@ -22485,6 +22625,7 @@ Several rails write an UPDATE: the announce rails that encode a route Ze produce
 | A 16-octet link-local next hop needs capability 77 | draft-ietf-idr-linklocal-capability Sections 2, 3 and 5 | The Link-Local-only form is sent only where the session negotiated the capability, and for IPv4 NLRI only where Extended Next Hop was negotiated too. Otherwise the route is left out of the announcement and logged, for originated and forwarded routes alike, `next-hop self` over a link-local session included. A received 32-octet Next Hop on a capability-77 session that is not a Global (or `::`) plus a Link-Local, or two Link-Locals, makes the UPDATE treat-as-withdraw. |
 | Redundant Large Community values are removed | 8092 Section 3 | Removed at ingest, keeping the first occurrence of each value in received order, and again by the final session writer whichever producer added the repeat. Silent: no RFC 7606 action. An attribute with no repeat is published unchanged. |
 | No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body on every rail except raw injection, after the export chain: an UPDATE whose AS_PATH or AS4_PATH holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning naming the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
+| No AS zero is advertised | 7607 Section 2 | Asked of the final post-policy UPDATE bytes on ordinary origination, explicit raw injection and both forwarding rails: an announcement carrying AS 0 in AS_PATH, AS4_PATH, AGGREGATOR or AS4_AGGREGATOR leaves as the withdrawal of its prefixes, and the UPDATE's own withdrawals still go. The session is not reset. The refusal appears in `ze show doctor` and `ze show errors` under `doctor-bgp-as-zero-outbound`, rate limited per session; remove AS zero from the route source, plugin or export policy, then send the corrected route. |
 | A VPN MP_REACH split never exceeds its cap | 4760 Section 3, 4364 Section 4.3.2, 4659 Section 3.2.1.1 | When an UPDATE splits across several MP_REACH_NLRI attributes, the per-chunk overhead is read from the attribute's own encoded length rather than re-derived from the next hop's address family. The re-derivation used to miss the 8-octet Route Distinguisher a VPN-IPv4 or VPN-IPv6 next hop carries, so a chunk could come out larger than the cap it exists to respect. |
 
 A route whose egress modification cannot be applied is suppressed for that destination rather than forwarded unmodified, and the failure is counted by reason on `ze_bgp_update_modify_failed_total`. See [monitoring](monitoring).
@@ -22862,6 +23003,8 @@ bgp {
 ```
 
 When `withdraw true`, the route is announced on UP and withdrawn on DOWN. When `withdraw false`, the route is re-announced with a different MED instead of withdrawn.
+
+`withdraw` also sets the route's initial state. With `withdraw true` the route stays held until the group is announced (by a healthcheck probe or `request bgp watchdog announce`). With `withdraw` omitted or `false`, the route is announced when the BGP session reaches Established, matching ExaBGP. Earlier builds ignored the configured value. A reload preserves the runtime state of an existing route; a newly added route uses its configured initial state.
 
 ## Behaviour
 
@@ -24567,6 +24710,8 @@ route the collector holds for that peer.
 
 Each Peer Up, including the Peer Up a configuration change sends, is followed by a snapshot of that peer's Adj-RIB and an End-of-RIB marker, so the collector's view of a monitored peer is rebuilt at once rather than staying empty until the peer's next UPDATE. A receiver-side reload that adds, moves, or disables a listener rebinds it without disturbing the other listeners.
 
+Receiver listeners change atomically. Startup installs every requested listener or returns a configuration error without leaving a partial set. A commit that changes the listeners binds every added address before closing any removed one; if one bind fails, the commit is refused and the previous listeners and session limits stay in force. A reload keeps unchanged listener sockets and their sessions, and closing a removed listener stops new connections while the sessions it already accepted continue. When the kernel cannot bind a replacement while the old listener is active, such as an incompatible specific-address and wildcard pair on one port, the replacement is refused and the old listener stays; the refusal names the endpoint and prints the exact repair command. An explicit external BMP process follows its plugin failure policy, so its failure does not always stop the daemon.
+
 ## CLI commands
 
 | Command | Description |
@@ -24708,6 +24853,23 @@ Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `en
 `max-retransmit` is the number of retransmissions of an unacknowledged control message before the tunnel and all its sessions are cleared (RFC 2661 Section 5.8 recommends 5 and asks for it to be configurable). The first retransmission waits 1 second and each later one doubles the wait up to 16 seconds, so each retransmission above the default adds 16 seconds to the time a silent tunnel takes to clear.
 
 `mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
+
+### LCP retransmission limits
+
+```text
+l2tp {
+    lcp {
+        restart-timer 3000;      // milliseconds, 100..60000
+        max-terminate 2;         // transmissions, including the first
+        max-configure 10;        // transmissions without a valid reply
+        max-failure 5;           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The `lcp` settings control RFC 1661 retransmission on local PPP sessions, and the PPPoE access concentrator shares them and their defaults. Each limit accepts 1 through 255. The Restart timer is restarted by each Configure-Request or Terminate-Request transmission, and by the Zero-Restart-Count action after the peer stops LCP. A silent peer receives exactly `max-configure` requests before negotiation ends; the defaults give a 30-second budget. `max-failure` counts Configure-Naks sent since the last Configure-Ack: after that many, further unacceptable peer options are rejected with their original bytes. An accepted proxy LCP starts already Opened and sends no initial requests, and keeps the configured budget for a later peer-triggered renegotiation.
+
+A responding peer can renew the request budget with valid negotiation replies, so each LCP negotiation also has a convergence deadline of twice the Restart timer times `max-configure`, 60 seconds at the defaults. A new negotiation after Opened gets a new deadline; replies within one negotiation do not extend it.
 
 The supported configuration range is 68..1500. IPv6CP is enabled by default and requires a configured MRU of at least 1280. For an IPv4-only MRU smaller than 1280, explicitly set `l2tp ncp enable-ipv6cp false`. If the peer negotiates a receive MRU below 1280, Ze retains supported IPv4 service but withholds IPv6 negotiation and addresses; an IPv6-only session with an unsupported size fails.
 
@@ -25113,6 +25275,7 @@ policy {
 | `hello-interval` | Hot-apply; new tunnels use the new interval. |
 | `max-retransmit` | Hot-apply; new tunnels use the new count, live tunnels keep theirs. |
 | `proxy-lcp` | Hot-apply to new PPP sessions; a started session keeps its policy and outcome. |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Hot-apply to new PPP sessions. A running session retains all four admitted values, including across LCP renegotiation. |
 | `max-tunnels` | Hot-apply at next admission decision. |
 | `max-sessions` | Hot-apply at next admission decision. |
 | `auth-method` | Hot-apply to new PPP sessions. |
@@ -25168,7 +25331,20 @@ pppoe {
 
 Discovery runs only when `enabled` is true and the block lists at least one `interface`. A `pppoe` block with no `interface` entry answers no PADI.
 
-A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one Restart time later (3 seconds) the AC sends the PADT, with User Request as the accounting cause.
+A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one configured Restart time later (3 seconds by default) the AC sends the PADT, with User Request as the accounting cause.
+
+```text
+pppoe {
+    lcp {
+        restart-timer 3000      // milliseconds, 100..60000
+        max-terminate 2         // transmissions, including the first
+        max-configure 10        // transmissions without a valid reply
+        max-failure 5           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The access concentrator shares its LCP settings and defaults with the L2TP server. Each counter accepts 1 through 255. A silent subscriber receives exactly `max-configure` Configure-Requests before the session ends; the defaults give ten requests over 30 seconds. `max-terminate` bounds unanswered Terminate-Requests, and `max-failure` bounds Naks sent without a Configure-Ack before unacceptable options are rejected. Valid negotiation replies can renew the request budget, so a convergence deadline of twice the Restart timer times `max-configure` (60 seconds at the defaults) bounds each LCP negotiation; a later negotiation after Opened gets a fresh deadline.
 
 ### Changing the configuration
 
@@ -25181,6 +25357,7 @@ A committed change to the `pppoe` block applies to the running access concentrat
 | A removed `interface` | Stops answering PADI. Each of its sessions gets a PADT and its PPP session is stopped |
 | `enabled true`, or a first `interface` | Starts discovery, even when the daemon booted with PPPoE disabled |
 | `enabled false`, or no `interface` left | Ends every session with a PADT and stops discovery |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Apply to newly admitted PPP sessions. A running session retains its timing and limits, including during LCP renegotiation |
 
 ## Subscriber authentication
 
@@ -25310,6 +25487,8 @@ A PADT from the access concentrator ends the session. PAP authentication is retr
 
 The `lcp` block sets how the client negotiates LCP. `restart-timer` is the wait before an unanswered Configure-Request is sent again (100 to 60000 milliseconds, default 3000), and `max-configure` is how many unanswered requests end the negotiation (1 to 255, default 10, the first request included). Both defaults are the values RFC 1661 Section 4.6 recommends. A valid negotiation reply renews the request budget. A separate deadline of twice the timer times the budget bounds a peer that Naks every request. A change to these leaves alone keeps the running session: the next session, and its later LCP renegotiations, use the new values.
 
+`lcp max-failure` limits consecutive Configure-Naks sent to the access concentrator (1 to 255, default 5). Further unacceptable options receive a Configure-Reject containing the original options, and a Configure-Ack renews the Nak budget. It follows the same session snapshot and reload behavior as the other LCP settings.
+
 ```text
 pppoe-client pppoe0 {
     source-interface eth2
@@ -25324,7 +25503,7 @@ After a session ends or a dial fails, the client waits `reconnect delay-min` (de
 
 ### IPv6 and prefix delegation
 
-`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
+`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. `interface pppoe-client <name> ipv6cp restart-timer`, beside the `ipv6` container rather than inside it, sets the IPv6CP retry wait in milliseconds (100 to 60000, default 3000), independent of IPCP's timer; ten unanswered requests stop IPv6CP while IPv4 continues, and a timing-only reload keeps the established session and changes the next session's timing. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
 
 ```text
 pppoe-client pppoe0 {
@@ -25490,6 +25669,8 @@ firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner 
 | `destination-domain-group` | Destination against a DNS-sourced group | `destination-domain-group cdn;` |
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
+
+Literal source and destination prefixes must use the network address. `source-address 10.10.10.1/30` is refused because it matches the network `10.10.10.0/30`; the error identifies the term and gives the corrected statement, `source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host, use `/32` for IPv4 or `/128` for IPv6. Named-set references such as `source-address @trusted-hosts` are not affected. Offline validation, startup and configuration verify apply this check before the firewall changes, so a refused reload keeps the active configuration and rules.
 
 On a host that runs IPsec, a rule on `protocol esp` keeps deciding on the peer's bare ESP. Ze's ESP form fast path adds a UDP header to bare ESP at tc ingress, before every firewall hook, so it rewrites only while no nftables rule or chain policy on an `ingress`, `prerouting` or `input` base chain could drop the peer's ESP. A term that drops or rejects `protocol esp` there, or a chain with `policy drop` that ESP reaches without an accept, keeps the fast path off: bare ESP reaches the rule as ESP, and what the rule lets through goes to the complete path, which is bounded to 5000 datagrams per second and arrives on input interface `ze-espform`. `show doctor` reports it as `doctor-ipsec-esp-form-firewall`, naming the table, chain and term. To keep the fast path, accept `protocol esp` in a term ahead of the one that could drop it. Rules loaded with iptables-legacy or ebtables-legacy and other non-nftables filters are not read; see [IPsec: Both ESP wire forms](ipsec#both-esp-wire-forms).
 
@@ -25660,6 +25841,10 @@ firewall {
 
 Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
 
+Each stored answer also keeps when it expires: the time it arrived plus its TTL, never less than `ttl-floor` and never more than a day. A restart asks again only for the names whose stored answer has expired, and asks for each of the others when its own expiry comes, so a reboot enforces the same addresses it enforced before. Every answer renews the stored expiry, including one that confirms the same addresses, so a name at the 60-second floor writes its entry up to 1,440 times a day per family. A name stored by a Ze that predates the expiry is asked for once at start.
+
+`ze doctor` reports `doctor-firewall-domain-group-unreadable-data` when a stored answer of a referenced group cannot be read (its addresses are missing from the set until the next answer rewrites it), and `doctor-firewall-domain-group-unsaved-answer` when an answer could not be written to the store: the name goes on enforcing the addresses it held before, and a restart does not have the newer answer. Fix the store error the finding names, then run `update firewall domain-group <name>`; the next write that succeeds clears the finding. Only the running daemon reports the unsaved answer, because only the plugin's process knows the write failed.
+
 | Command | Purpose |
 |---|---|
 | `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
@@ -25715,18 +25900,18 @@ These map to their corresponding `net.ipv4.*` / `net.ipv6.*` sysctls and are app
 
 ## IRR prefix-list filtering
 
-The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data. It expands a reference into the set of registered prefixes, caches the result, and populates nftables interval sets that firewall terms match against.
+The `firewall-irr` plugin matches traffic by ASN or AS-SET using prefix lists resolved from Internet Routing Registry (IRR) data, and populates nftables interval sets that firewall terms match against.
+
+The `firewall-irr` plugin fetches nothing. The `irr` plugin fetches, schedules and stores every list a consumer enforces, under the settings of `system irr` (see [bgp-filter-irr](bgp-filter-irr#configuration)); `firewall-irr` tells it which lists the firewall rules name, reads what it stored, and programs the sets. BGP and the firewall naming the same AS-SET share one stored copy, and the stored copy survives a restart: the firewall programs it at start without asking the IRR server again.
 
 Expansion is dual-stack: each ASN or AS-SET resolves to both an IPv4 and an IPv6 prefix list, lowered into separate `irr_v4_<name>` and `irr_v6_<name>` interval sets.
 
-The plugin reuses the same shared IRR prefix store (the `resolve` IRR client plus the on-disk cache) as the [bgp-filter-irr](bgp-filter-irr) plugin, so a prefix list fetched for BGP filtering is also available to the firewall and vice versa.
-
 ### Operator workflow
 
-1. Fetch prefix data: `update firewall irr asn 13335`
-2. Inspect cached data: `show firewall irr`
+1. Fetch prefix data: `update irr asn 13335`
+2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
 3. Commit config referencing the ASN or AS-SET in a term's `from` block.
-4. Refresh all cached entries: `update firewall irr all`
+4. Fetch every referenced list again now: `update irr all`
 
 ### Match leaves
 
@@ -25740,12 +25925,13 @@ These leaves are used inside a term `from` block:
 | `destination-as-set` | string | Destination address against the AS-SET's IRR prefixes |
 
 ```text
-firewall {
+system {
     irr {
         server whois.radb.net;
-        peeringdb-url "https://www.peeringdb.com";
-        refresh-interval 0;   // 0 = manual only; 60 to 86400 = auto-refresh seconds
+        refresh-interval 3600;   // 0 = manual only; 60 to 86400 = seconds
     }
+}
+firewall {
     table wan {
         family inet;
         chain forward {
@@ -25766,13 +25952,22 @@ firewall {
 }
 ```
 
-Config commit is rejected if a referenced ASN or AS-SET has no cached prefix data. The error names the missing entry and the exact `update firewall irr ...` command to run.
+`firewall irr` holds only the interface bindings (below); it has no server, URL or interval of its own. A commit is refused when a referenced ASN or AS-SET has nothing stored, or a stored list holding no prefixes, with an error naming the reference and the command to run:
 
-Auto-refresh (when `refresh-interval > 0`) is fail-closed: a failed IRR query keeps the last-good cache and logs an error rather than emptying the set.
+```text
+firewall irr: nothing is stored for as-set AS-CUSTOMER-A
+fix: update irr as-set AS-CUSTOMER-A
+```
 
-A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short. Earlier builds truncated it and programmed a partial filter with only a log line. Now the commit is refused, or, for data that reached the cache through a refresh, a restart or the BGP IRR filter, the apply is refused and the working filter stays in place. `show firewall irr` reports such a reference with status `oversized`. A scheduled refresh that panics is recovered and logged rather than stopping the refresh loop.
+A commit sends no IRR query itself. A daemon start reads its configuration without that check, because a commit is what runs it: the firewall programs what is stored, and a reference with nothing stored is held back until the `irr` plugin stores its list. On a fresh install the `irr` plugin fetches every referenced list at its first start.
 
-Reconfiguring the IRR server or the PeeringDB URL keeps every already-fetched prefix. The cache is re-pointed at the new resolvers rather than rebuilt from scratch, so an edit that only changes where lookups go cannot silently drop prefixes a commit had already accepted.
+A refresh that fails, or that succeeds without returning prefixes, keeps the stored list in force: an empty answer never replaces a stored prefix list, because a filter built from an empty list drops everything the operator wrote it to accept.
+
+A prefix list larger than one set holds (500,000 prefixes in one family) is refused, never cut short: the commit fails, the apply fails, and the sets already programmed stay in force. A set that holds part of the list drops traffic an `accept` rule was written to pass. Narrow the reference, or clear it. `show firewall irr` reports such a reference with status `oversized`.
+
+Changing `system irr server` fetches every referenced AS-SET from the new server, and the old server's list stays enforced until the new one is stored.
+
+`show firewall irr` reports each reference as `ok`, `stale`, `oversized`, `unreadable` or `missing`, with the stored copy's `as-set`, `server`, `generation`, counts, `data-age-seconds`, and `stale-since` for a stale one. `ze doctor` reports the same conditions: `doctor-firewall-irr-stale-data`, `doctor-firewall-irr-no-data`, `doctor-firewall-irr-oversized-data`, and `doctor-firewall-irr-stored-copy-unreadable`, `-stored-copy-behind`, `-interest-unsaved` and `-not-programmed` for what the running plugin could not read, apply or save. Prefixes are removed only on purpose: `clear irr asn <N>` and `clear irr as-set <name>` remove the stored copy, and the firewall drops the list on the notice.
 
 A term needs both its IPv4 and IPv6 set, or neither. An ASN or AS-SET announcing prefixes in only one family used to leave the other set undeclared, and the whole table was silently dropped rather than just that term; a term now gets an empty set for the family with no data, which matches nothing, instead of losing the table.
 
@@ -25795,7 +25990,7 @@ firewall {
 }
 ```
 
-The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with no cached prefix data rejects the commit. Removing an interface binding removes its filter on the next apply.
+The plugin generates a `ze_irr_iface` table with a prerouting base chain. For each bound interface it emits accept terms matching `input-interface` plus source address in the set (IPv4 and IPv6), followed by a drop term for that interface. Unconfigured interfaces pass through unfiltered (chain policy accept). The same fail-closed commit check applies: a bound AS-SET with nothing stored rejects the commit. A binding whose AS-SET has no prefixes produces no terms at all rather than a lone drop term that would take the port down. Removing an interface binding removes its filter on the next apply.
 
 ## FlowSpec-to-firewall bridge
 
@@ -25827,18 +26022,20 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall` | Display all firewall tables and rules. |
 | `show firewall counters` | Per-term packet and byte counters. |
 | `clear firewall counters` | Reset match counters. |
-| `show firewall irr` | IRR filter status for all cached entries, including `oversized` for a list too large to program. |
+| `show firewall irr` | The IRR list the firewall enforces for each reference, including `oversized` for a list too large to program. |
 | `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
 | `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
 | `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
-| `show firewall irr prefix <asn-or-as-set>` | List cached prefixes for an ASN or AS-SET. |
-| `update firewall irr asn <asn>` | Fetch or refresh the IRR prefix-list for an ASN. |
-| `update firewall irr as-set <as-set>` | Fetch or refresh the IRR prefix-list for an AS-SET. |
-| `update firewall irr all` | Refresh all cached IRR entries. |
+| `show firewall irr prefix <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
+| `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
+| `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
+| `update irr all` | Fetch every referenced list again now. |
+| `clear irr asn <asn>` | Remove an ASN's binding and stored list. |
+| `clear irr as-set <as-set>` | Remove an AS-SET's stored list. |
 
 ## See also
 
-- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same IRR prefix store.
+- [bgp-filter-irr](bgp-filter-irr) for the BGP import filter sharing the same stored IRR lists, and the `system irr` settings.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 - [Policy Routing](policy-routing) for nftables-based PBR.
 - [VPP Data Plane](vpp) for the VPP integration.
@@ -28652,10 +28849,14 @@ The plugin, not the configuration, decides what its own failure means. It declar
 |---|---|
 | `restart` | Starts it again, up to 5 times in 60 seconds and 20 in the life of the daemon. Past that it is disabled and `show health` reports `plugin-down`. |
 | `ignore` | Logs it and carries on without the plugin. |
-| `fatal` | Stops Ze. |
+| `fatal` | Stops Ze, which exits with status 1 so a service manager sees a failure. |
 | nothing | The same as `ignore`. |
 
 The operator's `respawn` leaf on an `external` block can ask for less than the plugin permits, never more. `respawn false` on a `restart` plugin leaves it stopped when it exits. `respawn true` on a plugin that declares `ignore`, `fatal` or nothing stops Ze at startup, with an error naming the plugin and the policy it declared, rather than silently picking a side. The leaf is spelled as in ExaBGP, so a migrated process block keeps working.
+
+`ze start` exits 0 after a stop nothing failed in. A stop a plugin caused exits 1, as a refused startup does: a plugin under the `fatal` policy failed, or a plugin declares it must not be restarted while its block asks for `respawn true`. The error on stderr names the plugin and the reason, so `Restart=on-failure` restarts Ze and a script sees the failure. For a `fatal` plugin the fix is `ze doctor`; when the store could not record the stop, doctor cannot name it, and the error sends you to the log lines that name the plugin instead. For the respawn disagreement the fix is the config change: remove the `respawn` leaf, or run a plugin that declares `restart`. A fatal plugin that fails on every boot therefore restarts Ze in a loop under `Restart=on-failure` until systemd's start limit (`StartLimitBurst` within `StartLimitIntervalSec`) stops it. A plugin that exits after the stop has begun does not change the exit status, and a forced exit (a signal during teardown) is also 1.
+
+An explicit `plugin { hub { ... } }` block is validated before Ze starts its components: an invalid block stops startup with its name, the reason and a repair command. Removing the hub settings selects the automatic local transport when a plugin needs it.
 
 ## See also
 
@@ -31616,7 +31817,7 @@ Building Ze from source is a single command if you have Go and a working toolcha
 
 ## Prerequisites
 
-`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.3 today). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
+`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.4 today, the release that carries the `net/http` security fix). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
 
 `./le` builds Ze against a patched copy of that standard library, which it prepares itself under the per-user cache (`$XDG_CACHE_HOME/ze`, else `~/.cache/ze`). Put the Go toolchain's `bin` and the `go install` directory (`$(go env GOPATH)/bin`) on PATH, then run `./le setup install`, which installs `golangci-lint`, `staticcheck`, `goimports`, `gopls` and `govulncheck` and writes the editor shims. `./le setup check` reports what is still missing.
 
@@ -33646,7 +33847,8 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | System | `show status`, `show system conntrack`, `show system platform`, `show system update`, `show system sockets`, `show system kernel-log [level <level>] [count <n>]`, `show system dns`, `show system goroutines`, `show system file-descriptors`, `set system file-descriptors <n\|max>`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug`, `show plugin list`, `show plugin declarations [config <path>]`, `show log levels`, `show log recent`, `request log level <subsystem> <level>` |
 | Data store | `request data backup path <absolute-file> [spare <n>] [force]`, `request data restore path <absolute-file> config [name <name>] [client <name>]`. See [Backup and restore](backup-and-restore). |
 | Class of Service | `show class-of-service` |
-| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>`, `update bgp irr all`, `update bgp irr asn <asn>`, `update bgp irr as-set <as-set>` |
+| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>` |
+| IRR data | `show irr`, `update irr all`, `update irr asn <asn>`, `update irr as-set <as-set>`, `clear irr asn <asn>`, `clear irr as-set <as-set>` (the `irr` plugin, for BGP and the firewall alike; AS-SET names complete on Tab) |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `update resolve rir` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
 | IPsec | `show vpn ipsec status`, `show vpn ipsec sa`, `show vpn ipsec peer name <name>`, `show vpn ipsec dataplane sa [spi <spi>]`, `show vpn ipsec dataplane policy`, `show vpn ipsec dataplane drift`, `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>`, `monitor vpn ipsec` |
@@ -33663,13 +33865,13 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | VRRP | `show vrrp`, `clear vrrp statistics all` |
 | AS112 | `show as112`, `request as112 healthcheck [target <ip>]` |
 | Policy routes | `show policy routes` |
-| OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `clear ospf process all`, `clear ospf neighbor all`, `clear ospf counters` |
+| OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `show ospf ipv6 {neighbor,interface,database,spf,route,graceful-restart,segment-routing} [address-family <af>]` (OSPFv3, one row set per running address family), `show ospf ipv6 instance`, `clear ospf process all`, `clear ospf neighbor all`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]` (every row carries `own`, true for an LSP this node originated), `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency all`, `clear isis counters` |
 
 A `clear` that empties every member of a set takes the word `all`: the bare `clear ospf process`, `clear ospf neighbor`, `clear isis adjacency`, `clear vrrp statistics`, `clear vpn ipsec sa`, `clear dns cache` and `clear dns resolver cache` are refused and name the `all` form, so a typed prefix never empties the set.
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
 | Firewall domain groups | `show firewall domain-group [<name>]`, `update firewall domain-group <name>`, `clear firewall domain-group <name>` |
-| Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>`, `update firewall irr all`, `update firewall irr asn <asn>`, `update firewall irr as-set <as-set>` |
+| Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>` (fetching is `update irr`, above) |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
@@ -34952,7 +35154,7 @@ Every feature declared under [`features/`](https://github.com/ze-software/ze/tre
 | [Interfaces](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) | Experimental | The PPPoE client answers access-network LCP renegotiation on the existing session. |
 | IPsec CLI and Diagnostics | Experimental (partial) | `show vpn ipsec sa/status/peer`, `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` (the bare form is refused), `monitor vpn ipsec` (live SA event stream). |
 | IPsec Data Model | Experimental (partial) | YANG `vpn { ipsec {} }` config for site-to-site VPN. |
-| [IRR BGP Import Filtering](https://github.com/ze-software/ze/blob/main/docs/guide/irr-filtering.md) | Stub-backed | `bgp-filter-irr` builds per-ASN import prefix-lists from explicit or PeeringDB-discovered IRR AS-SETs, refreshes the lists and keeps them in memory only (a restart resolves them again), and rejects received prefixes outside the selected list. |
+| [IRR BGP Import Filtering](https://github.com/ze-software/ze/blob/main/docs/guide/irr-filtering.md) | Stub-backed | `bgp-filter-irr` enforces per-ASN import prefix-lists from explicit or PeeringDB-discovered IRR AS-SETs and rejects received prefixes outside the selected list. The `irr` owner plugin fetches, schedules and stores the lists for BGP and the firewall under `system irr`; the stored lists survive a restart, which sends no IRR query for a stored set. `show irr`, `update irr` and `clear irr` manage them, and AS-SET names complete in config and in those commands. |
 | Kernel Routes | Experimental | Redistribute externally-installed kernel routes into BGP via `redistribute { import kernel }`. |
 | Kernel Tunable Management | Experimental | Sysctl plugin centralizes kernel parameter management with three-layer precedence (config > transient > default). |
 | Live Credential Revocation | Experimental | Every credential surface reads the running config's user list, so a user the config stops declaring stops authenticating at the next reload: the web password, the web session cookie, the SSH password, the SSH public key, and REST/gRPC Bearer. |
@@ -35130,7 +35332,7 @@ A short list, all from the in-tree comparison.
 - **Protocol event capture and replay.** A peer writes every inbound message to a bounded JSONL file, with the config operations applied alongside, and `le test replay <file>` drives the same read path with an injected clock. This is not MRT: MRT records decoded routes for analysis, a capture records the bytes the peer sent, the malformed UPDATE included.
 - **Mutation testing.** gomu integration for multi-package mutation testing as a verification gate.
 - **Docker support.** Two images: a static binary on a scratch base (119 MB) for deployments, and an Alpine lab image (137 MB) for netlab and containerlab. Compose included.
-- **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. CLI commands for inspection and manual refresh.
+- **IRR-based prefix filtering.** Built-in IRR AS-SET expansion with periodic refresh, PeeringDB AS-SET discovery, and per-prefix modify actions. One stored copy per AS-SET serves the BGP import filter and the firewall, and survives a restart without a new query. CLI commands for inspection and manual refresh.
 - **PATHS-LIMIT capability.** Per-family path count limit for ADD-PATH (draft-abraitis-idr-addpath-paths-limit). Sender enforcement, RS fast-path suppression.
 - **Class of Service.** 802.1p VLAN QoS maps with named profiles, dynamic per-subscriber CoS via RADIUS (Filter-Id, Cisco/Juniper/Nokia/Huawei VSAs), VPP qos-record/mark integration.
 - **SR-Policy NLRI.** SAFI 73 with Tunnel Encapsulation attribute.
@@ -35377,7 +35579,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Hold timer.** The interval after which a session is torn down if no message has been received. Default 90 seconds, minimum 3.
 
-**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze ships `bgp-filter-irr` to filter prefixes against IRR data. See [bgp-filter-irr](bgp-filter-irr).
+**IRR.** Internet Routing Registry. Distributed databases (RIPE, RADB, etc.) containing routing policy objects. Ze's `irr` plugin fetches and stores IRR prefix lists, which `bgp-filter-irr` and `firewall-irr` enforce. See [bgp-filter-irr](bgp-filter-irr).
 
 **iBGP.** Internal BGP. Peers in the same AS. Ze uses the same peer configuration as eBGP, with matching `local { as }` and `remote { as }`.
 

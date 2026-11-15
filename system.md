@@ -241,7 +241,21 @@ system {
 }
 ```
 
-Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors.
+Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for each peer's ASN and updates the prefix maximums automatically with the configured margin. The URL is configurable for private mirrors. The `irr` plugin also uses `url` to discover the AS-SET of a peer that names none.
+
+## IRR data
+
+```text
+system {
+    irr {
+        server           whois.radb.net;   // hostname or host:port, port 43 by default
+        source-address   192.0.2.1;        // optional; the kernel picks one when absent
+        refresh-interval 3600;             // seconds; 0 = manual only, else 60..86400
+    }
+}
+```
+
+The `irr` plugin fetches, schedules and stores the IRR prefix lists every consumer enforces (the BGP import filter and the firewall), so an AS-SET both name is fetched once and stored once. A stored list is loaded at start and fetched again only when its refresh is due. See [bgp-filter-irr](bgp-filter-irr#configuration).
 
 ## SSH server
 

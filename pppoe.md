@@ -34,7 +34,20 @@ pppoe {
 
 Discovery runs only when `enabled` is true and the block lists at least one `interface`. A `pppoe` block with no `interface` entry answers no PADI.
 
-A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one Restart time later (3 seconds) the AC sends the PADT, with User Request as the accounting cause.
+A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one configured Restart time later (3 seconds by default) the AC sends the PADT, with User Request as the accounting cause.
+
+```text
+pppoe {
+    lcp {
+        restart-timer 3000      // milliseconds, 100..60000
+        max-terminate 2         // transmissions, including the first
+        max-configure 10        // transmissions without a valid reply
+        max-failure 5           // Naks before rejecting unacceptable options
+    }
+}
+```
+
+The access concentrator shares its LCP settings and defaults with the L2TP server. Each counter accepts 1 through 255. A silent subscriber receives exactly `max-configure` Configure-Requests before the session ends; the defaults give ten requests over 30 seconds. `max-terminate` bounds unanswered Terminate-Requests, and `max-failure` bounds Naks sent without a Configure-Ack before unacceptable options are rejected. Valid negotiation replies can renew the request budget, so a convergence deadline of twice the Restart timer times `max-configure` (60 seconds at the defaults) bounds each LCP negotiation; a later negotiation after Opened gets a fresh deadline.
 
 ### Changing the configuration
 
@@ -47,6 +60,7 @@ A committed change to the `pppoe` block applies to the running access concentrat
 | A removed `interface` | Stops answering PADI. Each of its sessions gets a PADT and its PPP session is stopped |
 | `enabled true`, or a first `interface` | Starts discovery, even when the daemon booted with PPPoE disabled |
 | `enabled false`, or no `interface` left | Ends every session with a PADT and stops discovery |
+| `lcp/restart-timer`, `lcp/max-terminate`, `lcp/max-configure`, `lcp/max-failure` | Apply to newly admitted PPP sessions. A running session retains its timing and limits, including during LCP renegotiation |
 
 ## Subscriber authentication
 
@@ -176,6 +190,8 @@ A PADT from the access concentrator ends the session. PAP authentication is retr
 
 The `lcp` block sets how the client negotiates LCP. `restart-timer` is the wait before an unanswered Configure-Request is sent again (100 to 60000 milliseconds, default 3000), and `max-configure` is how many unanswered requests end the negotiation (1 to 255, default 10, the first request included). Both defaults are the values RFC 1661 Section 4.6 recommends. A valid negotiation reply renews the request budget. A separate deadline of twice the timer times the budget bounds a peer that Naks every request. A change to these leaves alone keeps the running session: the next session, and its later LCP renegotiations, use the new values.
 
+`lcp max-failure` limits consecutive Configure-Naks sent to the access concentrator (1 to 255, default 5). Further unacceptable options receive a Configure-Reject containing the original options, and a Configure-Ack renews the Nak budget. It follows the same session snapshot and reload behavior as the other LCP settings.
+
 ```text
 pppoe-client pppoe0 {
     source-interface eth2
@@ -190,7 +206,7 @@ After a session ends or a dial fails, the client waits `reconnect delay-min` (de
 
 ### IPv6 and prefix delegation
 
-`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
+`ipv6 enabled true` on a `pppoe-client` negotiates IPv6CP beside IPCP and installs the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. `interface pppoe-client <name> ipv6cp restart-timer`, beside the `ipv6` container rather than inside it, sets the IPv6CP retry wait in milliseconds (100 to 60000, default 3000), independent of IPCP's timer; ten unanswered requests stop IPv6CP while IPv4 continues, and a timing-only reload keeps the established session and changes the next session's timing. The same container takes `accept-ra`, `autoconf` and `forwarding`, and a `dhcpv6` block that runs the DHCPv6 client on the session device; the other `ipv6` leaves are refused while `enabled` is not true.
 
 ```text
 pppoe-client pppoe0 {

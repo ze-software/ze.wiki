@@ -300,6 +300,8 @@ ze show class-of-service                  # CoS profiles and assignments
 ze show bgp irr                           # IRR filter status per ASN
 ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
 ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
+ze show irr                               # Stored IRR datasets, their schedule and consumers
+ze show firewall irr                      # IRR lists the firewall enforces, per reference
 ```
 
 ## Live monitoring
