@@ -16,9 +16,9 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (314)
+- [show](#show) (315)
 - [system](#system) (8)
-- [update](#update) (21)
+- [update](#update) (18)
 
 ## clear
 
@@ -36,10 +36,10 @@
 | `clear dns cache stats` | daemon | Reset DNS cache hit\, miss\, eviction\, and expiry counters without removing cached entries\. |
 | `clear dns resolver cache all` | daemon | Empty every LAN DNS resolver cache\. |
 | `clear firewall domain-group` | daemon | Remove the addresses Ze cached for a domain group\. |
-| `clear firewall irr as-set` | daemon | Remove the cached IRR prefix\-list for an AS\-SET\. |
-| `clear firewall irr asn` | daemon | Remove the cached IRR prefix\-list for an ASN\. |
 | `clear interface counters all` | daemon | Zero the Rx\/Tx counters for every managed interface\. |
 | `clear interface name counters` | daemon | Zero the Rx\/Tx counters for one interface\. |
+| `clear irr as-set` | daemon | Remove the stored IRR dataset of an AS\-SET\. |
+| `clear irr asn` | daemon | Remove the stored IRR dataset of an AS number\. |
 | `clear irr cache all` | daemon | Remove every cached IRR answer\. |
 | `clear irr cache as-set` | daemon | Remove the cached IRR answers of one AS\-SET\. |
 | `clear isis adjacency all` | daemon | Tear down every IS\-IS adjacency so neighbors re\-form\. |
@@ -301,52 +301,6 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `clear firewall irr as-set`
-
-Drops the entry from memory and from the persisted
-cache\, then re\-applies the firewall tables\.
-
-Mode: daemon | Wire: `ze-firewall:clear-irr-as-set`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS\-SET name | The RPSL set name the update command stored\, for example AS\-EXAMPLE\. The entry under that exact name is purged\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `clear firewall irr asn`
-
-Drops the entry from memory and from the persisted
-cache\, then re\-applies the firewall tables\. Config that still references the
-ASN fails to verify until it is fetched again with
-\'update firewall irr asn \<asn\>\'\.
-
-Mode: daemon | Wire: `ze-firewall:clear-irr-asn`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `asn` | `string` | yes |  | ASN number | The AS number\, 1 to 4294967294\, in plain or dotted form\. The entry purged is the one the update command stored under the decimal spelling\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
 ### `clear interface counters all`
 
 One call resets every interface the backend manages\, and the answer
@@ -375,6 +329,53 @@ Mode: daemon | Wire: `ze-iface:clear-interface-counters`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Interface name | The interface whose counters are reset\. The answer names it as the scope cleared\, where clear interface counters all reports all\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear irr as-set`
+
+Removes the stored dataset and pointer of one AS\-SET\. The answer
+names every consumer still referencing it\; those consumers stop enforcing it\, and
+it is not fetched again until update irr or a commit that newly names it\.
+
+Mode: daemon | Wire: `ze-irr:clear-irr-as-set`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `as-set` | `string` | yes |  | AS\-SET name\. | The RPSL set name the update stored\, for example AS\-EXAMPLE\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `clear irr asn`
+
+Removes the stored binding of the AS number and the dataset of the
+AS\-SET it names\. The answer names every consumer still referencing it\; those
+consumers stop enforcing it\, and it is not fetched again until update irr or a
+commit that newly names it\.
+
+Mode: daemon | Wire: `ze-irr:clear-irr-asn`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `asn` | `union` | yes |  | AS number\. | The AS number in plain decimal or in asdot notation\, which Ze parses to one 32\-bit value\: 0 to 4294967295 in plain decimal\, 0\.0 to 65535\.65535 in asdot\. A spelling that parses to no AS number is refused\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3746,8 +3747,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show fib vpp` | read-only | Show the routes this backend programmed into the VPP forwarding table\. |
 | `show firewall domain-group` | read-only | Show what each configured domain group\'s DNS names resolve to\. |
 | `show firewall group` | read-only | Show members of a firewall address\/port group\. |
-| `show firewall irr` | read-only | Show IRR filter status for all cached ASN\/AS\-SET entries\. |
-| `show firewall irr prefix` | read-only | Show IRR\-resolved prefixes for a cached entry\. |
+| `show firewall irr` | read-only | Show the IRR lists the firewall enforces\. |
+| `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for a reference\. |
 | `show firewall ruleset` | read-only | Show the live firewall ruleset with per\-term counters\. |
 | `show flow export` | read-only | Show flow export \(NetFlow\/IPFIX\) collector status\. |
 | `show flow recent` | read-only | Show recent conntrack flow records from the bounded recent\-flow ring\. |
@@ -3774,6 +3775,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show interface rate` | read-only | Show per\-second traffic rates on your interfaces\. |
 | `show interface scan` | read-only | Discover and classify all OS interfaces\. |
 | `show interface type` | read-only | Show only interfaces of a given type\. |
+| `show irr` | read-only | Show the stored IRR datasets and their refresh schedule\. |
 | `show isis database` | read-only | Show the IS\-IS link\-state database\. |
 | `show isis database detail` | read-only | Show the IS\-IS link\-state database with TLV detail\. |
 | `show isis hostname` | read-only | Show the IS\-IS dynamic\-hostname mapping \(RFC 5301\)\. |
@@ -4365,9 +4367,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show bgp irr`
 
-Lists each enrolled ASN with its resolved AS\-SET\, prefix counts\,
-last refresh time\, and error status\. Use this to confirm that IRR
-prefix\-lists are loaded and current\.
+Lists each enrolled ASN with the AS\-SET it is filtered by\, the prefix
+counts of the stored copy the filter enforces\, which copy that is \(server\,
+generation\, checked\-at\, refreshed\-at\)\, and whether it could be read\. The irr
+plugin fetches and stores the copies\; show irr answers when each is due\.
 
 Mode: read-only | Wire: `ze-bgp:show-irr-status`
 Answer shape: `tab`
@@ -5964,9 +5967,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show firewall irr`
 
-Lists each cached entry with prefix counts\, last
-refresh time\, and error status\. Use this to confirm that IRR prefix\-lists are
-loaded and current before committing firewall config\.
+Lists each configured reference with the stored
+copy the firewall enforces for it\: its status\, prefix counts\, server\,
+generation\, check and refresh times\. Use this to confirm that IRR prefix\-lists
+are stored and current before committing firewall config\.
 
 Mode: read-only | Wire: `ze-firewall:show-irr-status`
 
@@ -5983,8 +5987,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show firewall irr prefix`
 
-Lists all IPv4 and IPv6 prefixes in the cached
-prefix\-list for the given ASN or AS\-SET\.
+Lists all IPv4 and IPv6 prefixes the firewall
+enforces for the given ASN or AS\-SET\.
 
 Mode: read-only | Wire: `ze-firewall:show-irr-prefix`
 
@@ -5992,7 +5996,7 @@ Mode: read-only | Wire: `ze-firewall:show-irr-prefix`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | ASN or AS\-SET name | The cache key\, as the update command stored it\: an ASN in the form AS64500\, or an AS\-SET name\. A key with no cached data is an error\. |
+| `name` | `string` | yes |  | ASN or AS\-SET name | The reference as the firewall config names it\: an ASN in the form AS64500\, or an AS\-SET name\. A name no rule references\, or one with nothing stored\, is an error\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -6492,6 +6496,22 @@ Mode: read-only | Wire: `ze-iface:show-interface-type`
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
 When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show irr`
+
+One row per stored AS\-SET\: the server it came from\, the prefix
+counts\, when the server last answered\, when the next refresh is due\, and the
+consumers that enforce it\. With refresh\-interval 0 the schedule reads manual\.
+
+Mode: read-only | Wire: `ze-irr:show-irr`
+Answer shape: `tab`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
 
 While the command keeps answering: `log`
 
@@ -9928,16 +9948,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | Command | Mode | Description |
 |---------|------|-------------|
 | `update bgp config` | daemon | Write the running peer set to the configuration file\. |
-| `update bgp irr all` | daemon | Refresh all IRR prefix\-lists immediately\. |
-| `update bgp irr as-set` | daemon | Refresh IRR prefix\-list for a specific AS\-SET\. |
-| `update bgp irr asn` | daemon | Refresh IRR prefix\-list for a specific ASN\. |
 | `update bgp peer prefix` | daemon | Refresh max\-prefix limits from PeeringDB\. |
 | `update data config` | daemon | Import one config into the daemon\'s store as a new version\. |
 | `update data key` | daemon | Write one runtime\-state key into the daemon\'s store\. |
 | `update firewall domain-group` | daemon | Resolve a domain group\'s DNS names now and program its set\. |
-| `update firewall irr all` | daemon | Refresh all cached IRR prefix\-lists\. |
-| `update firewall irr as-set` | daemon | Fetch or refresh IRR prefix\-list for an AS\-SET\. |
-| `update firewall irr asn` | daemon | Fetch or refresh IRR prefix\-list for an ASN\. |
+| `update irr all` | daemon | Fetch every referenced IRR dataset now\. |
+| `update irr as-set` | daemon | Fetch the IRR dataset of an AS\-SET now\. |
+| `update irr asn` | daemon | Fetch the IRR dataset of an AS number now\. |
 | `update resolve rir` | daemon | Refresh the RIR delegation table from the five registry delegation files\. |
 | `update serve` | daemon, offline | Show the update server\'s status\, or start\, stop and pause it\. |
 | `update serve pause` | daemon | Toggle the update server\'s pause\. |
@@ -9966,67 +9983,6 @@ Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `update bgp irr all`
-
-Re\-queries the IRR server for every enrolled ASN and atomically
-swaps prefix\-lists on success\. Failed refreshes preserve the
-existing prefix\-list and report an error\.
-
-Mode: daemon | Wire: `ze-bgp:update-irr-all`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `update bgp irr as-set`
-
-Re\-queries the IRR server
-for all peers using the given AS\-SET name\.
-
-Mode: daemon | Wire: `ze-bgp:update-irr-as-set`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS\-SET name\. | The AS\-SET name as the peer configuration spells it\, compared as an exact string\. Every enrolled ASN that resolves through this AS\-SET is refreshed\, and a name no enrolled ASN uses is refused\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `update bgp irr asn`
-
-Re\-queries the IRR server for
-the given ASN only\.
-
-Mode: daemon | Wire: `ze-bgp:update-irr-asn`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `asn` | `string` | yes |  | ASN number\. | The AS number as a plain decimal from 0 to 4294967295\. An ASN with no IRR\-filtered peer is refused\, and a refresh the IRR server fails is reported with the server\'s error\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -10145,35 +10101,12 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `update firewall irr all`
+### `update irr all`
 
-Re\-queries the IRR server for every cached
-ASN\/AS\-SET entry and updates the zefs cache on success\. A failed refresh
-preserves the existing cache and reports an error\.
+Fetches every AS\-SET a consumer enforces\, and answers the counts
+of each one\.
 
-Mode: daemon | Wire: `ze-firewall:update-irr-all`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `update firewall irr as-set`
-
-Queries the IRR server and saves resolved prefixes
-to the zefs cache\.
-
-Mode: daemon | Wire: `ze-firewall:update-irr-as-set`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS\-SET name | The RPSL set name\, for example AS\-EXAMPLE or RIPE\:\:AS\-EXAMPLE\. Letters\, digits\, hyphen\, underscore\, colon and period are accepted\, and the name is the cache key\. |
+Mode: daemon | Wire: `ze-irr:update-irr-all`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -10184,18 +10117,40 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `update firewall irr asn`
+### `update irr as-set`
 
-Queries the IRR server and saves resolved prefixes
-to the zefs cache\. Creates the cache entry if it does not exist\.
+Fetches and stores the prefixes of one AS\-SET\. A firewall commit
+naming an AS\-SET with nothing stored is refused until this has run\.
 
-Mode: daemon | Wire: `ze-firewall:update-irr-asn`
+Mode: daemon | Wire: `ze-irr:update-irr-as-set`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `string` | yes |  | ASN number | The AS number\, 1 to 4294967294\, in plain or dotted form\. The cache key is the decimal spelling with an AS prefix\, so 1\.10 and 65546 name one entry\. |
+| `as-set` | `string` | yes |  | AS\-SET name\. | The RPSL set name\, for example AS\-EXAMPLE or RIPE\:\:AS\-EXAMPLE\. Letters\, digits\, hyphen\, underscore\, colon and period are accepted\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `update irr asn`
+
+Asks PeeringDB for the AS\-SET of the AS number\, stores that
+binding\, then fetches and stores the AS\-SET\'s prefixes\.
+
+Mode: daemon | Wire: `ze-irr:update-irr-asn`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `asn` | `union` | yes |  | AS number\. | The AS number in plain decimal or in asdot notation\, which Ze parses to one 32\-bit value\: 0 to 4294967295 in plain decimal\, 0\.0 to 65535\.65535 in asdot\. A spelling that parses to no AS number is refused\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -10385,4 +10340,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*509 commands total.*
+*507 commands total.*
