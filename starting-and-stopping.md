@@ -23,7 +23,9 @@ ze init --force
 
 | `ze init` flag | Effect |
 |---|---|
-| `--managed` | Create a managed fleet client store. See [Fleet](fleet). |
+| `--managed` | Create a managed fleet client store. It also asks for the hub address and this client's secret. See [Fleet](fleet). |
+| `--hub-ca <file>` | With `--managed`: the hub's root, one PEM certificate. The client checks its hub against it. |
+| `--hub-trust-first-use` | With `--managed`: keep the certificate authority the hub presents on the first connection. Cannot be given with `--hub-ca`. |
 | `--force` | Replace an existing store, keeping the old one as `database.replaced-<stamp>`. |
 | `--yes` | Confirm `--force` without a terminal prompt. |
 | `--web-cert <address>` | Generate a web TLS certificate for the listen address. |

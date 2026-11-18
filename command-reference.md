@@ -44,6 +44,7 @@ Position 1 takes a command, not a path. A bare `ze <config-file>` is rejected: a
 | `--server <host:port>` | Override the hub address for managed mode. |
 | `--name <name>` | Override the client name for managed mode. |
 | `--token <token>` | Override the auth token for managed mode. |
+| `--connect-timeout <duration>` | Time allowed to reach the hub in managed mode, for each attempt. Default `5s`. |
 | `--no-color` / `--color` | Disable or force coloured output. |
 
 ## ze start

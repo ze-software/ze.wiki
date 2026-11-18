@@ -1,103 +1,225 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place". A central hub process holds per-client configurations. Remote Ze instances connect to the hub over TLS, authenticate with a per-client token, and fetch their own configuration. If the hub is unreachable, clients fall back to their last cached config and continue running.
+Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place". One Ze, the hub, holds the full configuration of every other Ze, the managed clients. Each client connects to the hub over TLS, fetches its own configuration and applies it. When you change a client's configuration on the hub, the hub tells that client, and the client fetches and applies the change. A client keeps running from its last configuration when the hub is down.
 
-This is not the plugin transport layer (that is also TLS and also uses `plugin { hub { } }`, but for plugin RPCs). The fleet layer is built on top, and the same `plugin { hub { } }` block carries both.
-
-## The shape of it
+This is not the plugin transport layer. That layer also uses TLS and the `plugin { hub { } }` block, for plugin RPCs. Fleet mode uses the same block, on a `server` entry of its own.
 
 ```text
-    Central hub                        Remote nodes
-    ┌──────────┐                  ┌──────────┐
-    │ ze hub   │ <-- TLS -------  │ ze edge-01│
-    │          │                  └──────────┘
-    │ configs/ │ <-- TLS -------  ┌──────────┐
-    │ edge-01  │                  │ ze edge-02│
-    │ edge-02  │                  └──────────┘
-    └──────────┘
+        Hub                                Managed clients
+    ┌──────────────┐                    ┌─────────────┐
+    │ ze           │ ◄──── TLS ──────── │ ze  edge-01 │
+    │              │                    └─────────────┘
+    │ client-edge-01.conf               ┌─────────────┐
+    │ client-edge-02.conf ◄─── TLS ──── │ ze  edge-02 │
+    └──────────────┘                    └─────────────┘
 ```
 
-The hub stores per-client configurations under its data directory. Each remote node connects, authenticates with its unique token, and receives the configuration the hub has stored for it. The config is applied through the normal commit workflow, which means rollback still works at the remote, and the archive still keeps a copy locally.
+What you get, and what you do not:
 
-## Bootstrap
+| Fleet configuration does | Fleet configuration does not |
+|--------------------------|------------------------------|
+| Keep one full configuration for each client, on the hub | Build a configuration from a template: each client has its own file |
+| Push a change to the one client it belongs to | Roll a change out to a group of clients in stages |
+| Keep a client running when the hub is down | Record which version each client runs |
 
-On a new remote node:
+This guide follows the order of a first deployment:
 
-```bash
-ze init --managed
+1. [Set up the hub](#1-set-up-the-hub)
+2. [Write each client's configuration](#2-write-each-clients-configuration)
+3. [Provision a client](#3-provision-a-client)
+4. [Start the client](#4-start-the-client)
+
+Then the daily work: [change a client's configuration](#change-a-clients-configuration),
+[what happens when the hub is down](#when-the-hub-is-down) and
+[troubleshooting](#troubleshooting). The [reference](#reference) is at the end.
+
+## 1. Set Up the Hub
+
+The hub is an ordinary Ze. It becomes a hub when one `server` block of its
+configuration lists the clients it accepts.
+
 ```
-
-`ze init --managed` creates a managed client database. It prompts for the SSH username and password (for local CLI access), the host and port for the SSH server, and the instance name used to identify the client to the hub.
-
-Non-interactive bootstrap:
-
-```bash
-echo -e "admin\nsecret\n10.0.0.1\n2222\nedge-01" | ze init --managed
-```
-
-`--force` replaces an existing store, keeping the old `database/` directory as `database.replaced-<stamp>`. It asks for confirmation on a terminal unless `--yes` is given. A node can also be seeded from a backup artifact with `ze init --from <path or URL> [--sha256 <hex>]`; see [Backup and restore](backup-and-restore).
-
-## Hub configuration
-
-The hub declares which clients can connect. Each client has its own token.
-
-```text
 plugin {
     hub {
         server local {
-            ip     127.0.0.1;
-            port   1790;
-            secret "local-plugin-secret-minimum-32-chars!!";
+            ip 127.0.0.1;
+            port 1790;
+            secret "local-plugin-secret-of-32-characters";
         }
-
         server central {
-            ip     0.0.0.0;
-            port   1791;
-            secret "remote-plugin-secret-minimum-32-chars!";
-
-            client edge-01 { secret "client-1-token-minimum-32-chars!!!!"; }
-            client edge-02 { secret "client-2-token-minimum-32-chars!!!!"; }
+            ip 0.0.0.0;
+            port 1791;
+            secret "remote-plugin-secret-of-32-character";
+            client edge-01 { secret "edge-01-secret-of-at-least-32-chars"; }
+            client edge-02 { secret "edge-02-secret-of-at-least-32-chars"; }
         }
     }
 }
 ```
 
-Every server block is a TLS listener with its own secret (for the plugin RPC layer) and a list of clients (for the fleet layer). A client authenticates with its own per-client token, not the server secret. Secrets must be at least 32 characters.
+Three rules apply to this block:
 
-## Client configuration
+- **One entry and one secret for each client.** The name is the client's
+  identity. The secret belongs to that name only: the hub refuses it under
+  another client's name. A secret has 32 characters or more.
+- **The clients need their own port.** The first `server` block is the one the
+  hub's local plugins use. The block that lists clients is a different block
+  with a different port, `1791` here.
+- **A client connects to the block that lists it.** With two blocks that list
+  clients, the hub refuses a client on the address of the other block. List a
+  client under both blocks if it must reach both.
 
-A managed client declares one outbound `client` block naming the hub it connects to.
+Start the hub with `ze start`. It also needs the root of its certificate
+authority later, in step 3. Print it now and save it to a file:
 
-```text
+```bash
+ze show pki local-ca pem > hub-root.pem
+```
+
+The hub makes this authority at its first start and keeps it. The root is
+public: it holds no private key.
+
+## 2. Write Each Client's Configuration
+
+The hub stores one full configuration for each client, under the name
+`client-<name>.conf`. Write it as you write any Ze configuration, and add the
+`client` block that tells the client where its hub is:
+
+```
 plugin {
     hub {
         server local {
-            ip     127.0.0.1;
-            port   1790;
-            secret "local-plugin-secret-minimum-32-chars!!";
+            ip 127.0.0.1;
+            port 1790;
+            secret "local-secret-of-at-least-32-characters";
         }
-
         client edge-01 {
-            host   10.0.0.1;
-            port   1791;
-            secret "client-1-token-minimum-32-chars!!!!";
-            ca     central-hub-root;
+            host 10.0.0.1;
+            port 1791;
+            secret "edge-01-secret-of-at-least-32-chars";
         }
     }
 }
+
+bgp {
+    ...
+}
 ```
 
-`ca` names a `pki ca` entry holding the root of the certificate authority that issued the hub's certificate. The client validates the hub's chain against that root and refuses any other, so it never sends its token to a hub it did not authenticate. Each Ze runs its own local certificate authority, generated at first start, and issues short-lived certificates to its own components from it. On the hub, `show pki local-ca pem` prints that root; paste the output as it stands into `pki { ca central-hub-root { certificate "..."; } }` on the client. Leave `ca` unset when a public CA issued the hub certificate, and the system CA pool is used. Because the anchor is the issuer, a hub that presents a new certificate after a restart still validates.
+The `client` block must be there. The name and the secret are the ones in the
+hub's `client edge-01` entry. A client that applies a configuration with no
+`client` block stops following its hub.
 
-The older `certificate-fingerprint` leaf is retired. A config that still sets it is refused, and the error names `ca <pki-ca-name>` as the replacement. An empty fingerprint used to turn certificate verification off.
+Give the file to a running hub, on the hub's own host:
 
-`source-address <ip>` binds the outbound hub connection to a local address, for a hub that accepts one management address only or a route that leaves through an interface the hub does not expect. The address must exist on the host; without it the kernel picks the source of the outgoing route.
+```bash
+ze data import client-edge-01.conf
+```
 
-The `server local` block is still required: every Ze instance needs at least one local server for its own plugins and SSH. The `client edge-01` block is the outbound managed connection to the central hub.
+The hub keeps it as a new version of that client's configuration. It refuses a
+name that has no `client` entry in step 1, because no client would fetch it.
 
-## Managing the fleet
+## 3. Provision a Client
 
-From the hub, every client configuration is a config in the hub's store, named `client-<name>.conf` so it cannot collide with the hub's own config file. You edit them with the normal editor, with history, archive, and rollback. Stop the hub daemon first: each of these commands opens the store in its own process, and a running hub answers every read from the tree it loaded at startup, so an edit made behind it changes nothing the hub serves.
+On the new client, `ze init --managed` asks for what the first start needs.
+It asks for the usual SSH login, then for three things about the hub:
+
+| Prompt | What to enter |
+|--------|---------------|
+| `name` | The client's name on the hub, `edge-01` |
+| `hub address` | The hub's address and port, `10.0.0.1:1791` |
+| `hub token` | The secret of this client's entry on the hub |
+
+You also choose how the client makes sure that it talks to your hub and not
+to something else. The client checks the hub before it sends its secret.
+Choose one of these:
+
+| Choice | Command | When to use it |
+|--------|---------|----------------|
+| Give the hub's root | `ze init --managed --hub-ca hub-root.pem` | The safe choice. Copy `hub-root.pem` from step 1 to the client first |
+| Trust on first use | `ze init --managed --hub-trust-first-use` | When you cannot copy a file to each device, and you trust the network during provisioning |
+| Neither | `ze init --managed` | Only when a public certificate authority issued the hub's certificate |
+
+**Give the hub's root.** The client checks every connection, the first one
+included, against that root. It refuses a hub that the root did not issue.
+
+**Trust on first use.** The first start accepts the hub that answers, one
+time. It keeps the certificate authority that this hub presents and prints
+its SHA-256. It checks every later connection against the authority it kept.
+To be sure of what it kept, compare the printed SHA-256 with the hub's root.
+First use never happens a second time. To trust a different hub, run
+`ze init --managed --force` again.
+
+With either choice, the client keeps the root in its store. Its configuration
+then needs no certificate settings at all.
+
+To provision with no prompt, give the seven answers on standard input:
+
+```bash
+echo -e "admin\nsecret\n127.0.0.1\n2222\nedge-01\n10.0.0.1:1791\nedge-01-secret-of-at-least-32-chars" \
+    | ze init --managed --hub-ca hub-root.pem
+```
+
+The seven lines are: SSH user, SSH password, SSH address, SSH port, client
+name, hub address, hub token.
+
+## 4. Start the Client
+
+```bash
+ze start
+```
+
+On this first start the client connects to the hub, checks it, fetches its
+configuration, checks the configuration, keeps a copy and starts. Every later
+start is the same command.
+
+You can leave the hub address and the token empty at `ze init`. Then give them
+at the first start. The flags go before `start`:
+
+```bash
+ze --server 10.0.0.1:1791 --token "edge-01-secret-of-at-least-32-chars" start
+```
+
+When the first start lacks a value, it stops and names the value and the flag
+that gives it.
+
+## Change a Client's Configuration
+
+Edit the client's file and give it to the running hub again:
+
+```bash
+ze data import client-edge-01.conf
+```
+
+The hub tells `edge-01` at once. The client then does four things:
+
+1. It fetches the new configuration.
+2. It checks it with the same checks as `ze config validate`.
+3. It applies it.
+4. It tells the hub the result.
+
+A client that refuses the configuration keeps the one it runs. The hub shows
+the refusal and its reason in `show doctor`.
+
+A change reaches the client it belongs to and no other. To change ten
+clients, import ten files. A client that is not connected gets the change the
+next time it connects.
+
+**To move a client to another hub, or to change its secret,** change the
+`client` block in its configuration. The client applies the configuration and
+reconnects with the new values. It needs no restart. Change the secret in the
+hub's `client` entry at the same time, or the client cannot come back.
+
+**To restore a client's configuration from a backup,** on a running hub:
+
+```
+request data restore path /var/backups/edge-01.zefs config client edge-01
+```
+
+The hub pushes the restored configuration as it pushes any change.
+
+**To edit with the configuration editor,** stop the hub first. The editor
+opens the store in its own process, and a running hub does not see that edit.
 
 ```bash
 ze config edit client-edge-01.conf
@@ -105,56 +227,107 @@ ze config history client-edge-01.conf
 ze config archive backup client-edge-01.conf
 ```
 
-A running hub can restore one client's config from a backup artifact on its own host, with no stop:
+## When the Hub Is Down
+
+A client does not need its hub to run.
+
+| Situation | What the client does |
+|-----------|----------------------|
+| The hub goes down while the client runs | It keeps its configuration and tries the hub again |
+| The client starts and the hub is down | It starts from the copy it kept, and tries the hub in the background |
+| The hub comes back | The client reconnects and fetches the configuration if it changed |
+| The first start, with no copy yet, and the hub is down | It stops with an error: it has no configuration to run |
+
+The client waits 1 second before the first new attempt, then twice as long
+each time, up to 60 seconds.
+
+## Troubleshooting
+
+Start with `show doctor` on the hub, and `ze doctor` on the client.
+
+| What you see | Cause | Fix |
+|--------------|-------|-----|
+| The first start stops and names a missing value | `ze init` did not get the hub address, the name or the token | Give it with `--server`, `--name` or `--token` |
+| The first start fails on the hub's certificate | The client has no root for this hub | Run `ze init --managed --force` with `--hub-ca` or `--hub-trust-first-use` |
+| The client fails on the hub's certificate after a hub was replaced | The client holds the root of the old hub | Run `ze init --managed --force` with the new hub's root |
+| `doctor-managed-client-rejected` on the hub, wrong secret or unknown name | The client's name or secret does not match a `client` entry on the block it connects to | Correct the `client` entry on the hub, or the `client` block in the client's configuration |
+| `doctor-managed-client-rejected`, name already connected | A second Ze uses the same client name | Give each client its own name and entry |
+| `doctor-managed-client-rejected`, the client refused its configuration | The configuration does not pass the client's checks | Read the reason in the row, correct the file, and import it again |
+| `doctor-managed-listener-unbound` on the hub | The hub cannot listen on the address of the clients' block | Correct the address or free the port |
+| `doctor-hub-managed-collision` on the hub | The clients' block uses the address of the first `server` block | Give the clients' block its own port |
+| `doctor-managed-client-notify-dropped` on the hub | A connected client did not accept the notice of a change | Nothing in most cases: the hub disconnects that client, and it fetches when it reconnects |
+| `doctor-hub-unreachable` on the client | The client cannot reach the hub's address | Check the address and the route. The client keeps running and retrying |
+
+## Reference
+
+### `ze init` Options for a Managed Client
+
+| Option | Meaning |
+|--------|---------|
+| `--managed` | Make this Ze a managed client |
+| `--hub-ca <file>` | The hub's root, one PEM certificate of a certificate authority. Needs `--managed` |
+| `--hub-trust-first-use` | Keep the certificate authority the hub presents on the first connection. Needs `--managed`, and cannot be given with `--hub-ca` |
+| `--force` | Replace an existing store, to provision again |
+
+### `ze start` Flags
+
+The flags go before the command: `ze --server 10.0.0.1:1791 start`.
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--server <host:port>` | `ze.managed.server` | Hub address |
+| `--name <name>` | `ze.managed.name` | Client name |
+| `--token <secret>` | `ze.managed.token` | Client secret |
+| `--connect-timeout <duration>` | `ze.managed.connect.timeout` | Time allowed to reach the hub, for each attempt. Default `5s` |
+| (none) | `ze.managed.tls.insecure` | Do not check the hub's certificate. For development only: the client then sends its secret to a hub it did not check |
+
+`--server`, `--name` and `--token` replace what `ze init` stored, and what the
+`client` block of the configuration says, for as long as that Ze runs. Use them
+for a first start and for troubleshooting.
+
+### The `client` Block of a Client's Configuration
+
+| Leaf | Meaning |
+|------|---------|
+| `host`, `port` | The hub's address |
+| `secret` | The client's secret on the hub |
+| `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
+| `source-address <ip>` | Optional. The local address the client connects from |
+
+A client that was provisioned with `--hub-ca` or `--hub-trust-first-use` needs
+no `ca`. Use `ca` to put the hub's root in the configuration instead: paste
+what `ze show pki local-ca pem` prints into a `pki ca` block, and name that
+block.
 
 ```
-request data restore path /var/backups/edge-01.zefs config client edge-01
-request data restore path /var/backups/fleet.zefs config name edge-01.conf client edge-01
+pki {
+    ca fleet-hub-root {
+        certificate "-----BEGIN CERTIFICATE-----
+MIIB...
+-----END CERTIFICATE-----";
+    }
+}
 ```
 
-The config becomes a new version of `client-edge-01.conf`, the hub pushes `config-changed` to that client, and the client fetches and applies it. The hub's own config does not change and the hub does not reload. `client <name>` is refused when the hub has no `client <name>` entry under `plugin hub server`. See [Backup and restore](backup-and-restore).
+### What the Client Keeps in Its Store
 
-A running hub also takes a client config straight from a file, through the daemon. `ze data import client-edge-01.conf` on the hub's host, or `update data config name client-edge-01.conf content <base64>` on any command surface, commits it as a new version of that client's config and pushes `config-changed` to the client, with no hub reload. The name is refused when the hub has no `client edge-01` entry or serves no managed client, because no client would fetch it. See [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router).
+| Key | Holds | Written by |
+|-----|-------|------------|
+| `meta/instance/managed` | `true` for a managed client | `ze init --managed` |
+| `meta/instance/name` | The client's name | `ze init` |
+| `meta/managed/hub/address` | The hub's address, for the first start | `ze init --managed` |
+| `meta/managed/hub/token` | The client's secret, for the first start | `ze init --managed` |
+| `meta/managed/hub/ca` | The hub's root | `ze init --hub-ca`, or the first start with first use |
+| `meta/managed/hub/trust` | `first-use` when first use was chosen | `ze init --hub-trust-first-use` |
 
-When you commit an edit, the hub notifies the connected client. The client fetches the new config, runs the same validators the editor ran, and applies it through its local commit workflow. If validation fails on the client, the change is rejected there and the client keeps the previous config.
-
-## Resilience
-
-**Partition tolerance.** Every client caches its last known good config locally. A client can start up, run, and reconfigure from its cache without ever reaching the hub.
-
-**Fallback.** If the hub is unreachable at startup, the client starts with the cached config. If the hub becomes unreachable mid-operation, the client keeps running with its current config until the hub comes back.
-
-**Reconnect.** Clients detect connection loss, back off, and reconnect automatically. When the connection is re-established, they fetch any updated config.
-
-**Doctor on the hub.** The hub admits only the names it has a `client` entry for, each with its own secret. A client that connects under any other name is refused whatever token it sends, and so is a configured name with the wrong secret. `show doctor` on the hub lists each refusal under `doctor-managed-client-rejected` with the name the client claimed and the fix, never the token. The same check reports a second ze connecting under a name already connected, and a client that refused to apply the config the hub serves it. `doctor-managed-listener-unbound` reports a managed listen address the hub could not bind, and `doctor-managed-client-notify-dropped` a `config-changed` the hub could not deliver: that client runs its previous config until it fetches again, which it does each time it connects.
-
-**Doctor.** On a managed client, `ze doctor` reports `doctor-hub-unreachable` (warning) when a bounded TCP dial to the configured hub fails. The probe uses the same `source-address` as the daemon, so its verdict matches what the daemon sees. TLS and authentication are not part of the probe.
-
-## CLI overrides
-
-A few flags override the in-config hub settings. Useful for operational edge cases.
-
-```bash
-ze --server 10.0.0.1:1791 --name edge-01 --token <secret> start
-```
-
-| Flag | Purpose |
-|---|---|
-| `--server <addr>` | Override the hub address. |
-| `--name <name>` | Override the client name. |
-| `--token <secret>` | Override the auth token. |
-
-These are for ad-hoc starts. The config file is the normal path.
-
-## The hub as a process
-
-The hub is just Ze running in hub mode. There is no separate binary. `ze hub` starts the hub component alongside the normal daemon, and the `plugin { hub { server } }` blocks declare which listeners to bring up. You can run a standalone hub (no BGP) by giving it a minimal config with just the hub block, and you can run a hub on the same box as a BGP speaker if you prefer.
+Set `meta/instance/managed` to `false` to make a client stop following its hub
+with no change to its configuration.
 
 ## See also
 
-- [Starting and stopping](starting-and-stopping) for `ze init --managed`.
-- [Archive and rollback](archive-and-rollback) for the per-client archive story.
-- [Backup and restore](backup-and-restore) for backing up the hub's store and restoring a client's config.
-- [In-tree fleet guide](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md) for the full reference.
+- [Starting and stopping](starting-and-stopping) for `ze init` and `ze start`.
+- [Archive and rollback](archive-and-rollback) for the history of each client's configuration.
+- [Backup and restore](backup-and-restore) for backing up the hub's store and restoring a client's configuration.
+- [In-tree fleet guide](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md) and the [design page](https://github.com/ze-software/ze/blob/main/docs/architecture/fleet-config.md) for the protocol and the reasons.
 
 > Adapted from [main/docs/guide/fleet-config.md](https://github.com/ze-software/ze/blob/main/docs/guide/fleet-config.md).
