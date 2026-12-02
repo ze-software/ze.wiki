@@ -55,15 +55,17 @@
 - [L2TP/PPP](https://github.com/ze-software/ze/wiki/l2tp): Ze includes a native L2TPv2 (RFC 2661) LNS/LAC implementation for use as a BNG (Broadband Network Gateway) component.
 - [PPPoE](https://github.com/ze-software/ze/wiki/pppoe): Ze implements an RFC 2516 PPPoE access concentrator for direct-attach subscriber access.
 - [VPP Data Plane](https://github.com/ze-software/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
+- [Data-Plane Features](https://github.com/ze-software/ze/wiki/dataplane-features): Ze forwards packets through the Linux kernel (kernel) or through VPP (vpp).
 - [RPKI](https://github.com/ze-software/ze/wiki/rpki): Ze validates received BGP routes against RPKI ROA data.
 - [IPsec VPN](https://github.com/ze-software/ze/wiki/ipsec): Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels.
-- [Path MTU](https://github.com/ze-software/ze/wiki/path-mtu): show mtu measures the path MTU to every configured IPsec peer and to a reference address, works out what each tunnel can carry from the transform it actually negotiated, and says whether each XFRM ...
+- [Path MTU](https://github.com/ze-software/ze/wiki/path-mtu): show mtu measures the path MTU to every configured IPsec peer, non-IPsec tunnel remote (gre, gretap, ip6gre, ip6gretap, vxlan, wireguard, ipip, sit, ip6tnl, ipip6), and a reference address on both ...
 - [TACACS+ AAA](https://github.com/ze-software/ze/wiki/tacacs): Ze authenticates SSH and web logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present.
-- [RADIUS AAA](https://github.com/ze-software/ze/wiki/radius): Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present.
+- [RADIUS AAA](https://github.com/ze-software/ze/wiki/radius): Ze authenticates operator logins (SSH and web) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present.
 - [AS112 DNS](https://github.com/ze-software/ze/wiki/as112): Ze's as112 plugin runs an AS112 anycast DNS node: an authoritative sink for misdirected reverse-DNS queries about RFC 1918 and link-local address space (RFC 7534), plus the EMPTY.AS112.ARPA DNAME-r...
 - [DNS](https://github.com/ze-software/ze/wiki/dns): Ze is on both sides of DNS.
 - [Authorization](https://github.com/ze-software/ze/wiki/authorization): Ze supports profile-based command authorization.
 - [Fleet](https://github.com/ze-software/ze/wiki/fleet): Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config from one place".
+- [Containers (Future)](https://github.com/ze-software/ze/wiki/containers): Ze includes an in-progress OCI container runtime behind the ze_container build tag.
 - [BGP](https://github.com/ze-software/ze/wiki/configuration-bgp): The BGP subtree of the config.
 - [Peers](https://github.com/ze-software/ze/wiki/peers): A BGP peer in Ze is a named entry under bgp { peer <name> { } }.
 - [Policies](https://github.com/ze-software/ze/wiki/policies): Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map.
@@ -85,6 +87,7 @@
 - [Monitoring](https://github.com/ze-software/ze/wiki/monitoring): Ze gives you three different ways to watch a running daemon: an auto-refreshing peer dashboard for the operator at the keyboard, a live event stream for the engineer chasing a bug, and a Prometheus...
 - [Telemetry](https://github.com/ze-software/ze/wiki/telemetry): Ze can expose internal metrics in Prometheus format over HTTP.
 - [Flow Export](https://github.com/ze-software/ze/wiki/flow-export): Ze exports interface counters and per-flow records to external collectors over UDP.
+- [Traffic Usage](https://github.com/ze-software/ze/wiki/traffic-usage): Ze counts bytes per port and protocol, and optionally per IP address, on operator-selected interfaces.
 - [DDoS Mitigation](https://github.com/ze-software/ze/wiki/ddos): Ze can automatically detect volumetric DDoS attacks on its interfaces, mitigate them on the host or upstream, and report incidents to the Flowtriq cloud.
 - [Anomaly Detection](https://github.com/ze-software/ze/wiki/anomaly): Ze has a behavioral anomaly detector: a report-only subsystem that builds a per-source behavioral baseline, scores how far each source deviates from its own history and from its peers, and correlat...
 - [Health Checks](https://github.com/ze-software/ze/wiki/health-checks): Ze provides two complementary systems for monitoring operational health: offline doctor checks (pre-start readiness) and runtime health monitoring (continuous anomaly detection during operation).
@@ -163,6 +166,7 @@
 - [dhcp-server](https://github.com/ze-software/ze/wiki/dhcp-server): DHCP server plugin serving leases to LAN clients per RFC 2131/2132.
 - [cos](https://github.com/ze-software/ze/wiki/class-of-service): Class-of-Service (CoS) in Ze maps the 3-bit IEEE 802.1p Priority Code Point (PCP) in 802.1Q VLAN headers to internal priorities and back.
 - [fib-kernel](https://github.com/ze-software/ze/wiki/fib-kernel): Programs the Linux kernel forwarding table via netlink.
+- [fib-dummy](https://github.com/ze-software/ze/wiki/fib-dummy): fib { dummy { } } loads the fib-dummy plugin.
 - [fib-vpp](https://github.com/ze-software/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [fib-p4](https://github.com/ze-software/ze/wiki/fib-p4): Experimental P4 dataplane backend.
 - [iface-dhcp](https://github.com/ze-software/ze/wiki/iface-dhcp): DHCP client for managed interfaces.
@@ -204,7 +208,7 @@
 
 - [Development](https://github.com/ze-software/ze/wiki/development): This is the developer's section.
 - [Building](https://github.com/ze-software/ze/wiki/building): Building Ze from source is a single command if you have Go and a working toolchain on the path.
-- [Repo Layout](https://github.com/ze-software/ze/wiki/repo-layout): The Ze repo is organised around three top-level Go directories (cmd/, internal/, pkg/) and a set of supporting directories for docs, tests, schemas, and tooling.
+- [Repo Layout](https://github.com/ze-software/ze/wiki/repo-layout): The Ze repo is organized around three top-level Go directories (cmd/, internal/, pkg/) and supporting directories for docs, tests, standards, and tooling.
 - [Coding Standards](https://github.com/ze-software/ze/wiki/coding-standards): Ze has a set of coding rules that apply to every contribution, whether you write the code by hand or with AI assistance.
 - [Testing](https://github.com/ze-software/ze/wiki/testing): Ze has five test suites: unit, functional, fuzz, chaos, and mutation.
 - [Debugging](https://github.com/ze-software/ze/wiki/debugging): Debugging Ze is mostly a matter of knowing which tool to reach for.

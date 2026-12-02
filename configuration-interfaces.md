@@ -86,11 +86,38 @@ interface {
 
 The resolver scans every interface and binds `uplink` to the one carrying that MAC. It matches the device's **permanent (factory) address** (`IFLA_PERM_ADDRESS`) when the NIC reports one, so the binding **survives an operational MAC override** (`mac { address }`) on the very same interface. For virtual devices that report no permanent address it matches the current address instead. When no device carries the MAC the binding **defers** until the device appears; the resolver fires a link event then and attaches. So a logical name follows the NIC across kernel renames.
 
-`mac { match }` **takes precedence over `os-name`** and, like `os-name`, applies to **ethernet** only. For ethernet, veth, and bridge interfaces, `mac { address }` is required to override the operational MAC and must be unique within each type; `mac { match }` is optional and independent.
+`mac { match }` **takes precedence over `os-name`** and, like `os-name`, applies to **ethernet** only. For ethernet, veth, and bridge interfaces, `mac { address }` is optional to override the operational MAC and must be unique within each type; `mac { match }` is optional and independent.
+
+A VLAN unit of an `ethernet` entry carrying `mac { match }` or `os-name` resolves through its parent selector as `<parent device>.<vlan-id>`. If the parent selector matches no device, the VLAN unit stays unbound and never falls back to the literal `<entry>.<vlan-id>` name.
+
+## Declared-interface reference rules
+
+Six configuration leaves configure an interface Ze owns and therefore must name an interface declared in the `interface` configuration (an entry of any interface kind, a veth peer, or a VLAN unit written `<interface>.<vlan-id>`):
+
+1. Mirror destination (`unit mirror ingress` and `egress`)
+2. Bridge member (`bridge member`)
+3. Tunnel local interface (`tunnel encapsulation <kind> local interface`)
+4. PPPoE client source interface (`pppoe-client source-interface`)
+5. PPPoE server interface (`pppoe interface`)
+6. Unnumbered IPv4 donor (`ipv4 unnumbered`, which also accepts `loopback`)
+
+Committing an undeclared name, or deleting an interface entry while a mirror target or another required reference still names it, is refused at validation, commit, and reload with the `set` command that declares it.
+
+To declare an existing device created by a lab, container, or host tool without touching its addresses, MTU, or offloads, write a bare `ethernet` entry:
+
+```text
+interface {
+    ethernet eth0 { }
+}
+```
+
+With no `unit`, `mtu`, or `offload` leaves, Ze claims only the device's administrative state, and makes no kernel write at all if the device is already administratively up.
 
 ## Discovery during `ze init`
 
 `ze init` discovers every OS network interface via netlink (Linux) or stdlib (other platforms) and writes initial configuration entries, each named after its OS name at discovery time. Loopback appears as an empty `loopback { }` container.
+
+By default `ze init` claims every discovered device, including devices owned by another program (such as `docker0`, `br-*`, or container veths). Run `ze init --confirm` to prompt per discovered device, showing its kind, name, MAC address, bridge or bond membership, and kernel alias. Each prompt requires an explicit `yes`, `y`, `no`, or `n` answer with no default. `--confirm` is refused with `--seed`, `--managed`, and `--from`.
 
 A discovered ethernet binds by its factory address, `mac { match <permanent MAC> }`, and carries no `mac { address }` override. The factory address survives a kernel rename and an operational override, while an override written onto an entry bound by name would be imposed on whichever NIC the kernel next gave that name. An ethernet whose driver reports no permanent address, or whose permanent address another NIC also reports, falls back to the `os-name` selector, because a commit whose selector names two devices is refused. Bridge, veth and dummy entries keep `mac { address }`, which pins the kernel's random choice across a recreate.
 
@@ -182,6 +209,14 @@ A VLAN unit carries its parent's MTU: every commit sets each VLAN sub-interface 
 
 Whether a device exists is read before it is created, from the link alone. A link read that fails fails the commit, naming the device, rather than reading as absent. A device that already existed is kept by the undo of a failed apply, and the undo deletes only the devices the apply created.
 
+### Writing only what differs and drift checking
+
+Before writing a link setting (bridge STP, MTU, MAC address, administrative state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up) or the keys and peers of an existing WireGuard device, Ze reads the device's current state and skips any setting that already matches. Skipped settings add no step to the apply journal, so an unprivileged Ze can apply a config over matching devices without requiring `CAP_NET_ADMIN` for no-op writes, and a failed commit does not undo settings it did not change.
+
+If a state read fails before apply, Ze still writes the configured value, logs a warning, and raises `doctor-iface-state-unread` on the report bus naming the device (or `<device> wireguard` for a WireGuard read), the backend error, and `ze show interface name <device> detail`. A later apply whose read succeeds clears the warning.
+
+The `interface` plugin also answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing the last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
+
 ### Unnumbered IPv4 units
 
 A unit can borrow the IPv4 address of another interface instead of holding a subnet of its own (Cisco `ip unnumbered`, Junos `unnumbered-address`):
@@ -203,7 +238,7 @@ Ze keeps the /32 only while the donor holds that address on a device that is up.
 
 Each apply builds the complete set of reverse-path checks, one per unit and family, and hands it to the backend whole, so a check whose leaf left the config is removed, and a later failed step restores the previous set.
 
-| Family | netlink backend | vpp backend |
+| Family | `kernel` backend | `vpp` backend |
 |---|---|---|
 | IPv4 | `net.ipv4.conf.<dev>.rp_filter` | VPP uRPF on the interface's receive path (strict or loose), read back so a check no longer configured is turned off. DHCP from 0.0.0.0 and multicast still pass |
 | IPv6 | nftables table `ip6 ze_iface_rpf` | refused at commit: VPP's link-local entry carries an empty uRPF list, so strict and loose would both drop neighbor discovery, DHCPv6 and link-local BGP |
@@ -284,10 +319,10 @@ A handful of per-interface sysctls are exposed as config leaves inside the per-f
 | `ipv4 { arp-filter }`, `arp-accept`, `arp-announce`, `arp-ignore` | ARP behaviour. |
 | `ipv4 { proxy-arp }` | Proxy ARP. |
 | `ipv4 { rpf-check }` | Reverse path filtering: `strict`, `loose`, or `disable`. See [Reverse-path check](#reverse-path-check). |
-| `ipv6 { autoconf }` | SLAAC on the interface. Netlink backend only: the kernel learns an address only when a Router Advertisement reaches the device it owns, and no advertisement reaches the Linux Control Plane tap on the VPP backend. A `backend vpp` tree with this leaf set is rejected at config verify. |
-| `ipv6 { accept-ra }` | 0, 1, or 2. Netlink backend only, for the same reason as `autoconf`. |
+| `ipv6 { autoconf }` | SLAAC on the interface. `kernel` backend only: the kernel learns an address only when a Router Advertisement reaches the device it owns, and no advertisement reaches the Linux Control Plane tap on the VPP backend. A `backend vpp` tree with this leaf set is rejected at config verify. |
+| `ipv6 { accept-ra }` | 0, 1, or 2. `kernel` backend only, for the same reason as `autoconf`. |
 | `ipv6 { forwarding }` | IPv6 forwarding. |
-| `ipv6 { rpf-check }` | Reverse path filtering, by an nftables FIB lookup. Netlink backend only: refused on `backend vpp`. |
+| `ipv6 { rpf-check }` | Reverse path filtering, by an nftables FIB lookup. `kernel` backend only: refused on `backend vpp`. |
 
 Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...` via procfs.
 
@@ -556,17 +591,17 @@ another protocol is logged as a warning that names that protocol.
 | 252 | `ze-policy-route` | Policy routing auto-tables |
 | 253 | `ze-iface` | The interface layer: DHCP, RA, PPPoE, PPP |
 
-## VPP interface backend
+## Data-plane backend (`kernel` and `vpp`)
 
-When VPP is configured, interfaces can use the VPP backend instead of netlink:
+The primary data-plane selector is `interface { backend }`. The Linux backend was renamed from `netlink` to `kernel` (the default) with no alias. VPP works behind `ze_vpp` (`backend vpp`), but is post-release and not supported in the first release:
 
 ```text
 interface {
-    backend vpp;
+    backend kernel;
 }
 ```
 
-The VPP backend manages interface lifecycle (create, delete, admin up/down, MTU), addressing, bridge port membership, and monitoring via GoVPP. See [VPP](vpp) for the full data plane story.
+See [Features by Data Plane](dataplane-features) for the full `kernel` versus `vpp` interface compatibility matrix and [VPP](vpp) for VPP lifecycle details.
 
 ## IPv6 Router Advertisements
 
@@ -585,12 +620,12 @@ The `iface-ra` plugin owns the socket, the timers, and the answers to Router
 Solicitations (RFC 4861).
 
 The `router-advertisement` container sits inside the per-unit `ipv6` container. It
-is Linux only and netlink only: a tree with `backend vpp` is rejected at config
+is Linux only and `kernel` backend only: a tree with `backend vpp` is rejected at config
 verify.
 
 ```text
 interface {
-    backend netlink;
+    backend kernel;
     ethernet eth0 {
         unit 0 {
             ipv6 {
@@ -843,6 +878,7 @@ A few things you would expect on a more mature network OS are not in Ze. The hon
 
 ## See also
 
+- [Features by Data Plane](dataplane-features) for the `kernel` versus `vpp` interface support matrix.
 - [In-tree interfaces feature page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) for the capability matrix.
 - [Operation: command reference](command-reference) for `ze interface` and `ze show interface`.
 - [FIB](fib) for how routes reach the kernel forwarding table after interfaces are configured.

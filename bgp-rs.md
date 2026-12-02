@@ -72,6 +72,12 @@ For a session marked `rs-client true`, received optional attributes keep their r
 
 Transparency is a step in the destination's export chain: `bgp-rs` declares an export filter, `bgp-rs:transparency`, and inserts it on every `rs-client` peer's export list, where it shows like any other member. The same step serves the route server whether it runs in process or forked.
 
+To preserve RFC 7947 Section 2.2.2.1 AS_PATH transparency, `bgp-rs` refuses any peer or dynamic group with effective `session { rs-client true; }` whose active import filter chain (at global, group, or peer level) references a `policy { modify }` definition carrying `set { as-path-prepend }`. Both `ze config validate` and live reloads enforce this refusal.
+
+### Filtered update retention (RFC 7947 Section 2.1)
+
+When `bgp-adj-rib-in` runs alongside `bgp-rs`, routes received from an `rs-client true` peer that an import filter denies are still retained pre-policy in `bgp-adj-rib-in` via `bgp:update-filtered-received`. Those retained entries are marked `"filtered": true` with `"filter-step"` in `show bgp adj-rib-in`, counted in `filtered-routes` in `show bgp adj-rib-in status`, and exported on the `ze_adjribin_routes_filtered{peer}` Prometheus gauge. Filtered entries are never selected or replayed to other route-server clients.
+
 ### Fast path
 
 `behavior { rs-fast-path true; }` forwards a client's UPDATE inside the reactor, bypassing the plugin dispatch chain, for lower latency. The fast path runs the export chain itself and obeys the route server's attach grants: it forwards only from a peer that attaches the route server with `receive [ update-received ]`, and only to a peer that attaches it with `send [ update ]`. A peer missing either grant is handed back to the normal path and logged once with a warning naming the missing grant.

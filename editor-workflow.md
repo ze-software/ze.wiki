@@ -7,18 +7,19 @@ This page covers the operational workflow: the commands, the draft-session model
 ## Starting the editor
 
 ```bash
-ze config edit                      # Edit the default config
-ze config edit myconfig.conf        # Edit a specific file
+ze config edit                      # Edit the default stored config
+ze config edit myconfig.conf        # Edit a named stored config
+ze config edit -f myconfig.conf     # Edit a loose file offline
 ze config edit --backup ze-backup.zefs          # Edit a config inside a backup artifact
 ```
 
-The editor starts an ephemeral Ze instance in the background that serves the schema validators and the completion engine. You do not need a running daemon to edit a file, and the background instance terminates when the editor exits.
+Stored editing (`ze config edit` without `-f`) runs inside the owning daemon over an SSH PTY session, so the daemon owns drafts, commits, and command history. When no daemon answers, the editor starts an ephemeral daemon in the background, connects to it, and stops it when you exit. To edit a loose file offline without talking to a daemon, pass `-f <file>`.
 
-Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon. The console that `ze start --cli` attaches to the daemon it starts opens at the operational prompt, and `configure` enters the same editor there; a `commit now` reloads the running daemon, as it does over SSH.
+Inside the interactive shell (`ze cli`), the editor runs against the live tree instead of a file. The draft lives in the daemon. The console that `ze start --cli` attaches to the daemon it starts opens at the operational prompt, and `configure` enters the same editor there. A `commit now` reloads the running daemon, as it does over SSH.
 
 **Backup mode.** `ze config edit --backup <artifact> [config-name]` edits a config inside a backup artifact (the `.zefs` file `ze data backup` or `request data backup` wrote) with no daemon at all. The session has its own identity, draft and history, all kept inside the artifact, and a commit publishes a new version into it; the status line ends in "and published". `ze data restore <artifact> config` then applies the edited config to a device. The editor holds a `<artifact>.lock` sidecar for the whole session, so a second `--backup` command on the same file is refused. `--backup` cannot be combined with `-f`, `--web` or `--insecure-web`. `ze config show`, `diff`, `set` and `list` take the same flag. See [Backup and restore](backup-and-restore).
 
-To inspect a config that is not on disk, pipe it in: `show config dump -` reads the configuration from stdin, for example `ze cli -c "show config dump - | json" < router.conf`.
+To inspect a config that is not on disk, pipe it in: `show config dump -` reads the configuration from stdin, for example `ze cli -c "show config dump - | json" < router.conf`. For remote callers that cannot access the daemon filesystem, the `show config supplied` family (`dump`, `validation`, `fmt`, `graph`, `migrate`, `fix-plan`, `source`, `diff`, `set`, `activate`, `deactivate`, and `replace`) inspects or transforms base64-encoded configuration content read-only without changing the live candidate or daemon files.
 
 ## The draft-session model
 
@@ -31,27 +32,40 @@ A draft is cheap. You can abandon it with `discard` if you change your mind. You
 ### `set` and `delete`
 
 ```text
-ze[bgp peer upstream]# set timer hold-time 180
-ze[bgp peer upstream]# delete md5-password
+ze[bgp peer upstream]# set timer receive-hold-time 180
+ze[bgp peer upstream]# delete connection md5 password
 ```
 
 `set` writes a leaf value, `delete` removes one. Both validate against the YANG schema at the time of the command. If the value is invalid (wrong type, out of range, pattern mismatch), the command returns an error immediately and the change does not enter the draft.
 
-`set` also creates missing containers and list entries on the way in. `set bgp peer new-peer remote ip 10.0.0.1` creates the peer if it does not exist. `delete` walks back out: removing the last leaf of a container removes the container.
+`set` also creates missing containers and list entries on the way in. `set bgp peer new-peer connection remote ip 10.0.0.1` creates the peer if it does not exist. `delete` walks back out: removing the last leaf of a container removes the container.
 
 ### `show`
 
 ```text
 ze# show bgp peer upstream
 peer upstream {
-    connection { remote { ip 10.0.0.1; } }
-    session    { asn { local 65000; remote 65001; } }
-    timer      { hold-time 180; }
+    connection {
+        remote {
+            ip 10.0.0.1;
+        }
+    }
+    session {
+        asn {
+            local 65000;
+            remote 65001;
+        }
+    }
+    timer {
+        receive-hold-time 180;
+    }
     ...
 }
 ```
 
 `show` without arguments prints the whole tree. `show <path>` prints one subtree. It prints the committed tree plus your draft changes applied, which is usually what you want: you see what the config would look like if you committed right now.
+
+`show | implied` displays registered defaults alongside your written configuration: auto-loaded bus endpoints, default bus wiring, and auto-inserted filter chain members. Outside the editor, `show config running | implied`, `show config source | implied`, and `show config dump | implied` produce the same implied view.
 
 List entries print in the order the configuration records, not alphabetical key
 order. `show`, the set view, annotated and blame views, `ze config fmt`, and the
@@ -62,13 +76,13 @@ its source; renaming an entry keeps its position.
 
 ```text
 ze# diff
-+ bgp peer upstream timer hold-time 180
-- bgp peer upstream timer hold-time 90
++ bgp peer upstream timer receive-hold-time 180
+- bgp peer upstream timer receive-hold-time 90
 ```
 
 `diff` shows your draft against the committed tree. Additions are prefixed with `+`, removals with `-`, changes are shown as a remove plus an add. This is the command you run every time before you commit, because it is the one that catches "wait, I did not mean to touch that".
 
-`diff` and `show changes` include the structural operations of the draft: a deleted list entry, a deleted container, a deleted list, a rename, an `insert` at a position, and a `deactivate` or `activate`. These live only in the per-user change file, not in the value tree, and on a blob-backed store they were previously invisible: the diff read empty while the operation still applied at commit. Both surfaces now read the same change file whichever backend holds it.
+`diff` and `show | changes` include the structural operations of the draft: a deleted list entry, a deleted container, a deleted list, a rename, an `insert` at a position, and a `deactivate` or `activate`. `show | changes` preserves each setting's `inactive:` spelling in the candidate view, including a deactivated leaf whose value is unchanged and container or list-entry openings. Empty and presence flags also preserve their active or inactive state across edits, saves, and commits. These structural operations live in the per-user change file, not in the value tree, and both surfaces read the same change file whichever storage backend holds it.
 
 A leaf the schema marks as holding a secret is masked wherever it is displayed. `diff` reports a rotated credential as changed and shows neither the old value nor the new one. `ze config show`, `ze config dump`, the annotated view, the search results, and the blame view all mask the same set. One predicate answers the question for every surface, so a value one command hides is never published by another.
 
@@ -100,7 +114,7 @@ Commit successful.
 
 With nothing pending, `commit now` answers "no changes to commit" and applies nothing, and `commit confirmed <N>` opens no window, because a window over no change would revert nothing.
 
-A refused commit says on the status line how many errors and warnings block it. When only warnings block it, that line names the forced form of what you typed, and a forced commit reports how many warnings it skipped. The viewport shows the same header, then each issue on its own indented lines: the problem, why, and a `fix:` line you can type where you are. At the root the fix is `set <full path> <value>`; inside an `edit` context it is `top set <full path> <value>`, which works from any position. A refused member of a leaf-list gets `delete <path> <member>` instead, and a missing mandatory leaf names its `set` the same way. `commit confirmed` validates its candidate first and shows the same corrections. A commit refused because of an API-supplied value keeps that value and your other pending changes, and a stored candidate holding an invalid value stays readable and editable, so you repair it without discarding. `show | errors` runs the same checks on the current candidate, with line numbers referring to the hierarchical view, and applies nothing; run it again after a repair. Inline validation hints follow the highlighted configuration line rather than replacing it.
+A refused commit says on the status line how many errors and warnings block it. When only warnings block it, that line names the forced form of what you typed, and a forced commit reports how many warnings it skipped. The viewport shows the same header, then each issue on its own indented lines: the problem, why, and a `fix:` line you can type where you are. At the root the fix is `set <full path> <value>`; inside an `edit` context it is `top set <full path> <value>`, which works from any position. A refused member of a leaf-list gets `delete <path> <member>` instead, and a missing mandatory leaf names its `set` the same way. `commit confirmed` validates its candidate first and shows the same corrections. A commit refused because of an API-supplied value keeps that value and your other pending changes, and a stored candidate holding an invalid value stays readable and editable, so you repair it without discarding. `show | errors` runs the same checks on the current candidate, with line numbers referring to the hierarchical view, and applies nothing. When the daemon refuses a reload from your terminal editor, `show | errors` also lists the cause under `Reload errors:` until your next successful reload clears it. Run `show | errors` again after a repair. Inline validation hints follow the highlighted configuration line rather than replacing it.
 
 `commit now` runs every validator on the draft, applies the draft atomically to the committed tree, notifies every subsystem of the change, and writes an archive revision. If validation fails, the commit is rejected and the draft stays as it was. If application fails (which is rare, because the validators caught the common cases), the change is rolled back and the commit is rejected.
 
@@ -224,9 +238,10 @@ Full list of editor commands:
 | `activate <path> <value>` | Re-activate a deactivated leaf-list value. |
 | `show` | Display the current configuration. |
 | `show <path>` | Display a specific subtree. |
+| `show \| implied` | Display the configuration together with implied endpoints, wiring, and filters. |
 | `diff` | Show uncommitted changes. |
-| `show \| changes [all]` | Pending changes (this session, or every session). |
-| `show \| errors` | Validation issues of the current candidate. |
+| `show \| changes [all]` | Pending changes (this session, or every session), keeping `inactive:` markers. |
+| `show \| errors` | Validation issues of the current candidate, plus `Reload errors:` after a failed reload. |
 | `commit now` | Apply the draft. |
 | `commit now force` | Apply over validation warnings (never errors). |
 | `commit confirmed <N>` | Commit with an N-second auto-revert timer (1 to 3600). |
@@ -294,7 +309,7 @@ A newly created list entry is a pending change even when it holds no leaves, so 
 
 ## Web UI equivalence
 
-Everything described above is available in the web UI too. The Finder-style column browser is the `edit`/`up`/`top`/`show` part. The pending-changes bar is `diff`. The Review and Commit button is `commit now`. The SSE notification banner is the multi-user awareness. The model is identical because both surfaces drive the same underlying editor.
+Everything described above is available in the web UI too. The Finder-style column browser is the `edit`/`up`/`top`/`show` part. Graphical inspection offers `show | implied`, and workbench tables show auto-loaded endpoints and default bus wiring as read-only implied rows. The pending-changes bar is `diff`. The Review and Commit button is `commit now`. The SSE notification banner is the multi-user awareness. In operational mode on both SSH and the web terminal, `set cli format <fmt>` sets a session-scoped output format for your user (persisting across mode switches and `run` until overridden by an explicit format pipe). The model is identical because both surfaces drive the same underlying editor.
 
 ## See also
 

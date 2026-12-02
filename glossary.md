@@ -6,15 +6,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ADD-PATH.** RFC 7911. Extension that lets a peer advertise multiple paths for the same prefix, instead of only the best one. Matters for route servers and for multi-path BGP.
 
-**Adj-RIB-In.** The routes received from one peer, before policy and best-path. Ze exposes the raw bytes through the `bgp-adj-rib-in` plugin for forensic replay.
+**Adj-RIB-In.** The routes received from one peer, before policy and best-path. Ze's `bgp-adj-rib-in` plugin retains raw wire bytes, records filtered routes for `rs-client` sessions (RFC 7947), and provides opt-in pre-import retention via `bgp { pre-policy-rib }` (inspected with `show bgp adj-rib-in pre-policy`).
 
 **Adj-RIB-Out.** The routes sent to one peer, after policy and best-path. Implementation-specific how it is stored.
 
 **AS path.** The sequence of autonomous systems a route has traversed. AS_SEQUENCE (strictly ordered) and AS_SET (unordered, from aggregation) are both valid. Ze stores the parsed form under `bgp-rib`, but the wire layer never decodes it unless something actually asks.
 
-**Attach block.** The `attach process <name>` statement on a peer. `receive` names the event types that peer feeds the program; `send` names the message types the program may originate toward it. Both halves are read at delivery, so a peer that attaches no program feeds it no peer-scoped event. See [BGP peers](peers#attached-programs).
+**Attach block (retired).** The retired `attach process <name>` statement on a peer or group. Replaced by `bus { endpoint; participant }` and per-participant `bus { send; receive }` blocks. Configured participants send and receive registered messages automatically unless overridden.
 
-**Best path.** The one route the router selects from the set of available paths to a prefix. Ze's best-path runs in the `bgp-rib` plugin when acting as a route server. In ExaBGP-style operation, there is no best-path selection: plugins decide what to forward.
+**Best path.** The route selected from available paths to a prefix. Ze's `bgp-rib` plugin runs best-path selection and advertises selected learned routes to ordinary peers as well as route-server clients. In ExaBGP-style operation without `bgp-rib`, plugins decide what to forward directly.
 
 **BGP-LS.** BGP Link State. RFC 9552, which obsoletes RFC 7752. Carries IGP topology over BGP. Ze decodes it and, through `bgp-ls-export`, originates it from its own IGPs. See [BGP-LS export](bgp-ls-export).
 
@@ -30,7 +30,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **BLACKHOLE community.** RFC 7999. 65535:666. Asks the receiving network to discard traffic toward the tagged prefix. Ze honors it per session, off by default, and installs a discard route directly. See [Community filters](community-filters#blackhole-honoring-rfc-7999).
 
-**BMP.** BGP Monitoring Protocol. RFC 7854. Ze implements BMP as both a receiver and sender, with Adj-RIB-Out support (RFC 8671). See [BMP](bmp).
+**BMP.** BGP Monitoring Protocol. RFC 7854. Ze implements BMP as both a receiver and sender. The sender supports Route Monitoring, Route Mirroring (RFC 7854 Section 4.7), pre-policy and post-policy Adj-RIB-Out (RFC 8671), and Loc-RIB Route Monitoring (RFC 9069). See [BMP](bmp).
 
 **Capability.** A feature advertised during OPEN that both peers must support for it to be used. ADD-PATH, 4-byte ASN, Graceful Restart, Route Refresh, and BGP Role are the common ones.
 
@@ -124,7 +124,15 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **RTR.** RPKI to Router protocol. RFC 6810 and RFC 8210. The protocol between a router and an RPKI cache.
 
-**VRP.** Validated ROA Payload. One prefix, maxLength and origin AS triple that an RTR cache delivers to a router. Ze's `bgp-rpki` validates against the merged VRP set of every configured cache.
+**VRP.** Validated ROA Payload. One prefix, maxLength, and origin AS triple that an RTR cache delivers to a router. Ze's `bgp-rpki` validates against the VRP set of the most-preferred synced cache server (RFC 8210 Section 10).
+
+**DelayOpen.** RFC 4271 optional timer (`timer { delay-open N; }`, 0 to 240 seconds) that waits before sending an outbound OPEN message. A received peer OPEN ends the wait early.
+
+**Origin Validation State (RFC 8097).** BGP extended community (type `0x43`, sub-type `0x00`) carrying RPKI origin validation state. Ze always processes and sends it on IBGP. On EBGP, it is dropped and stripped by default unless `session { accept-origin-validation-state; }` or `session { send-origin-validation-state; }` is enabled.
+
+**Pre-policy RIB (`bgp/pre-policy-rib`).** Opt-in bounded copy of received BGP routes stored before import filters run. Configured under `bgp { pre-policy-rib }` and inspected with `show bgp adj-rib-in pre-policy`. Cannot install or advertise routes.
+
+**SRv6 SID resolvability.** RFC 9252 reachability check requiring a received SRv6 Service SID to resolve in the Loc-RIB before competing in BGP best-path selection. Enforced by default and locally bypassable per scope or family via `srv6-sid-resolvability { ignore true; }`.
 
 **SR-Policy.** Segment Routing Policy. SAFI 73. Carries SR policy state over BGP for traffic-engineering headend programming. Ze ships `bgp-nlri-srpolicy` for it.
 
@@ -236,6 +244,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **TI-LFA (Topology-Independent Loop-Free Alternate).** A fast-reroute technique that computes a guaranteed loop-free backup path using segment routing. Ze's OSPF computes both LFA and TI-LFA backups and shows them with `show ospf route fast-reroute`, but does not program them into the kernel, so they carry no traffic when the primary fails. See [OSPF](ospf).
 
+**TCX.** Linux kernel eBPF traffic-control link attachment (introduced in Linux 6.6) that attaches ingress and egress eBPF programs without a legacy `clsact` qdisc. Ze's `traffic-usage` plugin uses TCX for per-interface byte accounting.
+
 **Traffic-selector narrowing.** RFC 7296 Section 2.9. The responder reduces the initiator's proposed TSi and TSr to a subset its own policy allows, rather than accepting or rejecting them whole.
 
 **Virtual link (OSPF).** A logical link across a transit area that connects an area to a discontiguous backbone.
@@ -268,17 +278,19 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Enricher.** A plugin-contributed data source for show commands. Plugins register enrichers via `show.MustRegister()` to add supplemental data to output. External plugins use a callback protocol with a 2-second timeout.
 
-**Enrolled RFC.** A document listed in `rfc/enrolled.txt`. Every MUST-level requirement it declares is either proven by a positive and a negative tagged test, or annotated with a written reason. Enrolment only ever grows.
+**Enrolled RFC.** A document listed in `standards/rfc/enrolled.txt`. Every MUST-level requirement it declares is either proven by a positive and a negative tagged test, or annotated with a written reason. Enrolment only ever grows.
 
 **EventDispatcher.** The plugin-facing bridge. Delivers events to subscribed plugins, routes commands back.
 
-**Extraction sign-off.** `rfc/extraction/<stem>.json`. A reviewer's classification of every normative site in an RFC's own text, which bounds what the requirement checklist could have missed. Six of 171 enrolled documents carry one.
+**Extraction sign-off.** `standards/rfc/extraction/<stem>.json`. A reviewer's classification of every normative site in an RFC's own text, which bounds what the requirement checklist could have missed.
 
 **`fib-kernel`.** The plugin that programs the Linux FIB through netlink.
 
-**htmx.** The browser library the web UI, the Looking Glass and the chaos dashboard use for fragment swaps and SSE. Ze ships htmx 4.0.0-beta6, which holds its extensions inside the core package and sets `implicitInheritance` false.
+**`fib-dummy`.** A FIB backend (`fib { dummy { } }`) that subscribes to system RIB best-change events, holds selected routes in memory, counts changes, and programs no forwarding table. Inspected with `show fib dummy` and `show fib dummy counters`.
 
-**Hub.** The TLS transport for plugin communication and fleet management. Named `server` blocks declare listeners; `client` blocks declare outbound connections.
+**htmx.** The browser library the web UI, the Looking Glass, and the chaos dashboard use for fragment swaps and SSE. Ze ships htmx 4.0.0, which holds its extensions inside the core package and sets `implicitInheritance` false.
+
+**Hub.** The TLS transport for plugin communication and fleet management, configured under `bus { hub { ... } }`. Named `server` blocks declare listeners and `client` blocks declare outbound connections. Fleet management is Experimental and post-release.
 
 **In-process vs external plugin.** In-process plugins are Go code compiled into the binary. External plugins are separate processes started by Ze. Same APIs; different transport.
 
@@ -306,7 +318,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
-**Process.** In Ze config, a `process` block under a peer binds a plugin to receive events from that peer.
+**Process (retired).** Former `process` block under a peer or group. Retired in favor of `bus { endpoint <name> { ... } }` and participant `bus { send; receive }` blocks.
 
 **Protocol event capture.** A bounded JSONL file of every message one peer sent, replayable with `le test replay <file>`.
 
@@ -344,7 +356,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **AttrPool.** Per-attribute deduplication pool with per-pool shard counts and per-shard compaction. Reduces memory consumption by sharing identical path attributes across routes.
 
-**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate with `./le repo update`.
+**templ.** The Go HTML templating compiler Ze renders every web and Looking Glass page with. A `.templ` source compiles to a `_templ.go` file, so a view model is type-checked at build time. Regenerate changed packages with scoped `templ generate` and verify with `./le doc check templ-output`.
 
 **textbuf.** Buffer-based string building library (`internal/core/textbuf/`) used on hot paths to avoid `fmt.Sprintf` allocations. Supports ANSI color with buffer-level toggle, `Repeat`, `PadRight`, and io.Writer interfaces.
 
@@ -358,7 +370,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ze doctor.** System readiness checker. Runs offline pre-start checks (runtime platform detection plus config, TLS, interfaces, ports, disk space, DNS, clock, NTP, machine-id) with stable diagnostic codes. See [Health Checks](health-checks).
 
-**ze request support archive.** Tech-support bundle generator (formerly `ze support`). Collects 20 pure-Go diagnostic modules into a single archive, gokrazy-safe with no shell-outs.
+**ze request support archive.** Tech-support bundle generator (formerly `ze support`). Collects 20 static host and config modules plus 10 bounded live runtime modules into one archive, gokrazy-safe with no shell-outs.
 
 **ZeFS.** Ze File System. The blob storage format used for credentials, config, and certificates. Supports per-record CRC32c integrity checks and in-place writes.
 
@@ -412,9 +424,25 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **`$9$` secret.** The reversible form passwords are stored in. Every display path masks it; `ze secret decode` and `ze secret encode` convert by hand.
 
+**Alarm cause hiding (fleet).** Hub alarm correlation (Experimental / post-release) that marks secondary alarms with `hidden-behind` cause IDs when a root-cause alarm such as `Device offline` explains them. Inspected with `show fleet alarm` and `show fleet alarm history device <name>`.
+
+**Config hash chain (fleet).** Per-device SHA-1 configuration hash chain (Experimental / post-release) tracked in `meta/managed/chain-state` to verify agreement between a managed device and its hub and decide between diff delivery and full replay. Reported by `show fleet status`.
+
+**Config hold / divergence (fleet).** Safety mechanism (Experimental / post-release) where a managed device stops applying hub updates after a local config edit alters its active hash away from its baseline. The device uploads a copy to the hub for resolution via `show fleet divergence`, `update fleet divergence ... adopt`, or `request fleet divergence ... revert`.
+
+**Data-plane selector (`kernel` vs `vpp`).** The `backend` leaf under `interface`, `firewall`, and `traffic control` that chooses between the Linux kernel data plane (supported in the first release) and VPP (post-release).
+
+**Dataplane drift (`show system drift`).** Read-only comparison between Ze's applied desired state and the live forwarding state across registered subsystems. Narrowed with `| subsystem <name>`.
+
+**Flight recorder.** Always-on rolling Go execution trace ring (`internal/core/flightrec`) that freezes into a 4-slot in-memory snapshot ring on stalls or on demand via `request system trace snapshot`, inspected with `show system trace [id <id>]`.
+
+**Host trend monitor.** Daemon background monitor that samples host resources over time and warns on the report bus when sustained growth projects exhaustion (starting with `kernel-memory`). Inspected with `show host trend`.
+
+**Login-service.** A named set of login doors (`system { authorization { login-service <name> { service [ ... ]; } } }`) that restricts which operator surfaces (SSH, web, REST, gRPC, MCP) an account or RADIUS login may access.
+
 ## ExaBGP terms
 
-**Bridge plugin.** `ze exabgp plugin`. Runs an existing ExaBGP process script with Ze as the BGP engine, translating between ExaBGP JSON and Ze JSON.
+**ExaBGP wrapper (`ze exabgp plugin`).** External `bus { endpoint }` wrapper that runs an existing ExaBGP process script with Ze as the BGP engine, translating between ExaBGP JSON and Ze JSON. On `ze_bgp` builds, it automatically selects `base64` wire transport for UPDATE events. There is no internal `exabgp-bridge` plugin.
 
 **`ze exabgp migrate`.** Converts an ExaBGP configuration file (or, with `--env`, an env file) to Ze syntax. `ze config migrate` is different: it rewrites a current Ze config between the set and hierarchical forms, hashing plaintext passwords; it does not rewrite an older pre-release syntax.
 

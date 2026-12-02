@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the `system.authentication.radius` block is present. It is a PAP admin-authentication backend in the AAA chain, mirroring the existing TACACS+ backend. Local bcrypt users keep working as the fallback, so an unreachable server cannot lock you out of the device.
+Ze authenticates operator logins (SSH and web) against RADIUS servers (RFC 2865) when the `system.authentication.radius` block is present. Local bcrypt users keep working as the fallback, so an unreachable server cannot lock you out of the device. MCP is not on this path because the MCP server authenticates requests with bearer-token digests or OAuth JWTs.
 
 This is the operator / admin login path. It is separate from, and does not touch, the pre-existing L2TP **subscriber** RADIUS path (`l2tp.auth.radius`), which authenticates PPP sessions and lives under the `l2tp` config root. That path also does subscriber accounting and CoA/DM; see [L2TP accounting attributes](l2tp#accounting-attributes) for what an Accounting-Request carries.
 
@@ -46,6 +46,7 @@ system {
 | `radius.auth-method` | enum `pap`, `chap`, `eap-md5`, `eap-mschapv2` | `pap` | Credential the Access-Request carries. `chap` and `eap-md5` need the server to hold the password in cleartext; `eap-mschapv2` needs the NT hash. |
 | `radius.profile-attribute` | enum `filter-id` | `filter-id` | Access-Accept reply attribute carrying profile names. `filter-id` is the only value. |
 | `radius.default-profile` | leaf-list | none | Profiles applied when the Access-Accept carries no `profile-attribute`. |
+| `radius.login-service` | leafref | none | Optional `system authorization login-service` set restricting which login doors RADIUS logins can use. |
 
 ## Chain order and lockout safety
 
@@ -103,6 +104,32 @@ INFO SSH auth success subsystem=ssh username=alice remote=10.0.0.1:51408 source=
 ```
 
 `source=radius` confirms RADIUS returned Access-Accept; `source=local` means RADIUS was unreachable or unconfigured and the local bcrypt user accepted the credentials.
+
+## Restricting login doors
+
+The `system authentication radius` block accepts an optional `login-service` leafref pointing to a `system authorization login-service` set. This restricts RADIUS logins by door without creating local shadow accounts:
+
+```text
+system {
+    authorization {
+        login-service ssh-only {
+            service [ ssh ];
+        }
+    }
+    authentication {
+        radius {
+            server 10.0.0.1 {
+                port 1812;
+                key "$9$encrypted-key";
+            }
+            default-profile [ read-only ];
+            login-service ssh-only;
+        }
+    }
+}
+```
+
+Omitting `login-service` admits all doors. Referencing a set with no `service` entries denies every checked door. Ze checks the door locally after Access-Accept without changing any RADIUS packet or `NAS-Port-Id`. A refusal returns terminal `ErrAuthRejected` with no fallback to local accounts. See [Authorization](authorization#login-service-authorization) for full details.
 
 ## A config the chain cannot build
 

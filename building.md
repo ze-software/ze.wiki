@@ -120,7 +120,7 @@ Thirty-five subsystems gate today. MRT is no longer one of them: it is linked in
 | `ze_bfd` | BFD engine. The `bfd/api` client seam stays always-on. |
 | `ze_vrrp` | VRRP. |
 | `ze_mpls` | MPLS show-forwarding surface. Kernel MPLS forwarding stays on. |
-| `ze_exabgp` | ExaBGP compatibility bridge and the `ze exabgp` root command. |
+| `ze_exabgp` | ExaBGP compatibility: runs ExaBGP scripts as external bus endpoints via `ze exabgp plugin`, plus `ze exabgp migrate`. |
 
 **Subscriber, VPN, and dataplane**
 
@@ -130,7 +130,7 @@ Thirty-five subsystems gate today. MRT is no longer one of them: it is linked in
 | `ze_ike` | IKEv2 / IPsec control plane. |
 | `ze_radius` | RADIUS client and AAA backend. |
 | `ze_tacacs` | TACACS+ AAA backend. |
-| `ze_vpp` | VPP dataplane and every per-plugin VPP backend. |
+| `ze_vpp` | VPP dataplane and per-plugin VPP backends. Works today, but post-release (not supported in the first release, where the kernel dataplane ships). |
 | `ze_cos` | Class-of-service profiles. |
 | `ze_copp` | Control-plane policing. |
 | `ze_policyroute` | Policy-routing engine. |
@@ -282,12 +282,30 @@ docker tag '<image-id-from-manifest>' ze-local:preview
 
 Then follow [Docker](docker) for the deployment image, or [netlab](netlab) for the lab image.
 
+## Build-time code generation
+
+### Compiled YANG config schema
+
+`./le repo update` pre-compiles Ze's YANG configuration schemas into Go code so the daemon loads a compiled schema at startup instead of parsing raw YANG files on every boot. On an M4 Max benchmark, this reduced median daemon startup time from 169 ms to 140 ms at a binary size cost of +11.4 MB.
+
+### Third-party credits
+
+Third-party license records and texts are generated into `internal/core/credits/data/` at build time so every binary can answer `ze thanks` and `ze thanks licence` offline (and `show thanks list` / `show thanks licence` on the daemon), scoped to the build tags compiled into that binary:
+
+```bash
+./le deps credits check     # Verify every linked Go module and vendored asset is credited
+./le deps credits update    # Regenerate internal/core/credits/data/ from website/data/dependencies.json
+```
+
+`./le commit create` checks third-party credits automatically when dependencies change.
+
 ## Other useful actions
 
 ```bash
 ./le                        # The full action list, grouped by category
 ./le help                   # The same list with every keyword; `./le help <area>` for one area
-./le repo update            # Regenerate the generated files (plugin imports, YANG glue, feature tags, web assets, templ)
+./le repo update            # Regenerate the generated files (plugin imports, compiled YANG schema, feature tags, web assets, templ)
+./le deps credits check     # Check that all third-party works in shipped builds are credited
 ./le go lint run            # Lint every Go build flavor
 ./le spec status            # Spec status report
 ./le cli list               # Every registered command, by verb

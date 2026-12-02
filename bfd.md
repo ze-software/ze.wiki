@@ -80,6 +80,10 @@ A received Sequence Number must lie within 3 x Detect Mult ahead of the last one
 
 A non-empty `persist-dir` turns on persistence of the last TX sequence per session. The value is stored under `meta/bfd/auth/<session>` in the daemon's `database/` tree; the path itself is kept only as an opt-in switch and does not select a second directory. A Meticulous session then resumes above its saved sequence floor after a restart. Without it, the session re-synchronises with the peer's replay window.
 
+Authentication failures increment `ze_bfd_auth_failures_total{mode}` on every dropped packet. The first failure of a session, and the first after each minute, is logged at Warn under `doctor-bfd-auth-failed` (naming the peer, failed check, and profile to fix) and raised in `show warnings`. The warning clears when a packet verifies again, when session authentication changes, when the session is removed, or after 2 minutes with no failed packets.
+
+When the state store refuses to save the TX sequence number, Ze logs the first refusal per run under `doctor-bfd-auth-seq-unsaved` and raises it in `show errors` (including when a session closes with its last write refused). After a restart, a meticulous peer drops packets until the TX sequence passes the last accepted number.
+
 ### Echo mode
 
 Profiles may carry an `echo { desired-min-echo-tx-us N }` block for RFC 5880 S6.4 Echo mode. Echo mode is valid only on single-hop sessions (RFC 5883 Section 3). A configured multi-hop session using an echo profile is refused at load, and a multi-hop BGP peer naming one is refused at commit.
@@ -133,7 +137,7 @@ A reload or commit that adds, removes, disables or edits the opt-in of a peer wi
 
 RFC 5882 Section 10.2 says "BFD authentication SHOULD be used and is strongly encouraged" for a BFD session that advises an EBGP session. The peer's `bfd` container carries no key of its own: name a `profile` whose `auth` block configures authentication, and configure the neighbour with the same type, key ID and secret. A neighbour with a different secret, or one sending no authentication, never brings the session Up, so a strict-mode peer stays out of Established.
 
-When an EBGP peer enables BFD with no profile, or with a profile that has no `auth` block, the commit is accepted and Ze logs one warning naming the peer (and the profile). Its `fix` field gives the `auth { ... }` block to add, or the `connection { bfd { profile <name>; } }` line naming an authenticated profile. IBGP peers and static next-hops draw no warning.
+When an EBGP peer enables BFD with no profile, or with a profile that has no `auth` block, the commit is accepted and Ze logs one warning naming the peer (and the profile). Its `fix` field gives the `auth { ... }` block to add, or the `connection { bfd { profile <name>; } }` line naming an authenticated profile. The saved-configuration check in `ze doctor` reports the same finding and prints the complete profile edits together (type, key ID, and hexadecimal key in one candidate, plus `set bgp peer <name> connection bfd profile <profile>` when the peer has no profile). IBGP peers and static next-hops draw no warning.
 
 ### Profile checks
 

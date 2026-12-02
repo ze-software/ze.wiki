@@ -20,13 +20,13 @@ Every command that takes a **filename argument** treats `-` as stdin (reading) o
 
 ## Verb-first grammar
 
-Operational commands read verb first: the action comes first, then the object, then any filters. One registry holds the whole vocabulary, and it holds twelve verbs. Both the grammar gate and the plugin registration gate derive their verb set from it, so there is no second list.
+Operational commands read verb first: the action comes first, then the object, then any filters. One registry holds the whole vocabulary, and it holds thirteen verbs. Both the grammar gate and the plugin registration gate derive their verb set from it, so there is no second list.
 
 | Role | Verbs | What the role means |
 |---|---|---|
 | Read | `show`, `monitor`, `resolve` | Reads state and changes nothing. |
 | Config-tree mutation | `set`, `delete` | The only verbs allowed to target an object in the config YANG tree, in path form. |
-| Runtime action | `clear`, `request`, `commit`, `update`, `cache`, `create`, `debug` | Acts on live state. `create` and `delete` also manipulate live kernel resources such as netlink interfaces. `debug` perturbs live protocol state for introspection, which is why it is not a read. |
+| Runtime action | `clear`, `request`, `commit`, `update`, `cache`, `create`, `send`, `debug` | Acts on live state. `create` and `delete` also manipulate live kernel resources such as netlink interfaces. `send` transmits protocol messages to a peer. `debug` perturbs live protocol state for introspection, which is why it is not a read. |
 
 A small, learnable verb set is the point, so adding a verb is a vocabulary decision rather than a convenience.
 
@@ -60,7 +60,7 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `bgp monitor` | `monitor bgp` |
 | `bgp metrics values` / `bgp metrics list` | `show metrics values` / `show metrics list` |
 | `peer list` | `show bgp peer list` |
-| `rib routes received` / `rib routes sent` | `show bgp rib received` / `show bgp rib sent` |
+| `rib routes received` / `rib routes sent` | `show bgp rib \| received` / `show bgp rib \| sent` |
 | `rib clear-in` / `rib clear-out` | `clear bgp rib in` / `clear bgp rib out` |
 | `rib inject` / `rib withdraw` | `request bgp rib inject` / `request bgp rib withdraw` |
 | `cache list` | `show cache` |
@@ -145,6 +145,10 @@ ze cli
 
 `ze cli --remote <host>:<port> --user <name>` talks to a daemon on another box, with credentials from the environment (`ZE_SSH_PASSWORD`) and no local Ze store needed. Ze verifies the server's host key against the current user's OpenSSH `~/.ssh/known_hosts`; `ZE_SSH_KNOWN_HOSTS` (env `ze.ssh.known.hosts`) names another trust file. An unknown, changed or revoked key is refused, and no key is ever enrolled automatically, so provision the file from a trusted source first. Hashed hosts and `[host]:port` entries work, and an IPv6 address forms a correct endpoint. Loopback keeps its local trust policy.
 
+`environment ssh idle-timeout` sets how many seconds an SSH connection can stay silent before Ze closes it. The default is 600 seconds. Receiving or sending data resets the idle timer, so an active terminal or monitor stays open. When TACACS+ command accounting is enabled, Ze masks secret values marked `ze:sensitive` or `ze:bcrypt` in the YANG schema before sending accounting records.
+
+At daemon startup, Ze verifies that every built-in command requiring a peer selector declares a `selector` leaf in its YANG input and refuses to start if one does not.
+
 ```bash
 ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
     ze cli --remote router.example:2222 --user operator -c "show version"
@@ -185,8 +189,11 @@ The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65
 ```text
 send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>
 send bgp <sel> update hex <hex>
-show bgp rib [received | sent | in | out] [filters...]
-show bgp rib best [filters...]
+show bgp rib | received [| peer <selector>] [| family <family>]
+show bgp rib | advertised [| peer <selector>] [| family <family>]
+show bgp rib | received | count
+show bgp peer <name> rib | received
+show bgp rib best [| reason]
 show bgp rib best status
 show bgp rib status
 clear bgp rib in  <selector>
@@ -196,7 +203,15 @@ request bgp rib withdraw <peer> <family> <prefix>
 show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-RIB (CIDR families)
 ```
 
-`request bgp rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected. `show bgp rib` filters on `family`, `prefix`, `path`, `community`, `large-community`, `first N`, and `last N`, and `count` and `graph` change the shape of the answer.
+`request bgp rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.
+
+On `show bgp rib` and `show bgp peer <name> rib`, every scope, filter, and reducer is a **pipe operation only**:
+
+- **Scope:** `received`, `advertised` (or `sent`), `sent-received`, `candidates`
+- **Filters:** `peer`, `family`, `prefix`, `covering`, `exact`, `detail`, `path` (supports `^` start and `$` end anchors), `regexp`, `cidr-only`, `community`, `community-list`, `as-path-list`, `match`
+- **Reducers:** `count`, `first`, `last`, `histogram`, `graph`, `reason`
+
+Passing these as bare arguments is refused, and the refusal prints the pipe form to type instead (for example, `show bgp rib | received | count` instead of `show bgp rib received count`).
 
 ### Commit windows
 
@@ -269,6 +284,17 @@ show dns lookup <name>          # DNS resolution
 show dns cache list             # Cache entries with TTL
 show dns cache stats            # Hit/miss statistics
 clear dns cache                 # Flush the DNS cache
+show system triage              # Single-call bounded live triage snapshot (10 sections)
+show system watchdog            # Liveness watchdog status, probes, hung handlers, stalls
+show system reload status       # Reload generation fence, last outcome, last-operation-id
+show system reload history      # Bounded 32-entry reload transaction journal
+show system trace               # Flight-recorder status and snapshot metadata
+request system trace snapshot   # Capture a flight-recorder snapshot now
+show system drift               # Read-only dataplane drift check across subsystems
+show system bad-packets         # Recent malformed or task-panic wire frames
+show firewall trace table <name> ... # Read-only synthetic packet trace against applied rules
+show resolve rir <asn>          # Regional Internet Registry and whois host for an ASN
+update resolve rir              # Refresh the RIR delegation table
 show system sockets             # TCP/UDP socket state (replaces ss)
 show system kernel-log          # Kernel log (replaces dmesg)
 show system goroutines          # Goroutine dump
@@ -280,7 +306,10 @@ show system memory              # OS process memory (VmRSS/VmSize) from /proc/se
 show tcp-check <ip> <port>      # TCP connectivity probe
 show traceroute <target>        # ICMP path trace
 show capture interface <iface>  # Live packet capture (replaces tcpdump)
+show capture raw action start protocol bfd # Start raw BFD wire capture (also dump, stop)
 show crashes                    # Panic crash reports
+show thanks list                # Open-source credits list (same as ze thanks)
+show thanks licence             # Licence texts (filter with | name <work>; same as ze thanks licence)
 show debug                      # Live debug module state (YANG-dispatched)
 show class-of-service           # CoS profiles and assignments
 show bgp irr                    # IRR filter status per ASN
@@ -306,7 +335,6 @@ request shutdown                # Graceful shutdown
 request halt                    # Goroutine dump and immediate exit
 request peer <sel> refresh <family>   # ROUTE-REFRESH toward one peer (RFC 2918)
 show status                     # Daemon status dump
-show reload-status              # Result of the last reload
 help
 help command                    # Self-documenting command catalog
 help command --json             # Machine-readable catalog
@@ -315,7 +343,9 @@ show command help <name>
 request plugin restart <name>   # Start a stopped plugin, or restart a running one
 ```
 
-A compact `monitor bgp` line names the peer as `AS unknown` until its AS is known, as it is before the session negotiates.
+A compact `monitor bgp` line names the peer as `AS unknown` until its AS is known, as it is before the session negotiates. Monitors accept row pipes such as `monitor event include state | match up`. When you run a monitor through `ze cli -c` with `| save <path>`, pressing Ctrl+C or sending SIGTERM stops the monitor, writes the collected events to the save file, and exits 0.
+
+`ze thanks` and `ze thanks licence` print open-source credits and licence texts locally without a running daemon, matching `show thanks list` and `show thanks licence [| name <work>]`.
 
 `request plugin restart <name>` starts a plugin its failure policy or respawn limit left stopped, and stops then starts a running one with the running configuration. A name no configuration started, a restart a plugin asks for itself, a restart during a config transaction and a plugin whose removal is pending are refused. The restart waits at most 3 seconds for the old process to finish its cleanup. Tab completion offers every configured plugin, marked running or not running. See [Plugin development](plugin-development#restarting-a-plugin).
 
@@ -355,7 +385,11 @@ A row operator acts on rows, and it is refused when the answer holds none. `matc
 
 `| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
 
-A command sent whole through a programmatic surface (REST `execute`, MCP `ze_execute`, gRPC, or a plugin's dispatched command) is refused when it holds a pipe character outside double quotes, because those surfaces answer data and a pipe chain renders text. The refusal gives the line to send instead: the command's own filters as arguments, or the bare command. An argument outside its accepted values is refused on every surface with the accepted values, a closest match, and a `fix:` line restating the whole command. See [REST API](rest-api#refused-commands) and [Editor workflow](editor-workflow#refused-values).
+Pipe chains work identically on every command surface: interactive SSH, web CLI, `ze cli`, `ze cli -c`, REST `execute`, gRPC `Execute` and `Stream`, MCP `ze_execute`, and plugin `dispatch-command`, including format operators such as `| table` and per-event filtering on REST and gRPC streams. REST, gRPC, and MCP also accept an optional structured ordered `pipe` list (`[{"name": "received"}, {"name": "count"}]`, with optional `"args": [...]` per element), so programmatic callers do not need to escape shell characters.
+
+**Quoting inside pipes.** Wrap values that hold spaces or literal `|` characters in double quotes so they remain one argument: `| match "error|warn"` or `| match "link down"`. Inside double quotes, `\"` encodes a literal quote and `\\` encodes a literal backslash. An unclosed double quote is refused before execution, reporting the column where the quote opened.
+
+An argument outside its accepted values is refused on every surface with the accepted values, a closest match, and a `fix:` line restating the whole command. See [REST API](rest-api#refused-commands) and [Editor workflow](editor-workflow#refused-values).
 
 ### Pipe aliases
 
@@ -366,18 +400,13 @@ An alias is a name typed after `|` that stands for a fixed operator chain. It ta
 | `\| summary` | `display router-id local-as uptime peers-configured peers-established` |
 | `\| peers` | `display peers` |
 
-A plugin declares an alias for its own command over RPC.
+A plugin can declare both pipe aliases and custom pipe operations for its own commands.
 
 ### What a command supports
 
-`ze help command [<filter>] --json` publishes, per command, which pipe operators that command supports. It also reports the aliases the command answers to, so a tool reads the set instead of guessing it.
+`show command help <command>` and `ze help command [<filter>] --json` publish a unified `pipe-operations` list for each command. Every entry names its `source` (`generic`, `override`, `command`, or `alias`), its `argument`, its `available` status, and its `description`, matching what Tab completion offers.
 
-Help comes in two forms. `description` carries the one-line summary a listing
-renders. `long-help` carries the fuller text, and it is absent when a command
-declares none. A command declares the summary with the YANG `description`
-statement and the long form with the `ze:help` extension, so both halves come
-from the model rather than from prose held somewhere else. The key is spelled
-`long-help` because `help` already names the summary on the plugin boundary.
+Help comes in two fields. `short-help` carries the one-line summary that listings render. `description` carries the fuller explanation when the command declares one. Neither field is derived from the other.
 
 ```bash
 ze help command "show bgp" --json
@@ -427,7 +456,7 @@ Read-only queries follow the `show <noun> ...` convention with the selector insi
 
 ## Session transcript
 
-Ze can record a local transcript of `ze cli` and `ze config edit` sessions, capturing both the commands you type and their output. Transcripts are written to `$XDG_DATA_HOME/ze/transcripts/`, which is useful for recovering what you did after a disconnect. Writes are best-effort and never block the CLI: if the transcript cannot be written, the session continues normally.
+Ze can record a local transcript of `ze cli`, `ze cli -c`, and `ze config edit` sessions, capturing both the commands you type and their output. For `ze cli -c`, recording also covers local commands that need no SSH credentials or running daemon. Transcripts are written to `$XDG_DATA_HOME/ze/transcripts/`, which is useful for recovering what you did after a disconnect. Writes are best-effort and never block the CLI: if the transcript cannot be written, the session continues normally.
 
 Enable it in config or via the environment:
 

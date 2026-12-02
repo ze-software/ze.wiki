@@ -40,7 +40,7 @@ The BPS trigger only engages once its baseline has warmed, and `bps-floor` (defa
 
 ### Baseline persistence
 
-The detector saves both baselines to `<config-dir>/state/ddos-detect-baseline.json` on shutdown or reconfigure, and periodically, and restores them on startup. A restart or a config change resumes detection without re-warming over `baseline-window`. A stale, too-few-sample, or corrupt file is rejected and the baseline warms fresh.
+The detector saves both baselines in the shared ZeFS state store on shutdown, on reconfigure, and periodically, and restores them on startup. A full restored bandwidth window arms the BPS trigger on the first evaluation. A valid partial snapshot can restore with at least 50 samples (or `baseline-window` when smaller), leaving the BPS trigger unarmed until the remaining samples fill the window. A missing, corrupt, or incompatible state starts cold: at default settings (`startup-grace` 90 s and `baseline-window` 300 samples), cold BPS warm-up takes about 391 seconds before the first armed evaluation plus `confirm-duration` evaluations, while PPS always enforces `absolute-floor`.
 
 After a restore the oldest sample is the next one retired. Earlier builds overwrote an arbitrary mid-age slot for one full window after every restart, so some samples outlived the window.
 
@@ -76,7 +76,7 @@ Detection itself does not read the flow sources. Its only input is the per-inter
 
 | Case | What to check |
 |------|---------------|
-| ddos-detect runs as an external plugin process | Remove the `plugin { external ddos-detect { ... } }` block. The feed is a same-process subscription, so an external ddos-detect never receives it. Today an external ddos-detect never arms at all: it fails startup with `ddos-detect: event bus not configured` |
+| ddos-detect runs out of process | Remove the `bus { endpoint ddos-detect { external { ... } } }` block or `process separate;`. The feed is a same-process subscription, so an out-of-process ddos-detect never receives it and fails startup with `ddos-detect: event bus not configured` |
 | No sample from the feed for a whole window | `ze show interface rate` |
 | The feed reports no interface | `ze show interface` |
 | Zero received packets and bytes on every interface | `ze show interface rate`. An idle lab or standby router shows this legitimately |
@@ -160,9 +160,11 @@ A local drop rule is bounded even when the attack's clear never arrives:
 |---|---|
 | The attack clears | Removed |
 | The rule reaches `max-mitigation-duration` (default 3600 s, checked once a second) | Removed. `0` means no cap, and the rule then stays until the attack clears |
-| A config apply that keeps `ddos local` | The live rule is kept and stays bounded by the cap and the clear |
+| A config apply that keeps `ddos local` in `enforce` | The live rule is kept and stays bounded by the cap (including a shortened `max-mitigation-duration`) and the clear |
+| A commit setting `response-level alert` | Removed at once. Returning to `enforce` later does not re-install a drop for an attack that is already running |
+| A commit setting `forward-mitigation false` | A live FORWARD-hook drop (remote victim) is removed at once. A live INPUT-hook drop (local victim) is kept |
 | The `ddos local` block, or its parent `ddos` block, is deleted | Removed at once |
-| The daemon starts | A drop rule left by a previous process is swept before the plugin is configured |
+| The daemon starts | A drop rule left by a previous process is swept on the `kernel` firewall backend before the plugin subscribes to events |
 
 Earlier builds parsed `max-mitigation-duration` and enforced nothing, so an attack whose clear never came blackholed the victim prefix for the life of the daemon. Ze makes no claim at shutdown: the rule is not saved, and after a restart protection comes from detection running again, inside the `startup-grace` rules above.
 
@@ -201,13 +203,13 @@ The probe reads the detector's attack-ongoing events, which carry the bandwidth 
 | Characterization carries the exemption decision | The traffic policy exempts this attack from the mitigation action, so a blackhole fallback installed on the fast signal is taken back |
 | Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
 
-Deleting the `ddos flowspec` block, or its parent `ddos` block, withdraws the live announcement at once (log line `the ddos flowspec section was removed, withdrawing the announcement`).
+Committing `response-level alert`, or deleting the `ddos flowspec` block or its parent `ddos` block, withdraws the live announcement at once.
 
 The last two table rows follow the detector's contract: the characterized event is authoritative, so a responder withdraws whatever the fast detect path installed. The reclassification case is real rather than theoretical, because characterization re-derives direction from the narrowed victim: a /24 that looked remote can narrow to a box-owned /32 after the blackhole fallback is already announced.
 
 ### The live-announcement record and the plugin's exit
 
-ddos-flowspec runs only inside the daemon. Run as its own process (a `plugin { external ddos-flowspec { ... } }` block), it fails its configuration stage with `ddos-flowspec: event bus not configured` and never runs.
+In-daemon operation subscribes `ddos-flowspec` to detector events on the daemon's bus. A compiled endpoint configured with `internal ddos-flowspec; process separate;` can start and read the stored announcement, but its subscriptions use a bus local to that process so detector events emitted on the daemon's bus do not reach it. A foreign program named `ddos-flowspec` receives no grant to read the compiled plugin's record.
 
 Each announcement is recorded in the runtime state key `meta/ddos-flowspec/announcement` before the plugin goes on, and every withdrawal the BGP engine accepts removes the record. A withdrawal the engine refuses (for example, no peer gives the plugin permission to send) leaves the record. One record holds one rule: a new announcement first withdraws a rule still recorded, and if that fails, nothing new is announced and the plugin logs `not announcing, because an earlier FlowSpec rule is still recorded` at WARN.
 
@@ -299,7 +301,7 @@ The TTL rule also covers ICMP errors about a GTSM session (RFC 5082 Sections 3 a
 
 ### CoPP policing on TCP/179
 
-The `copp` plugin rate-limits new TCP connections to the BGP listen port so a connection-flood cannot exhaust the control plane, while exempting established sessions and trusted sources. It lowers to an nftables input chain: an accept for established/related, an accept per trusted source, and a rate-limit term for new connections to the protected ports.
+The `copp` plugin builds an access list on the BGP listen port (`ze_copp` on the `kernel` firewall backend, Linux nftables): it accepts established/related sessions, accepts configured `trusted-source` prefixes, accepts configured BGP neighbors (static peers and dynamic groups), and drops every other source. An optional `rate` limits new TCP connections from configured BGP neighbors without affecting established sessions or trusted sources.
 
 ```text
 control-plane-protection {
@@ -308,12 +310,12 @@ control-plane-protection {
         burst 20;
         trusted-source 192.0.2.1/32;
         trusted-source 198.51.100.0/24;
-        over-limit-policy accept;   // safe default; drop to police hard
+        over-limit-policy drop;     // default; set accept to observe without dropping
     }
 }
 ```
 
-`protected-port` defaults to 179 and is only needed when the BGP listener uses an alternate port. `over-limit-policy` defaults to `accept` to avoid a lock-out risk.
+`protected-port` defaults to 179 and is only needed when the BGP listener uses an alternate port. `rate` is optional: omitting it keeps the neighbor access list with no rate limit (`burst` without `rate` is refused). `over-limit-policy` defaults to `drop` and applies only to neighbor connections exceeding `rate`. Non-neighbor sources are dropped under either setting.
 
 ### Egress CS6 scheduling
 
@@ -392,7 +394,7 @@ Inspect the flow ring directly with `show flow recent` and `show flow recent dst
 
 - [Behavioral anomaly detection](anomaly) for the report-only per-source detector, a separate domain from volumetric DDoS.
 - [FlowSpec injection](flowspec-injection) for hand-constructing and injecting FlowSpec rules.
-- [Firewall](firewall) for the nftables backend that local drops and CoPP lower onto.
+- [Firewall](firewall) for the `kernel` firewall backend (Linux nftables) that local drops and CoPP lower onto.
 - [Traffic Control](traffic-control) for per-interface queueing and scheduling.
 
 *Adapted from docs/guide/ddos-mitigation.md* .

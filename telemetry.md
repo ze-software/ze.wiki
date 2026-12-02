@@ -41,7 +41,7 @@ Multiple server entries are supported. Each creates a separate HTTP listener, us
 | `basic-auth/enabled` | boolean | `false` | Require HTTP Basic Authentication. |
 | `basic-auth/realm` | string | `ze prometheus` | The realm sent in the challenge. |
 | `basic-auth/username` | string | -- | The username. |
-| `basic-auth/password` | string | -- | The bcrypt hash. Set this directly when automation already holds a hash from `ze passwd`. |
+| `basic-auth/password` | string | -- | Hashed password: bcrypt (for example from `ze passwd`), or a SHA-crypt `$6$` or `$5$` hash kept from another system. |
 | `basic-auth/plaintext-password` | string | -- | Write-only input. Ze hashes it into `password` and removes this leaf. |
 
 The plaintext leaf is hashed at two moments, not one. The config editor hashes it at commit and writes only the hash. A config **file** loaded at daemon start or at SIGHUP gets the same transform in memory, and Ze then warns that the plaintext is still on disk. Your file is not rewritten.
@@ -121,9 +121,12 @@ The pprof address must be `127.0.0.1`, `::1`, or `localhost` with a port; any ot
 
 The Prometheus endpoint exports counters and gauges from these sources:
 
-- **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilisation, per-peer overflow depth, system resource usage. These ship with the core binary.
-- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Many plugins ship their own metric sets this way (for example `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, `sysrib`, `as112`, and `cos`), all exposed on the same endpoint, so a single scrape gets everything.
-- **Host inventory.** `ze_host_*` gauges for memory, CPUs, uptime, ECC, NIC speed and carrier, block device size, and thermal sensors; see [Host inventory](host-inventory).
+- **Engine metrics.** BGP sessions, prefix counts, message rates, RPKI validation states, forwarding pool utilization, per-peer overflow depth, system resource usage. These ship with the core binary.
+- **Plugin-owned metrics.** Each Go plugin can register its own counters and gauges through a `ConfigureMetrics` callback. The plugin keeps ownership of the metric objects and updates them directly. Many plugins ship their own metric sets this way (for example `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, `sysrib`, `as112`, `cos`, `flow-export`, and `traffic-usage`), all exposed on the same endpoint, so a single scrape gets everything.
+- **Traffic control qdisc and class stats.** On Linux, a 1-second push collector exports 14 `ze_traffic_qdisc_*` and `ze_traffic_class_*` gauges whenever `telemetry { prometheus { enabled true; } }` is on, independent of `netdata.enabled` and without requiring a `traffic { control { } }` block. See [Traffic Control](traffic-control).
+- **Traffic usage.** When `traffic { usage { enabled true; ... } }` is active on Linux, the eBPF TCX plugin exports 5 `ze_traffic_usage_*` gauges covering IPv4 and IPv6 per-port and optional per-IP byte totals. See [Traffic Usage](traffic-usage).
+- **Managed fleet metrics.** Experimental and post-release: a hub serving managed clients exports `ze_managed_*` session, fetch, hash-chain, and device-record metrics, and managed clients export `ze_managed_client_*` hash-chain counters. See [Monitoring](monitoring).
+- **Host inventory.** `ze_host_*` gauges for memory, CPUs, uptime, ECC, NIC speed and carrier, block device size, and thermal sensors. See [Host inventory](host-inventory).
 - **Without BGP.** A config with `telemetry` and no `bgp` block (an OSPF-only router, for example) gets its metrics registry installed before the engine and the plugins start, so a plugin's startup counters land in the same registry the exporter serves.
 
 The exporter is compiled in by default and can be left out with the `ze_telemetry` build tag; such a build rejects the `telemetry {}` block as unknown, but still records every `ze_*` metric internally.

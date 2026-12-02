@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject. A route in the main table is ranked against every other protocol offering the same prefix, and the winner is programmed by the FIB plugin. A route in a named table is programmed directly, through netlink or VPP, because a named table has one writer and nothing to rank.
+Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failover, blackhole, and reject. A route in the main table is ranked against every other protocol offering the same prefix, and the winner is programmed by the FIB plugin. A route in a named table is programmed directly into the active data plane (`kernel` or `vpp`), because a named table has one writer and nothing to rank.
 
 ## Configuration
 
@@ -236,7 +236,11 @@ A pending change is scoped to the transaction that produced it. If another plugi
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1). The kernel carries the share in one octet, so a `weight` above 255 is capped at 255.
 
-**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }` or `fib { vpp { } }` block you write always wins. A config whose static routes are all in named tables needs no FIB plugin. When the config selects a data plane no plugin programs, or one this build was compiled without, Ze refuses to start or reload it, and `ze doctor` reports `doctor-plugin-no-dataplane-writer` at error severity beforehand, in the same words and with the same fix. The same check covers every route producer that needs a writer (static, `bgp-epe`). An explicit `fib { ... }` block is never reported: its plugin is the writer.
+**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` block you write always wins.
+
+A configuration whose static routes are all in named tables needs no FIB plugin. Named-table static routes program the active data plane selected by `interface backend` (`kernel` or `vpp`) directly and never fall back to the kernel when `vpp` is selected. Because named-table static routes bypass `sysrib`, they also stay outside the scope of `fib dummy` and continue programming the active data plane when `fib dummy` is configured (see [fib-dummy](fib-dummy) and [Features by Data Plane](dataplane-features)).
+
+When the config selects a data plane no plugin programs, or one this build was compiled without, Ze refuses to start or reload it, and `ze doctor` reports `doctor-plugin-no-dataplane-writer` at error severity beforehand, in the same words and with the same fix. The same check covers every route producer that needs a writer (static, `bgp-epe`). An explicit `fib { ... }` block is never reported: its plugin is the writer.
 
 ### Administrative distance
 
@@ -288,6 +292,8 @@ Every route in the default table is redistributed, `blackhole` and `reject` rout
 ## See also
 
 - [FIB](fib) for how routes reach the forwarding table.
+- [fib-dummy](fib-dummy) for main-table versus named-table scope under `fib dummy`.
+- [Features by Data Plane](dataplane-features) for `kernel` versus `vpp` forwarding rules.
 - [BFD](bfd) for the BFD profiles referenced in failover config.
 - [Policy Routing](policy-routing) for L3/L4-based traffic steering.
 

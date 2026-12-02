@@ -26,35 +26,36 @@ You write an external plugin when:
 - You want a language other than Go.
 - You want crash isolation (the plugin can die without taking the daemon down).
 - You want to ship and version it independently of Ze.
-- You are migrating an ExaBGP process script through the bridge.
+- You are running an ExaBGP process script as an external bus endpoint via `ze exabgp plugin`.
 
 The [External plugins](external-plugins) page covers the wire protocol, the startup flow, and the practicalities of writing one in a language that is not Go. The [in-tree plugin protocol guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/protocol.md) is the canonical reference.
+
+## Bus endpoints, identity, and authorization
+
+Optional built-in plugins and external programs are configured under `bus { endpoint <name> { ... } }`. Built-in endpoints (`internal <name>;`, optionally with `process separate;`) keep their compiled registration identity and bus defaults even when aliased or forked. Dispatched commands from any plugin are checked against that endpoint's compiled `authz` command-prefix profile (`cli:<command path>` in the compiled bus filter).
+
+Inbound events flow through a bounded lossless growable FIFO delivery queue per endpoint: it starts at 64 entries, grows up to `delivery-queue-max` (default `65536` for ordinary endpoints, `256` for cache-consumer forwarding plugins `bgp-rs` and `bgp-rr`), dispatches up to 512 events per batch, and shrinks back to 64 once drained.
 
 ## What both kinds can do
 
 Whichever path you pick, the capabilities are the same.
 
-- Receive BGP events (UPDATE, OPEN, peer state, NOTIFICATION, EOR, RPKI) as JSON.
-- Provide commands callable from the CLI, the API, MCP, and other plugins.
+- Receive BGP and multi-namespace bus events as JSON.
+- Provide commands callable from the CLI, the API, MCP, and other plugins, plus custom pipe operations declared in Stage 1.
 - Encode and decode NLRI for custom address families.
-- Extend the configuration tree with their own YANG schemas.
+- Extend the configuration tree, CLI, and API with their own YANG schemas (`-conf`, `-cmd`, `-api`) declared at startup. External YANG modules are joined once at `ze start` and fixed for the daemon's lifetime.
 - Verify or apply config diffs at reload time. A plugin that reads config registers an apply handler (`OnConfigApply` in the Go SDK) or declares that it applies nothing (`DeclareAppliesNothing`). With neither, every reload that changes a section it reads is refused, naming the plugin and the restart that delivers the change.
 - Answer each reload with the OPEN capabilities the new config declares, which the engine installs when the reload commits.
 - Inject capabilities into outgoing OPEN messages.
 - Validate incoming OPEN messages.
 - Emit events that other plugins consume.
-- Dispatch commands through the engine to other plugins.
-- Declare what a command's answer holds (one document, or rows), so the engine
-  publishes the pipe operators it supports and refuses the rest by name.
-- Answer a command with a row-by-row record sequence instead of one document,
-  so a large walk is never held twice.
-- Raise and clear problems on the daemon's report bus (`RaiseIssue`,
-  `ClearIssue`), each with the command that fixes it, so `show doctor`
-  reports them.
-- Declare doctor checks. A check that reads the plugin's live state declares
-  the `runtime` phase and runs only in `show doctor` on the daemon. Every
-  finding sets `fix` to the command that clears it, alone, with no `fix:`
-  label. See [Health checks](health-checks).
+- Dispatch commands (including piped command lines) through the engine to other plugins within their compiled `authz` profile.
+- Declare what a command's answer holds (one document, or rows), so the engine publishes the pipe operators it supports and refuses the rest by name.
+- Answer a command with a row-by-row record sequence instead of one document, so a large walk is never held twice.
+- Raise and clear problems on the daemon's report bus (`RaiseIssue`, `ClearIssue`), each with the command that fixes it, so `show doctor` reports them.
+- Declare doctor checks. A check that reads the plugin's live state declares the `runtime` phase in `sdk.Registration.DoctorChecks` and answers through `OnDoctorCheck`. Every finding sets `fix` to the command that clears it, alone, with no `fix:` label. See [Health checks](health-checks).
+- Answer dataplane drift checks (`ze-plugin-callback:drift-check` / `OnDriftCheck`) for declared `DriftSubsystems`, feeding `show system drift` and `doctor-dataplane-drift`.
+- Support live runtime inspection via `| plugin <name>` (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, `show log recent`), handled on an independent SDK worker with non-lethal Linux `/proc` and `stderr-tail` fallback when a forked process is wedged or non-Go.
 
 ## The 5-stage startup protocol
 
@@ -88,7 +89,7 @@ Each stage is bounded by progress rather than by a flat per-tier budget: the eng
 | `plugin <name> was not restarted: its removal is still pending` | A reload removed it and the removal has not settled; `ze request reload` retries |
 | `plugin <name> did not start again` | The restart failed; the plugin stays down under `doctor-plugin-stopped` |
 
-The restart waits at most 3 seconds for the stopped process to finish its calls into ze. When one has not returned, the restart fails with `the stopped process has not finished its cleanup`, and every restart or reload that would start the plugin is refused the same way until that call returns (or `ze signal restart`). If the old process outlives the bound anyway, `ze doctor` reports `doctor-plugin-restart-overlap`. Tab after `request plugin restart` offers every configured plugin, marked running or not running.
+The restart is serialized per plugin and waits up to 3 seconds for the stopped process to finish its calls into Ze (including chunked route withdrawal, which withdraws 1M routes in 1.806 s inside the 3 s grace window). If an in-flight call has not finished when the bound expires, Ze marks cleanup owed on the plugin's stop record, fails the restart with `the stopped process has not finished its cleanup`, and refuses any subsequent restart or reload that would start the plugin until cleanup completes (or Ze restarts). If the old process outlives the bound anyway, `ze doctor` reports `doctor-plugin-restart-overlap`. When a plugin is disabled after hitting its respawn limit or removed by a reload, its `ze_plugin_status` metric series is deleted so stale gauges do not linger. Tab after `request plugin restart` offers every configured plugin, marked running or not running.
 
 ## Pages
 

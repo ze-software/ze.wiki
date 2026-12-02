@@ -96,7 +96,12 @@ The TFTP server implements RFC 2347 option negotiation (OACK), required for UEFI
 
 ## Installer kernel
 
-The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `./ze-host appliance kernel` (three profiles: `qemu` for tests, `hardware` for bare metal, `hardware-kms` for boxes with an Intel iGPU) and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
+The initrd carries **no kernel modules**, so the kernel it boots alongside must have NIC drivers, disk drivers, ext4, devtmpfs, initramfs, and `ip=dhcp` autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as modules and cannot boot the initrd. Ze deliberately ships no installer kernel: the right kernel is site-specific. Build one with `./ze-host appliance kernel` and the build fails loudly if a required option did not resolve to `=y`. The output is `build/kernel/Image` with its resolved config beside it at `build/kernel/config`. See [Appliance](appliance) for the kernel build.
+
+| Profile | File | Added driver requests | Use case |
+|---|---|---|---|
+| `qemu` (default) | `qemu.config` | virtio NIC + block + SCSI | QEMU installer tests |
+| `hardware` | `hardware.config` | virtio + EFI + framebuffer + Intel/Realtek/Broadcom/Mellanox NICs + AHCI + NVMe | Bare-metal PXE/ISO install |
 
 ### Seeding a running device
 
@@ -128,7 +133,11 @@ Build it with the build-host binary. The Go toolchain is the only prerequisite: 
 
 It cross-compiles `cmd/ze-installer` for the target architecture and prints the resolved initrd artifact path. Pass that artifact with `--initrd`, alongside the selected `--kernel`, when starting the provisioning server.
 
-On a missing server IP, no writable disk, or a download that fails three times, the installer offers a rescue console gated behind the local admin password. With no admin credential set it reboots after a short delay instead of exposing an open shell.
+On a missing server IP, no writable disk, or a download that fails three times, the installer opens a fixed Go recovery console menu (retry network, diagnostics, reboot, power off), not a shell. Its authentication policy has three branches:
+
+- **With `ze.rescue-auth` set**: gated on a dedicated rescue token whose salted argon2id digest is passed on the kernel command line. `ze plugin provision` mints this token, prints it once, and stores only the digest as `rescue-auth` (not the admin password, because the iPXE script is served unauthenticated over HTTP). Verifying a typed token requires 64 MiB of free RAM.
+- **ISO media with no credential**: opens ungated because the operator is physically present.
+- **Network install with no credential or a malformed `ze.rescue-auth`**: prints the error, waits about 30 seconds, and reboots automatically so an unattended machine never hangs or exposes an unauthenticated console.
 
 ## Visible installer console output
 
@@ -163,7 +172,7 @@ When Ze starts with a live store but no config file and no template (the state a
 
 Non-ethernet interfaces (bridge, veth, dummy, loopback, wireguard, xfrm) are skipped. The SSH credentials come from the store (imported from the seed the installer wrote), not from the generated config. Once you SSH in, configure Ze with `ze config edit` and commit; the committed config replaces the bootstrap config on the next restart, and Ze then starts in normal mode.
 
-Bootstrap mode is intended only for trusted provisioning networks (SSH is enabled on all interfaces). If no ethernet interface is found, or the netlink backend is unavailable, bootstrap mode does not activate.
+Bootstrap mode is intended only for trusted provisioning networks (SSH is enabled on all interfaces). If no ethernet interface is found, or the kernel backend is unavailable, bootstrap mode does not activate.
 
 ## Generated config
 

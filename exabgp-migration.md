@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-This is the first page to read if you already run ExaBGP. Ze ships two tools that, between them, get most existing setups running with very little manual work: a config converter (`ze exabgp migrate`) and a bridge plugin (`ze exabgp plugin`) that runs your existing process scripts unchanged. The order matters: convert the config first, then keep your scripts running through the bridge while you decide which ones to port to native Ze plugins.
+This is the first page to read if you already run ExaBGP. Ze ships two tools that get most existing setups running with little manual work: a config converter (`ze exabgp migrate`) and an external compatibility wrapper (`ze exabgp plugin`) that runs your existing process scripts unchanged as Ze bus endpoints. Convert the config first, then run your scripts through the wrapper while you decide which ones to port to native Ze plugins.
 
 ## Convert the config
 
@@ -10,13 +10,22 @@ ze exabgp migrate --env exabgp.env            # Convert an ExaBGP INI environmen
 ze config validate ze.conf                    # Verify against the YANG schema
 ```
 
+The same conversions also run read-only through the daemon on every command surface (CLI, SSH, REST, gRPC, MCP, and the web browser):
+
+```text
+show exabgp migration config content <base64> [name <file>] [dry-run]
+show exabgp migration environment content <base64> [name <file>] [dry-run]
+```
+
+Both commands accept padded base64 input up to 195,840 decoded bytes and return the converted configuration text as a blob up to 8 MiB alongside warnings and process diagnostics. The optional `name` is a diagnostic label and never opens a file on the daemon. For `config`, `dry-run` returns diagnostics without converted bytes. For `environment`, `dry-run` reports that the option is unsupported (matching `ze exabgp migrate --env`) and still returns the conversion. Neither command opens a candidate, rewrites files, installs environment values, or starts migrated processes.
+
 Older Ze syntax is upgraded by a separate tool, `ze config migrate`, a chain of named transformations you can list with `ze config migrate --list`. Each one renames one piece of legacy syntax into its current Ze form. The most visible ones rename `neighbor` blocks to `peer`, lift root-level globs into `template { match }`, and rename `template { neighbor }` to `template { group }`. You can read the full list in the in-tree migration guide linked at the bottom.
 
 One automatic change is worth knowing about. The converter adds `prefix { maximum 10000; }` to every address family it touches. ExaBGP has no per-family prefix limit, and Ze refuses a family that has none. That requirement is Ze's own: RFC 4486 defines only the Cease subcode, Maximum Number of Prefixes Reached, that a speaker sends when it ends a session over a limit. 10,000 is a conservative starting point. Edit the value before you go anywhere near a full table peer.
 
 ## What the converter writes for you
 
-A neighbor that sends the Software Version capability gets `software-version { encoding legacy; }`, because ExaBGP (and FRR) expect the older length-prefixed framing. The ExaBGP processes land under `exabgp { bridge { process <name> { ... } } }`, and each neighbor that bound a process becomes a `feed <peer>` entry in that process block. `attach process` is written only for the internal plugins the migrated config needs: `bgp-rib`, `exabgp-bridge` and `bgp-watchdog`.
+A neighbor that sends the Software Version capability gets `software-version { encoding legacy; }`, because ExaBGP (and FRR) expect the older length-prefixed framing. Each ExaBGP `process` block becomes an ordinary external bus endpoint under `bus { endpoint <name> { external { run "ze exabgp plugin [options] <cmd> [args...]"; } } }`. There is no `exabgp` config root and no per-peer `attach process` block. Instead, the endpoint's `bus` filter (`send { to [...]; }`, `receive { from [...]; allow [...]; }`, and per-message `receive { message <name> { ... } }`) carries its neighbor and event scope, and the wrapper's `run` line carries derived virtual session options (`--family`, `--route-refresh`, `--add-path`, `--encoder`, and `--form`). Internal plugins required by the migrated config (`bgp-rib` and `bgp-watchdog`) are declared under `bus { endpoint <name> { internal <name>; } }`.
 
 A static route with `watchdog <name>` becomes `update { watchdog { name <name>; } }`, and one that also says `withdraw` gets `withdraw true`, so it starts withdrawn until the script sends `announce watchdog <name>`, as in ExaBGP.
 
@@ -61,89 +70,113 @@ Removing a refused line migrates the peer with Ze's behaviour, which the refusal
 
 | ExaBGP | What the converter writes |
 |---|---|
-| `on-exit keep` or `on-exit withdraw` in a process block | The same leaf, as written, and nothing when ExaBGP leaves it unset. The bridge then treats an exited script's routes as ExaBGP 6.0 does. |
+| `on-exit keep` or `on-exit withdraw` in a process block | `external { on-exit keep; }` for `on-exit keep` and for a process held to API version 4 with no `on-exit` leaf. `on-exit withdraw` is Ze's default and writes nothing, because the engine withdraws an exited endpoint's originated routes by default. |
 | `shutdown true` on a neighbor | The peer `shutdown {}` container, so the peer stays held down. `request peer <selector> enable` releases it. |
 | No `hold-time` | `timer { receive-hold-time 180 }`, the hold time ExaBGP offers by default. Ze's own default is 90. |
 | `graceful-restart;` or `graceful-restart 0;` | `graceful-restart <hold time>`, capped at 4095, which is the Restart Time ExaBGP advertises. Ze's own default is 120. |
 | An IPv4 route with an IPv6 next hop | The Extended Next Hop capability for that family, with one warning per family. RFC 8950 Section 4 forbids sending such a route to a peer that has not agreed to the capability. A config that writes `capability { nexthop disable; }` is refused, as ExaBGP 6.0 refuses it. |
 | An IPv6 route with an IPv4 next hop | The next hop written IPv4-mapped, `::ffff:<ipv4>`, as ExaBGP 6.0 sends it. |
+| FlowSpec `0x0800` redirect/copy route or API process on a FlowSpec family | `session { flowspec-redirect-next-hop true; }` on the peer. RFC 8955 Section 4 sets FlowSpec `MP_REACH_NLRI` next-hop length to `0` by default (`flowspec-redirect-next-hop false`). Setting it `true` lets Ze carry the 4- or 16-octet redirect target per `draft-simpson-idr-flowspec-redirect-02` Section 3. |
 | `auto-flush` | Nothing. ExaBGP has ignored it since 4.0.4, and the migrated peer also sends every route at once. |
 
-The API version a script speaks is set by `environment { exabgp { api { version auto|4|6; } } }`, which is ExaBGP's `exabgp.api.version`. `ze exabgp migrate --env` carries it from an ExaBGP environment file. With `auto`, the default, the bridge holds each script to the API of the first command that tells: `neighbor`, `announce`, `withdraw` and the other API 4 words mean API 4, and `peer`, `daemon`, `session`, `system` and `rib` mean API 6. A JSON script reads ExaBGP 6.0 JSON until its version is known, 5.x JSON once held to API 4, and 6.0 JSON once held to API 6. A script can ask with `api version`, and `api version <value>` changes the setting for the scripts started after it.
+The API version a script speaks is set by `environment { exabgp { api { version auto|4|6; } } }`, which is ExaBGP's `exabgp.api.version`. `ze exabgp migrate --env` carries it from an ExaBGP environment file. With `auto`, the default, each wrapper endpoint holds its script to the API of the first command that tells: `neighbor`, `announce`, `withdraw` and the other API 4 words mean API 4, and `peer`, `daemon`, `session`, `system` and `rib` mean API 6. A JSON script reads ExaBGP 6.0 JSON until its version is known, 5.x JSON once held to API 4, and 6.0 JSON once held to API 6. A script can ask with `api version`, and `api version <value>` changes the setting for that wrapper endpoint alone.
 
-## Run your existing scripts through the bridge
+## Run your existing scripts through the wrapper
 
-You do not need to rewrite scripts to migrate. The converter writes the bridge for you; a hand-written config gives the script a process block under `exabgp { bridge }`, loads the `exabgp-bridge` internal plugin, and attaches that plugin to each peer:
+You do not need to rewrite scripts to migrate. The converter writes one external bus endpoint per script. A hand-written config defines a `bus { endpoint <name> }` block that runs `ze exabgp plugin` and scopes its `send` and `receive` filters:
 
 ```text
-exabgp {
-    bridge {
-        process my-script {
-            run /opt/scripts/my-plugin.py
-            encoder json
-            feed 10.0.0.1 {
-                event [ receive-update neighbor-changes ]
+bus {
+    endpoint my-script {
+        external {
+            run "ze exabgp plugin --family ipv4/unicast --encoder json /opt/scripts/my-plugin.py";
+        }
+        receive {
+            from [ /bgp/peer/upstream ];
+            allow [ bgp:connected bgp:state bgp:update ];
+            message bgp:update {
+                tag direction {
+                    value [ received ];
+                }
             }
+        }
+        send {
+            to [ /bgp/peer/upstream ];
         }
     }
 }
-plugin {
-    internal exabgp-bridge {
-        use exabgp-bridge
-    }
-}
+
 bgp {
     peer upstream {
         connection {
             local {
-                ip 10.0.0.100
+                ip 10.0.0.100;
             }
             remote {
-                ip 10.0.0.1
+                ip 10.0.0.1;
             }
         }
         session {
-            router-id 10.0.0.100
+            router-id 10.0.0.100;
             asn {
-                local 65000
-                remote 65001
+                local 65000;
+                remote 65001;
             }
             family {
-                ipv4/unicast { prefix { maximum 10000; } }
+                ipv4/unicast {
+                    prefix {
+                        maximum 10000;
+                    }
+                }
             }
         }
-        attach process exabgp-bridge {
-            receive [ * ]
-            send [ * ]
+        filter {
+            import {
+                final accept;
+            }
+            export {
+                final accept;
+            }
         }
     }
 }
 ```
 
-`ze exabgp plugin <command>` also runs one script on its own, outside a config.
+`ze exabgp plugin <command>` also runs one script standalone on stdin and stdout for hand testing, outside a daemon config.
 
-### Several processes, text output, and per-peer feeds
+In `ze_bgp` builds, live `ze exabgp plugin` endpoints automatically negotiate `base64` wire event transport (`bgp plugin format base64`) whenever the script receives UPDATEs. BGP UPDATEs travel as positional space-delimited `upd` lines carrying the base64 wire body directly, while lower-frequency session events (`state`, `negotiated`, `open`, `notification`, `keepalive`, `refresh`) stay JSON. Non-`ze_bgp` builds and standalone mode continue using JSON/full format.
 
-A converted configuration carries every ExaBGP process under the `exabgp` root, and the bridge starts one child per block. A block with no `run` is refused.
+### Several processes, text output, endpoint names, and per-peer filters
 
-A process keeps its ExaBGP name, underscores and dots included: every process binds the in-process bridge, so no ExaBGP name becomes a `plugin external` name (the one key that allows only letters, digits and hyphens). The bridge holds a name of at most 64 characters and ExaBGP sets no limit, so `ze exabgp migrate` cuts a longer name to its first 64 characters, and a cut another process already holds is cut shorter and given `-2`, then `-3`. The migration prints one warning for each name it changed, and the process's feed blocks follow the new name.
+A converted configuration carries every ExaBGP `process` block as its own `bus { endpoint <name> }` entry, and Ze's process manager starts one wrapper endpoint per block. A process block with no `run` is refused.
+
+Every endpoint name must satisfy `^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$`. Valid names stay unchanged. Any other name is sanitized deterministically: characters outside `[a-zA-Z0-9-]` (including `_` and `.`) become `-`, leading hyphens are stripped (falling back to `p` if nothing remains), and the result is truncated to 64 characters. If two names collide, Ze appends `-2`, `-3`, and so on while keeping the total length within 64 characters, and prints a warning naming both the original ExaBGP process name and the new endpoint name.
 
 ```text
-exabgp {
-    bridge {
-        process public {
-            run "./run/public.py"
-            encoder text
-            feed 127.0.0.1 {
-                event [ receive-update send-update ]
-            }
+bus {
+    endpoint public {
+        external {
+            run "ze exabgp plugin ./run/public.py";
         }
-        process private {
-            run "./run/private.py"
-            respawn disable
-            feed 192.168.0.1 {
-                event [ ]
-            }
+        receive {
+            from [ /bgp/group/default/peer/peer-1 ];
+            allow [ bgp:update ];
+        }
+        send {
+            to [ /bgp/group/default/peer/peer-1 ];
+        }
+    }
+    endpoint private {
+        external {
+            run "ze exabgp plugin ./run/private.py";
+            respawn false;
+            on-exit keep;
+        }
+        receive {
+            from [ none ];
+        }
+        send {
+            to [ /bgp/group/default/peer/peer-2 ];
         }
     }
 }
@@ -151,13 +184,15 @@ exabgp {
 
 | Setting | Effect |
 |---|---|
-| `encoder text` | The script reads ExaBGP's own line format (`neighbor 127.0.0.1 receive update announced ...`) instead of JSON. `encoder json` is the other value. |
-| no `feed` block | The script is fed every event of every peer. |
-| `feed <peer> { event [ ... ]; }` | The script is fed only that peer, and only the listed ExaBGP api keys (`receive-update`, `send-open`, `neighbor-changes`, `negotiated`, `fsm`, `signal`, ...). |
-| `feed <peer> { event [ ]; }` | Nothing from that peer. |
-| `respawn disable` | A script that exits stays stopped. By default it is restarted, at most five times in a 64-second window, as ExaBGP does. |
+| `--encoder json` (or omitted for text) | Selects JSON output or ExaBGP's line format (`neighbor 127.0.0.1 receive update announced ...`). |
+| `receive` omitted | The endpoint receives events from all matching peers. |
+| `receive { from [...]; allow [...]; message ... }` | Restricts which peers, bus message types (`bgp:update`, `bgp:state`, `bgp:open`, `bgp:negotiated`, `bgp:fsm`, `bgp:signal`, and so on), and directions reach the script. |
+| `receive { from [ none ]; }` | Delivers no events to the script. |
+| `send { to [...]; }` | Restricts which peers the script can send route commands to. |
+| `external { respawn false; }` | Keeps a script stopped after it exits. By default, Ze's process manager restarts it (up to 5 restarts in 60 seconds and 20 per daemon lifetime). |
+| `external { on-exit keep; }` | Retains routes originated by the endpoint when it exits. By default (`withdraw`), the engine withdraws the exited endpoint's routes. |
 
-Each script gets its own `done` for every command it writes, and `disable-ack` silences that script alone. A line with no `neighbor <ip>` in front of it goes to every peer that feeds the script.
+Each script gets its own `done` for every command it writes, and `disable-ack` silences that script alone. A line with no `neighbor <ip>` in front of it goes to every peer in the endpoint's `send` scope.
 
 ### Commands the bridge answers
 
@@ -175,7 +210,7 @@ These other commands are answered, each in its API 4 spelling and, where ExaBGP 
 | `neighbor <ip> disable [<text>]`, `neighbor <ip> enable` | `peer <ip> disable ...`, `peer <ip> enable` | `request peer <ip> disable [<text>]`, `request peer <ip> enable` |
 | `create neighbor ...`, `delete neighbor ...` | `peer create ...`, `peer delete ...` | A peer that lives in the running daemon only, as in ExaBGP |
 | `shutdown` | `daemon shutdown` | `request shutdown` |
-| `status` | `daemon status` | Answered by the bridge, with ExaBGP's daemon status. `ze exabgp plugin` run on its own refuses it, because it cannot read the peers' states |
+| `status` | `daemon status` | Answered by the wrapper endpoint, reporting its own PID and uptime. `ze exabgp plugin` run standalone refuses it, because it cannot read the peers' states |
 | `ping [text]` | `session ping` | Answered by the bridge |
 | `enable-ack`, `disable-ack`, `silence-ack` | `session ack enable`, `session ack disable`, `session ack silence` | Answered by the bridge, for that script only |
 | `api version [<value>]` | | Answered by the bridge |
@@ -198,7 +233,7 @@ The shortest path that works is six steps.
 2. `ze config validate new.conf` to check the result.
 3. Read every `prefix { maximum }` line and adjust to your real route counts.
 4. `ze config validate new.conf`.
-5. Read each `exabgp { bridge { process } }` block: its `run`, its `encoder`, and the `feed` entries that say which peers and events reach the script.
+5. Read each `bus { endpoint <name> }` block: its `external { run ... }` command, `respawn` and `on-exit` settings, and the `receive` and `send` filters that control which peers and events reach the script.
 6. Start Ze, watch the sessions come up, and only then start porting plugins.
 
 Port plugins to native Ze when you actually need something the bridge does not give you: RPKI events, the cache commands, the commit workflow, or the lower-latency in-process Go SDK. The bridge has measurable overhead and an extra translation surface, but it is honest about what it does and it is the cheapest way to keep production moving while you migrate.

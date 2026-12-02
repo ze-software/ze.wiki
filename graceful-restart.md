@@ -7,41 +7,56 @@ The operator story is on the [upgrade and restart](upgrade-and-restart) page. Th
 ## The short version
 
 ```text
-plugin {
-    internal gr  { use bgp-gr; }
-    internal rib { use bgp-rib; }
+bus {
+    endpoint gr {
+        internal bgp-gr;
+    }
+    endpoint rib {
+        internal bgp-rib;
+    }
 }
 
 bgp {
+    router-id 192.0.2.1;
+    session {
+        asn {
+            local 65000;
+        }
+    }
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
-        session {
-            asn { remote 65001; }
-            capability {
-                graceful-restart {
-                    restart-time 120;
-                }
+        connection {
+            remote {
+                ip 10.0.0.1;
             }
         }
-        attach process gr {
-            receive [ open state eor ];
-            send    [ update ];
-        }
-        attach process rib {
-            receive [ update state refresh ];
-            send    [ update ];
+        session {
+            asn {
+                remote 65001;
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+            capability {
+                graceful-restart {
+                    short-lived {
+                        restart-time 120;
+                    }
+                }
+            }
         }
     }
 }
 ```
 
-The `bgp-gr` plugin needs both OPENs (received and sent: LLGR compares the peer's declaration with the families in Ze's own sent OPEN, so `open-received` alone cannot establish that both speakers enabled the procedure), its state changes (to know when the session dropped) and EOR markers (to know when the new session has converged). The `bgp-rib` plugin needs updates, state, refresh, and the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both run in the daemon process through `internal` and need no `plugin { external }` block.
-
-The `attach process` block is authoritative since 2026-08-15. A peer that attaches neither program feeds neither one any peer-scoped event, so neither one acts on that peer's session. See [Attached programs](peers#attached-programs).
+The `bgp-gr` plugin automatically subscribes to both OPENs (received and sent: LLGR compares the peer's declaration with the families in Ze's own sent OPEN, so `open-received` alone cannot establish that both speakers enabled the procedure), state changes (to know when the session dropped), and End-of-RIB markers (to know when the new session has converged). The `bgp-rib` plugin receives updates, state, and refresh events and owns the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both run in the daemon process through `bus { endpoint ... { internal ...; } }`.
 
 ### Running bgp-gr in a child process
 
-The examples on this page load the plugin with `internal <name> { use bgp-gr; }`. `external <name> { run "ze plugin bgp-gr"; }` runs the same engine in a child process, and it behaves the same way. The RFC 9494 procedures run in the plugin, beside the peer capability state it records, as members of the peers' filter lists (see [Long-lived stale routes in the filter lists](#long-lived-stale-routes-in-the-filter-lists)). The families it retains for a departed peer reach `bgp-rr` and `bgp-rs` as the `bgp-gr/retention` bus event (see [Retention verdict for the reflector and route server](#retention-verdict-for-the-reflector-and-route-server)). Both work over the plugin connection, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process, in any mix. Use internal `bgp-rib` for the coordinated lifecycle.
+The examples on this page load the plugin in-daemon with `bus { endpoint gr { internal bgp-gr; } }`. Adding `process separate;` runs the same engine in a child process over TLS connect-back, and it behaves the same way. The RFC 9494 procedures run in the plugin, beside the peer capability state it records, as members of the peers' filter lists (see [Long-lived stale routes in the filter lists](#long-lived-stale-routes-in-the-filter-lists)). The families it retains for a departed peer reach `bgp-rr` and `bgp-rs` as the `bgp-gr/retention` bus event (see [Retention verdict for the reflector and route server](#retention-verdict-for-the-reflector-and-route-server)). Both work over the plugin connection, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process, in any mix. Use internal `bgp-rib` for the coordinated lifecycle.
 
 The earlier `doctor-bgp-gr-out-of-process` doctor check is gone with the restriction it reported.
 
@@ -49,42 +64,53 @@ The earlier `doctor-bgp-gr-out-of-process` doctor check is gone with the restric
 
 | Path | Type | Default | Description |
 |---|---|---|---|
-| `graceful-restart/restart-time` | uint16 | 120 | Seconds to hold stale routes during restart. Range 0 to 4095. |
-| `graceful-restart/long-lived-stale-time` | uint32 | none | Long-Lived Stale Time Ze advertises for every family of this peer, in seconds. Range 0 to 16777215. Received peer values govern Ze's helper timers. |
-| `graceful-restart/family/name` | leaf-list of families | every family the session carries | Address families named in the Graceful Restart capability (code 64). |
+| `graceful-restart/short-lived/restart-time` | uint16 | 120 | Seconds to hold stale routes during conventional GR (0 to 4095). Omitting `short-lived` sends code 64 with Restart Time 0 and no family tuples. |
+| `graceful-restart/short-lived/family` | list (`name`) | every family the session carries | Address families named in the Graceful Restart capability (code 64). Absent names every family the peer carries; present narrows code 64 to the listed families. |
+| `graceful-restart/long-lived/family/stale-time` | uint32 | none (mandatory per entry) | Per-family Long-Lived Stale Time Ze advertises in code 71, in seconds (0 to 16777215). Received peer values govern Ze's helper timers. |
 
-The `graceful-restart` container uses YANG `presence`, so to disable GR for a peer, simply omit the `graceful-restart` container.
+The `graceful-restart` container uses YANG `presence`, so to disable GR for a peer, omit the `graceful-restart` container.
 
 A typical starting point:
 
 ```text
 capability {
     graceful-restart {
-        restart-time          120;      # 2 minutes for a plain GR
-        long-lived-stale-time 3600;     # Plus 1 hour of LLGR
+        short-lived {
+            restart-time 120;      # 2 minutes for conventional GR
+        }
+        long-lived {
+            family {
+                ipv4/unicast 3600; # 1 hour of LLGR for IPv4 unicast
+            }
+        }
     }
 }
 ```
 
 ### Which families the capability names
 
-Without a `family` container, the capability names every address family the session negotiates. That set includes what the peer inherits from its group and leaves out any family written `mode disable`. RFC 4724 Section 4.2 tells the peer to retain Ze's routes only for the families the capability names.
+Under `short-lived`, omitting the `family` list causes code 64 to name every address family the session negotiates. That set includes what the peer inherits from its group and leaves out any family written `mode disable`. RFC 4724 Section 4.2 tells the peer to retain Ze's routes only for the families the capability names.
 
-| `family` container | Families in the GR capability |
+| `short-lived` configuration | Families in the GR capability (code 64) |
 |---|---|
-| absent (default) | every family the session carries |
-| `family { name [ ipv4/unicast ]; }` | only the listed families |
-| `family { }` (present, empty) | none: Ze is a Receiving Speaker only and preserves nothing of its own (RFC 4724 Section 3) |
+| `short-lived { restart-time 120; }` (no `family` list) | every family the session carries |
+| `short-lived { restart-time 120; family { ipv4/unicast; } }` | only the listed families |
+| `short-lived` omitted (for example `graceful-restart { }` or `long-lived` only) | none, with Restart Time 0: Ze runs Receiving Speaker procedures only and skips the conventional GR phase (RFC 4724 Section 3, RFC 9494 Section 4.1) |
 
-A tuple tells the peer that Ze can preserve that family across a restart, and what Ze keeps is the RIB plugin's copy of the routes. So code 64 lists a family only when the RIB plugin can store it, which is when an NLRI splitter frames that family. Every family compiled into Ze has a splitter, so this removes nothing from a stock build. A family an external plugin registers at runtime with no splitter is left out, and Ze logs a warning naming the peer and the family. When no family is left, Ze still sends the capability, with no tuple. The `family` container only narrows: a `name` the RIB plugin cannot store is left out with the same warning, never added.
+A tuple tells the peer that Ze can preserve that family across a restart, and what Ze keeps is the RIB plugin's copy of the routes. So code 64 lists a family only when the RIB plugin can store it, which is when an NLRI splitter frames that family. Every family compiled into Ze has a splitter, so this removes nothing from a stock build. A family an external plugin registers at runtime with no splitter is left out, and Ze logs a warning naming the peer and the family. When no family is left, Ze still sends the capability, with no tuple. The `short-lived { family { ... } }` list only narrows: a family the RIB plugin cannot store is left out with the same warning, never added.
 
-A name must be a family the peer's own family list carries, or the configuration is refused. The container governs only the GR capability, never the LLGR capability (code 71), so a family in LLGR and absent from GR is how you ask for LLGR with no GR phase (RFC 9494 Section 4.1).
+Every listed family under `short-lived` or `long-lived` must be a family the peer's own family list carries, or the configuration is refused. `short-lived { family }` governs code 64 alone and `long-lived { family }` governs code 71 alone, so omitting `short-lived` while configuring `long-lived` asks for LLGR with no conventional GR phase (RFC 9494 Section 4.1).
 
 ```text
 capability {
     graceful-restart {
-        restart-time 120;
-        family { name [ ipv4/unicast ipv6/unicast ]; }
+        short-lived {
+            restart-time 120;
+            family {
+                ipv4/unicast;
+                ipv6/unicast;
+            }
+        }
     }
 }
 ```
@@ -114,32 +140,41 @@ The operator form `request bgp rib retain-routes <selector>` is peer-wide; addin
 
 If the `bgp-gr` plugin crashes or fails to issue `purge-stale`, the RIB has its own timeout: for a nonzero Restart Time, stale routes are expired automatically `restart-time + 5s` after the session dropped. The 5-second margin belongs to this safety timer, not to the GR plugin's restart deadline. A zero Restart Time arms no RIB safety timer, because the GR plugin releases routes immediately or enters LLGR. This is the fail-safe that prevents a stuck GR from keeping routes around forever.
 
+When `bgp { update-delay { max-delay <seconds>; } }` is configured, `bgp-rib` also defers per-family route selection at startup until every non-restarting Graceful Restart peer sends its End-of-RIB marker for that family or `max-delay` expires (RFC 4724 Section 4.1). Peers without Graceful Restart and peers carrying the Restart State bit are not waited for.
+
 ## Long-Lived GR
 
-LLGR extends standard GR with a second, much longer stale window. When the standard GR restart-time expires without the peer reconnecting, instead of purging every stale route, LLGR keeps them attached with the LLGR_STALE community and a deprioritised position in best-path selection. Routes lose to any non-stale route but keep traffic flowing while the peer is away.
+LLGR extends standard GR with a second, much longer stale window. When the standard GR restart-time expires without the peer reconnecting, instead of purging every stale route, LLGR keeps them attached with the LLGR_STALE community and a deprioritized position in best-path selection. Routes lose to any non-stale route but keep traffic flowing while the peer is away.
 
 ```text
 capability {
     graceful-restart {
-        restart-time          120;
-        long-lived-stale-time 3600;
+        short-lived {
+            restart-time 120;
+        }
+        long-lived {
+            family {
+                ipv4/unicast 3600;
+                ipv6/unicast 86400;
+            }
+        }
     }
 }
 ```
 
-LLGR is off unless you configure it. Ze advertises the LLGR capability (code 71) only when `long-lived-stale-time` is configured for the peer, and then for every family the session carries, with one stale time for all of them. It is one peer-level leaf, not a per-family list: the `graceful-restart family` container selects code-64 tuples only. Received code-71 tuples can still carry different times, and Ze tracks those timers by family.
+LLGR is off unless you configure it per address family. Ze advertises the LLGR capability (code 71) only for families listed under `graceful-restart { long-lived { family { ... } } }`, each with its own `stale-time` (RFC 9494 Section 5). Nesting `long-lived` inside `graceful-restart` ensures code 71 is never advertised without code 64 (RFC 9494 Section 4.1). Received code-71 tuples are tracked per family and honored only for families Ze also declared in its sent OPEN.
 
 LLGR is active for a family only when both OPENs of the session list it in their LLGR capability. A peer that advertises LLGR for a family Ze did not advertise it for gets the base GR treatment for that family: its routes are kept for the Restart Time and no longer (RFC 9494 Section 5). LLGR also requires the GR capability (code 64) in the same OPEN: LLGR without GR is ignored (RFC 9494 Section 4.5).
 
-The LLST expiry uses the time in the remote peer's received OPEN, not the `long-lived-stale-time` Ze advertises. Different peers can therefore expire at different times even when their local configuration is identical. Each family's LLST deadline is the original GR deadline plus that family's received stale time; time spent dispatching the DOWN does not extend either period.
+The LLST expiry uses the time in the remote peer's received OPEN, not the per-family `stale-time` Ze advertises. Different peers can therefore expire at different times even when their local configuration is identical. Each family's LLST deadline is the original GR deadline plus that family's received stale time; time spent dispatching the DOWN does not extend either period.
 
 ### The LLGR state flow
 
 1. **GR period expires.** The peer has not reconnected within `restart-time` seconds.
-2. **LLGR begins.** For each family with `long-lived-stale-time > 0`:
+2. **LLGR begins.** For each family with a nonzero received Long-Lived Stale Time (`stale-time > 0`):
    - Routes carrying the NO_LLGR community (`0xFFFF0007`) are deleted.
    - The LLGR_STALE community (`0xFFFF0006`) is attached to every remaining stale route.
-   - Routes are marked as stale level 2 (deprioritised in best-path selection).
+   - Routes are marked as stale level 2 (deprioritized in best-path selection).
    - The per-family LLST timer starts.
 3. **During LLGR.** LLGR-stale routes lose to any non-stale route in best-path selection. Between two LLGR-stale routes, normal tiebreaking applies.
 4. **LLST timer expires.** Stale routes for that family are purged.
@@ -157,8 +192,8 @@ Both LLGR decisions are members of the peers' filter lists, which `bgp-gr` inser
 
 | Member | Where it runs | What it does |
 |---|---|---|
-| `bgp-gr:llgr-ingress` | import, ahead of every operator member, on each peer whose `long-lived-stale-time` is set | marks a received LLGR_STALE route as level 2 |
-| `bgp-gr:llgr-egress` | export, ahead of the operator's members, on every peer while any peer sets `long-lived-stale-time` | applies the RFC 9494 Section 4.3 and 4.6 treatment below |
+| `bgp-gr:llgr-ingress` | import, ahead of every operator member, on each peer with `graceful-restart { long-lived { family { ... } } }` configured | marks a received LLGR_STALE route as level 2 |
+| `bgp-gr:llgr-egress` | export, ahead of the operator's members, on every peer while any peer configures `graceful-restart { long-lived { family { ... } } }` | applies the RFC 9494 Section 4.3 and 4.6 treatment below |
 
 `bgp-gr:llgr-egress` declares `readvertise`, so the stale readvertise rail runs it too, and `judges-final`, so it runs again over a body the export chain rewrote: that keeps LLGR_STALE, its `NO_EXPORT` and its `LOCAL_PREF` 0 on a route whatever a member behind it did. Both members are required: a chain that names, moves or deactivates one is refused at commit with the RFC 9494 Section 4.3 reason.
 
@@ -194,14 +229,14 @@ The filter fails closed. When it cannot read the peer capability state, it answe
 
 ### Skipping GR, going straight to LLGR
 
-If you set `restart-time 0` and a non-zero `long-lived-stale-time`, the standard GR period is skipped entirely. On session drop, LLGR begins immediately.
+Omit `short-lived` (or set `short-lived { restart-time 0; }`) while configuring `long-lived { family { ... } }` to skip the conventional GR phase. On session drop, LLGR begins immediately for the configured families.
 
-| `restart-time` | `long-lived-stale-time` | Behaviour |
+| `short-lived` | `long-lived` | Behavior |
 |---|---|---|
-| `0` | non-zero | Skip GR, enter LLGR immediately. |
-| non-zero | `0` | GR only, no LLGR. |
-| `0` | `0` | Neither. |
-| non-zero | non-zero | GR, then LLGR. |
+| omitted or `restart-time 0` | `family` with nonzero `stale-time` | Skip conventional GR, enter LLGR immediately. |
+| nonzero `restart-time` | omitted | GR only, no LLGR. |
+| omitted or `restart-time 0` | omitted (or `stale-time 0`) | Receiving Speaker only, no stale retention advertised. |
+| nonzero `restart-time` | `family` with nonzero `stale-time` | Conventional GR, then LLGR per configured family. |
 
 ## The well-known communities
 
@@ -213,16 +248,10 @@ If you set `restart-time 0` and a non-zero `long-lived-stale-time`, the standard
 ## Verifying the capability is negotiated
 
 ```text
-ze# peer upstream capabilities
-capabilities {
-    four-octet-asn    yes
-    graceful-restart  yes
-    long-lived-gr     yes
-    families [ ipv4/unicast ipv6/unicast ]
-}
+ze# show bgp peer upstream capabilities
 ```
 
-`ze cli -c "rib routes received"` shows routes with the stale flag when applicable.
+`ze cli -c "show bgp rib | received"` shows routes with the stale flag when applicable.
 
 Decode an LLGR capability blob from hex:
 

@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The Ze repo is organised around three top-level Go directories (`cmd/`, `internal/`, `pkg/`) and a set of supporting directories for docs, tests, schemas, and tooling. This page is a fast tour. When you need more than a tour, the canonical map is `main/CLAUDE.md`.
+The Ze repo is organized around three top-level Go directories (`cmd/`, `internal/`, `pkg/`) and supporting directories for docs, tests, standards, and tooling. This page is a fast tour. When you need more than a tour, the canonical map is `main/AGENTS.md`.
 
 ## The top level
 
@@ -10,19 +10,21 @@ main/
 ├── internal/             # Unexported packages
 ├── pkg/                  # Exported packages (SDK surface)
 ├── docs/                 # In-tree documentation
-├── rfc/                  # RFC indices and short extracts
+├── standards/            # Standards contracts: standards/rfc/ and standards/<publisher>/
+├── features/             # Feature declarations generating docs/features.md
 ├── plan/                 # Specs and design planning documents
 ├── test/                 # Functional test fixtures (.ci files)
 ├── third_party/          # Vendored third-party code
+├── ai/                   # Agent rules, maps, and code patterns
 ├── le                    # Launcher: builds and execs the le development entry point
 ├── ze                    # Launcher: builds and execs the ze daemon and CLI
 ├── README.md             # Project statement
 ├── CONTRIBUTING.md       # Contribution process
-├── CLAUDE.md             # Project-specific Claude Code rules
+├── AGENTS.md             # Project-specific agent instructions and architecture map
 └── CLA.md                # Contributor licence agreement
 ```
 
-`CLAUDE.md` is the first file to read if you plan to touch the code. Everything else in this page is expanded from it.
+`AGENTS.md` is the first file to read if you plan to touch the code. Everything else in this page is expanded from it.
 
 ## The executables
 
@@ -31,20 +33,19 @@ Each subdirectory under `cmd/` is a Go main package that produces one binary.
 | Binary | Purpose |
 |---|---|
 | `ze` | The daemon, CLI, SSH server, web UI, Looking Glass, MCP, and every subcommand. |
-| `ze-chaos` | Chaos testing orchestrator. |
-| `ze-perf` | Performance benchmarking. |
-| `ze-analyse` | MRT and RIB analysis. |
-| `ze-test` | Functional test driver. |
+| `le` | Development launcher built from `cmd/ze` with build tag `ze_le`. Carries `./le test`, `./le chaos run`, `./le chaos fuzz`, `./le perf`, `./le mrt`, and `./le build gokrazy`. |
+| `ze-installer`, `ze-serial-shell` | Target binaries cross-compiled for the appliance. |
+| `ze-docker-host` | Docker host helper binary. |
 
-There is no shared build target. The `./ze` and `./le` launchers build `bin/ze` and `bin/le` on first use, and a functional or integration run builds the binaries it needs into the invoking session's own directory (`internal/le/functional/binaries.go`), so two sessions never share one. To build a program by hand, name its tags: `go build -tags 'ze_perf ze_bgp' -o bin/ze-perf ./cmd/ze`, `go build -tags ze_analyze -o bin/ze-analyse ./cmd/ze`.
+The former standalone `ze-chaos`, `ze-perf`, `ze-analyse`, and `ze-test` binaries are retired and folded into `./le`. There is no shared build target. The `./ze` and `./le` launchers build `bin/ze` and `bin/le` on first use, and a functional or integration run builds the binaries it needs into the invoking session's own directory (`internal/le/functional/binaries.go`), so two sessions never share one.
 
 ## internal
 
-`internal/` is the bulk of the codebase. Components are mostly independent, and they communicate through registration instead of imports.
+`internal/` is the bulk of the codebase. Components are independent unless they explicitly depend on each other, and they communicate through `init()` registration instead of direct imports. Built-in YANG schemas live in `yang/` directories beside each package and compile at build time.
 
 ### Components
 
-`internal/component/` holds the subsystems. Each one has its own directory.
+`internal/component/` holds 47 subsystem directories. Core infrastructure and key subsystems include:
 
 | Directory | Subsystem |
 |---|---|
@@ -56,32 +57,37 @@ There is no shared build target. The `./ze` and `./le` launchers build `bin/ze` 
 | `lg/` | The Looking Glass server and the AS path graph renderer. |
 | `mcp/` | The MCP server. |
 | `iface/` | Interface management via netlink. |
-| `resolve/dns/` | The built-in DNS resolver (under `resolve/`). |
-| `resolve/` | DNS and other resolution backends. |
+| `resolve/` | DNS, Team Cymru, PeeringDB, IRR, and RIR resolution backends (`resolve/dns/` for built-in DNS). |
 | `telemetry/` | Prometheus metrics. |
 | `cmd/` | Command dispatch and execution. |
-| `command/` | CLI command definitions. |
+| `command/` | CLI command definitions and pipe layer. |
 | `engine/` | The supervisor. |
-| `hub/` | Plugin TLS transport and fleet management. |
-| `plugin/` | Plugin lifecycle, registry, process manager. |
-| `managed/` | Managed-mode client. |
-| `authz/` | Authorisation. |
+| `hub/` | Plugin TLS transport and fleet hub (`bus { hub }`). |
+| `managed/` | Managed-mode fleet client and hub registry (Experimental / post-release). |
+| `plugin/` | Plugin lifecycle, registry, process manager, and generated `all/all.go`. |
+| `authz/` | Authorization and login-service enforcement. |
+| `doctor/`, `support/` | Pre-start and runtime readiness checks, tech-support archive generator. |
+| `firewall/`, `gnmi/`, `ike/`, `l2tp/`, `mpls/`, `mtu/`, `pki/`, `policy/`, `sysrib/`, `traffic/` | Additional network OS components (`vpp/` is post-release). |
 
 The EventBus interface is defined in `pkg/ze/eventbus.go`, not in a separate component directory.
 
 ### BGP plugins
 
-The BGP plugins live in `internal/component/bgp/plugins/`. Each plugin is a self-contained directory with its `register.go`, its handler code, its YANG schema under `schema/`, and its tests.
+`internal/component/bgp/plugins/` holds 31 BGP plugin directories. Each plugin is a self-contained directory with its `register.go`, handler code, built-in YANG schema under `yang/`, and tests.
 
 ```text
 internal/component/bgp/plugins/
 ├── rib/                  # bgp-rib
-├── adj_rib_in/           # bgp-adj-rib-in
+├── adj_rib_in/           # bgp-adj-rib-in (and opt-in bgp/pre-policy-rib)
 ├── rs/                   # bgp-rs (route server)
+├── rr/                   # Route reflector
 ├── gr/                   # bgp-gr (Graceful Restart, LLGR)
+├── bmp/                  # BMP receiver and sender
 ├── rpki/                 # bgp-rpki
 ├── rpki_decorator/       # bgp-rpki-decorator
 ├── role/                 # BGP Role (RFC 9234)
+├── epe/                  # BGP EPE (bgp { epe })
+├── ls_export/            # BGP-LS export (bgp { ls-export })
 ├── watchdog/             # bgp-watchdog
 ├── healthcheck/          # bgp-healthcheck
 ├── route_refresh/        # bgp-route-refresh
@@ -89,21 +95,22 @@ internal/component/bgp/plugins/
 ├── hostname/             # bgp-hostname
 ├── softver/              # bgp-softver
 ├── llnh/                 # bgp-llnh
-├── filter_community/     # filter-community
+├── capa/, cmd/           # Capability negotiation and BGP CLI command providers
+├── filter_*/             # Policy filters (aspath, community, irr, modify, path_asn, prefix, ...)
 └── nlri/                 # bgp-nlri-* (EVPN, FlowSpec, VPN, BGP-LS, ...)
 ```
 
-### Infrastructure plugins
+### System plugins
 
-`internal/plugins/` holds the non-BGP plugins: `fibkernel`, `fibp4`, `ifacedhcp`, `ifacenetlink`, `sysrib`. These register under the user-facing names `fib-kernel`, `fib-p4`, `iface-dhcp`, and `rib` respectively (the `sysrib` package registers the plugin named `rib`); `ifacenetlink` is a backend for the `interface` component.
+`internal/plugins/` holds 71 non-BGP plugin directories handling domain policy outside the BGP engine and CLI verb providers (`*-cmd`). Examples include `fib/` (`fib/kernel`, `fib/dummy`, and post-release `fib/vpp`), `iface/`, `firewall/`, `ospf/`, `isis/`, `ldp/`, `rsvpte/`, `vrrp/`, `static/`, `irr/`, `flowexport/`, `trafficusage/`, `dhcpserver/`, `dnsresolver/`, `ntp/`, `exabgp/`, `init/`, `support/`, `thanks/`, and `container/` (Future / Pre-Alpha). Configuration binds plugins and external programs under the unified `bus { }` block.
 
 ### Core
 
-`internal/core/` holds cross-cutting packages that do not belong to a single subsystem: the report bus, structured logging, the config environment, the registration helpers.
+`internal/core/` holds cross-cutting leaf packages that do not belong to a single subsystem: the report bus, structured logging, config environment, registration helpers, plus diagnostic and runtime infrastructure (`flightrec/`, `watchdog/`, `drift/`, `badpacket/`, `supportreg/`, `credits/`).
 
 ### Chaos
 
-`internal/chaos/` holds the chaos testing orchestrator's reporter, scheduler, property validators, and web dashboard code. The CLI lives in `cmd/ze-chaos/`.
+`internal/chaos/` holds the chaos testing orchestrator's reporter, scheduler, property validators, swarm fuzzer (`fuzz/`), and web dashboard code, driven through `./le chaos run` and `./le chaos fuzz`.
 
 ## pkg
 
@@ -130,31 +137,31 @@ In-tree documentation. The wiki adapts from here but does not replace it. Subdir
 
 ## test
 
-Functional test fixtures, organised by category (`decode/`, `editor/`, `encode/`, `integration/`, `internet/`, `interop/`, `managed/`, `parse/`, `perf/`, `plugin/`, `reload/`, `stress/`, `ui/`, `web/`, `exabgp/`, `exabgp-compat/`, `chaos-web/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner. `ze-test` consumes them.
+Functional test fixtures, organized by category (`decode/`, `editor/`, `encode/`, `integration/`, `internet/`, `interop/`, `managed/`, `parse/`, `perf/`, `plugin/`, `reload/`, `stress/`, `ui/`, `web/`, `exabgp/`, `exabgp-compat/`, `chaos-web/`, ...). Each test is a `.ci` file: a small scripting language for the functional test runner driven by `./le test`.
 
 ## le
 
 The development entry point. `le` at the root is a `/bin/sh` dispatcher that builds `cmd/ze` under the `ze_le` build tag from HEAD into `bin/builds/<commit time>-<sha>/le` and execs the newest good build; every gate, generator, suite and report is compiled Go under `internal/le/`. Run `./le` with no arguments to see the groups, and `./le help` for every command.
 
-`./le repo update` writes the generated artifacts, the plugin import file that pulls every in-tree plugin into the binary among them (`internal/le/plugin/imports`). `./le repo inventory` and `./le cli list` are the census reports. `./le doc yang-contract doc-drift` and `./le doc yang-contract command-contract` are the documentation gates.
+`./le repo update` writes the generated artifacts, the plugin import file that pulls every in-tree plugin into the binary among them (`internal/component/plugin/all/all.go`). `./le repo inventory` and `./le cli list` are the census reports. `./le doc yang-contract doc-drift` and `./le doc yang-contract command-contract` are the documentation gates.
 
-## rfc
+## standards
 
-RFC references the project depends on, plus short extracts used for cross-checking.
+Standards contracts and compliance indices. `standards/rfc/` holds the RFC indices, requirements, extraction sign-offs, and short extracts (moved from `rfc/`). Non-RFC publisher contracts live under `standards/<publisher>/` (`grub/`, `linux/`, `onie/`, `uefi/`).
 
 ## plan
 
-The spec directory. Every feature lands as a spec under `plan/` before any code is written. `plan/TEMPLATE.md` is the template, and the maintainer's workflow is spec-first.
+The spec directory. Every feature lands as a spec under `plan/` before any code is written. `plan/templates/TEMPLATE.md` is the template, and the maintainer's workflow is spec-first.
 
-## .claude
+## ai and .claude
 
-The project-specific Claude Code rules, patterns, and slash commands. `.claude/rules/` holds the rules that apply to every contribution. `.claude/patterns/` holds the "how to add a thing" patterns (CLI command, web endpoint, plugin, config option, etc.).
+`ai/` holds the authoritative agent rules (`ai/rules/`), patterns (`ai/patterns/`), doors (`ai/doors/`), and code-to-doc maps. `.claude/` holds synced Claude Code rules, hooks, and slash commands.
 
 ## See also
 
 - [Building](building) for the build and test actions.
 - [Contributing](contributing) for the contribution workflow.
 - [Coding standards](coding-standards) for the rules that land inside files.
-- `main/CLAUDE.md` for the canonical repo map.
+- `main/AGENTS.md` for the canonical repo map.
 
-> Adapted from [main/CLAUDE.md](https://github.com/ze-software/ze/blob/main/CLAUDE.md).
+> Adapted from [main/AGENTS.md](https://github.com/ze-software/ze/blob/main/AGENTS.md).

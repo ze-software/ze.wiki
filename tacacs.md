@@ -38,8 +38,10 @@ system {
 | `tacacs.timeout` | uint16 | 5 | Per-server connection timeout in seconds. |
 | `tacacs.source-address` | ip-address | none | Local source IP for outbound connections. |
 | `tacacs.authorization` | boolean | false | Enable per-command authorization. |
+| `tacacs.strict-fallback` | boolean | false | Deny authorization when TACACS+ is unavailable instead of falling back to local RBAC. |
 | `tacacs.accounting` | boolean | false | Enable START/STOP accounting records. |
 | `tacacs-profile <N>.profile` | leaf-list | required | Maps priv-lvl N (0-15) to local authz profiles. |
+| `tacacs-profile <N>.login-service` | leafref | none | Optional `system authorization login-service` set restricting which doors this privilege level can use. |
 
 ## Authentication flow
 
@@ -69,6 +71,12 @@ Ze tried each configured server in order, and each one failed: 192.0.2.1:49 sent
 fix: set system authentication tacacs server 192.0.2.1 key <the server's shared secret>
 ```
 
+### Username normalization and wire encoding
+
+Usernames are width-mapped and NFC-normalized without case folding under the RFC 8265 `UsernameCasePreserved` profile. PAP passwords and other text fields require printable US-ASCII, and invalid fields are refused without being sent.
+
+Internal plugin, RPC, and shared-token API callers keep their trusted local identities and use printable wire usernames of the form `~ze~r:<base64url identity bytes>` without padding. Human usernames that begin with `~ze~` after normalization use the separate form `~ze~u:<base64url username bytes>` in authentication, authorization, and accounting so a human account cannot match an internal identity. Because the TACACS+ wire username limit is 255 bytes, either encoded form accepts at most 186 input bytes and longer names are refused.
+
 ### Interop
 
 `TestTacPlusNGInterop` (build tag `docker`, run by `./le test integration docker-peers`) checks these outcomes against tac_plus-ng: a PAP login and its priv-lvl mapping, a wrong password, a wrong shared secret, command authorization in both directions, and an accounting START.
@@ -97,11 +105,39 @@ A local `system.authentication.user` block with the same username takes preceden
 
 Setting `authorization true` moves the per-command decision to the TACACS+ server itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true` makes that case deny.
 
+### Restricting login doors per privilege level
+
+Each `tacacs-profile` entry accepts an optional `login-service` leafref pointing to a `system authorization login-service` set. This restricts remote TACACS+ sessions by login door without local shadow accounts:
+
+```text
+system {
+    authorization {
+        login-service ssh-only {
+            service [ ssh ];
+        }
+    }
+    authentication {
+        tacacs-profile 15 {
+            profile [ admin ];
+            login-service ssh-only;
+        }
+    }
+}
+```
+
+Omitting `login-service` admits all doors. Referencing a set with no `service` entries denies every checked door. Ze checks the door locally after the TACACS+ reply arrives and changes no TACACS+ wire packet. A refusal returns terminal `ErrAuthRejected` with no fallback to local accounts. See [Authorization](authorization#login-service-authorization).
+
 ## Accounting
 
 When `accounting true` is set, every CLI command emits START and STOP records to the TACACS+ server, including denied and unknown commands, with the command's arguments. Records are queued to a background worker. Accounting failures are logged but never block the command.
 
 A STOP always goes to the server that took its START (RFC 8907 Section 8.3). A reload that replaces the TACACS+ client keeps the old one open until its last outstanding STOP has been sent.
+
+Use `ze show aaa accounting` to inspect accounting queue state, including `dropped-records` (records refused after shutdown):
+
+```bash
+ze show aaa accounting
+```
 
 ## A server with no shared secret
 
@@ -120,7 +156,8 @@ The chain order is unchanged: TACACS+ is asked first where it built, a reject st
 
 - Shared secrets are stored as `$9$`-encoded ciphertext, never plaintext. `$9$` is reversible obfuscation, so protect the configuration store accordingly. Logs, diagnostics and JSON config output redact the key.
 - VRF context is inherited from the SSH server.
-- Single-connect mode (RFC 8907 S4.4) is not negotiated; each exchange opens its own TCP connection.
+- Single-connect mode (RFC 8907 Section 4.3) is implemented for TCP connection reuse across exchanges.
+- Run `ze tacacs show <config>` to probe reachability of every TACACS+ server in a configuration file without a running daemon (supports `| json`). Run `ze show aaa accounting` on a running daemon to inspect local accounting queue drops.
 - A changed server address, port, shared secret, or timeout takes effect on the next config reload. The daemon does not restart, and every surface that authenticates or authorizes through TACACS+ reads the rebuilt client rather than the one built at boot.
 
 ## See also

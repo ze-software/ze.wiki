@@ -95,15 +95,20 @@ Dynamic per-subscriber CoS needs `cos` to run as an internal plugin. Started as 
 
 ## VPP support
 
+VPP works, but it is post-release and is not supported in the first release. The first release supports the Linux kernel data plane.
+
 When the VPP interface backend is active, CoS maps are applied through the VPP `qos-record` (ingress) and `qos-mark` (egress) APIs instead of netlink VLAN QoS map ioctls.
 
 ## CLI
 
 ```bash
-show class-of-service          # List all registered profiles with their maps
-show subscriber               # Brief listing includes the CoS profile when the cos plugin is loaded
-show subscriber detail <id>    # Detail includes the CoS profile and its maps
+show class-of-service               # List all registered profiles with their maps
+show subscriber                     # Brief listing includes the CoS profile when the cos plugin is loaded
+show subscriber detail <id>         # Detail includes the CoS profile and its maps
+request class-of-service cleanup    # Retry retained failed per-subscriber CoS cleanup once
 ```
+
+`request class-of-service cleanup` takes no arguments and retries retained failed per-subscriber CoS cleanup once using each original access owner. It returns `attempted` and `recovered` counts, and it leaves live subscribers and active transaction tokens untouched. If any cleanup fails, the command reports the counts and an operator error with the fix command, while keeping confirmed native work from repeating.
 
 ## See also
 

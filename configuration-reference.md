@@ -20,29 +20,120 @@ See [Introspection](introspection) for the full set of schema discovery commands
 
 ## Retired keywords
 
-Ze accepts one spelling for each field and rewrites no file for you. A keyword Ze used to accept is refused as an unknown field, and the parse error names what to write instead: `unknown field in <block>: process (process is retired: write attach process instead) (line N)`. The retired keywords today:
+Ze accepts one spelling for each field and rewrites no file for you. A keyword Ze used to accept is refused as an unknown field, and the parse error names what to write instead: `unknown field in <block>: plugin (plugin is retired: write ... instead) (line N)`. The retired keywords today:
 
 | Retired | Write instead |
 |---------|---------------|
-| `process <name> { ... }` inside a peer or group | `attach process <name> { ... }` |
+| `plugin { ... }` | `bus { endpoint <name> { internal <plugin>; } }` or `bus { endpoint <name> { external { run "..."; } } }` |
+| `attach { ... }` on a peer or group | Participant `bus { send { to [ ... ]; } receive { from [ ... ]; } }` (or `bus { participant <path> { ... } }`) |
+| `process <name> { ... }` inside a peer or group | `bus { endpoint <name> { ... } }` and a participant `bus { send { ... } receive { ... } }` block |
+| `exabgp { ... }` | `bus { endpoint <name> { external { run "ze exabgp plugin ..."; } } }` |
+| `bgp-epe { ... }` | `bgp { epe { ... } }` |
+| `bgp-ls-export { ... }` | `bgp { ls-export { ... } }` |
 | `admin-distance` | `distance`, inside `rib { distance { ... } }`, which declares every protocol |
-| `certificate-fingerprint` | `ca <pki-ca-name>`, naming the certificate authority root exported from the hub |
+| `certificate-fingerprint` | `ca <pki-ca-name>` on `bus { hub { client ... } }`, naming the certificate authority root exported from the hub |
 
-`ze config migrate` does not convert old syntax either: it only rewrites a current config between the set form (the default) and the hierarchical form (`ze config migrate format hierarchical <file>`), hashing plaintext passwords. ExaBGP configs go through `ze exabgp migrate`.
+`session { next-hop }` is also removed. Rewrite BGP egress next hops in the export filter chain with `policy { modify <name> { set { next-hop self|unchanged|auto|<ip>; } } }`.
+
+`ze config migrate` does not convert old syntax either. It rewrites a current config between the set form (the default) and the hierarchical form (`ze config migrate format hierarchical <file>`), hashing plaintext passwords. ExaBGP configs go through `ze exabgp migrate`.
+
+## Unified bus configuration
+
+Plugins, external programs, and hub transport live under top-level `bus { }`. Every configured participant automatically sends and receives the messages it registered for. Write a participant `bus { send; receive; }` block only to override defaults.
+
+```text
+bus {
+    endpoint rib {
+        internal bgp-rib;
+        process in-daemon;
+    }
+    endpoint my-plugin {
+        external {
+            run "/path/to/binary";
+            respawn true;
+            timeout 30;
+            on-exit withdraw;
+        }
+        encoding json;
+        delivery-queue-max 4096;
+        receive {
+            allow [ bgp:update-received bgp:state ];
+        }
+        send {
+            allow [ bgp:update ];
+        }
+    }
+    participant /bgp/peer/transit-a {
+        send {
+            to [ /bus/endpoint/rib /bus/endpoint/my-plugin ];
+        }
+    }
+    hub {
+        history {
+            interval 60;
+            retention-days 7;
+        }
+        alarms {
+            offline-delay 300;
+            resource-cpu-percent 90;
+        }
+        audit {
+            max-entries 10000;
+        }
+    }
+}
+```
+
+`internal <plugin>` runs a compiled-in plugin in-process by default (`process in-daemon;`), or forked over TLS connect-back (`process separate;`). `internal` and `external` are mutually exclusive. Fleet hub `history`, `alarms`, and `audit` blocks are Experimental and post-release.
+
+Run `show | implied` in the config editor or `show config running | implied` to display registered bus defaults and auto-inserted filters beside written configuration.
+
+## Data-plane backend selectors
+
+Subsystems that program the data plane select `kernel` (the default on Linux) or `vpp`:
+
+```text
+interface {
+    backend kernel;
+}
+firewall {
+    backend kernel;
+}
+traffic {
+    control {
+        backend kernel;
+    }
+}
+```
+
+The kernel data plane ships in the first release. VPP works in the codebase but is not supported in the first release.
 
 ## Shapes worth knowing
 
-A few BGP leaves whose shape is easy to get wrong. The YANG source is `main/internal/component/bgp/yang/ze-bgp-conf.yang`.
+A few BGP and subsystem leaves whose shape is easy to get wrong. The BGP YANG source is `main/internal/component/bgp/yang/ze-bgp-conf.yang`.
 
-| Leaf | Shape | Notes |
+| Path | Shape | Notes |
 |------|-------|-------|
-| `timer { delay-open N; }` | 0 to 240 seconds, default 0 | RFC 4271 DelayOpen. A peer OPEN ends the wait early; 0 sends OPEN at once |
+| `timer { delay-open N; }` | 0 to 240 seconds, default 0 | RFC 4271 DelayOpen. A peer OPEN ends the wait early. 0 sends OPEN at once |
+| `behavior { op-queue-size N; }` | 1 to 2000000 operations | Maximum queued operations per peer. Defaults to max(10000, largest family prefix maximum) |
 | `capability { route-refresh <mode>; }` | `enable`, `disable`, `require`, `refuse` | Absent means not advertised. `require` refuses a session whose peer does not offer it, `refuse` one whose peer does |
 | `capability { extended-message <mode>; }` | same four modes | RFC 8654 |
+| `capability { graceful-restart { short-lived { restart-time 120; family { ... } } long-lived { family { <afi/safi> <stale-time>; } } } }` | `restart-time` 0..4095s, `stale-time` 0..16777215s | RFC 4724 (code 64) and RFC 9494 (code 71) split into `short-lived` and `long-lived` |
 | `add-path { ... limit { receive N; } }` | 1 to 65535 | PATHS-LIMIT for received paths |
-| `filter { import { filters [ ... ]; final accept; } }` | per direction, at bgp, group or peer level | Each configured direction needs its own `final accept` or `final reject`. Filters are defined in the top-level `policy { }` block. An EBGP peer with no policy in a direction rejects announcements in it (RFC 8212) |
+| `session { accept-origin-validation-state; send-origin-validation-state; }` | boolean, default `false` | RFC 8097 Origin Validation State extended community (0x43/0x00) on EBGP peers. Always active on IBGP |
+| `srv6-sid-resolvability { ignore; family <afi/safi> { ignore; } }` | boolean, default strict (`false`) | RFC 9252 SRv6 Service SID reachability check before best-path selection at `bgp`, `group`, or `peer` level |
+| `bgp { pre-policy-rib { maximum-paths; maximum-wire-bytes; peer <name> { family [ ... ]; } } }` | defaults 32768 paths, 33554432 bytes | Opt-in pre-import Adj-RIB-In retention inspected by `show bgp adj-rib-in pre-policy` |
+| `bgp { epe { ... } }` and `bgp { ls-export { ... } }` | containers under `bgp` | Replace retired top-level `bgp-epe` and `bgp-ls-export` blocks |
+| `policy { modify <name> { set { next-hop self\|unchanged\|auto\|<ip>; } } }` | IPv4/IPv6 address or export-only `self`, `unchanged`, `auto` | Replaces `session { next-hop }`. On import chains, active `set { as-path-prepend }` is refused for `rs-client` peers (RFC 7947) and peers with `session { asn { local-options } }` `no-prepend` |
+| `filter { import { filters [ ... ]; final accept; } }` | per direction, at bgp, group or peer level | Each configured direction needs its own `final accept` or `final reject`. Filters live in top-level `policy { }`. An EBGP peer with no policy in a direction rejects announcements (RFC 8212) |
+| `fib { dummy { } }` | presence container | Holds selected system RIB routes in memory and programs no forwarding table (`show fib dummy`) |
+| `system { authorization { login-service <name> { service [ ... ]; } } }` | named set of login doors | Restricts which login surfaces (SSH, web, REST, gRPC, MCP) a user account or RADIUS user may access |
+| `vpn { ipsec { esp-group <name> { life-bytes; life-packets; } } }` | `life-bytes` 0 or >=65536, `life-packets` 0 or >=100 | Child SA volume rekey and expiry ceilings per direction (kernel dataplane only) |
+| `traffic { usage { enabled; interfaces { interface <name> { track-ip; } } } }` | boolean + interface list | Per-interface eBPF TCX byte accounting (`show traffic usage`) |
+| `flow-export { conntrack { recent-flow-ring N; } }` | 64 to 65536, default 4096 | Bounded ring feeding `show flow recent` and on-box DDoS characterization |
+| `environment { web { ui-mode finder\|workbench; certificate <pki-name>; } backup { directory <abs-path>; } }` | `ui-mode` default `finder`, absolute backup path | Web UI mode, PKI store certificate for HTTPS, and private backup workspace folder |
 
-In the editor, a bare `commit` is refused: write `commit now`, `commit now force`, `commit confirmed <N> [force]`, `commit accept`, `commit abort` or `commit verify` ([Editor Workflow](editor-workflow)).
+In the editor, a bare `commit` is refused: write `commit now`, `commit now force`, `commit confirmed <N> [force]`, `commit accept`, `commit abort`, or `commit verify` ([Editor Workflow](editor-workflow)).
 
 ## See also
 

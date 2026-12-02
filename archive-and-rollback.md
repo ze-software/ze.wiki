@@ -126,6 +126,8 @@ A scheduled archive has no command to answer, so its failure is reported in two 
 
 `hourly` works the same way, every hour.
 
+**Shutdown and reload drain.** When the daemon shuts down or reloads its configuration, it cancels future scheduled archive runs and waits for any in-flight configuration read or archive upload to finish (honoring each block's `timeout`) before closing the store or starting the replacement scheduler.
+
 ## Filename tokens
 
 ```text
@@ -204,7 +206,7 @@ The local backup fires on every commit, unconditionally. The central server rece
 
 - [Editor workflow](editor-workflow) for the `rollback` command and `commit confirmed`.
 - [Overview](overview) for the surrounding commit model.
-- [Backup and restore](backup-and-restore) for backing up and restoring the whole store, offline or on a running router.
+- [Backup and restore](backup-and-restore) for backing up and restoring the whole store (including restoring saved IRR prefix lists and firewall DNS answers on single-config restores), offline or on a running router.
 - [In-tree archive guide](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md) for the full reference.
 
 > Adapted from [main/docs/guide/config-archive.md](https://github.com/ze-software/ze/blob/main/docs/guide/config-archive.md).

@@ -11,7 +11,10 @@ environment {
     api-server {
         grpc {
             enabled true;
-            server { ip 0.0.0.0; port 50051; }
+            server {
+                ip 127.0.0.1;
+                port 50051;
+            }
         }
     }
 }
@@ -21,10 +24,10 @@ Or via environment variable:
 
 ```text
 ze.api-server.grpc.enabled=true
-ze.api-server.grpc.listen=0.0.0.0:50051
+ze.api-server.grpc.listen=127.0.0.1:50051
 ```
 
-Environment variables override YANG. Default listen is `0.0.0.0:50051`.
+Environment variables override YANG. Loopback listeners (`127.0.0.1` or `::1`) can run plaintext for local tooling. Non-loopback listeners require both authentication and TLS (`tls-cert` and `tls-key`). If a gRPC listener fails validation or lacks required auth or TLS at `ze start`, Ze leaves only gRPC down and reports it under `doctor-service-not-started` while REST and the rest of the daemon keep running. Config reloads carrying that problem are refused whole.
 
 ## Services
 
@@ -60,7 +63,9 @@ Typed config-session management. Same session semantics as the REST config endpo
 | `CommitSession` | Apply pending changes. |
 | `DiscardSession` | Throw away the candidate. |
 
-Sessions are owned by the authenticated user — another user cannot touch a session they did not create. Idle sessions expire after 30 minutes.
+Sessions are owned by the authenticated user. Another user cannot touch a session they did not create. Idle sessions expire after 30 minutes. No-auth callers are read-only and cannot open config sessions.
+
+`SetConfig` and `CommitSession` refuse values or list keys outside their YANG type before changing running state. Refusals return gRPC status `InvalidArgument` carrying the accepted values and a `fix:` line with the corrected command.
 
 ## Authentication
 
@@ -75,12 +80,27 @@ stub = ze_pb2_grpc.ZeServiceStub(channel)
 
 metadata = [("authorization", "Bearer alice:password123")]
 resp = stub.Execute(
-    ze_pb2.CommandRequest(command="show bgp summary"),
+    ze_pb2.CommandRequest(command="show bgp"),
     metadata=metadata,
 )
 ```
 
-The exact import path for `ze_pb2` depends on how you run `protoc` — `--python_out=.` puts it at the repo root, `--python_out=gen/` puts it under `gen/`, and so on. Generated names come from the proto filename (`ze.proto` → `ze_pb2`), not from the `ze.api.v1` proto package.
+`CommandRequest` honors piped command strings and also carries an optional `repeated PipeOperation pipe` field (each with `name` and `repeated string args`). Both `Execute` and `Stream` apply those pipe stages in order (per event on streams):
+
+```python
+resp = stub.Execute(
+    ze_pb2.CommandRequest(
+        command="show bgp rib",
+        pipe=[
+            ze_pb2.PipeOperation(name="received"),
+            ze_pb2.PipeOperation(name="count"),
+        ],
+    ),
+    metadata=metadata,
+)
+```
+
+The exact import path for `ze_pb2` depends on how you run `protoc`. `--python_out=.` puts it at the repo root, `--python_out=gen/` puts it under `gen/`, and so on. Generated names come from the proto filename (`ze.proto` -> `ze_pb2`), not from the `ze.api.v1` proto package.
 
 Three auth modes, in precedence order:
 
@@ -88,9 +108,9 @@ Three auth modes, in precedence order:
 |---|---|---|
 | Per-user (recommended) | `ze init` creates the `database/` store with its bootstrap user. | `authorization: Bearer username:password` |
 | Single token | `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `authorization: Bearer <secret>` |
-| No auth | Leave both unset. | No header required. |
+| No auth | Leave both unset. | No header required. Read-only authority only (no config sessions or write commands). |
 
-Do not run with no auth on any network-reachable port.
+Non-loopback listeners require authentication and TLS.
 
 ## Reflection
 
@@ -106,7 +126,7 @@ grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
 # Execute a command
 grpcurl -plaintext \
     -H "authorization: Bearer alice:password123" \
-    -d '{"command":"show bgp summary"}' \
+    -d '{"command":"show bgp"}' \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```
 
@@ -128,11 +148,11 @@ environment {
 }
 ```
 
-Minimum TLS version is 1.2. Unlike REST, gRPC's TLS is transport-native — no reverse proxy is needed.
+Minimum TLS version is 1.2. TLS is required for any non-loopback gRPC listener and is built into the transport with no reverse proxy needed. At `ze start`, a non-loopback listener without TLS leaves only gRPC down under `doctor-service-not-started`.
 
 ## Streaming commands
 
-`Stream` is a server-stream RPC. The server sends one `CommandResponse` message per chunk until the command completes or the client closes the stream. Use this for `monitor event` or any other registered streaming command.
+`Stream` is a server-stream RPC. The server sends one `CommandResponse` message per chunk until the command completes or the client closes the stream. Both piped command strings and `repeated PipeOperation pipe` apply per event on the stream. Use this for `monitor event` or any other registered streaming command.
 
 ```python
 req = ze_pb2.CommandRequest(command="monitor event")

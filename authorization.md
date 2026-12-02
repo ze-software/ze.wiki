@@ -45,6 +45,8 @@ This gives `operator` full read access but no configuration rights, and gives `a
 | `profile/edit/entry/action` | enum | -- | `allow` or `deny` this match. |
 | `profile/edit/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
 | `profile/edit/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
+| `system/authorization/login-service <name>` | list | -- | Named login-service set restricting which login doors an account can enter. |
+| `login-service/service` | leaf-list | -- | Registered login doors admitted by this set (`ssh`, `web`, `rest`, `grpc`, `mcp`). |
 
 ## YANG structure
 
@@ -198,9 +200,9 @@ system {
 
 No entries are needed -- the default action covers everything.
 
-## Example: BGP-only operator
+## Example: BGP operator (read BGP, edit config)
 
-An operator who can view and modify BGP configuration but nothing else:
+Every operational command begins with its verb, so `run` entries must match the verb-first command string (for example `show bgp`, not bare `bgp`). Interactive configuration edits are authorized against the canonical `config ...` strings listed in [Configuration-mode authorization](#configuration-mode-authorization).
 
 ```text
 system {
@@ -211,10 +213,6 @@ system {
 
                 entry 10 {
                     action allow;
-                    match "bgp";
-                }
-                entry 20 {
-                    action allow;
                     match "show bgp";
                 }
             }
@@ -223,13 +221,132 @@ system {
 
                 entry 10 {
                     action allow;
-                    match "bgp";
+                    match "config set";
+                }
+                entry 20 {
+                    action allow;
+                    match "config delete";
+                }
+                entry 30 {
+                    action allow;
+                    match "config commit";
+                }
+                entry 40 {
+                    action allow;
+                    match "config discard";
                 }
             }
         }
     }
 }
 ```
+
+## Configuration-mode authorization
+
+Ze authorizes interactive configuration changes through canonical permission strings in the `edit` section rather than the raw typed config path. The SSH session editor, web editor, web terminal, REST config sessions, and gRPC config sessions all check the same strings:
+
+| Editor verb | Permission string |
+|---|---|
+| `set`, `activate` | `config set` |
+| `delete`, `deactivate` | `config delete` |
+| `commit` | `config commit` |
+| `discard`, `disconnect` | `config discard` |
+| `rollback` | `config rollback` |
+| `rename` | `config rename` |
+| `copy`, `insert` | `config add` |
+| `save`, `load` | `config save` |
+
+`configure` only enters configuration mode and is not checked. Navigation and display commands (`edit`, `up`, `top`, `show`, `who`, `option`, `help`) are not checked, so read-only operators can browse configuration. `run <command>` is checked as the operational command it runs, and `top <command>` is checked as that command (`top set ...` requires `config set`).
+
+When an SSH session edits another stored configuration (for example `ze config edit client-edge.conf` on a hub), Ze appends the file name to the string (`config commit client-edge.conf`). Prefix matching lets `config` or `config commit` cover it, while an entry naming the file restricts that file alone.
+
+## Login-service authorization
+
+Named `login-service` sets under `system authorization` restrict which login doors an account can authenticate through before command authorization runs.
+
+```text
+system {
+    authorization {
+        login-service ops-ssh-web {
+            service [ ssh web ];
+        }
+        login-service api-only {
+            service [ rest grpc ];
+        }
+        login-service no-login {
+        }
+    }
+    authentication {
+        user alice {
+            password "$2a$10$...";
+            profile [ admin ];
+            login-service ops-ssh-web;
+        }
+        tacacs-profile 15 {
+            profile [ admin ];
+            login-service ops-ssh-web;
+        }
+        radius {
+            server 10.0.0.1 {
+                port 1812;
+                key "$9$encrypted-key";
+            }
+            default-profile [ read-only ];
+            login-service ops-ssh-web;
+        }
+    }
+}
+```
+
+Each login surface registers its name at startup: `ssh` (SSH and `ze cli`), `web` (login form, HTTP Basic Auth, and session cookies), `rest` (per-user credentials), `grpc` (per-user credentials), and `mcp` (named `bearer-list` and `oauth` principals matching a local user). Compiling out a surface removes its name from config validation and editor completion.
+
+- **Leafref enforcement:** `login-service` on `system authentication user`, `system authentication tacacs-profile <N>`, and `system authentication radius` is a YANG leafref with `require-instance true`. Undefined sets and unregistered service names are refused at commit and `ze config validate`.
+- **Default and empty sets:** Omitting `login-service` admits the account on every door. Referencing a set with an empty `service` list denies every checked door.
+- **Refusal behavior:** A refused door returns terminal `ErrAuthRejected` with the surface's normal wrong-credential response and never falls through to local accounts. Each refusal records an audit failure, logs the account and service, and increments `ze_aaa_login_service_refused_total{service}`.
+- **Doctor check:** `ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door.
+- **Live reload:** Editing a `login-service` set or changing an account's reference applies on reload without a restart. Open SSH sessions, gRPC streams, and web SSE streams survive until they close. Web `ze-session` cookies and subsequent MCP POST requests are refused immediately.
+- **Recovery account:** The stored recovery account stays exempt from `login-service` checks while no configured user shares its name. If a configured user uses the recovery username, Ze treats it as an ordinary account and enforces its `login-service` set. The appliance serial console stays open for recovery.
+
+## Explicit-grant commands (PKI private-key export)
+
+Sensitive commands that expose secret material register `RequireExplicitAuthz` and `NotReadOnly`. Today `show pki certificate name <name> bundle pem confirm` uses this gate to export a device certificate together with its PKCS#8 private key.
+
+An explicit-grant command always defaults to deny. It refuses unconfigured RBAC, `default-action allow` (including the built-in `admin` profile), `read-only`, the recovery account, unauthenticated or shared API callers, broad prefixes (`show`, `show pki`), and wildcard regular expressions (`.*`).
+
+To permit private-key export, add an explicit `allow` entry in the profile's `edit` section matching either all certificates or one named certificate, and pass the mandatory `confirm` keyword when running the command:
+
+```text
+system {
+    authorization {
+        profile pki-exporter {
+            run {
+                default-action allow;
+            }
+            edit {
+                default-action deny;
+                entry 10 {
+                    action allow;
+                    match "show pki certificate name bundle pem";
+                }
+            }
+        }
+        profile pki-dev1-only {
+            run {
+                default-action allow;
+            }
+            edit {
+                default-action deny;
+                entry 10 {
+                    action allow;
+                    match "show pki certificate name dev-1 bundle pem";
+                }
+            }
+        }
+    }
+}
+```
+
+Every allowed export and every refused attempt writes a redacted `pki-private-key-export` audit entry (`success`, `denied`, or `error`) with zero private-key bytes. CLI session transcripts redact private-key PEM blocks. Certificate-only `show pki certificate name <name> pem` requires neither an explicit grant nor `confirm`.
 
 ## Web and API enforcement
 

@@ -34,7 +34,7 @@ The YANG schema supports ethernet, dummy, veth, bridge, and loopback interface t
 
 ## Behaviour
 
-On startup the plugin loads a backend (netlink on Linux by default), applies the declared interface configuration, and starts a monitor that watches for OS-level interface changes. The monitor publishes events to the bus:
+On startup the plugin loads the configured backend (`kernel` on Linux by default, renamed from `netlink` with no alias; `vpp` is available behind `ze_vpp` post-release), applies the declared interface configuration, and starts a monitor that watches for OS-level interface changes. See [Features by Data Plane](dataplane-features) for the full backend matrix. The monitor publishes events to the bus:
 
 - `interface/created` for a new link.
 - `interface/up` and `interface/down` for link state transitions. A deleted link publishes `interface/down`, carrying its type and MTU.
@@ -47,7 +47,11 @@ An address the kernel announces before its link (an interface created and addres
 
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface/rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
 
-Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
+Each apply reads current link and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
+
+The plugin answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
+
+Six reference leaves (mirror destination, bridge member, tunnel local interface, PPPoE client source interface, PPPoE server interface, and unnumbered donor) require a declared interface entry, veth peer, or VLAN unit (`<interface>.<vlan-id>`). Deleting an interface referenced by a mirror target or another required reference is refused at commit. VLAN units under `ethernet` entries with `mac { match }` or `os-name` selectors resolve through their parent selector (`<parent device>.<vlan-id>`).
 
 Link and address events fan out to every subscriber: the BGP reactor, `iface-dhcp`, `iface-ra`, VRRP, and the routing protocol transports. A subscriber that falls behind under a burst of events never loses the interface's final state: the fan-out discards its OLDEST buffered event to make room, never the newest, so a subscriber that catches up sees the state the interface actually ended in. Each discard is counted in `ze_iface_resolver_events_dropped_total`, labelled by the logical interface name.
 
@@ -73,6 +77,8 @@ Every route this component installs in the kernel carries `rtm_protocol` 253, wh
 
 ## See also
 
+- [Interfaces configuration](configuration-interfaces)
+- [Features by Data Plane](dataplane-features)
 - [iface-netlink](iface-netlink)
 - [iface-dhcp](iface-dhcp)
 - [Plugin index](plugins)

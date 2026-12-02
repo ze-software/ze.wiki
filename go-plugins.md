@@ -60,10 +60,10 @@ ze plugin validate binary ./my-plugin
 | `ZE_PLUGIN_HUB_HOST` | TLS host. Default `127.0.0.1`. |
 | `ZE_PLUGIN_HUB_PORT` | TLS port. Default `12700`. |
 | `ZE_PLUGIN_HUB_TOKEN` | Per-plugin auth token. Cleared from the environment after the SDK reads it. |
-| `ZE_PLUGIN_CERT_FP` | SHA-256 fingerprint of the engine's TLS certificate, for cert pinning. |
+| `ZE_PLUGIN_CA_PEM` | PEM root certificate of the CA that issued the engine's TLS certificate. Required. |
 | `ZE_PLUGIN_NAME` | Plugin name as configured in Ze. |
 
-The token is bound to the plugin name. A plugin cannot impersonate a different plugin with its own token. The certificate fingerprint is verified during the TLS handshake to prevent man-in-the-middle attacks. The token is cleared from `/proc/<pid>/environ` after the SDK has read it.
+The token is bound to the plugin name. A plugin cannot impersonate a different plugin with its own token. The plugin verifies the engine's certificate chain against `ZE_PLUGIN_CA_PEM` during the TLS handshake to prevent man-in-the-middle attacks. An absent or unreadable CA root fails before dialing. The token is cleared from `/proc/<pid>/environ` after the SDK has read it.
 
 For testing or for in-process plugins, use `sdk.NewWithConn(name, conn)` to pass an existing `net.Conn`.
 
@@ -73,8 +73,8 @@ The SDK runs the five-stage startup protocol for you. You register callbacks bef
 
 | Stage | Method | Purpose |
 |---|---|---|
-| 1 | argument to `Run` | Plugin declares its families, commands, and schema. |
-| 2 | `OnConfigure` | Engine delivers the plugin's config sections. |
+| 1 | argument to `Run` | Plugin declares its `Schemas` (`[]sdk.SchemaDecl`), `Sends`, `Receives`, `Families`, `Commands`, `Pipes`, `DoctorChecks`, and `DriftSubsystems`. |
+| 2 | `OnConfigure` | Engine delivers the plugin's config sections, `BusCatalog`, `ParticipantFilter`, and `Claims`. |
 | 3 | argument to `Run` | Plugin declares BGP capabilities to inject. |
 | 4 | `OnShareRegistry` | Engine delivers the full command registry. |
 | 5 | (implicit) | Plugin enters the runtime event loop. |
@@ -83,16 +83,23 @@ After ready, the runtime callbacks are the ones that matter.
 
 | Callback | Signature | When called |
 |---|---|---|
-| `OnEvent` | `func(string) error` | A BGP event is delivered to the plugin. |
+| `OnEvent` | `func(string) error` | A bus event is delivered to the plugin. |
 | `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status string, data any, err error)` | A command from another surface targets this plugin. `data` can be an `sdk.Records` for a row-by-row answer. |
 | `OnEncodeNLRI` | `func(family string, args []string) (string, error)` | NLRI encode request for a registered family. |
 | `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI decode request for a registered family. |
 | `OnConfigVerify` | `func([]ConfigSection) error` | Engine asks the plugin to validate a candidate config (reload time). |
 | `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. |
 | `OnValidateOpen` | `func(*ValidateOpenInput) *ValidateOpenOutput` | Plugin can accept or reject a peer's OPEN. |
+| `OnDoctorCheck` | `func(ctx, checkName) ([]DoctorCheckDiagnostic, error)` | Engine runs a declared runtime doctor check for this plugin. |
+| `OnDriftCheck` | `func(ctx, *DriftCheckInput) (*DriftCheckOutput, error)` | Engine inspects dataplane drift for declared `DriftSubsystems`. |
+| `OnParticipantFilter` | `func(*BusParticipantFilter)` | Engine delivers this participant's compiled bus filter at Stage 2 and on delivery-graph rebuilds. |
 | `OnBye` | `func(string)` | Shutdown reason. |
-| `OnStarted` | `func(ctx) error` | Local setup: start goroutines, register subscriptions, initialise per-plugin state. |
+| `OnStarted` | `func(ctx) error` | Local setup: start goroutines, register subscriptions, initialize per-plugin state. |
 | `OnAllPluginsReady` | `func(ctx) error` | Fires once every plugin registry is frozen. The only safe place to dispatch a command at another plugin. |
+
+The SDK also runs an independent runtime-inspection worker goroutine so `| plugin <name>` diagnostics (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, `show log recent`) still answer when the plugin's ordinary event loop is blocked.
+
+Use `p.BusCatalog()` to read the Stage 2 bus message catalog and `p.ParticipantFilter()` to read a deep copy of the participant's compiled bus filter at any time after Stage 2.
 
 **Pick the right one of the last two.** `OnStarted` runs during the handshake,
 so a command dispatched from it can be written into the stage-5 stream and
@@ -151,7 +158,7 @@ yourself").
 it both replayed, and a peer received a byte-identical duplicate UPDATE.
 
 A claim is daemon-wide, because Stage 2 runs before any session exists, but
-event delivery is per-peer. A peer whose `attach process` blocks do not name
+event delivery is per-peer. A peer whose `bus` filter does not deliver to
 the claim holder never delivers that peer's events to it, so the engine
 retracts the claim on that peer's own events instead of leaving it standing
 with nobody driving it. Each peer-scoped event carries the claimed roles that
@@ -203,15 +210,16 @@ After startup, the plugin can call back into the engine through methods on the `
 
 Neither `SubscribeEvents` nor the operator's own `request subscribe` at a
 running daemon can widen what a peer grants: each can only add an event type
-the peer's `attach process` block already authorizes, and a config apply
+the participant's compiled `bus` filter already authorizes, and a config apply
 discards a runtime addition and rebuilds the subscription set from the
 document.
 
 ## Declaring what a command's answer holds
 
 A `CommandDecl` can declare `Shape`, `Columns`, and `AddressFields` for what
-its answer holds. The engine then publishes the pipe operators the command
-supports (`first`, `last`, `display`, `resolve`, `origin`) and refuses the
+its answer holds, and `sdk.Registration.Pipes` declares custom pipe operations
+for the plugin's commands. The engine then publishes the pipe operators the command
+supports (`first`, `last`, `display`, `resolve`, `origin`, plus custom pipes) and refuses the
 others by name before your handler runs, instead of guessing from the payload
 after the fact.
 
@@ -240,20 +248,28 @@ for the full field rules.
 
 ## Doctor checks
 
-Plugins can register their own `ze doctor` checks via the `DoctorChecks` field on the `Registration` struct. Each check is a function that returns a diagnostic code, severity, and message. Plugin-registered checks run alongside the built-in doctor checks.
+Plugins declare offline and config-phase doctor checks in `registry.Registration.DoctorChecks` using `registry.DoctorCheckDef` (`Name`, `Phase`, `Order`, `Dependencies`, `Platforms`, `Codes`, and `Check`). Runtime checks that read live plugin state MUST be declared in `sdk.Registration.DoctorChecks` and answered through `p.OnDoctorCheck(...)` so they execute inside the plugin process whether it runs in-daemon or forked.
 
 ```go
 reg := registry.Registration{
     Name: "my-plugin",
-    DoctorChecks: []registry.DoctorCheck{
+    DoctorChecks: []registry.DoctorCheckDef{
         {
-            Code:     "doctor-myplugin-reachable",
-            Severity: "error",
-            Check:    func() (bool, string) { /* ... */ },
+            Name:  "myplugin-config",
+            Phase: rpc.DoctorPhaseConfig,
+            Codes: []string{"doctor-myplugin-reachable"},
+            Check: func(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
+                /* ... */
+                return nil
+            },
         },
     },
 }
 ```
+
+## Dataplane drift checks
+
+Plugins that program external or kernel state declare their subsystem names in `sdk.Registration.DriftSubsystems` and answer `ze-plugin-callback:drift-check` through `p.OnDriftCheck(...)`. That integrates directly with `show system drift` and the `dataplane-drift` check in `show doctor`.
 
 ## Show enricher
 
@@ -303,39 +319,51 @@ Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's o
 
 **Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
 
+The engine also exposes standard delivery-queue and bus-enforcement metrics for every plugin: `ze_plugin_delivery_queue_depth{plugin}`, `ze_plugin_delivery_backpressure_waits_total{plugin}`, `ze_plugin_delivery_failures_total{plugin}`, `ze_plugin_delivery_slow_batches_total{plugin}`, and `ze_bus_send_refused_total{participant,message}`.
+
 ## Configuration in the Ze tree
 
-Plugins are bound to peers under the `attach process` block (the bare `process` keyword is retired and refused with the new spelling), and each plugin has its own `plugin { internal <name> { use <plugin-name> } }` declaration. Built-in plugins use `internal` with the `use` keyword; external process plugins use `external` with `run`.
+Optional built-in plugins and external programs are declared as endpoints under `bus { }`. Built-in plugins use `internal <plugin-name>;` (optionally with `process separate;` to run out of process over TLS while keeping their compiled registration identity and grants). External programs use `external { run "..."; }`.
+
+Registered defaults auto-load and connect automatically: with nothing written on a peer, every configured participant sends and receives what it registered for. Add a `bus { receive { ... } send { ... } }` block on an endpoint or participant only to override those defaults:
 
 ```text
-plugin {
-    hub {
-        server local {
-            ip   127.0.0.1;
-            port 12700;
-            secret "shared-token-min-32-characters!!!";
+bus {
+    endpoint my-plugin {
+        external {
+            run "/usr/local/bin/my-plugin";
         }
-    }
-    external my-plugin {
-        run "/usr/local/bin/my-plugin";
-        encoder json;
+        encoding json;
+        receive {
+            allow [ bgp:update-received bgp:state ];
+        }
     }
 }
 
 bgp {
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
-        session    { asn { remote 65001; } }
-        attach process my-plugin {
-            receive [ update state ]
+        connection {
+            remote {
+                ip 10.0.0.1;
+            }
+        }
+        session {
+            asn {
+                remote 65001;
+            }
+        }
+        bus {
+            send {
+                message bgp:update-received {
+                    to [ /bus/endpoint/my-plugin ];
+                }
+            }
         }
     }
 }
 ```
 
-The `receive` list is the set of base events the plugin wants. Plugins can also register custom event types they emit themselves.
-
-A peer that attaches nothing feeds nothing: a plugin no peer attaches runs, and receives no peer event.
+Renaming an internal endpoint (an alias) or setting `process separate;` preserves the plugin's compiled registration identity (`Sends`, `Receives`, and grants).
 
 ## Config roots and auto-start
 
@@ -347,7 +375,7 @@ The plugin, not the configuration, decides what its own failure means. It declar
 
 | The plugin declares | What Ze does when it fails |
 |---|---|
-| `restart` | Starts it again, up to 5 times in 60 seconds and 20 in the life of the daemon. Past that it is disabled and `show health` reports `plugin-down`. |
+| `restart` | Starts it again, up to 5 times in 60 seconds and 20 in the life of the daemon. Past that it is disabled and `show health` / `show doctor` reports `doctor-plugin-stopped`. |
 | `ignore` | Logs it and carries on without the plugin. |
 | `fatal` | Stops Ze, which exits with status 1 so a service manager sees a failure. |
 | nothing | The same as `ignore`. |
@@ -355,8 +383,6 @@ The plugin, not the configuration, decides what its own failure means. It declar
 The operator's `respawn` leaf on an `external` block can ask for less than the plugin permits, never more. `respawn false` on a `restart` plugin leaves it stopped when it exits. `respawn true` on a plugin that declares `ignore`, `fatal` or nothing stops Ze at startup, with an error naming the plugin and the policy it declared, rather than silently picking a side. The leaf is spelled as in ExaBGP, so a migrated process block keeps working.
 
 `ze start` exits 0 after a stop nothing failed in. A stop a plugin caused exits 1, as a refused startup does: a plugin under the `fatal` policy failed, or a plugin declares it must not be restarted while its block asks for `respawn true`. The error on stderr names the plugin and the reason, so `Restart=on-failure` restarts Ze and a script sees the failure. For a `fatal` plugin the fix is `ze doctor`; when the store could not record the stop, doctor cannot name it, and the error sends you to the log lines that name the plugin instead. For the respawn disagreement the fix is the config change: remove the `respawn` leaf, or run a plugin that declares `restart`. A fatal plugin that fails on every boot therefore restarts Ze in a loop under `Restart=on-failure` until systemd's start limit (`StartLimitBurst` within `StartLimitIntervalSec`) stops it. A plugin that exits after the stop has begun does not change the exit status, and a forced exit (a signal during teardown) is also 1.
-
-An explicit `plugin { hub { ... } }` block is validated before Ze starts its components: an invalid block stops startup with its name, the reason and a repair command. Removing the hub settings selects the automatic local transport when a plugin needs it.
 
 ## See also
 

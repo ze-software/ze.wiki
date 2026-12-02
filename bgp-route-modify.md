@@ -89,8 +89,8 @@ bgp {
 | `local-preference` | uint32 | Set LOCAL_PREF. |
 | `med` | uint32 | Set MULTI_EXIT_DISC. |
 | `origin` | igp, egp, incomplete | Set ORIGIN. |
-| `next-hop` | IP address | Set NEXT_HOP. |
-| `as-path-prepend` | uint8 (1-32) | Prepend own AS N times. |
+| `next-hop` | `self`, `unchanged`, `auto`, or IPv4 / global IPv6 address | Set NEXT_HOP or MP_REACH_NLRI next hop. `self`, `unchanged`, and `auto` are export-only and refused on import chains at config load. Literal IPv4 and global IPv6 addresses work on both import and export chains. Link-local, unspecified, multicast, IPv4-mapped, and zoned addresses are refused at config load. |
+| `as-path-prepend` | uint8 (1-32) | Prepend own AS N times. On an import chain, an active modifier carrying `as-path-prepend` is refused at config load for a route-server client (`session { rs-client true; }`, RFC 7947 Section 2.2.2.1) or a peer declaring `session { asn { local-options [ no-prepend ]; } }`. |
 | `community-add` | leaf-list | Add standard communities (`ASN:value` or well-known name). |
 | `community-remove` | leaf-list | Remove standard communities. |
 | `large-community-add` | leaf-list | Add large communities (`GA:LD1:LD2`). |

@@ -4,6 +4,8 @@ Ze supports policy-based routing (PBR) to steer traffic through alternate routin
 
 Under the hood, ze uses nftables packet marking with kernel ip rules. Each matching packet gets an fwmark; a kernel ip rule maps that mark to the target routing table.
 
+Policy routing is **Linux `kernel` data plane only**. Configuring `policy route` under `interface backend vpp` is refused at `ze config validate`, commit, reload, and daemon startup, and reported by `ze doctor` under `doctor-dataplane-mismatch` (fix: `set interface backend kernel`). See [Features by Data Plane](dataplane-features).
+
 ## Configuration
 
 ```text
@@ -164,6 +166,7 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 
 ## See also
 
+- [Features by Data Plane](dataplane-features) for kernel-only data-plane rules.
 - [Firewall](firewall) for firewall sets referenced by `@name` in match criteria.
 - [Static Routes](static-routes) for populating target routing tables.
 - [Traffic Control](traffic-control) for QoS on the same interfaces.

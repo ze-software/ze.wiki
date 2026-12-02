@@ -34,6 +34,12 @@ pppoe {
 
 Discovery runs only when `enabled` is true and the block lists at least one `interface`. A `pppoe` block with no `interface` entry answers no PADI.
 
+Each access `interface` must name an interface declared in the configuration (`ethernet` entry, veth peer, or VLAN unit written `<interface>.<vlan-id>`). `ze config validate`, boot, reload, and commit refuse undeclared names and print the command that declares them. A PPPoE client's `source-interface` enforces the same declared-interface rule.
+
+Named access interfaces require a session provider registered for the active `interface backend`. The default `kernel` backend uses kernel PPP sessions. Builds without a provider for the selected backend refuse access-interface paths before apply. The VPP provider (built with `ze_vpp`) works, but VPP is not supported in the first release and VPP PPPoE subscribers are not rate limited yet (the VPP traffic backend refuses the subscriber shaper upload policer, so CoA rate updates return CoA-NAK).
+
+IPCP and IPv6CP open and close independently (RFC 1661 Section 3.7): closing one NCP leaves the other family and the PPP link up. A session comes up once at least one NCP is open, and a link with no open NCP is held for a fixed 30-second timeout before ending with NAS Error (before session-up) or LCP Terminate-Request and Idle Timeout (after session-up).
+
 A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one configured Restart time later (3 seconds by default) the AC sends the PADT, with User Request as the accounting cause.
 
 ```text
@@ -107,6 +113,22 @@ l2tp {
 
 The PPP auth handler slot holds one handler, and configuration decides its owner: `l2tp-auth-radius` claims it when a RADIUS server is configured, and `l2tp-auth-local` keeps it otherwise. A box with local users and no RADIUS block therefore authenticates against those users, on PPPoE and on L2TP.
 
+## Redistribute subscriber routes
+
+Use `import pppoe` under `redistribute destination <dest>` to advertise PPPoE subscriber routes (for example into BGP) on a PPPoE-only BNG:
+
+```text
+redistribute {
+    destination bgp {
+        import pppoe {
+            final accept;
+        }
+    }
+}
+```
+
+When IPCP assigns an IPv4 address, Ze installs and publishes the subscriber `/32` and the session's RADIUS `Framed-Route` and `Framed-IPv6-Route` entries (up to 64 combined). A `0.0.0.0` IPv4 gateway uses the subscriber IP, a `::` IPv6 gateway uses the subscriber link-local address, and any other gateway installs as a device route on the point-to-point PPP interface. Exceeding 64 valid framed routes refuses the whole route update, takes the session down, and raises `doctor-pppoe-framed-route-limit`.
+
 ## Interoperability
 
 The Docker lab includes scenarios for both PPPoE roles. `./le test deployment docker-pppoe-accel` runs them all; the table lists the two baseline ones and the CPE reconnect.
@@ -138,7 +160,16 @@ The client image pins the official ppp 2.5.5 tag archive by SHA256 and uses upst
 - **Sessions per MAC**: `max-sessions-per-mac` (default 8, range 1 to 65535, overridable per interface) bounds what one subscriber MAC can make the server allocate. A PADR from a MAC at the cap gets a PADS carrying an error tag and session ID 0. A replayed PADR could previously exhaust the server's file descriptors and orphan sessions.
 - **Service-Name tag**: every PADO and PADS carries the Service-Name tag RFC 2516 makes mandatory.
 - **Service-Name filtering**: Only PADIs matching configured service names are accepted. Empty list means accept any.
-- **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected.
+- **MAC binding**: Sessions are bound to the subscriber MAC from PADR. PADTs from other MACs are rejected and logged at Debug level with rate limiting (burst of 5 per 1-second window per interface, reporting suppressed counts) so forged PADT floods cannot flood the log.
+
+## Prometheus metrics
+
+| Metric | Labels | Description |
+|---|---|---|
+| `ze_pppoe_discovery_refusals_total` | `reason` | Refused discovery packets (`rate-limited`, `service-name-mismatch`, `service-name-missing`, `cookie-invalid`, `session-id-exhausted`, `per-mac-cap-reached`). |
+| `ze_pppoe_discovery_read_errors_total` | none | Discovery AF_PACKET socket read errors swallowed and retried. |
+| `ze_ppp_ipv6cp_identifier_refusals_total` | `reason` | Shared PPP driver IPv6CP refusals (`service-unnegotiated`, `event-unnegotiated`, `suggestion-draw-failed`). |
+| `ze_ppp_reader_errors_total` | `loop` | Shared PPP driver socket read errors swallowed and retried (`ra`, `dhcpv6`). |
 
 ## PPPoE to L2TP relay (LAC role)
 
@@ -184,7 +215,7 @@ The client dials an access concentrator over the named physical interface, negot
 
 The kernel device takes the name of the `pppoe-client` key (`pppoe0` above), so routes and NAT rules can name it before the session exists, and they keep working across a redial.
 
-A PADT from the access concentrator ends the session. PAP authentication is retried up to five times, and CHAP accepts only a Success or Failure that answers the challenge it responded to.
+A PADT from the access concentrator ends the session. PAP authentication is retried up to five times, and CHAP accepts only a Success or Failure that answers the challenge it responded to. While LCP is Opened, the client answers unsupported PPP protocols (such as CCP, or IPv6CP when IPv6 is disabled) with an LCP `Protocol-Reject` bounded by the peer MRU (RFC 1661 Section 5.7). If both NCPs close after session establishment, the client keeps LCP open for the 30-second no-NCP idle period before sending an LCP Terminate-Request (RFC 1661 Section 3.7).
 
 ### LCP, keepalive and redial
 

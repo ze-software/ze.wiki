@@ -81,29 +81,29 @@ When a capability word does not carry over, it converts the rest of the neighbor
 This is the whole of `ze.conf`, as the migrator prints it:
 
 ```text
-exabgp {
-    bridge {
-        process inject-routes {
-            encoder json
-            run /opt/scripts/inject.py
-            feed 10.0.0.1 {
-                event [ receive-update ]
-            }
-            feed 10.0.0.2 {
-                event [ receive-update ]
+bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+    }
+    endpoint bgp-watchdog {
+        internal bgp-watchdog;
+    }
+    endpoint inject-routes {
+        external {
+            run "ze exabgp plugin --family ipv4/unicast --encoder json --form receive-parsed /opt/scripts/inject.py";
+        }
+        receive {
+            from [ /bgp/group/default/peer/peer-1 /bgp/group/default/peer/peer-2 ];
+            allow [ bgp:update ];
+            message bgp:update {
+                tag direction {
+                    value [ received ];
+                }
             }
         }
-    }
-}
-plugin {
-    internal bgp-rib {
-        use bgp-rib
-    }
-    internal exabgp-bridge {
-        use exabgp-bridge
-    }
-    internal bgp-watchdog {
-        use bgp-watchdog
+        send {
+            to [ /bgp/group/default/peer/peer-1 /bgp/group/default/peer/peer-2 ];
+        }
     }
 }
 bgp {
@@ -111,102 +111,86 @@ bgp {
         peer peer-1 {
             connection {
                 local {
-                    ip 10.0.0.100
+                    ip 10.0.0.100;
                 }
                 remote {
-                    ip 10.0.0.1
+                    ip 10.0.0.1;
                 }
             }
             session {
-                router-id 10.0.0.100
+                router-id 10.0.0.100;
                 asn {
-                    local 65000
-                    remote 65001
+                    local 65000;
+                    remote 65001;
                 }
                 capability {
-                    extended-message enable
+                    extended-message enable;
                 }
                 family {
-                    ipv4/unicast { prefix { maximum 10000; } }
+                    ipv4/unicast {
+                        prefix {
+                            maximum 10000;
+                        }
+                    }
                 }
             }
             filter {
                 import {
-                    final accept
+                    final accept;
                 }
                 export {
-                    final accept
+                    final accept;
                 }
             }
             timer {
-                receive-hold-time 90
-            }
-            attach process bgp-rib {
-                receive [ update state refresh ]
-                send [ update ]
-            }
-            attach process exabgp-bridge {
-                receive [ * ]
-                send [ * ]
-            }
-            attach process bgp-watchdog {
-                receive [ state ]
-                send [ update ]
+                receive-hold-time 90;
             }
             update {
                 attribute {
-                    next-hop self
-                    origin igp
+                    next-hop self;
+                    origin igp;
                 }
                 nlri {
-                    ipv4/unicast add 192.0.2.0/24
+                    ipv4/unicast add 192.0.2.0/24;
                 }
             }
         }
         peer peer-2 {
             connection {
                 local {
-                    ip 10.0.0.100
+                    ip 10.0.0.100;
                 }
                 remote {
-                    ip 10.0.0.2
+                    ip 10.0.0.2;
                 }
             }
             session {
-                router-id 10.0.0.100
+                router-id 10.0.0.100;
                 asn {
-                    local 65000
-                    remote 65002
+                    local 65000;
+                    remote 65002;
                 }
                 capability {
-                    extended-message enable
+                    extended-message enable;
                 }
                 family {
-                    ipv4/unicast { prefix { maximum 10000; } }
+                    ipv4/unicast {
+                        prefix {
+                            maximum 10000;
+                        }
+                    }
                 }
             }
             filter {
                 import {
-                    final accept
+                    final accept;
                 }
                 export {
-                    final accept
+                    final accept;
                 }
             }
             timer {
-                receive-hold-time 90
-            }
-            attach process bgp-rib {
-                receive [ update state refresh ]
-                send [ update ]
-            }
-            attach process exabgp-bridge {
-                receive [ * ]
-                send [ * ]
-            }
-            attach process bgp-watchdog {
-                receive [ state ]
-                send [ update ]
+                receive-hold-time 90;
             }
         }
     }
@@ -215,8 +199,8 @@ bgp {
 
 What changed:
 
-- The ExaBGP process moved to `exabgp { bridge { process inject-routes { ... } } }`, with its `run` and `encoder` as written. Each neighbor that bound the process became a `feed <peer>` entry, and `receive { parsed; update; }` became `event [ receive-update ]`. The script is fed those two peers only, and only that event.
-- The migrator added three internal plugins under `plugin { internal ... }`: `bgp-rib`, `exabgp-bridge` (which runs the script) and `bgp-watchdog` (which serves the script's `announce watchdog` and `withdraw watchdog` commands). Each peer attaches all three with `attach process`. The migrator writes `attach process` for internal plugins only: the script is never attached to a peer, it is fed through `feed`.
+- The ExaBGP process moved to an external bus endpoint under `bus { endpoint inject-routes { external { run "ze exabgp plugin ..."; } } }`. The wrapper `run` line carries the derived virtual session capabilities (`--family ipv4/unicast`), `--encoder json`, and `--form receive-parsed`. Each neighbor that bound the process was compiled into the endpoint's `receive` and `send` bus filters, so the script receives only incoming `bgp:update` events from `peer-1` and `peer-2` and can send commands only to those two peers.
+- The migrator added two internal bus endpoints: `bgp-rib` and `bgp-watchdog` (which serves `announce watchdog` and `withdraw watchdog` commands). Neither requires a per-peer attachment block.
 - Every peer sits in `group default` and is named `peer-1`, `peer-2`, in the order of the `neighbor` blocks. The address and the AS numbers moved under `connection { remote { ip ... } }` and `session { asn { ... } }`.
 - `router-id` sits under each peer's `session`.
 - The static route became an `update { }` block under `peer-1`.
@@ -228,9 +212,9 @@ What changed:
 
 **The prefix limit needs attention.** 10,000 is a conservative default. If `peer-1` is a full-table peer, raise it to 1,000,000 or more. If it is a single-route customer, lower it to what you expect.
 
-## Pass 2: run the script through the bridge
+## Pass 2: run the script through the wrapper
 
-The `exabgp-bridge` plugin translates between Ze events and ExaBGP JSON in one direction, and between ExaBGP text commands and Ze commands in the other. The Python script does not know it is talking to Ze.
+The `ze exabgp plugin` external bus endpoint translates between Ze bus events (delivered automatically in `base64` wire format on `ze_bgp` builds) and ExaBGP JSON in one direction, and between ExaBGP text commands and Ze commands in the other. The Python script does not know it is talking to Ze.
 
 Start the daemon:
 
@@ -246,7 +230,7 @@ ze show bgp peer list
 ze monitor bgp
 ```
 
-If both peers are ESTABLISHED, the session side is working. `ze show bgp peer detail peer-1` gives the negotiated capabilities, the timers and the message counters of one peer.
+If both peers are ESTABLISHED, the session side is working. `ze show bgp peer peer-1 detail` gives the negotiated capabilities, the timers and the message counters of one peer.
 
 Watch the events Ze produces for a peer:
 
@@ -254,12 +238,12 @@ Watch the events Ze produces for a peer:
 ze monitor event peer peer-1 include update
 ```
 
-This is Ze's own event stream, before the bridge translates it. The script reads the same events in ExaBGP's JSON envelope, with ExaBGP's field names.
+This is Ze's own event stream, before the wrapper translates it. The script reads the same events in ExaBGP's JSON envelope, with ExaBGP's field names.
 
 If the script writes route commands to stdout, check that they reached the peer:
 
 ```bash
-ze show bgp peer peer-1 rib sent
+ze show bgp peer peer-1 rib | sent
 ```
 
 ## Known divergences
@@ -290,10 +274,10 @@ Before you call the migration done:
 
 1. `ze config validate ze.conf` passes.
 2. Every peer reaches ESTABLISHED.
-3. The route counts under `ze monitor bgp`, and the routes under `ze show bgp peer <name> rib received`, match what you saw under ExaBGP.
-4. The existing script's expected behaviour (route announcements, withdrawals, event reactions) still works through the bridge.
+3. The route counts under `ze monitor bgp`, and the routes under `ze show bgp peer <name> rib | received`, match what you saw under ExaBGP.
+4. The existing script's expected behaviour (route announcements, withdrawals, event reactions) still works through the wrapper.
 5. `ze show warnings` is clean.
-6. `ze show bgp peer detail <name>` shows the capabilities and timers you expect for every peer.
+6. `ze show bgp peer <name> detail` shows the capabilities and timers you expect for every peer.
 
 If all six are true, you are running on Ze.
 
@@ -301,11 +285,11 @@ If all six are true, you are running on Ze.
 
 **Default prefix limit too low.** The migrator fills in 10,000. Forgetting to bump it for full-table peers trips the prefix-limit teardown the moment the peer starts sending routes. Fix it before you start the daemon, not after.
 
-**One script, several peers.** If the ExaBGP config bound the same script to several peers, the migrator writes one `feed <peer>` entry per peer in the script's process block. The bridge runs one copy of the script per process, not one per peer, so the script receives the events of every peer it is fed in one JSON stream. Make sure the script can tell which peer each event came from (the ExaBGP JSON envelope carries the neighbor address).
+**One script, several peers.** If the ExaBGP config bound the same script to several peers, the migrator lists those peer paths under `receive { from [...] }` and `send { to [...] }` in the script's `bus { endpoint <name> }` block. Ze runs one wrapper endpoint per process, not one per peer, so the script receives the events of every matching peer in one JSON stream. Make sure the script can tell which peer each event came from (the ExaBGP JSON envelope carries the neighbor address).
 
 **Scripts that parse ExaBGP syntax.** A script that reads the ExaBGP config file directly (to discover neighbours, for example) will not find a matching file after migration. Either migrate the file-reading logic to talk to Ze's introspection surface (`ze schema`, `ze env list`) or leave the old file in place as a read-only reference.
 
-**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer detail <name>` with what ExaBGP negotiated.
+**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer <name> detail` with what ExaBGP negotiated.
 
 ## See also
 

@@ -6,13 +6,14 @@ The web UI is the same engine as the CLI with a different surface on top. It rea
 
 ## Starting it
 
-The web server is part of the Ze daemon. You start it with the `--web` flag or by enabling it in the config.
+The web server is part of the Ze daemon. You start it with the `--web` flag, `--web-only` (config editing and backup workspace without starting the routing daemon), or by enabling it in the config.
 
 ```bash
 ze start --web 3443
+ze start --web-only
 ```
 
-By default Ze generates a self-signed ECDSA P-256 certificate on first start. That is fine for a local trial. Put a real certificate in front of it before you expose the port. There is a `--insecure-web` flag for development that skips authentication, but it forces the listener back to `127.0.0.1` so you cannot accidentally publish an unauthenticated UI.
+By default Ze generates a self-signed ECDSA P-256 certificate on first start. Set `environment { web { certificate <name>; } }` (or `ze.web.certificate`) to serve a real `pki` certificate before you expose the port. The `--insecure-web` flag skips authentication for local development, and forces the listener back to `127.0.0.1` so you cannot accidentally publish an unauthenticated UI.
 
 ## Logging in
 
@@ -22,7 +23,7 @@ For automation that prefers raw HTTP over MCP or SSH, every URL accepts `?format
 
 ## Navigating the config tree
 
-The left panel is a Finder-style column browser, the kind macOS users will recognise. You click into a container, a new column slides in to the right, and you keep going until you hit a leaf or a list. Three columns are visible at a time, and they scroll horizontally as you go deeper.
+The default interface is the **Graphical YANG editor** (`finder`). The left panel is a Finder-style column browser, the kind macOS users will recognize. You click into a container, a new column slides in to the right, and you keep going until you hit a leaf or a list. Three columns are visible at a time, and they scroll horizontally as you go deeper. An unfinished experimental **Workbench** (`workbench`) is also available from the top bar or via `environment { web { ui-mode workbench; } }`.
 
 Named containers (peers, groups, anything with a YANG key) appear above the unnamed ones, with a separator between them. Lists with `unique` constraints render as a table in the detail panel, with the key and unique fields as columns. You rename, edit, and delete entries inline. There is a `+ new` button under every list that opens a small server-rendered form, with the YANG types validated before the entry is created.
 
@@ -42,11 +43,13 @@ Conflicts with another user are detected at commit time, not at edit time, and t
 
 If a colleague commits while you have the page open, a Server-Sent Events stream pushes a notification banner with their username and a Refresh button.
 
-## The CLI bar
+## Browser CLI (`/cli`)
 
-Every page has a CLI bar at the bottom that takes the same grammar as the SSH shell. The bar carries the current URL path as context, so a `set` or `delete` runs against whatever you are looking at. Tab completion calls back to the server for context-aware candidates: at `/show/bgp/peer/upstream/`, typing `set ` and Tab offers the children of that peer entry.
+Every graphical page has a CLI bar at the bottom, and the **CLI** link in the top bar opens the dedicated `/cli` terminal page. It shares the SSH CLI's configuration editor and command dispatcher, with context-aware Tab completion, interactive live monitors, streaming output (up to 4 MiB) with **Download**, and persistent per-user, per-mode command history with secret masking.
 
-There is also a terminal mode for when you want a scrollback shell in the browser instead of integrated commands.
+## Offline backup workspace (`/backups/`)
+
+Open `/backups/` (or **Services → Backup workspace**) to download a complete `system-backup.zefs` snapshot, upload and edit `.zefs` backups offline without touching the running configuration, or check and salvage a damaged data file. It also works under `ze start --web-only`.
 
 ## Where to go next
 

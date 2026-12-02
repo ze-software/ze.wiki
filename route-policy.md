@@ -189,6 +189,16 @@ the line to add; a deactivated member counts as absent. Because inserted
 members come first, a procedure such as `bgp-gr:llgr-ingress` judges the
 route as the peer sent it, before your community strip or tag changes it.
 
+| Member | Direction and position | Condition | Can deactivate? |
+|--------|------------------------|-----------|-----------------|
+| `bgp-role:otc-ingress` | import head | `role { import }` configured on peer | No (required, RFC 9234 Section 5) |
+| `bgp-role:otc-egress` | export head | `role { import }` configured on peer | No (required, RFC 9234 Section 5) |
+| `bgp-role:upstream-asn` | import / export head | declared role needs upstream check | Yes (`inactive:`) |
+| `bgp-gr:llgr-ingress` | import head | `graceful-restart { long-lived { ... } }` configured on peer | No (required, RFC 9494 Section 4.3) |
+| `bgp-gr:llgr-egress` | export head | any peer configures `graceful-restart { long-lived { ... } }` | No (required, RFC 9494 Section 4.3) |
+| `bgp-filter-community:blackhole-agreement` | export head | eBGP peer that is not a route-server client | No (required, RFC 7999 Section 3.1) |
+| `next-hop:auto` | export tail | export chain lacks an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto` | No (`inactive:next-hop:auto` is refused; write `next-hop:unchanged` instead) |
+
 ## How a chain decides
 
 A chain is an ordered `filters` list and a mandatory `final`. Each filter
@@ -313,10 +323,12 @@ message names the chain and the fix:
 | A `family-filter` with `action tear-down` | A Loc-RIB route has no session to close |
 | A `match` condition on a BGP peer chain that reads a field BGP routes do not carry | A `match` runs at a BGP chain over the conditions BGP can judge, `prefix-list`, `community`, `as-path`, `as-path-length` and `reject-asn` today; one that reads `tag`, `metric` or `level` is refused naming the field. A `modify` that sets `distance` or `tag` on a BGP chain is refused the same way |
 
-Tab on `filters` offers the filter instances this chain accepts, and only
+Tab on `filters` offers the filter references this chain accepts, and only
 those: every entry of a filter type list under `policy` whose fields fit the
-attachment, so `isis filter import filters [ ` offers a `prefix-list` and not a
-`community-match`. A `policy route` entry is
+attachment (so `isis filter import filters [ ` offers a `prefix-list` and not a
+`community-match`), plus built-in export references (`next-hop:self`,
+`next-hop:unchanged`, and `next-hop:auto` on BGP export only; BGP import refuses
+them at commit). A `policy route` entry is
 never offered. Commit asks the same question of every name, member by member,
 with the refusals in the table above, so a name the editor did not offer still
 commits when the attachment accepts it: a qualified `prefix-list:NAME`, or an

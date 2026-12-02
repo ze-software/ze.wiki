@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Two FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, and `fib-vpp` programs VPP's FIB via the GoVPP binary API. Both can run side by side.
+The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Three FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, `fib-vpp` programs VPP's FIB via the GoVPP binary API (post-release, behind `ze_vpp`), and `fib-dummy` holds selected routes in memory without programming any forwarding table (see [fib-dummy](fib-dummy)). `fib-kernel` and `fib-vpp` can run side by side under `interface backend vpp`.
 
 This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) in the main repo.
 
@@ -32,7 +32,19 @@ bgp {
 
 The `filter { import { final accept; } }` block matters: `upstream` is an eBGP peer, and with no import policy Ze accepts no routes from an eBGP peer (RFC 8212), so nothing would reach the RIB or the kernel.
 
-`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `netlink` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }` or `fib { vpp { } }` to set that plugin's leaves or to pick another writer; your block always wins. Deleting a `fib` block is a removal, and the defaults stand. `bgp-rib` is the only one you bind to peers. `sysrib` and `fib-kernel` consume events from the bus rather than from peers directly, so they do not appear in the `attach process` bindings.
+`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` to set that plugin's leaves or choose another writer; your block always wins.
+
+Data-plane writer rules are enforced across `ze config validate`, commits, live reloads, startup, and `ze doctor` (`doctor-dataplane-mismatch`):
+
+- `fib vpp` is refused under `interface backend kernel`.
+- `fib kernel` alone is refused under `interface backend vpp` (fix: add `fib vpp`). Writing both `fib kernel` and `fib vpp` under `interface backend vpp` is accepted so Linux keeps host routes beside VPP's forwarding table.
+- `fib dummy` is accepted under `kernel` or `vpp`, and is refused beside any other FIB plugin (`fib kernel`, `fib vpp`, `fib p4`, a FIB bus endpoint, or `--plugin`). See [Features by Data Plane](dataplane-features).
+
+Live reloads add, stop, and swap FIB plugins without restarting the daemon. Adding an explicit `fib` block starts that writer and stops any displaced writer. Removing the last explicit `fib` block falls back to the data-plane writer while route producers remain active, or stops the FIB writer when no route producer remains. Because `fib-kernel` defaults to `flush-on-stop false`, commit `fib { kernel { flush-on-stop true; } }` before swapping away from `fib kernel` if you want Ze to flush its kernel routes on stop.
+
+The `connected` plugin automatically pulls the `interface` component ahead of itself so the address monitor and replay handler are active before `connected` requests the initial address inventory.
+
+`bgp-rib` is the only plugin you bind to peers. `sysrib` and FIB writers consume events from the bus rather than from peers directly, so they do not appear in `attach process` bindings.
 
 ## Best-path selection
 
@@ -206,6 +218,10 @@ fib {
 
 Before 2026-09, `fib-kernel` never read these two leaves, so both kept their defaults whatever was configured. They are honoured now.
 
+## Dummy FIB configuration (`fib { dummy { } }`) (experimental)
+
+`fib { dummy { } }` holds selected `sysrib` routes in memory and writes them to no forwarding table, refusing MPLS label batches so label protocols never advertise unforwarded labels. See [fib-dummy](fib-dummy) for commands, metrics, scope boundaries, and doctor codes.
+
 ## P4 FIB configuration (`fib { p4 { } }`) (experimental)
 
 The `fib { p4 { } }` block configures the experimental P4 dataplane backend. It augments the same `fib` container and consumes sysrib output, but programs a P4 target via gRPC/P4Runtime instead of the Linux kernel.
@@ -228,8 +244,10 @@ fib {
 
 ## See also
 
+- [Features by Data Plane](dataplane-features) for FIB writer compatibility across `kernel` and `vpp`.
+- [fib-dummy](fib-dummy) for holding selected routes in memory without programming any forwarding table.
 - [BGP peers](peers) for the peer-level configuration.
-- [Plugins](plugins) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-p4` reference.
+- [Plugins](plugins) for the `bgp-rib`, `sysrib`, `fib-kernel`, `fib-dummy`, `fib-p4` reference.
 - [In-tree route selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) for the full best-path detail.
 
 > Adapted from [main/docs/architecture/route-selection.md](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md).

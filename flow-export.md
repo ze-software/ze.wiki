@@ -84,9 +84,13 @@ flow-export {
 
 The agent address is how a collector tells this router from every other agent, and sFlow v5 asks a router with several routed interfaces to use a loopback address. When the plugin applies the config it logs a warning naming the fix when the address is on a routed interface rather than a loopback, or on no interface at all. A dummy interface counts as a loopback, so `create interface dummy name agent0 address 198.51.100.1/32` silences both. The warning never refuses the config.
 
+NetFlow v9 `sysUpTime` (with flow `FIRST_SWITCHED` and `LAST_SWITCHED`) and sFlow v5 datagram `uptime` report milliseconds since boot from the Linux boot clock (`CLOCK_BOOTTIME`). Config reloads and daemon restarts do not reset them. Both 32-bit fields wrap after about 49.7 days, as defined by the protocols. IPFIX carries absolute timestamps instead. When the boot clock cannot be read (off Linux), the exporter counts from its own start, logs `doctor-flowexport-boot-clock-unread`, and reports the same warning in `ze doctor`.
+
 ### Sampling
 
-Packet sampling uses the Linux `tc sample` action plus the kernel `psample` module and exports sampled packet headers as sFlow flow samples.
+Packet sampling uses the Linux `tc sample` action plus the kernel `psample` module and exports sampled packet headers as sFlow flow samples. For each sampled interface, Ze reports `sample_pool` as a per-source accumulated rate estimate that wraps modulo `2^32`. It never saturates at `0xFFFFFFFF` (reserved by sFlow v5 for an unavailable counter) and resets with `sequence_number` when the encoder restarts.
+
+Because packet sampling installs a Linux kernel traffic-control filter, configuring `flow-export sampling` under `interface backend vpp` is refused at `ze config validate`, commit, reload, and daemon start. `ze doctor` reports the same conflict under `doctor-dataplane-mismatch`, with `set interface backend kernel` as the fix.
 
 | Field | Default | Description |
 |-------|---------|-------------|
@@ -111,16 +115,22 @@ flow-export {
 
 Conntrack-based per-flow records are exported via NetFlow v9 and IPFIX. The exporter walks the conntrack table on a fixed interval and emits one record per tracked flow.
 
+Ze also subscribes to kernel conntrack destroy multicast events (`NFNLGRP_CONNTRACK_DESTROY`) to export residual counters immediately when flows end between dumps. If the kernel refuses that subscription, flow export continues with periodic dumps and reports `doctor-flowexport-conntrack-destroy-unavailable` in `ze show warnings`. Short-lived flows between dumps may be missed while that warning is active.
+
+Linux kernel conntrack does not observe VPP-forwarded flows. Setting `flow-export conntrack enabled true` under `interface backend vpp` is refused at `ze config validate`, commit, reload, and daemon start, and reported by `ze doctor` under `doctor-dataplane-mismatch`. Counter-only flow export (with neither sampling nor conntrack enabled) commits on both `kernel` and `vpp`. Note that VPP is post-release and is not supported in the first release.
+
 | Field | Default | Description |
 |-------|---------|-------------|
 | `enabled` | false | Export per-flow records from the conntrack table |
 | `active-timeout` | 60 | Seconds between conntrack table dumps (1-3600) |
+| `recent-flow-ring` | 4096 | Capacity of the recent-flow ring in flow records (64-65536). Allocated only when `enabled` is true. Feeds `show flow recent` and on-box DDoS characterization |
 
 ```text
 flow-export {
     conntrack {
         enabled true;
         active-timeout 60;
+        recent-flow-ring 4096;
     }
 }
 ```
@@ -145,13 +155,16 @@ flow-export {
 
 The BGP RIB is the `bgp-rib` plugin, which only a build with the `ze_bgp` tag carries. `bgp true` starts it when the build has it, even with no `bgp {}` block; with enrichment off, flow export never starts it. A build without `ze_bgp` still runs flow export, and refuses `bgp true` at validate, commit, daemon start and reload, naming the setting and the fix (rebuild with `ze_bgp`, or remove the setting). Such a build used to accept the setting and silently receive no RIB data.
 
-## Operational command
+## Operational commands
 
-`show flow-export [<collector>]` reports per-collector export statistics. With no argument it lists every collector; with a collector name it returns that one collector, or an error if the name is not configured. When no `flow-export` section is configured the command returns `{"status": "not-configured"}`.
+`show flow export [name <collector>]` reports per-collector export statistics. With no argument it lists every collector. With `name <collector>` it returns that one collector, or an error if the name is not configured. When no `flow-export` section is configured, the command returns `{"status": "not-configured"}`.
 
-```text
-ze cli -c 'show flow-export'
+```bash
+ze cli -c 'show flow export'
+ze cli -c 'show flow export name edge-sflow | json'
 ```
+
+Output follows `environment cli format default`, whose registered value is `text`. Append `| json` for JSON output, or use any other pipe operator.
 
 ```json
 [
@@ -181,9 +194,18 @@ ze cli -c 'show flow-export'
 | `sequence` | Sequence number shared by counter and flow export: data records sent for IPFIX, packets sent for NetFlow v9, datagrams generated for sFlow |
 | `last-export-time` | Unix timestamp of the most recent successful counter poll (omitted before the first successful one) |
 
-The command produces JSON by default and supports the full set of pipe operators.
-
 The datagram and byte totals include templates that were sent, and any packets that went out before a later error in the same batch. When a template fails to send, the data batch that needed it is not sent either, and export resumes once a later template send succeeds. A configuration reload starts a new transport session.
+
+### Recent flows
+
+`show flow recent [dst <prefix>]` returns recent conntrack flow records from the bounded recent-flow ring, ordered oldest to newest up to `recent-flow-ring`. Without arguments it lists all records in the ring. With `dst <prefix>` it filters to flows whose destination falls inside that CIDR prefix or bare IP address (treated as `/32` or `/128`).
+
+```bash
+ze cli -c 'show flow recent'
+ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+```
+
+When no `flow-export` section is configured, it returns `{"status": "not-configured"}`. The ring is populated only while `flow-export conntrack enabled true` is active. Each record carries `src-addr`, `dst-addr`, `src-port`, `dst-port`, `protocol`, `bytes`, `packets`, `tcp-state`, `first-ms`, and `last-ms`, plus `src-as` and `dst-as` when non-zero.
 
 ## Prometheus metrics
 
@@ -197,12 +219,19 @@ The component registers the following metrics.
 | `ze_flowexport_samples_total` | counter | interface | Packet samples received and exported |
 | `ze_flowexport_flows_total` | counter | collector | Per-flow records exported |
 | `ze_flowexport_flows_active` | gauge | - | Conntrack flows currently tracked for export |
+| `ze_flowexport_recent_ring_drops` | gauge | - | Recent-flow ring entries overwritten before being read (cumulative) |
 
 ## Limitations
 
 - Packet sampling requires Linux with `CAP_NET_ADMIN` and the kernel `psample` module. On platforms without these, the sampling worker degrades and no flow samples are produced.
 - sFlow counter samples carry `0xFFFFFFFF`, the value sFlow uses for a counter that is not available, for outbound multicast, inbound and outbound broadcast, and inbound unknown-protocol packets. Linux does not expose these counters. IPFIX packet totals use the full 64-bit receive and transmit counts and are not affected.
-- BGP enrichment looks up the source address and the destination address separately; a flow whose source or destination has no matching RIB prefix gets a zero value for that side only.
+- BGP enrichment looks up the source address and the destination address separately. A flow whose source or destination has no matching RIB prefix gets a zero value for that side only.
+
+## Scale: conntrack vs packet sampling
+
+Conntrack per-flow export gives exact accounting and fits edge or moderate scale (up to a few thousand new flows per second). Its CPU, netlink, and memory cost scales with flow churn and `active-timeout`, so keep `active-timeout` modest on busy routers.
+
+For high-rate links with tens of thousands to millions of new flows per second, use packet sampling (`sampling { }`, sFlow flow samples) instead of conntrack export. Packet sampling processes 1-in-N packets, so its overhead stays independent of flow creation rate.
 
 ## See also
 

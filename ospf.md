@@ -58,9 +58,7 @@ The speed comes from the kernel and is re-read on every origination pass, so a l
 
 OSPFv2 stub advertisements include secondary IPv4 prefixes. Each topology pass reads the primary address, its mask and secondary prefixes together; the primary still supplies adjacency and DR identity. A passive broadcast interface advertises subnets at its interface cost. An explicit `network-type loopback` advertises each usable address as a zero-cost /32, independent of its kernel prefix length. Host127 addresses such as Linux's `127.0.0.1` are excluded.
 
-If a running interface's address inventory cannot be read, OSPF keeps that area's last complete Router and Network LSAs and retries; other areas still publish. The runtime doctor check and an active warning name the interface and its existing detail command.
-
-If address inventory for a running interface cannot be read, OSPF retains that area's last complete Router and Network LSAs and retries. Other areas can still publish. The runtime warning and doctor finding identify the interface and its detail command.
+If a running interface's address inventory cannot be read, OSPF retains that area's last complete Router and Network LSAs and retries. Other areas can still publish. The runtime warning and doctor finding identify the interface and its detail command.
 
 Both families select an RFC 2328 / RFC 5340 network type per interface. `broadcast` (the default) elects a DR/BDR and floods to the all-routers multicast group; `point-to-point` forms a single adjacency with no DR; `loopback` (IPv4 only) sends no Hellos and opens no socket. Two non-broadcast types are also available:
 
@@ -599,7 +597,8 @@ Operational state is available through the `show ospf` command tree.
 | `show ospf neighbor` | Neighbour adjacencies and their states, including BFD session state. |
 | `show ospf interface` | Per-interface OSPF state, including NBMA neighbor and poll state. |
 | `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]` | Every LSA, or one LS Type (1/2/3/4/5/7) filtered view. |
-| `show ospf database [opaque-link\|opaque-area\|opaque-as\|router-information]` | Opaque LSAs by scope (Type 9/10/11) and the RFC 7770 Router Information LSAs, with TE / RI / Extended / SR bodies decoded inline. |
+| `show ospf database [opaque-link\|opaque-area\|opaque-as]` | Opaque LSAs by scope (Type 9/10/11), with TE / RI / Extended / SR bodies decoded inline. |
+| `show ospf database router-information [address-family <af>]` | RFC 7770 Router Information LSAs for both address families, leading with columns `af`, `address-family`, and `instance-id`. `address-family <af>` filters the OSPFv3 part while leaving OSPFv2 entries intact. |
 | `show ospf route [fast-reroute]` | Route table; `fast-reroute` adds each prefix's backup next-hop, protection class, and TI-LFA repair label stack. |
 | `show ospf spf` | Per-area SPF run state: last run time, duration, node count, pending state, current throttle delay. |
 | `show ospf border-routers` | Reachable ABRs and ASBRs with area, metric, and next-hop set. |

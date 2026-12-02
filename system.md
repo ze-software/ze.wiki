@@ -28,13 +28,13 @@ On the appliance build, Ze also sets the kernel host name (what `uname -n`, sysl
 
 ## Users and SSH
 
-The user database and the SSH host key live in the Ze blob storage (`database.zefs`) and are created by `ze init`. `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ED25519 host key.
+The user database and the SSH host key live in the live store directory (`database/`) and are created by `ze init`. (`database.zefs` is used for backup artifacts and appliance seeds.) `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ED25519 host key.
 
-The same `database.zefs` also holds **runtime state** that must survive a restart: BFD authentication sequence numbers, DDoS baselines, the NTP last-sync time, traffic-control qdisc snapshots. That store is now opened whenever a config directory is pinned, including when the config itself is read from a file rather than from blob storage. It previously was not, so starting the daemon on a plain config file, or with `ZE_STORAGE_BLOB=false`, silently lost all of it across restarts. Traffic control does not degrade quietly there: the tc backend refuses to program a qdisc it cannot snapshot, so that path failed startup outright. Which backend holds the *config* must not decide whether runtime state survives a restart.
+The same `database/` store also holds **runtime state** that must survive a restart: BFD authentication sequence numbers, DDoS baselines, the NTP last-sync time, and traffic-control qdisc snapshots. That store is opened whenever a config directory is pinned, including when the config itself is read from a file rather than from stored versions. Which backend holds the *config* does not decide whether runtime state survives a restart.
 
 When no config directory is pinned, runtime-state persistence stays a best-effort no-op, so a read-only or ephemeral deployment still starts.
 
-Re-initialisation is blocked unless you pass `--force`. Force moves the old database to `database.zefs.replaced-<date>` as a backup and creates a new one, and it only works interactively so a piped stdin cannot accidentally wipe your credentials.
+Re-initialization is blocked unless you pass `--force`. Force moves the old `database/` tree to `database.replaced-<stamp>` (and an existing blob to `database.zefs.replaced-<stamp>`) as a backup and creates a new one, and it only works interactively unless `--yes` is given.
 
 The SSH server shares the same user database as the web UI and the REST API. There is one list of users, and every surface reads from it.
 
@@ -141,31 +141,27 @@ environment {
 
 The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it. Bearer-token authentication is available through `ze.mcp.token` or the `token` leaf. A token written beside an explicit `auth-mode none` does not authenticate: the server builds its accept-all authenticator, and the guard below reads the mode the server will actually use.
 
-**Every `server` entry under `environment { mcp { } }` must name its port explicitly.** One entry with an `ip` and no `port` makes MCP start no listener at all, and both `ze config validate` and `ze doctor` name the entries that are missing one. The YANG `refine port { default 8080; }` in `ze-mcp-conf.yang` does NOT reach the daemon, unlike the same refine on `environment.web` and `environment.gnmi`, so following it is exactly the mistake the message reports. Before this check existed such an entry reached the binder as `127.0.0.1:` and bound a kernel-chosen port that nothing could probe.
-
-**MCP and gNMI serve TLS or nothing once a TLS file is named.** Naming either `tls cert` or `tls key` asks for TLS. A half-named pair, a file that cannot be read, or a certificate and key that do not match disables that listener, which never falls back to plain text; the error names the file, why, and the fix, and the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. For gNMI the error carries `doctor-gnmi-tls-material`, which `ze doctor` also reports before the daemon starts; see [gNMI: TLS](gnmi#tls).
+**MCP and gNMI serve TLS or nothing once a TLS file is named.** Naming either `tls cert` or `tls key` asks for TLS. A half-named pair, a file that cannot be read, or a certificate and key that do not match disables that listener, which never falls back to plain text. The error names the file, why, and the fix, and the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. For gNMI the error carries `doctor-gnmi-tls-material`, which `ze doctor` also reports before the daemon starts: see [gNMI: TLS](gnmi#tls).
 
 ## Management listener guard
 
-Ze refuses to start an unauthenticated management service on a non-loopback listener. The guard runs once at boot, after every address and credential is resolved and before anything binds, so a refusal leaves the daemon fully stopped rather than half-started. It exits with status 1 and prints one line per offending listener.
+Ze isolates any management listener bound to a non-loopback address without authentication, or without TLS where the service requires it (gNMI, MCP, and gRPC). At `ze start`, the guard filters each listener per address so safe addresses (loopback or protected) start normally and Ze itself keeps running. Each breaching address or service stays down and is reported under `doctor-service-not-started` in logs, `show errors`, and `show doctor`, naming the service, address, and fix.
 
-```
-error: refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
-  set ze.gnmi.token (or environment.gnmi token), or bind to 127.0.0.1/::1 only
-```
+Offline `ze config validate`, offline `ze doctor`, and live configuration reloads refuse breaching listeners.
 
-| Service | Authentication that permits a remote listener |
+| Service | Authentication and transport that permit a remote listener |
 |---|---|
 | Web in insecure mode | Drop `insecure` and configure users |
-| MCP | `ze.mcp.token`, or an `environment.mcp auth-mode` that gates every request (`bearer`, `bearer-list`, `oauth`) |
-| gNMI | `ze.gnmi.token` or `environment.gnmi token` |
-| REST and gRPC API | `ze.api-server.token`, or initialize zefs users |
+| MCP | `ze.mcp.token` or an `environment.mcp auth-mode` that gates every request (`bearer`, `bearer-list`, `oauth`), plus TLS (`tls cert` and `tls key`) |
+| gNMI | `ze.gnmi.token` or `environment.gnmi token`, plus TLS |
+| REST API | Plain HTTP is restricted to loopback. Place a TLS terminator in front for remote access |
+| gRPC API | `ze.api-server.token` (or initialized users) plus `environment.api-server.grpc` `tls-cert` and `tls-key` |
 
 Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard addresses (`0.0.0.0`, `::`, `:port`), empty addresses, DNS names, and the name `localhost` all count as non-loopback, because the guard fails closed when it cannot prove an address is local. A surface whose feature gate is compiled out of the binary never declares, because it cannot bind.
 
 The public Looking Glass is a separate, intentionally unauthenticated read-only service and is not covered by this guard.
 
-`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for a remote gNMI listener with no token, `config-mcp-invalid` for an MCP block that asks for a remote bind with no authentication. Neither command can read another process's environment, so a listener published only by an environment variable is caught at boot instead.
+`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for a remote gNMI listener with no token or TLS, and `config-mcp-invalid` for an MCP block that asks for a remote bind without authentication or TLS. Neither command can read another process's environment, so a listener published only by an environment variable is isolated at boot under `doctor-service-not-started`.
 
 ### A dormant block still names the listener it authenticates
 
@@ -183,11 +179,15 @@ environment {
         bgp.reactor  debug;
         bgp.routes   info;
         plugin.relay warn;
+        syslog {
+            facility daemon;
+            bgp      local7;
+        }
     }
 }
 ```
 
-`level` is the base level for every subsystem. The per-subsystem leaves override it. Backends are `stderr` (default), `stdout`, or `syslog` (with a `destination`). Full coverage in [logging](logging).
+`level` is the base level for every subsystem. The per-subsystem leaves override it. Backends are `stderr` (default), `stdout`, `syslog` (with optional `destination` and `syslog { facility ... }` per-subsystem facility routing), and `kmsg` (Linux `/dev/kmsg` with stderr fallback). Full coverage in [logging](logging).
 
 ## DNS resolver
 
@@ -257,6 +257,25 @@ system {
 
 The `irr` plugin fetches, schedules and stores the IRR prefix lists every consumer enforces (the BGP import filter and the firewall), so an AS-SET both name is fetched once and stored once. A stored list is loaded at start and fetched again only when its refresh is due. See [bgp-filter-irr](bgp-filter-irr#configuration).
 
+## RIR delegation sources
+
+Override the HTTP or HTTPS URL used to fetch any Regional Internet Registry delegation file (`ripencc`, `arin`, `apnic`, `afrinic`, or `lacnic`) under `system { rir { } }`:
+
+```text
+system {
+    rir {
+        delegation-source ripencc {
+            url "https://mirror.example.com/rir/delegated-ripencc-extended-latest";
+        }
+        delegation-source arin {
+            url "https://mirror.example.com/rir/delegated-arin-extended-latest";
+        }
+    }
+}
+```
+
+Any registry without a `delegation-source` block uses its official upstream URL. Inspect stored RIR delegations with `show resolve rir` and refresh them with `update resolve rir`.
+
 ## SSH server
 
 The SSH server is configured under `environment { ssh { } }`. It is disabled by default and must be explicitly enabled. The host key and user database are created by `ze init`.
@@ -285,43 +304,70 @@ environment {
 
 The `server` list works the same as the web and looking-glass listeners: each entry has a `name`, an `ip` (default `0.0.0.0`), and a `port` (default `2222`). You can define more than one listener if you need to bind to multiple addresses.
 
-## Plugin configuration
+## Message bus and plugin configuration
 
-Plugins are declared under `plugin { }`. Use `internal` with `use` for built-in plugins and `external` with `run` for external process plugins.
+Built-in plugins load automatically when their configuration roots appear. Declare entries under `bus { }` to run a compiled-in plugin under a chosen name or in a separate process, to run an external program, to set per-participant bus filters, or to configure hub listeners and outbound client connections.
 
 ```text
-plugin {
-    # Built-in plugin (in-process, lowest latency)
-    internal rib {
-        use bgp-rib
+bus {
+    endpoint rib {
+        internal bgp-rib;
+        process  in-daemon;
     }
 
-    # External plugin (separate process, any language)
-    external my-filter {
-        run      "/usr/local/bin/my-filter --json";
-        encoder  json;
-        respawn  true;
-        timeout  10s;
+    endpoint my-filter {
+        external {
+            run     "/usr/local/bin/my-filter --json";
+            respawn true;
+            timeout 10s;
+            on-exit withdraw;
+        }
+        encoding           json;
+        delivery-queue-max 65536;
+        receive {
+            allow [ bgp:update bgp:state ];
+        }
+        send {
+            to [ /bus/endpoint/rib ];
+        }
+    }
+
+    participant /bus/endpoint/my-filter {
+        receive {
+            from [ /bgp/peer/transit-a ];
+        }
+    }
+
+    hub {
+        server local {
+            ip     127.0.0.1;
+            port   9000;
+            secret "change-me-to-at-least-32-characters";
+        }
     }
 }
 ```
 
-| Leaf | Type | Description |
+| Node | Type | Description |
 |---|---|---|
-| `name` | string (1..64) | Plugin name (the list key). |
-| `use` | string | Built-in plugin name. Mutually exclusive with `run`. |
-| `run` | string | Command line to execute (external process). Mutually exclusive with `use`. |
-| `encoder` | enum: `json`, `text` | Event encoding format. |
-| `respawn` | boolean | Respawn the process if it exits (external only). |
-| `timeout` | string | Startup timeout (e.g. `10s`, `1m`). |
+| `endpoint <name>` | list (key `name`, 1..64 chars) | Program endpoint on the message bus (`/bus/endpoint/<name>`). |
+| `endpoint/internal` | string | Registered name of a compiled-in plugin. Mutually exclusive with `external`. |
+| `endpoint/process` | enum: `in-daemon`, `separate` | Execution mode for an `internal` endpoint (default `in-daemon`). `separate` forks the `ze` binary over TLS connect-back. |
+| `endpoint/external/run` | string | Shell command line executed via `/bin/sh -c` for an external program. |
+| `endpoint/external/respawn` | boolean | Restart the external process on exit (bounded at 5 in 60s and 20 per daemon lifetime). |
+| `endpoint/external/timeout` | string | Startup handshake stall timeout (for example `10s`, `1m`; defaults to `ze.plugin.stage.timeout`). |
+| `endpoint/external/on-exit` | enum: `withdraw`, `keep` | Disposition of routes originated by the external endpoint on exit (default `withdraw`; `keep` is for ExaBGP compatibility). |
+| `endpoint/encoding` | enum: `json`, `text` | Event wire encoding format (default `json`). |
+| `endpoint/delivery-queue-max` | uint32 (`64..1048576`) | Bounded lossless FIFO queue size before producer backpressure. |
+| `endpoint/receive`, `endpoint/send` | containers | Inbound (`allow`, `from`, `message`) and outbound (`allow`, `to`, `message`) bus delivery filters. |
+| `participant <path>` | list (key `path`) | Central bus delivery filters applied to any participant or subtree by short-form path. |
+| `hub` | container | Hub TLS `server` listeners, managed `client` connections, and fleet `history`, `alarms`, and `audit` settings (Fleet management is Experimental). |
 
-The list key is a label you choose, and `use` names the registered plugin. Dependency resolution keys on the registered name, not on the label, so `internal rs { use bgp-rs }` pulls in the plugins `bgp-rs` declares. A label that differs from the plugin name is fully supported.
+The endpoint key is a label you choose, and `internal` names the compiled-in plugin. Dependency resolution keys on the registered name, not on the endpoint label, so `endpoint rs { internal bgp-rs; }` pulls in the dependencies `bgp-rs` declares.
 
-A config whose only top-level blocks are `plugin { }` and interfaces boots the same daemon as any other config. There is one runtime and one parser, so `ze config validate` and `ze start` cannot reach different verdicts on the same bytes. `ze start --plugin <name>` works for every config, and `ze start --web` is no longer refused for a config with no `bgp { }` block.
+A config whose only top-level blocks are `bus { }` and interfaces boots the same daemon as any other config. There is one runtime and one parser, so `ze config validate` and `ze start` cannot reach different verdicts on the same bytes. A top-level `env { }` block is refused because its settings live under `environment { }`.
 
-A top-level `env { }` block is refused. It was never read by the daemon, and both of the keys it carried have homes under `environment { }`.
-
-See [External plugins](external-plugins) for the full development guide covering the stdin/stdout protocol, event types, and worked examples.
+See [External plugins](external-plugins) for the full development guide covering the protocol, event types, and worked examples.
 
 ## Environment tuning
 
@@ -518,15 +564,19 @@ show pki certificate <name> fingerprint
 
 The `pem` and `bundle pem` sub-commands export PEM for downstream consumers; `fingerprint` shows the certificate fingerprint.
 
-A TLS listener names a store entry rather than a file path, and `ServerTLSMaterial` gives it the leaf certificate plus every stored intermediate. Three listeners read the store today:
+A TLS listener names a store entry rather than a file path, and `ServerTLSMaterial` gives it the leaf certificate plus every stored intermediate. Five listeners read the PKI store:
 
 | Listener | Leaf |
 |---|---|
-| Web UI and REST/gRPC HTTPS | `environment { web { certificate <name>; } }` |
+| Web UI | `environment { web { certificate <name>; } }` |
+| Looking Glass | `environment { looking-glass { certificate <name>; } }` |
+| Bus hub managed-client listener (Fleet, Experimental) | `bus { hub { server <name> { certificate <name>; } } }` |
 | as112 DoT and DoH | `tls { certificate <name>; }` inside the as112 block |
 | geodns DoT and DoH | `tls { certificate <name>; }` inside the geodns block |
 
-On as112 and geodns the `certificate` leaf and the `cert-file` / `key-file` pair are mutually exclusive; setting both is a configuration error. The PKI store lives in the hub process, so a geodns or as112 plugin started as an external process cannot resolve a store name: its secure listeners then do not start and the error is logged. Cleartext DNS is unaffected.
+The REST API serves plain HTTP on loopback only (place a TLS terminator in front for off-box access). The gRPC API reads PEM file paths from `environment { api-server { grpc { tls-cert <file>; tls-key <file>; } } }` rather than `environment { web { certificate } }`.
+
+On as112 and geodns the `certificate` leaf and the `cert-file` / `key-file` pair are mutually exclusive. Setting both is a configuration error. The PKI store lives in the hub process, so a geodns or as112 plugin started as an external process cannot resolve a store name: its secure listeners then do not start and the error is logged. Cleartext DNS is unaffected.
 
 `ze doctor` carries the `web-tls-certificate` check for the web listener, reporting `doctor-tls-reference` for a name the store cannot resolve and `doctor-tls-expired` for material past its validity.
 
@@ -596,13 +646,13 @@ Offline pre-start checks to verify the environment is ready.
 
 ```bash
 ze doctor
-ze doctor --json config.conf
+ze doctor --json config config.conf
 ze show diagnostic <code>
 ```
 
-`ze doctor` detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities, then runs platform-aware coherence checks (gokrazy /perm writability, container read-only root, machine-id presence). It is config-driven: it verifies the runtime dependencies the config declares, including BGP MD5 support, the VPP API socket, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, and random-seed persistence.
+`ze doctor` detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities, then runs platform-aware coherence checks (gokrazy `/perm` writability, container read-only root, machine-id presence). It is config-driven: it verifies the runtime dependencies the config declares, including BGP MD5 support, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, random-seed persistence, and (post-release) VPP API sockets.
 
-Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew. `--json` emits stable diagnostic codes; `ze show diagnostic <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+Checks: config syntax, YANG validation, TLS certs, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew, and VPP socket and version (post-release). `--json` emits stable diagnostic codes. `ze show diagnostic <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
 
 **Config nobody receives.** `doctor-config-root-unclaimed` reports a configured subtree that Ze stores and delivers to no plugin and no hub handler, so it has no effect. It fires when the owning plugin is not built into this binary, when it did not load, or when its config root is missing. The check fails closed: when no plugin in the build declares a config root at all, it reports `doctor-config-claims-unavailable` rather than flagging every root in the tree.
 
@@ -610,18 +660,18 @@ Checks: config syntax, YANG validation, TLS certs, VPP socket and version, kerne
 
 ## Tech-support bundle: ze request support archive
 
-`ze request support archive` generates an offline tech-support archive with 20 pure-Go collection modules (no shell-outs, gokrazy-safe), one JSON file per module.
+`ze request support archive` generates a tech-support archive with 20 static pure-Go collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`), with no shell-outs and gokrazy safety. Each module writes one JSON file into the archive.
 
 ```bash
 ze request support archive
-ze request support archive --module config,routes
+ze request support archive --module config,routes,log-ring,watchdog
 ze request support archive --exclude crashes
 ze request support archive --since 1h
 ze request support archive --sensitive --reason "ticket-1234"
 ze request support archive --json
 ```
 
-Privacy-by-default keeps secrets out unless `--sensitive` is given. The archive is named `ze-support-<hostname>-<timestamp>.tar.gz`. See [Health Checks](health-checks) for the module list.
+Privacy-by-default keeps secrets out unless `--sensitive` is given. Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` and return `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat <key>`. See [Health Checks](health-checks) for the module list.
 
 ## Runtime health
 
@@ -629,15 +679,18 @@ Privacy-by-default keeps secrets out unless `--sensitive` is given. The archive 
 show health
 ```
 
-The health registry aggregates status from running components (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). Reports `healthy`, `degraded`, or `down`. The `/health` HTTP endpoint returns HTTP 503 when any component is down. See [Health Checks](health-checks).
+The health registry aggregates status from running components (`bgp`, `fib`, `firewall`, `iface`, `plugins`, `ipsec`, `pki`, `l2tp`, `flow-export`, `report-bus`, and `vpp` which is post-release). Reports `healthy`, `degraded`, or `down`. The `/health` HTTP endpoint returns HTTP 503 when any component is down. See [Health Checks](health-checks).
 
 ## Crash capture
 
 Automatic stderr redirect captures panic stack traces from any goroutine. Forwarded to syslog and persisted to crash files on disk. Crash reports are enriched with build and runtime metadata (version, build date, uptime) and ring buffer context (last 64 log entries before the panic). Panics caught by the bubbletea TUI produce a full crash report rather than a bare stack trace.
 
+Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in `show system bad-packets`, and raise `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system triage` surface them.
+
 ```bash
 show crashes
 show crashes latest
+show system triage
 ```
 
 Crash directory: `/perm/ze/crash/` on gokrazy, fallback chain for other platforms. Configurable via `ze.crash.dir` and `ze.crash.keep` environment variables.

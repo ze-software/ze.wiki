@@ -39,7 +39,37 @@ Codex does not run a new or changed hook until you trust it: open Codex, run `/h
 
 ## What to ask the agent first
 
-Ask it to use the ze skill, for example "use the ze skill and check my configuration". The agent reads the guide itself with `ze show skill ze`, the guide built into your binary, which names the entry points: config validation, diagnostic codes, repair plans and the `ze help ai --json` command reference. `ze show skills` lists the other bundled guides, and the agent loads the one it needs with `ze show skill <name>`. As the guides ship inside the binary, they match the code you run.
+Ask the agent to use the `ze` skill, for example "use the ze skill and check my configuration". The agent reads the guide built into your binary with `ze show skill ze` (or `ze show skill ze --full` locally, and `show skill ze full` over daemon surfaces such as SSH, MCP, REST, or gRPC). `ze show skills` lists the other bundled guides, and the agent loads one with `ze show skill <name>`. Because the guides ship inside the binary, they match the code you run.
+
+## Live runtime triage playbook
+
+The bundled `ze` and `ze-diagnostics` skills include a live runtime triage playbook so an agent can diagnose a misbehaving daemon with minimal round-trips.
+
+Start from a single triage snapshot:
+
+- CLI: `ze cli -c "show system triage | json"`
+- MCP tool: `ze_show_system` with `action: "triage"` (or `ze_execute` with `show system triage`)
+- MCP resource: `resources/read` on `ze://triage` (read-only, 5-second live-state TTL)
+
+One call returns build version, component health, doctor findings, recent errors and active warnings, saved crash files, unhealthy plugins, reload status (with `last-operation-id`), recent warn/error logs, and process runtime vitals (`watchdog-running`, `stall-count`, `hung-handler-count`, `bad-packet-count`). Sections report `available: false` when a source is unreachable and `truncated: true` when lists are capped.
+
+From that snapshot, the `ze-diagnostics` skill routes the agent to targeted follow-ups:
+
+| Symptom | Follow-up commands |
+|---|---|
+| Crashes or recovered panics (`doctor-internal-defect`) | `show crashes name <file>` |
+| Wedged handlers or daemon stalls | `show system watchdog`, `show system goroutines mode blocked`, and `show system trace id <id>` |
+| Failed or slow config reloads | `show system reload history` and `show system reload status` |
+| Cross-surface incident correlation | Append `\| operation <id>` to `show log recent`, `show event recent`, `show errors`, `show audit`, or `show system reload history` |
+| CPU, memory, or lock contention | `show system profile type <cpu\|heap\|allocs\|mutex\|block\|goroutine> \| summary` |
+| Pre-incident execution traces | `show system trace`, `request system trace snapshot`, and `show system trace id <id>` |
+| Misbehaving internal or forked plugin | Append `\| plugin <name>` to `show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, or `show log recent` |
+| Dataplane drift (`doctor-dataplane-drift`) | `show system drift` or `show system drift \| subsystem <name>` |
+| Firewall drops or unexpected accepts | `show firewall trace table <t> [chain <c>] ...` |
+| Malformed BGP frames or panic reproducers | `show system bad-packets \| protocol bgp` |
+| Portable live diagnostic snapshot | `request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history` |
+
+Over daemon surfaces, `request support archive` saves the archive to the daemon store and returns an `archive-key` to read with `show data cat <key>`. Over MCP, agents pass pipe stages in the structured `pipe` array rather than inside argument strings.
 
 ## What it changed
 

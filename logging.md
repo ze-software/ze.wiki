@@ -59,9 +59,18 @@ Runtime changes are the highest precedence. They last for the life of the proces
 
 ### Recent entries
 
-`show log recent` reads the daemon's in-memory ring of recent log entries. `level <debug|info|warn|err>`, `component <name>` and `count <n>` narrow it. The level filter used to match nothing at all, so every filtered query answered an empty list that read as an empty ring; it now selects the entries it names.
+`show log recent` reads the daemon's in-memory severity-split log ring. Debug and info entries rotate in a 512-entry general ring, while warn and error entries rotate in a dedicated 256-entry fault ring so high-volume info or debug bursts cannot evict earlier faults queried with `level err` or `level warn`. `level <debug|info|warn|err>`, `component <name>`, and `count <n>` narrow the result.
 
-Each entry carries `timestamp`, `level`, `component` and `message`, with the record's structured fields in `attributes` (an object, or null when there are none). Logger-bound attributes, nested groups and resolved values are kept, JSON scalars stay typed, and redaction is preserved, so the reason for an error or a protocol rejection is in the same entry as its message rather than inferred from another line.
+```bash
+ze show log recent level err count 50
+ze show log recent | operation <id>
+ze show log recent | plugin <name>
+ze show log recent level warn | plugin <name> | operation <id>
+```
+
+Use `| operation <id>` to filter entries for one reload or command transaction, and `| plugin <name>` to read a running plugin's own log ring. Both pipes compose on the same command line. If an external plugin RPC fails or times out, `| plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) without signaling the child process.
+
+Each entry carries `timestamp`, `level`, `component`, and `message`, with optional `operation-id` and the record's structured fields in `attributes` (an object, or null when there are none). Logger-bound attributes, nested groups, and resolved values are kept, JSON scalars stay typed, and redaction is preserved, so the reason for an error or a protocol rejection is in the same entry as its message rather than inferred from another line.
 
 ### Credentials stay out of the log
 
@@ -73,19 +82,39 @@ A password typed on a command line is not written to the CLI transcript on disk,
 backend stderr      # default, color auto-detected on TTY
 backend stdout
 backend syslog
+backend kmsg        # Linux /dev/kmsg with stderr fallback
 ```
 
-For syslog, set the destination:
+`backend kmsg` writes to the Linux kernel log (`/dev/kmsg`). If Ze cannot open `/dev/kmsg` for writing, it falls back to `stderr`.
+
+```text
+environment {
+    log {
+        backend kmsg;
+    }
+}
+```
+
+For syslog, set the destination and optional facility routing:
 
 ```text
 environment {
     log {
         level       info;
+        bgp         debug;
         backend     syslog;
         destination 10.0.0.100:514;
+        syslog {
+            facility daemon;
+            bgp      local7;
+        }
     }
 }
 ```
+
+Every syslog record carries the severity of its level (`debug`, `info`, `warning`, or `err`). All subsystems use the `daemon` facility by default. Inside `syslog { }`, the `facility` leaf changes the default facility for every subsystem, and any other key maps a subsystem and its children using longest-prefix matching. Supported facility names are `kern`, `user`, `mail`, `daemon`, `auth`, `syslog`, `lpr`, `news`, `uucp`, `cron`, `authpriv`, `ftp`, and `local0` through `local7`.
+
+Override facilities from the environment with `ze.log.syslog.facility` and `ze.log.syslog.<subsystem>` (for example, `ZE_LOG_SYSLOG_BGP=local7`). An unknown facility name logs a warning on stderr and keeps the next shorter matching facility.
 
 ## Plugin stderr relay
 

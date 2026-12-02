@@ -80,6 +80,35 @@ The `test/perf/` directory holds the DUT configurations and the committed per-DU
 
 The benchmark suite tests 8 implementations: Ze, FRR, BIRD, GoBGP, rustbgpd, RustyBGP, FreeRtr, and OpenBGPD.
 
+### Route-path variant (`fib dummy`)
+
+The stock Ze DUT runs the route-server path (`bgp-rs` and `bgp-adj-rib-in`). Its routes do not pass through the protocol RIB, the system RIB, or a FIB writer. To exercise the full control-plane route path without kernel FIB programming, select the route-path overlay:
+
+```bash
+PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
+```
+
+The overlay runs `bgp-rib`, `rib` (loaded by `fib { dummy { } }`), a covering static route for the sender next hop, and `fib-dummy`. Neither peer sets `rs-client true`, so `bgp-rib` owns best-path selection and dissemination. Around each pass (`live-forwarding` and `rib-propagation`), the perf runner reads `show fib dummy counters | json` before and after the pass. It fails the pass as incomplete unless `routes-held` returns to its pre-pass value and both `installs` and `removals` rise by `routes * (1 + repeat)`.
+
+Each result JSON records its configuration directory in `config-dir`. Both `./le perf record history` and `./le perf record evidence` refuse any overlay result. Committed route-server history in `test/perf/history/` never receives a route-path figure.
+
+## Latest benchmark results (2026-11-22)
+
+Measured on `main` commit `6803c60c8a` (`2026-11-22`, `darwin/arm64`, Docker Colima 8 GB RAM / 4 vCPU, `live-forwarding` pass, `100,000` IPv4 unicast routes, seed `42`, `3` measured iterations kept after `1` warmup).
+
+All six DUTs below completed the `live-forwarding` pass with 0 routes lost (`100,000` sent, `100,000` received). `rustbgpd` (out of memory during `cargo build` inside the 8 GB VM) and `freertr` (external `../rtr` checkout not present beside the detached worktree) were not built in this run. Ze's separate `rib-propagation` pass lost routes (`0/100,000` received) and is excluded under the zero-loss comparison rule.
+
+| DUT | Convergence | +/- | Throughput (r/s) | +/- | p99 | +/- | Withdrawal | +/- |
+|---|---|---|---|---|---|---|---|---|
+| bird | 101ms | 3ms | 990,099 | 29,408 | 67ms | 2ms | 545ms | 1ms |
+| ze | 103ms | 3ms | 970,873 | 28,277 | 63ms | 2ms | 592ms | 1ms |
+| rustybgp | 129ms | 5ms | 775,193 | 30,046 | 106ms | 3ms | 571ms | 0ms |
+| gobgp | 635ms | 8ms | 157,480 | 1,984 | 599ms | 9ms | 1,146ms | 31ms |
+| openbgpd | 645ms | 46ms | 155,038 | 11,056 | 616ms | 46ms | 1,037ms | 21ms |
+| frr | 847ms | 12ms | 118,063 | 1,672 | 826ms | 12ms | 663ms | 2ms |
+
+These numbers come from a development laptop running Docker containers under Colima. Use them to understand relative behavior, not as absolute claims. See [in-tree performance.md](https://github.com/ze-software/ze/blob/main/docs/performance.md) for historical runs and methodology details.
+
 ## RIB attribute bundling
 
 The Loc-RIB uses attribute bundling to reduce memory consumption. Non-AS_PATH attributes (ORIGIN, MED, LOCAL_PREF, COMMUNITY, EXTENDED_COMMUNITY, LARGE_COMMUNITY, etc.) are stored in a shared BundlePool that deduplicates via content hashing. Each RouteEntry holds a bundle handle (4 bytes) plus a separate AS_PATH handle (8 bytes), instead of 13 inline attribute handles (56 bytes).

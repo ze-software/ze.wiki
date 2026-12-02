@@ -26,7 +26,7 @@ Three operational behaviours worth knowing about:
 
 The sweep lists Ze's routes in every routing table, not only main (the private MPLS push-context tables are left to their own lifecycle), and removes a stale route from the table it was listed in. A route the system RIB refreshed is kept only in the table its change names, so a previous run's route for the same prefix in another table is still removed. The sweep deletes only what startup listed and nothing has removed since: a prefix that was installed or withdrawn in that table in the meantime is left alone.
 
-A stale route the kernel refuses to delete is not counted as removed: the sweep raises one `doctor-fib-sweep-incomplete` error that counts the prefixes left and names the lowest with the kernel's error. The route stays one of Ze's own, so the stop flush tries its delete again and an install of the same prefix into that table replaces it rather than being refused by it. When the startup listing itself fails, nothing is marked stale and nothing is swept, and startup raises the same error carrying the listing's error, so the stale routes are never left unreported.
+A stale route the kernel refuses to delete is not counted as removed: the sweep raises one `doctor-fib-sweep-incomplete` error that counts the prefixes left and names the lowest with the kernel's error. A delete answered with `ESRCH` (already absent) does not increment the removed-orphan count. The route stays one of Ze's own, so the stop flush tries its delete again and an install of the same prefix into that table replaces it rather than being refused by it. When the startup listing itself fails, nothing is marked stale and nothing is swept, and startup raises the same error carrying the listing's error, so the stale routes are never left unreported.
 
 **Removal at any scope.** Every removal of a Ze route (a withdraw, the sweep, the stop flush) asks the kernel for Ze's route on that prefix and table at any scope. Linux deletes an IPv4 route only when the request names its scope or names none, so a delete naming universe scope would miss a link-scope route. An IPv4 route whose whole forwarding group names devices without gateways is installed with link scope, so it can resolve a recursive gateway outside the interface's subnet.
 
@@ -38,11 +38,19 @@ A stale route the kernel refuses to delete is not counted as removed: the sweep 
 
 **External change monitoring.** `fib-kernel` subscribes to netlink multicast and detects when an external process (another daemon, a human with `ip route`) modifies a route owned by Ze. A Ze route deleted externally is restored.
 
-**Ownership.** `fib-kernel` refuses to replace a route another protocol owns (a different `rtm_protocol`). Main-table static routes are programmed here with `RTPROT_ZE=250`; static routes in named tables are programmed by the static plugin itself with protocol 251.
+**Ownership and partial apply.** `fib-kernel` refuses to replace a route another protocol owns (a different `rtm_protocol`). An update that follows a refused install still runs as an exclusive add rather than replacing a foreign route. When a partial apply installs the new route but fails to clean up a superseded entry, `fib-kernel` preserves ownership of the newly installed route and records the superseded table for later cleanup. Main-table static routes are programmed here with `RTPROT_ZE=250`; static routes in named tables are programmed by the static plugin itself with protocol 251.
+
+**Transient install and replace retries.** When an install or replace fails transiently (for example before a next-hop interface or gateway is ready), `fib-kernel` parks the latest change for that prefix and retries it with exponential backoff starting at 500 ms and doubling up to 30 seconds for at most 10 attempts. It also retries parked entries after other route operations make progress. A successful retry (or a later withdrawal) clears the active `fib-sync-failure` warning for that prefix.
+
+**Table-move cleanup.** When a prefix moves from one routing table to another, `fib-kernel` installs the route in the new table first (make-before-break) and then removes Ze's route from the previous table. If the previous-table removal fails, that table is tracked as superseded so later installs or a stop flush retry the cleanup.
+
+**Nonzero table guard on plain backends.** A backend that does not implement the rich route interface (`richRouteBackend`) refuses any nonzero `TableID` on add, replace, and delete rather than silently programming the main table.
+
+**Targeted MPLS label replay.** At startup, `fib-kernel` emits a targeted `(mpls-fib, replay-request)` carrying its replay token so LDP, RSVP-TE, OSPF Segment Routing, and BGP EPE replay their active label entries directly to the new writer.
 
 **On-link next hops.** An IGP next hop on another logical subnet is programmed as an on-link gateway on its outgoing interface, and a gateway of the other address family is encoded with `RTA_VIA`. MPLS labels are removed per source.
 
-**Loaded when needed.** A config with no `fib` block still gets `fib-kernel` when `interface { backend }` is `netlink` (the default), so main-table static and IGP routes reach the kernel.
+**Loaded when needed.** A config with no `fib` block still gets `fib-kernel` when `interface { backend }` is `kernel` (the default), so main-table static and IGP routes reach the kernel.
 
 **Multi-path.** When `sysrib` hands the plugin a multi-path entry (multiple equal-cost next hops for the same prefix, up to 128 members), `fib-kernel` installs it as a kernel multi-path route. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
 

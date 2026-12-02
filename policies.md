@@ -155,10 +155,11 @@ A chain entry can reference a policy instance in three forms:
 ```text
 show policy test peer upstream import update <HEX>
 show policy test peer upstream export update <HEX>
+show policy test peer upstream export route-kind local update <HEX>
 show policy test peer upstream export filter scrub update <HEX>
 ```
 
-`<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
+`<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `route-kind learned|local` (export only, defaults to `learned`, refused on import), then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
 
 Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
 
@@ -166,7 +167,111 @@ For an unresolved remote AS, `reason` tells you to wait for the session to
 establish and repeat `show policy test`. No filters execute, even with a
 single-filter override. Trace and text are empty, and no wire changes are
 returned. Known sessions omit `reason` and use the same final as live policy:
-an absent EBGP direction rejects, while an absent IBGP direction accepts.
+an absent EBGP direction rejects (`final-source: rfc8212`), an absent IBGP
+export policy rejects a simulated `learned` route (`final-source:
+learned-export-policy`) while accepting a simulated `local` route, and an
+absent IBGP import direction accepts.
+
+## Next-hop policy
+
+All BGP egress next-hop rewriting lives in the export filter chain (`session { next-hop }` is removed). Two authoring forms control next-hop selection:
+
+1. **Built-in peer-wide export references** (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`) written directly in an export `filters` list:
+
+```text
+bgp {
+    router-id 192.0.2.1;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    peer ibgp-peer {
+        connection {
+            remote {
+                ip 198.51.100.2;
+            }
+        }
+        session {
+            asn {
+                remote 65000;
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+        }
+        filter {
+            export {
+                filters [ next-hop:self ];
+                final accept;
+            }
+        }
+    }
+    peer ebgp-third-party {
+        connection {
+            remote {
+                ip 203.0.113.2;
+            }
+        }
+        session {
+            asn {
+                remote 65002;
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+        }
+        filter {
+            export {
+                filters [ next-hop:unchanged ];
+                final accept;
+            }
+        }
+    }
+}
+```
+
+2. **Conditional or explicit `policy { modify }` rules**, where `set { next-hop }` accepts `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address:
+
+```text
+policy {
+    modify rtbh-v4 {
+        match {
+            community [ 65000:666 ];
+        }
+        set {
+            next-hop 192.0.2.66;
+        }
+    }
+}
+```
+
+Key rules:
+
+- **Auto-appended `next-hop:auto`:** Ze appends `next-hop:auto` at the tail of every export chain unless an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto` is already present. On ordinary eBGP it rewrites to the local session address (RFC 4271 Section 5.1.3). On iBGP and route-server clients it preserves the received next hop. Deactivating it with `inactive:next-hop:auto` is refused at config load. Use `next-hop:unchanged` to keep third-party next hops on eBGP.
+- **Import vs. export scope:** Explicit IPv4 and global IPv6 addresses work on both import and export chains. The modes `self`, `unchanged`, and `auto` (as built-in `next-hop:*` references or inside `policy { modify }`) are export-only and refused on import chains at config load.
+- **BGP-LS and BGP-LS VPN next hops:** BGP-LS (SAFI 71) carries native 4-octet, 16-octet, or 32-octet next hops, and BGP-LS VPN (SAFI 72) carries 12-octet, 24-octet, or 48-octet next hops with per-address zero Route Distinguishers (RFC 9552 Section 5.5).
+
+## Import `as-path-prepend` guards
+
+Attaching an active import `policy { modify }` carrying `set { as-path-prepend }` is refused fail-closed at config load in two cases:
+
+- On any peer or dynamic group with effective `session { rs-client true; }` (RFC 7947 Section 2.2.2.1), because an import prepend alters AS_PATH before transparent route-server forwarding.
+- On any peer or group declaring `session { asn { local-options [ no-prepend ]; } }`, because `no-prepend` and import `as-path-prepend` contradict each other.
+
+Export-chain `as-path-prepend` and deactivated (`inactive:`) import references remain allowed.
+
+## `ATOMIC_AGGREGATE` rewrite guard
+
+When an UPDATE entering an import or export chain carries `ATOMIC_AGGREGATE` (RFC 4271 Section 5.1.6), any modified result that still announces routes must retain `ATOMIC_AGGREGATE` and only original native route keys (including received ADD-PATH identifiers). Attribute edits, reordering, and route removal remain allowed. Removing the `ATOMIC_AGGREGATE` marker or synthesizing new marked destinations is refused on both import and export. A refusal withdraws the affected original source routes and raises `doctor-bgp-atomic-aggregate-policy` in `ze show doctor` and `ze show errors`.
 
 ## Rejecting a path by the ASNs it carries: `reject-asn`
 
@@ -247,10 +352,11 @@ Because the destination peer is different on every egress, the same underlying c
 
 ### Rules a policy cannot override
 
-Four RFC 4271 rules are asked after the export chain has run, so a filter cannot grant what the RFC refuses:
+Five RFC 4271 rules are asked after the export chain has run, so a filter cannot grant what the RFC refuses:
 
 - LOCAL_PREF is removed from every UPDATE toward an external peer (Section 5.1.5). A filter that sets it does not win.
 - A MULTI_EXIT_DISC that arrived from one neighboring AS is removed before the route reaches another (Section 5.1.4). A metric a filter sets is kept, because that is Ze originating one rather than relaying somebody else's.
+- Post-selection MULTI_EXIT_DISC is preserved on iBGP readvertisement (Section 9.1.2.2). Because Ze compares MED across same-neighbor-AS iBGP and eBGP candidates, Ze restores the selected MED on internal readvertisement if a raw export replacement omitted it, while standing aside for an explicit egress MED set and never synthesizing MED when the selected route carried none.
 - A route whose final next hop is the destination peer's own address is withheld from that peer rather than rewritten (Section 5.1.3).
 - An UPDATE that advertises no reachable NLRI keeps no attribute a filter would have created on it (Sections 4.3 and 6.3). A prepend, a community tag or a next-hop rewrite is held back on a withdrawal.
 
@@ -262,14 +368,14 @@ The full table is on the [bgp page](bgp#attribute-rules-on-egress).
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), prefix-list filtering with `ge`/`le` (`bgp-filter-prefix`), AS-path regex filtering (`bgp-filter-aspath`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level next-hop control / AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), export-chain next-hop policy (`next-hop:auto`, `next-hop:self`, `next-hop:unchanged`, and `policy { modify }`), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), prefix-list filtering with `ge`/`le` (`bgp-filter-prefix`), AS-path regex filtering (`bgp-filter-aspath`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
 
 **What does not.** A named-policy DSL in the style of a route-map or a filter language. If that is load-bearing for your deployment, Ze is the wrong answer today.
 
 ## See also
 
 - [Route filters](redistribution) for the filter chain configuration syntax.
-- [Peers: session policy](peers#session-policy) for session-level route reflection, next-hop, AS override, community filtering.
+- [Peers: session policy](peers#session-policy) for session-level route reflection, AS override, and community filtering.
 - [BGP Role](configuration-bgp-role) for RFC 9234.
 - [RPKI](rpki) for origin validation.
 - [Architecture](architecture) for the egress copy-on-need story.

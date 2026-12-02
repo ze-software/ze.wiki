@@ -2,7 +2,7 @@
 
 # Path MTU
 
-`show mtu` measures the path MTU to every configured IPsec peer and to a reference address, works out what each tunnel can carry from the transform it actually negotiated, and says whether each XFRM interface is sized correctly. It prints the configuration commands that would fix a tunnel, and changes nothing itself.
+`show mtu` measures the path MTU to every configured IPsec peer, non-IPsec tunnel remote (`gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), and a reference address on both the `kernel` and `vpp` backends. It derives each tunnel ceiling from live dataplane encapsulation state and reports whether each tunnel interface is sized correctly. It prints the configuration commands that fix each tunnel and changes nothing itself. `show mtu` works even in builds without `ze_ike`: when the IPsec inventory is absent (`inventory: not-registered`), Ze still probes and sizes non-IPsec tunnels.
 
 `show ping` and `show traceroute` can set the Don't Fragment bit, so an operator can probe a path by hand with the same socket the diagnostic uses.
 
@@ -20,15 +20,15 @@ show mtu [host <address>] [exhaustive] [detail]
 
 A default run:
 
-1. Lists one target per IPsec tunnel: the installed remote while the Child SA is up, else the configured remote when it is an address. An address reached through two tunnels is measured once.
+1. Takes one interface snapshot to collect XFRM, non-IPsec tunnel (`GetTunnelInfo`), and WireGuard (`GetWireguardDevice`) interfaces alongside the IPsec inventory. Dormant Linux fallback devices (`tunl0`, `sit0`, `gre0`, `gretap0`, `ip6tnl0`, `ip6gre0`) that are admin-down with unspecified endpoints are skipped. Each IPsec tunnel contributes its installed remote while up (else its configured address), each non-IPsec tunnel with a unicast remote contributes its remote, and each WireGuard peer with a unicast endpoint contributes its endpoint. Multipoint (`0.0.0.0`, `::`), multicast, `FlowBased`, and endpoint-less tunnels are never probed. Shared target addresses are deduplicated and probed once.
 2. Reads the underlay interface the route to the first target leaves by, and its MTU.
 3. Measures each target with Don't Fragment probes.
-4. Re-measures a target whose IKE SA is up over the SA itself (below).
+4. Re-measures a target whose IKE SA is up over the SA itself (below). If multiple tunnels share that address, the first live IPsec peer supplies the IKE probe and other tunnels using that measurement carry `assumed: true`.
 5. Measures the reference address.
-6. Sizes each tunnel, classifies it, and writes the command that corrects it.
+6. Sizes IPsec tunnels, non-IPsec tunnels, and WireGuard interfaces, classifies each one, and writes the remediation command.
 7. Advises on the underlay interface, and reports local kernel state.
 
-The answer is one document, so `| json`, `| yaml` and `| table` render the same data. Every key is kebab-case, and a key that nobody computed is absent rather than zero.
+The answer is one document, so `| json`, `| yaml` and `| table` render the same data. Every key is kebab-case, and a key that nobody computed is absent rather than zero. Each tunnel row carries `kind` (`ipsec`, `gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), `peer` (IPsec or controlling WireGuard peer), `remote`, `interface`, `overhead`, `path-mtu`, `assumed`, `current-mtu`, `ceiling`, `recommended`, optional `mss`, `verdict`, `octets`, `sized`, and `reason` when not sized (IPsec rows also carry `mode`, `encapsulation`, `outbound-encapsulation`, and `transform`). The run's `caveats` list warns that ICMP probes cannot measure ESP, GRE, or UDP paths while any figure in the payload is ICMP-measured.
 
 ### Confirming a figure over IKE
 
@@ -50,11 +50,32 @@ The ESP overhead is derived from the Child SA as installed: the outer header (20
 
 The integrity MAC is truncated to 12, 16, 24 or 32 octets for HMAC-SHA-1, -256, -384 and -512. ChaCha20's four-byte salt belongs to the SA's key material and is not counted. A transform with no installable ESP framing (AES-CCM, for example), or one the engine could not resolve, is reported as not sized, never computed from a default.
 
+### Non-IPsec tunnel overhead
+
+Non-IPsec encapsulation overhead is derived from live dataplane state (`GetTunnelInfo` and `GetWireguardDevice`):
+
+| Kind | Outer IP | Fixed headers | Total octets |
+|------|----------|---------------|--------------|
+| `gre` | 20 (IPv4) | 4 GRE + 4 per option (checksum, key, sequence) | 24 (base), 28 (+key), 36 (all) |
+| `gretap` | 20 (IPv4) | GRE + 14 Ethernet | 38 (base), 42 (+key) |
+| `ip6gre` | 40 (IPv6) | GRE + 8 RFC 2473 encap-limit (when active) | 52 (default), 44 (no limit), 56 (+key) |
+| `ip6gretap` | 40 (IPv6) | GRE + 14 Ethernet + 8 encap-limit (when active) | 66 (default), 58 (no limit) |
+| `vxlan` | 20 (IPv4) or 40 (IPv6) | 8 UDP + 8 VXLAN + 14 Ethernet | 50 (IPv4), 70 (IPv6) |
+| `wireguard` | 20 (IPv4) or 40 (IPv6) | 8 UDP + 16 WG header + 16 Poly1305 tag | 60 (IPv4), 80 (IPv6) |
+| `ipip`, `sit` | 20 (IPv4) | 0 | 20 |
+| `ip6tnl`, `ipip6` | 40 (IPv6) | 8 RFC 2473 encap-limit (when active) | 48 (default), 40 (ign-encap-limit) |
+
+Linux WireGuard caps 16-octet plaintext padding at the device MTU, so a full-MTU packet adds zero padding octets. Ze refuses unknown tunnel kinds and any non-zero `OuterEncapType` (FOU/GUE) rather than guessing an overhead, reporting `sized: false` with a reason. `show mtu` never retains or logs WireGuard private or preshared keys.
+
+A multi-peer WireGuard interface emits one tunnel row and at most one remediation command, sized from the peer with the tightest (lowest) ceiling.
+
 | Figure | Meaning |
 |---|---|
-| `ceiling` | The largest inner packet the path carries through this tunnel |
-| `recommended` | The ceiling less a 32-octet margin, aligned to the cipher block. Absent when it would fall below 1280 for inner IPv6 or 576 for inner IPv4 |
-| `mss` | The TCP MSS that follows from the recommended MTU |
+| `ceiling` | The largest inner packet the path carries through this tunnel. |
+| `recommended` | The ceiling less a 32-octet margin, aligned to the cipher block (or 1 octet for non-IPsec). Absent when it falls below the inner family floor: 1280 for IPv6 or L2 tunnels (`vxlan`, `gretap`, `ip6gretap`), 576 for IPv4. |
+| `mss` | The TCP MSS that follows from the recommended MTU. Omitted for L2 tunnels and unaddressed L3 tunnels. |
+
+For dual-stack L3 tunnels (`gre`, `ip6gre`, `wireguard`), Ze inspects live non-link-local interface addresses and WireGuard `AllowedIPs`. Any IPv6 address or prefix selects the 1280-octet floor and IPv6 MSS. Otherwise, any IPv4 address or prefix selects the 576-octet floor and IPv4 MSS. Unaddressed L3 tunnels enforce the 1280-octet floor and omit `mss`.
 
 A tunnel is classified against its interface's current MTU, first match wins:
 
@@ -62,14 +83,14 @@ A tunnel is classified against its interface's current MTU, first match wins:
 |---|---|---|
 | `down` | The interface or the Child SA is down | none |
 | `no-usable-mtu` | No recommended value exists | none |
-| `oversized` | Current MTU is above the ceiling | `set interface xfrm <name> mtu <recommended>` |
+| `oversized` | Current MTU is above the ceiling | `set interface xfrm\|tunnel\|wireguard <name> mtu <recommended>` |
 | `tight` | Current MTU is within 32 octets of the ceiling | the same |
 | `under-utilized` | Current MTU differs from the recommended one | the same |
 | `ok` | Otherwise | none |
 
 The run's own `verdict` is `action-needed` for any `oversized` or `no-usable-mtu` tunnel, or a fault note such as a fragmentation failure counter; `check` for any `tight` or `down` tunnel; `no-tunnels` when there are none; and `ok` otherwise.
 
-A tunnel is not sized when it is policy-based (`if-id 0`), when no XFRM interface carries its `if-id`, when the child holds no traffic selector, or when no peer path was measured.
+A tunnel is reported with `sized: false` and a `reason` when it is policy-based IPsec (`if-id 0`), when no XFRM interface carries its `if-id`, when the child holds no traffic selector, when a non-IPsec tunnel is multipoint, multicast, flow-based, or uses FOU/GUE, when a WireGuard device has no peer endpoint, or when no peer path was measured.
 
 ### The reference address
 

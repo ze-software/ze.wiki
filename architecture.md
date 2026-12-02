@@ -10,11 +10,11 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The Bus** (`pkg/ze/eventbus.go`) is a content-agnostic pub/sub backbone. Topics are hierarchical with `/` separators and subscriptions match on a prefix. Payloads are opaque bytes (JSON for the FIB pipeline, nil for simple notifications). The bus is used for cross-component signals that do not need to be strongly typed. Hot-path BGP data does not go through the bus.
 
-**The ConfigProvider** is the single authority for the config tree. A YANG-parsed tree is pushed in via `SetRoot()`, at boot and at every reload, in the plugin-facing lowering that keeps the entry order of ordered lists. Subsystems and plugins read their own slice of the tree out, by path. SIGHUP (or a commit) triggers a re-parse and a `SetRoot()`, which is how add-remove-update-a-peer at runtime works without a restart; a reload that fails replays the previous snapshot to the plugins.
+**The ConfigProvider** is the single authority for the config tree. Built-in YANG schemas live in `yang/` directories beside each package and compile at build time. A YANG-parsed tree is pushed in via `SetRoot()`, at boot and at every reload, in the plugin-facing lowering that keeps the entry order of ordered lists. Subsystems and plugins read their own slice of the tree out, by path. SIGHUP (or a commit) triggers a re-parse and a `SetRoot()`, which is how add-remove-update-a-peer at runtime works without a restart. A reload that fails replays the previous snapshot to the plugins.
 
-**The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest. Plugins are discovered through `init()` registration, never imported directly by the engine, because any plugin may run as an external process.
+**The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Operators declare plugins, external programs, and message delivery overrides under the unified `bus { }` block (which replaced the retired `plugin { }` and `attach process` blocks). Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest. Plugins are discovered through `init()` registration, never imported directly by the engine, because any plugin may run as an external process.
 
-BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`) follow the same pattern. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`, `fib-dummy`, and post-release `fib-vpp`) follow the same pattern. Across the codebase, Ze organizes 47 component directories (`internal/component/`), 71 system plugin directories (`internal/plugins/`), and 31 BGP plugin directories (`internal/component/bgp/plugins/`). If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 
@@ -36,7 +36,7 @@ The receive path is the hot path, so the reactor works hard to avoid copies and 
 
 In the **ExaBGP model**, plugins control redistribution themselves. A received UPDATE is parsed lazily into a `WireUpdate`, cached against a `message-id`, and delivered as an event to subscribed plugins. Each plugin decides what to do with it: store it, drop it, forward it to other peers by id, or rewrite and forward it. There is no automatic best-path selection on this path.
 
-In the **route-server model**, the `bgp-rib` plugin generates a RIB entry from the same cached `WireUpdate`. From there, route generation runs the way operators expect: best-path selection picks a winner, the result is fanned out to the eligible peers, and the egress filter chain runs per destination.
+In the **RIB model**, the `bgp-rib` plugin generates a RIB entry from the same cached `WireUpdate`. From there, route generation runs the way operators expect: best-path selection picks a winner, the result is fanned out to eligible ordinary peers and route-server clients, and the egress filter chain runs per destination.
 
 ```
 TCP recv -> WireUpdate (lazy) -> Reactor cache --+--> EventDispatcher --> ExaBGP-style plugins
@@ -69,11 +69,11 @@ The Loc-RIB import chains of `isis`, `ospf`, `static`, `connected` and `rib` use
 
 **NLRI family handlers.** Every non-unicast address family ships as a plugin (EVPN, FlowSpec, VPNv4, VPNv6, labeled unicast, BGP-LS, VPLS, MVPN, RTC, MUP). The plugin registers decode and encode functions against the family identifier, and the reactor dispatches to them by family. IPv4 and IPv6 unicast and multicast are built into the engine itself because they predate the plugin interface.
 
-**Config schema augmentation.** A plugin can augment another plugin's schema. Graceful Restart, for example, augments the BGP peer schema so that `peer x { capability { graceful-restart { ... } } }` is a valid path even though the `bgp-gr` plugin is logically separate.
+**Config schema augmentation.** A plugin can augment another plugin's schema. Graceful Restart, for example, augments the BGP peer schema so that `peer x { session { capability { graceful-restart { ... } } } }` is a valid path even though the `bgp-gr` plugin is logically separate.
 
 ## Command surface ownership
 
-Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show peer list`, `request peer teardown`, `clear dns cache`) is consistent across all 50+ command-owning plugins.
+Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show bgp peer list`, `request peer <sel> teardown`, `clear dns cache all`) is consistent across the 47 components, 71 system plugins, and 31 BGP plugins.
 
 For the architectural details, see [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md).
 

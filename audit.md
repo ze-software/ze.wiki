@@ -4,22 +4,25 @@ Ze keeps a local structured audit log for operator actions that change state or 
 
 ## What is recorded
 
-The audit trail covers config commit, discard, download and upload, daemon reload, and failed authentication across SSH, web, REST, gRPC, MCP, CLI, and system surfaces.
+The audit trail covers config commit, discard, download and upload, daemon reload, PKI private-key export, and failed authentication across SSH, web, REST, gRPC, gNMI, MCP, CLI, and system surfaces.
 
 | Action | Surfaces |
 |--------|----------|
-| `config-commit` | SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions |
+| `config-commit` | SSH/CLI config editor, web config editor (including web terminal `commit confirmed` and CLI bar `commit now`), REST config sessions, gRPC config sessions, gNMI Set |
 | `config-discard` | SSH/CLI config editor, web config editor (the Discard button, the web terminal and the CLI bar, `discard <path>` included), REST config sessions, gRPC config sessions. A `rollback` in the SSH editor or the web terminal also writes one |
 | `config-download` | web `GET /config/download` |
 | `config-upload` | web `POST /config/upload`, once the uploaded config is applied |
 | `daemon-reload` | SIGHUP, and `request reload` through the daemon on any surface |
 | `data-key-change` | `delete data key` and `update data key` through the daemon on any surface, which `ze data rm` and `ze data write` also send while ze runs |
 | `data-config-import` | `update data config` through the daemon on any surface, which `ze data import` also sends while ze runs. The detail holds the name and the placeholder in place of the content |
-| `auth-fail` | SSH, web, REST, gRPC, MCP |
+| `pki-private-key-export` | `show pki certificate name <name> bundle pem confirm` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
+| `auth-fail` | SSH, web, REST, gRPC, gNMI, MCP |
 
 Each entry carries `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. The `detail` field carries the config diff for commit and discard records when Ze has one.
 
-A daemon command declares its audit action when it registers, and the dispatcher records the declared action of the command it ran. It records an entry only when the command succeeds: a refused or failed command records nothing. Its `detail` is the command line as typed, with every credential value and the value after `content` replaced by `<redacted>`, so a key's bytes never reach the log.
+The web terminal's `commit confirmed` and the CLI bar's `commit now` each record one `config-commit` entry after publication, carrying the path-qualified, secret-masked diff shown before committing. A refused commit keeps the pending changes and writes no commit entry.
+
+An ordinary daemon command records an entry only when it succeeds. Commands that register `RequireExplicitAuthz` (such as `pki-private-key-export`) also record `denied` when authorization or mandatory argument checks refuse the request, and `error` when the handler fails. In every case, `detail` holds only the redacted command line with credential values, `content` payloads, and any private-key PEM blocks replaced by `<redacted>`.
 
 A discard record's `detail` lists only the changes that discard dropped. `discard <path>` keeps your changes outside that path, so they are not in its record; they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact.
 
@@ -60,9 +63,14 @@ ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
 
 Time filters use RFC 3339 timestamps.
 
+## Fleet audit trail (Experimental)
+
+Fleet management is experimental and post-release. A Ze hub keeps a centralized, append-only fleet audit log in its live ZeFS store recording device connections, configuration delivery, divergence decisions, and offline fleet disable/enable receipts. Inspect it with `show fleet audit` on the hub. See [Fleet](fleet) for retention settings, per-device authorization, and doctor codes.
+
 ## See also
 
 - [Authorization](authorization)
+- [Fleet](fleet)
 - [Health Checks](health-checks)
 - [Production Diagnostics](production-diagnostics)
 

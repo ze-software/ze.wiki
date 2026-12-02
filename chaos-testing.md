@@ -12,10 +12,10 @@ This section is the operator's view of chaos testing. The deeper architecture re
 
 There are two ways to enable chaos in Ze.
 
-The first is the in-process flag pair on the daemon itself.
+The first is the in-process flag pair on `ze start`.
 
 ```bash
-ze --chaos-seed 42 --chaos-rate 0.1 config.conf
+ze start --chaos-seed 42 --chaos-rate 0.1 config.conf
 ```
 
 `--chaos-seed` is the PRNG seed. `0` disables chaos entirely with zero overhead. `-1` is time-based (non-reproducible). Any other value seeds the PRNG and gives you a reproducible fault sequence. `--chaos-rate` is the per-operation fault probability between `0.0` and `1.0`.
@@ -38,6 +38,53 @@ By default the orchestrator forks the daemon as a child process: you no longer n
 
 The in-process mode is the one you want in CI. Real network mode is the one you want when you suspect the bug is in the OS network path.
 
+Timed runs (`--duration`) pause automatic fault and route-churn scheduling during a final settle window before the observation cutoff so disconnected peers can finish reconnecting and in-flight withdrawals can converge. Full-table heavy peers are opt-in (`--heavy-peers` defaults to `0`).
+
+## Swarm fuzzing and wire-level faults (VOPR-style)
+
+In `--in-process` mode, `le chaos` supports deterministic wire-level TCP stream faults and online reactor invariant checks inspired by TigerBeetle's VOPR simulator:
+
+- **Wire-level stream faults**: `--stream-fragment-rate` splits BGP reads and writes into chunks up to 19 bytes (mid-header and mid-UPDATE), `--stream-blackhole-rate` stalls one direction on the virtual clock to simulate half-open blackholes, and `--stream-reset-rate` writes truncated frames before abruptly resetting the connection.
+- **Online `StateChecker`**: samples every live reactor peer on each virtual tick and at settle. It validates recorded FSM transitions (RFC 4271 Section 8.2.2), checks non-zero `RemoteRouterID` and legal negotiated `HoldTime`/`KeepaliveTime` bounds while Established, asserts monotonic per-peer lifetime counters, queries `show bgp rib status` at settle, computes a deterministic FNV-64a state hash, and checks `reactor.ReadPoolInUse()` for buffer leaks after teardown.
+- **Multi-seed swarm runner (`./le chaos fuzz`)**: sweeps random seeds in fast in-process mode, randomizing peer topology, address families, Graceful Restart negotiation, BGP chaos actions (including RFC 7606 `malformed-update`), and stream fault rates per seed.
+
+```bash
+# Sweep 20 seeds across 4 parallel workers with automatic failure shrinking
+./le chaos fuzz --seeds 20 --workers 4 --duration 15s --shrink
+
+# Run a 5-minute campaign checking run-to-run state hash determinism
+./le chaos fuzz --time-budget 5m --workers 4 --check-determinism --out-dir tmp/fuzz-failures
+
+# Reproduce a single seed with wire-level fragmentation
+./le chaos run --in-process --seed 1000 --duration 15s --stream-fragment-rate 0.5 --properties all
+```
+
+## Interface faults (Linux netns)
+
+`iface-link-flap` and `iface-addr-remove` send netlink requests to bring a Linux interface down and back up or remove and restore an address. On a loopback run with no target interface set, both actions are no-ops. Inside a Linux network namespace carrying a veth pair between Ze and simulated peers, specify the target interface and source address:
+
+```bash
+./le chaos run \
+  --local-addr 10.242.0.1 \
+  --peer-local-addr 10.242.0.2 \
+  --chaos-actions iface-link-flap,iface-addr-remove \
+  --fault-iface veth1 \
+  --fault-addr 10.242.0.2/24 \
+  --fault-iface-cycles 1 \
+  --fault-iface-interval 500ms \
+  --duration 60s
+```
+
+| Flag | Description | Default |
+|---|---|---|
+| `--fault-iface <name>` | Interface targeted by `iface-link-flap` and `iface-addr-remove`. | empty (no-op) |
+| `--fault-addr <cidr>` | IP/prefix cycled on `--fault-iface` by `iface-addr-remove`. | empty (no-op) |
+| `--fault-iface-cycles <N>` | Link down/up cycles per `iface-link-flap` (1 to 20). | `1` |
+| `--fault-iface-interval <dur>` | Pause between interface fault transitions. | `500ms` |
+| `--peer-local-addr <addr>` | Source IP simulated peers bind when dialing Ze. | kernel default |
+
+Configured interface fault flags apply to both automatic scheduled ticks and manual triggers (web dashboard or MCP `chaos_control`) unless a trigger supplies explicit `iface` or `addr` parameters.
+
 ## Multi-daemon: FRR and BIRD
 
 The same chaos scenario can run against FRR (`bgpd`) or BIRD instead of Ze. The orchestrator generates the matching daemon config and, in fork mode, starts the daemon itself, so one fault sequence can be replayed across different BGP implementations.
@@ -59,8 +106,8 @@ FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`)
 Every chaos run is reproducible from its seed. The same seed and the same rate produce the same fault sequence on every run. That is what makes chaos testing useful for debugging: when the dashboard shows convergence breaking on run 12, you take the seed and you reproduce the failure on demand.
 
 ```bash
-ze --chaos-seed 42 --chaos-rate 0.1 config.conf
-ze --chaos-seed 42 --chaos-rate 0.1 config.conf       # identical fault sequence
+ze start --chaos-seed 42 --chaos-rate 0.1 config.conf
+ze start --chaos-seed 42 --chaos-rate 0.1 config.conf       # identical fault sequence
 ```
 
 Combined with event logging and replay, this is the part of the chaos surface that pays for itself. You record a failing run, you reduce it to its minimal reproduction with `--shrink`, and you put the smaller scenario in the test suite.
@@ -73,7 +120,7 @@ Combined with event logging and replay, this is the part of the chaos surface th
 
 ## MCP integration
 
-Ze-chaos exposes an MCP server that allows AI assistants to configure and run chaos scenarios, inspect results, and make decisions about fault injection. The Watchdog consumer monitors per-family convergence during runs, detecting address-family-specific regression that per-peer convergence checks miss.
+With `--mcp :PORT`, `./le chaos run` exposes a stateless MCP server (protocol revision `2026-07-28`) at `/mcp` so AI assistants can inspect state (`chaos_status`, `chaos_problems`, `chaos_peers`, `chaos_scenario`), execute commands (`chaos_execute`), and control scheduling (`chaos_control`). The `chaos_control` tool's `trigger` action dispatches faults synchronously in both fork and `--in-process` modes, reporting real per-peer dispatch outcomes rather than fire-and-forget acknowledgments. The Watchdog consumer monitors per-family convergence during runs, detecting address-family-specific regressions that per-peer convergence checks miss.
 
 ## Properties
 

@@ -1,5 +1,7 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
+> **Release Scope.** VPP works in builds compiled with the `ze_vpp` build tag, but VPP is post-release and is **not supported in the first release**. Only the Linux `kernel` data plane is supported in the first release. See [Features by Data Plane](dataplane-features) for the full compatibility matrix.
+
 Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed. When `vpp.enabled` is true, ze takes ownership of the whole VPP lifecycle: startup, DPDK NIC binding, GoVPP connection, crash recovery, and clean teardown.
 
 ## How it fits together
@@ -17,7 +19,7 @@ BGP reactor -> protocol RIB -> sysRIB
                      (local)        (transit)
 ```
 
-Ze keeps two FIB backends side by side. `fib-kernel` programs the Linux route table for local services (SSH, web UI, BGP TCP sessions). `fib-vpp` pushes the same routes into VPP's FIB for DPDK-speed transit forwarding.
+With no `fib` block under `interface backend vpp`, Ze loads `fib-vpp` automatically and does not load `fib-kernel`. To keep Linux host routes programmed beside VPP's forwarding table (for SSH, the web UI, and BGP TCP sessions), configure both `fib { kernel { } }` and `fib { vpp { } }` together. Writing `fib kernel` alone under `interface backend vpp` is refused at validation, commit, reload, and startup (`doctor-dataplane-mismatch`, fix: `set fib vpp`). See [Features by Data Plane](dataplane-features).
 
 ## Configuration
 
@@ -38,22 +40,27 @@ Full reference:
 | Path | Type | Default | Description |
 |------|------|---------|-------------|
 | `vpp.enabled` | boolean | false | Master switch. |
-| `vpp.external` | boolean | false | Connect to an existing VPP (skip startup.conf, NIC bind, exec). |
-| `vpp.api-socket` | string | /run/vpp/api.sock | GoVPP Unix socket path. |
+| `vpp.external` | boolean | false | Connect to an existing VPP (skip `startup.conf`, NIC bind, exec). Deprecated: unmanaged external VPP mode is scheduled for removal post-release. |
+| `vpp.api-socket` | string | `/run/vpp/api.sock` | GoVPP Unix socket path. |
+| `vpp.startup-cli-file` | absolute path | unset | Optional VPP CLI command file executed synchronously via native `exec <path>` on the matched supervised API generation before statistics and service readiness. Checked as a readable regular file before startup (`doctor-vpp-startup-cli-file`). Ignored in external mode. |
 | `vpp.cpu.main-core` | uint8 | auto | CPU core for VPP main thread. |
 | `vpp.cpu.workers` | uint8 | auto | Number of worker threads. Ze takes the worker cores from the CPUs the kernel isolated (`/sys/devices/system/cpu/isolated`), lowest first, leaving out `main-core` and any isolated CPU that is no longer online. On a host that isolated nothing, it falls back to the cores right after `main-core`, and `ze doctor` reports `doctor-vpp-cpu-isolation`. A count the host cannot satisfy is refused at commit. |
 | `vpp.cpu.worker-cores` | CPU list | unset | Worker cores named explicitly, in the kernel's `isolcpus` syntax (`2-4`, `2,4,6`). Cannot be set together with `workers`. A core the host does not have, a core that is also `main-core`, and a core listed twice are each refused at commit. |
 | `vpp.cpu.poll-sleep` | Nms (0-100ms) | unset | Fixed sleep between VPP main-loop polls (`ms` only, e.g. `10ms`). Omit for lowest latency (workers busy-poll at 100% CPU); set it on shared or dev hosts to trade latency for idle CPU. |
 | `vpp.memory.main-heap` | size | 1G | Emitted as `memory { main-heap-size ... }`; the heap page size stays at VPP's OS-page default. 1536M for full DFZ (about 958k IPv4 + 198k IPv6 routes). |
-| `vpp.memory.hugepage-size` | 2M or 1G | 2M | Sets the buffers and stats page-size directives: `2M` emits `default-hugepage` (the kernel default, commonly 2M), `1G` emits `1G`. Neither selects ordinary 4K pages. |
+| `vpp.memory.hugepage-size` | `2M`, `1G`, or `default` | `2M` | Sets the buffers and stats page-size directives: `2M` emits `default-hugepage`, `1G` emits `1G`, and `default` emits native base pages without a hugepage reservation. |
 | `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
 | `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
-| `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear. For BGP to bind on an LCP-shadowed interface, set this to a root-reachable namespace (`host` / `root`); `ze doctor` warns (`doctor-vpp-lcp-netns`) otherwise. The value must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP's own parser ends the name at the first space rather than refusing it, so `netns my ns` would reach VPP as `my` and LCP pair creation would fail at apply on a config Ze had accepted. An empty value stays valid and is the remedy the diagnostics print. |
+| `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace or path separator, and stay under 256 characters. VPP resolves this literally as `/var/run/netns/<name>`. Setting `host` or `root` does **not** reach the host namespace and triggers `doctor-vpp-lcp-netns`. Two remedies work today: leave `vpp.lcp.netns` empty (clears `default netns` so TAPs stay in VPP's own namespace where Ze runs), or run Ze inside the configured namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty value. |
+| `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
+| `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+
+When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
 The generated `startup.conf` targets upstream VPP v26.06 grammar (unix, api-segment, socksvr, cpu, buffers, dpdk, plugins, linux-cp, linux-nl, memory and statseg sections, some conditional), for example `buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }` and `memory { main-heap-size ... }`. Matching the grammar does not prove native startup: the installed VPP plugins, hugepage reservation, CPU affinity and device or namespace permissions must also support the configuration. `./le test qemu vpp-hugepages` is the boot-time hugepage reservation proof.
 
@@ -68,11 +75,11 @@ fib {
 }
 ```
 
-### External mode
+### External mode (deprecated)
 
 When something else owns VPP (systemd, container sidecar):
 
-```
+```text
 vpp {
     enabled true;
     external true;
@@ -80,7 +87,7 @@ vpp {
 }
 ```
 
-Ze connects to the API socket, runs telemetry, and programs the FIB, but does not start VPP or bind NICs.
+Ze connects to the API socket, runs telemetry, and programs the FIB, but does not start VPP, run `startup-cli-file`, or bind NICs. Unmanaged external VPP mode is deprecated and scheduled for removal post-release.
 
 ## What ze manages
 
@@ -108,7 +115,7 @@ When VPP is ze-owned (not external):
 ## Observability
 
 - **Prometheus metrics:** per-interface rx/tx packets/bytes/drops/errors, per-node clocks, system vector rates.
-- **`fib-vpp show`:** JSON dump of routes fib-vpp believes it has installed.
+- **`show fib vpp`:** JSON dump of routes `fib-vpp` believes it has installed (returns an explicit error while VPP is disconnected rather than an empty list).
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
 ## MPLS label programming
@@ -133,24 +140,35 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 
 ## VPP interface backend
 
-When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. The backend reports what it changed the same way the netlink backend does: an interface-created event after each create succeeds, and address-added and address-removed events after VPP confirms an address change. A reload that adds a VPP interface or address therefore completes instead of timing out and rolling back.
+When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. The backend reports what it changed the same way the `kernel` backend does: an interface-created event after each create succeeds, and address-added and address-removed events after VPP confirms an address change. A reload that adds a VPP interface or address therefore completes instead of timing out and rolling back.
 
 Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
-- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on netlink, including for bridge members and mirror destinations.
-- **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those netlink-only options are not programmed here.
+- **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
-```
+```text
 interface {
     backend vpp;
     tunnel gre0 {
-        encapsulation { gre { local { ip 10.0.0.1; } remote { ip 10.0.0.2; } } }
+        encapsulation {
+            gre {
+                local { ip 10.0.0.1; }
+                remote { ip 10.0.0.2; }
+            }
+        }
     }
     tunnel vx0 {
-        encapsulation { vxlan { local { ip 10.0.0.1; } remote { ip 10.0.0.2; } vni 100; } }
+        encapsulation {
+            vxlan {
+                local { ip 10.0.0.1; }
+                remote { ip 10.0.0.2; }
+                vni 100;
+            }
+        }
     }
 }
 ```
@@ -159,17 +177,17 @@ GRE tunnels and WireGuard interfaces are proven against real VPP 25.10; LCP pair
 
 ## Traffic control VPP backend
 
-The traffic-control subsystem has a VPP backend, selected with `traffic { control { backend vpp; } }` (the default is Linux `tc`). It classifies and polices in VPP's classify + policer pipeline:
+The traffic-control subsystem has a VPP backend, selected with `traffic { control { backend vpp; } }` (the default is `kernel`). It classifies and polices in VPP's classify + policer pipeline:
 
 - **Policing by DSCP:** a class with `match { type dscp; value N; }` steers DSCP-matched packets (IPv4 TOS or IPv6 traffic-class, values 0-63) to that class's policer.
 - **Protocol filtering:** a `match { type protocol; value N; }` steers by IP protocol / next-header (0-255) through a VPP classify table into the policer.
 - **Multi-class steering:** several filtered classes on one interface share chained classify tables and each get their own policer; an unfiltered class binds to the egress policer. Every class in a multi-class config must carry a steering filter.
 
-The backend accepts the `htb` and `tbf` qdiscs and the `dscp` and `protocol` filter types. The `mark` filter and other qdiscs (`prio`, `hfsc`, `sfq`, and so on) have no faithful VPP equivalent and are rejected at commit. The classify offsets were validated against real VPP 25.10. See [Traffic Control](traffic-control) for the config surface shared with the `tc` backend.
+The backend accepts the `htb` and `tbf` qdiscs and the `dscp` and `protocol` filter types. The `mark` filter and other qdiscs (`prio`, `hfsc`, `sfq`, and so on) have no faithful VPP equivalent and are rejected at commit. The classify offsets were validated against real VPP 25.10. See [Traffic Control](traffic-control) for the config surface shared with the `kernel` backend.
 
 ## Static routes in VPP
 
-When the VPP data plane is active, the static-route plugin programs its routes into VPP's FIB (via `ip_route_add_del`) instead of the kernel, mapping forward, blackhole (drop), and reject next-hops and honouring the per-route table ID. With no VPP connector present it falls back to the kernel netlink backend. Interface-only next-hops are not yet programmed on the VPP backend. This is separate from `fib-vpp`, which programs BGP best routes from the system RIB.
+When `interface backend vpp` is active, named-table static routes program VPP's FIB directly (via `ip_route_add_del`) instead of the kernel, mapping forward, blackhole (drop), and reject next-hops and honoring the per-route table ID. Named-table static routes follow the active data plane and never fall back to the kernel when `vpp` is selected. Interface-only next-hops are not yet programmed on the VPP backend. Main-table static routes go through `sysrib` to `fib-vpp`.
 
 ## Host tuning and doctor checks
 
@@ -183,9 +201,12 @@ Two knobs tune VPP's host footprint:
 | Check | Fires when |
 |---|---|
 | `doctor-vpp-hugepages` | No hugepages reserved (error), or the reservation is smaller than requested or than the estimated need (warning). |
-| `doctor-vpp-lcp-netns` | BGP is configured but `vpp.lcp.netns` is not root-reachable, so the BGP listener cannot bind on an LCP-shadowed interface. |
+| `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
+| `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
+| `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
 
 `doctor-vpp-lcp-plugin` exists because a VPP built without the plugin accepts the
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
@@ -224,6 +245,7 @@ Ownership is kept under durable keys in `meta/fib-vpp/srv6/`, at most 4,096 keys
 
 ## See also
 
+- [Features by Data Plane](dataplane-features) for the full kernel versus VPP compatibility matrix.
 - [In-tree VPP guide](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) for the full reference.
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.

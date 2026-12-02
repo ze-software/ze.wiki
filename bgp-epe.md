@@ -9,27 +9,34 @@ Link state and traffic engineering.
 ## Configuration
 
 ```text
-plugin {
-    internal epe { use bgp-epe; }
-}
-
-bgp-epe {
-    srgb {
-        lower-bound 900000;
-        upper-bound 900999;
-    }
-    peer 198.51.100.1 {
-        sid-index 1;
-        weight 0;
+bus {
+    endpoint epe {
+        internal bgp-epe;
     }
 }
 
 bgp {
+    epe {
+        srgb {
+            lower-bound 900000;
+            upper-bound 900999;
+        }
+        peer 198.51.100.1 {
+            sid-index 1;
+            weight 0;
+        }
+    }
+
     peer transit-a {
-        connection { remote { ip 198.51.100.1; } }
-        session { asn { remote 64500; } }
-        attach process epe {
-            receive [ state ];
+        connection {
+            remote {
+                ip 198.51.100.1;
+            }
+        }
+        session {
+            asn {
+                remote 64500;
+            }
         }
     }
 }
@@ -43,7 +50,7 @@ bgp {
 | `peer/sid-index` | 0 to 1048559 | required | Unique offset into the SRGB. Stable across restarts and session flaps. |
 | `peer/weight` | uint8 | 0 | Load-balancing weight advertised in the PeerNode SID attribute. |
 
-The SRGB must be reserved for EPE alone and must not overlap another label producer. `bgp-epe` is a presence container: writing it starts the producer and removing it stops it.
+The SRGB must be reserved for EPE alone and must not overlap another label producer. `bgp { epe }` is a presence container: writing it starts the producer and removing it stops it. By default the `bgp-epe` endpoint receives BGP session state events from configured peers with no per-peer attachment block required.
 
 ## Behaviour
 

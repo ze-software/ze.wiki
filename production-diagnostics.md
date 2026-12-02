@@ -6,17 +6,25 @@ Symptom-based troubleshooting using Ze's built-in diagnostic commands. All comma
 
 | Symptom | First command |
 |---------|--------------|
-| BGP session won't establish | `show tcp-check <peer-ip> 179` |
-| Path/routing issue | `show traceroute <dest>` or `monitor traceroute <dest>` |
+| Full incident snapshot | `show system triage` |
+| BGP session will not establish | `show tcp-check <peer-ip> 179` |
+| Path or routing issue | `show traceroute <dest>` or `monitor traceroute <dest>` |
 | BGP session flapping | `show system kernel-log level warning count 50` |
-| High CPU | `show system profile cpu duration 10s` |
-| Memory leak | `show system profile heap` |
+| High CPU | `show system profile cpu duration 10s \| summary` |
+| Lock or channel contention | `show system profile mutex \| summary` or `show system profile block \| summary` |
+| Memory leak | `show system profile heap \| summary` |
 | FD exhaustion | `show system file-descriptors summary` |
 | Goroutine leak | `show system goroutines summary` |
+| Daemon stall or hung command | `show system watchdog` |
+| Execution trace window | `show system trace` |
+| Reload history and correlation | `show system reload history` |
+| Dataplane drift | `show system drift` |
+| Firewall packet decision | `show firewall trace table <name> ...` |
+| Malformed wire frames | `show system bad-packets` |
 | DNS failure | `show dns lookup <name> type A` |
-| Latency/reachability | `monitor ping <target>` |
+| Latency or reachability | `monitor ping <target>` |
 | Process killed | `show system kernel-log level err` |
-| Route/link/addr changes | `monitor system netlink all` |
+| Route, link, or address changes | `monitor system netlink all` |
 | Packet-level debugging | `show capture interface eth0 tcp port 179 count 10 format text` |
 | Config commits and nothing happens | `ze doctor --json`, look for `doctor-config-root-unclaimed` |
 | IPsec peers never establish | `ze doctor --json`, look for `doctor-ipsec-iface` |
@@ -59,14 +67,20 @@ show system kernel-log level err
 
 Replaces `dmesg`. Reads from `/dev/kmsg` on Linux.
 
-### CPU and memory profiling
+### CPU, memory, and contention profiling
 
 ```text
 show system profile cpu duration 10s
+show system profile cpu duration 10s | summary
 show system profile heap
+show system profile heap | summary
+show system profile goroutine | summary
+show system profile allocs | summary
+show system profile mutex | summary
+show system profile block | summary
 ```
 
-Returns base64-encoded pprof data. Decode with `go tool pprof`.
+Supported profile types are `cpu`, `heap`, `goroutine`, `allocs`, `mutex`, and `block`. By default, `show system profile` returns base64-encoded pprof data for `go tool pprof`. Append `| summary` to return top functions directly as JSON. `mutex` and `block` profiles include their active `sampling-rate` metadata.
 
 ### Goroutine inspection
 
@@ -117,6 +131,19 @@ show capture interface eth0 tcp port 179 duration 10s format pcap
 
 Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format.
 
+### Raw protocol capture
+
+```text
+show capture raw action start protocol bgp
+show capture raw action dump protocol bgp format pcap
+show capture raw action stop protocol bgp
+show capture raw action start protocol bfd
+show capture raw action dump protocol bfd format json
+show capture raw action stop protocol bfd
+```
+
+Captures raw control-plane bytes for `bgp`, `bfd`, or `l2tp` in `json` or base64 `pcap` format.
+
 ### Netlink monitoring
 
 ```text
@@ -127,14 +154,107 @@ monitor system netlink route
 
 Streams live kernel events as JSON. Replaces `ip monitor`. Useful for observing route, link, and address changes in real time.
 
-### Process memory map
+### Process memory
 
 ```text
 show system memory
-show system memory-map
+show runtime memory
 ```
 
-Reads from `/proc/self/status`. Compare VmRSS with Go heap-in-use.
+`show system memory` reads `/proc/self/status` on Linux. Compare `VmRSS` with Go heap-in-use from `show runtime memory`.
+
+### Live runtime triage
+
+```text
+show system triage
+```
+
+Returns one bounded JSON snapshot combining `version`, `health`, `doctor`, `errors` (cap 32), `warnings` (cap 64), `crashes` (cap 16), `plugins`, `reload` (with `last-operation-id`), `recent-logs` (`warn` and `error` only, cap 32), and `runtime` (`watchdog-running`, `stall-count`, `hung-handler-count`, `bad-packet-count`). Unavailable sections report `available: false`, and capped lists report `total-count` and `truncated`. The handler takes leaf locks only, so it still responds during a reload wedge.
+
+### Flight recorder
+
+```text
+show system trace
+show system trace id <id>
+request system trace snapshot
+```
+
+Ze runs Go's flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring. Automatic captures fire with a 30-second cooldown on recovered task panics, slow plugin deliveries, hung command handlers, and watchdog stalls. `show system trace id <id>` returns base64 trace bytes (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures on demand without waiting for the cooldown.
+
+### Plugin runtime inspection
+
+Five commands accept `| plugin <name>` to inspect a running plugin process instead of the daemon:
+
+```text
+show system goroutines summary | plugin bgp-rib
+show system profile type heap | plugin bgp-rib | summary
+show runtime memory | plugin bgp-rib
+show system memory | plugin bgp-rib
+show log recent | plugin bgp-rib
+```
+
+Inspection runs on an independent SDK worker inside the plugin. If an external plugin RPC fails or times out, Ze never sends `SIGQUIT`. Instead, it returns a non-lethal host snapshot with `fallback: true`, `fallback-reason` (`timeout`, `unsupported`, or `transport-error`), Linux `/proc/<pid>` host statistics, and up to 32 `stderr-tail` lines.
+
+### Daemon watchdog and hung handlers
+
+```text
+show system watchdog
+```
+
+The always-on liveness watchdog ticks every 2 seconds. It monitors scheduler wake-up drift (5-second threshold), the configuration transaction lock (`txLock`, 45-second threshold), and active hung command handlers. Under a 30-second cooldown, a detected stall captures up to 256 KiB of goroutine stacks into an 8-record ring, triggers an automatic flight-recorder snapshot, and raises `doctor-daemon-stall-detected`. Built-in operator command handlers time out after 60 seconds and raise `doctor-command-handler-hung`.
+
+### Reload history and operation correlation
+
+```text
+show system reload status
+show system reload history count 10
+show log recent | operation <id>
+show log recent | plugin <name> | operation <id>
+show event recent | operation <id>
+show errors | operation <id>
+show audit | operation <id>
+show system reload history | operation <id>
+```
+
+`show system reload status` includes `last-operation-id`. `show system reload history [count <1..32>]` lists recent reload transactions newest first. Use `| operation <id>` across all five surfaces to trace one transaction end to end.
+
+### Dataplane drift
+
+```text
+show system drift
+show system drift | subsystem firewall
+show system drift | subsystem fib-kernel
+show system drift | subsystem interface
+```
+
+Runs read-only intent-versus-actual checks across `firewall`, `fib-kernel`, and `interface`, capped at 64 findings per subsystem with a 5-second per-check timeout. Drift also surfaces as `doctor-dataplane-drift` in `show doctor`.
+
+### Firewall decision trace
+
+```text
+show firewall trace table <name> protocol tcp source-address 192.0.2.10 destination-address 198.51.100.20 destination-port 443
+```
+
+Evaluates a synthetic packet against applied firewall tables (`firewall.LastApplied()`). Accepts `table` (required), `chain`, `protocol`, `source-address`, `destination-address`, `source-port`, `destination-port`, `input-interface`, `output-interface`, and `connection-state`. Kernel-only predicates are flagged with `unevaluated: true` on the step and `incomplete: true` on the result. The kernel dataplane ships in the first release. VPP dataplane support is post-release.
+
+### Bad-packet reproducers
+
+```text
+show system bad-packets
+show system bad-packets count 16
+show system bad-packets | protocol bgp
+```
+
+Reads a 16-entry circular ring (up to 4 KiB per frame, stored as hex) of offending wire frames: BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and frames attached to recovered `taskguard` panics.
+
+### Support archive
+
+```text
+ze request support archive
+ze request support archive --module config,routes,log-ring,watchdog
+```
+
+Runs 20 static collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Remote callers (SSH, MCP, REST, gRPC) receive an `archive-key` in the daemon store and retrieve the archive with `show data cat <key>`.
 
 ### System metrics
 
@@ -174,7 +294,7 @@ Three distinct faults share this code, and each used to be silent. The `vpn ipse
 
 ### Crash reports
 
-Ze captures a Go panic's stack trace, with the last 64 log entries before it, and forwards it to syslog at `LOG_CRIT`. After the restart, `show crashes` lists the saved reports and `show crashes latest` prints the newest; `ze show crashes` reads them even with no daemon running. `ze.crash.dir` overrides the directory and `ze.crash.keep` (default 5) bounds how many are kept. On an appliance a kernel panic is captured too: see [Appliance](appliance#kernel-crash-capture).
+Ze captures a Go panic's stack trace, with the last 64 log entries before it, and forwards it to syslog at `LOG_CRIT`. Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in the bad-packet ring, and raise `doctor-internal-defect` on the report bus (`show errors`, `show doctor`, and `show system triage`). After a restart, `show crashes` lists the saved reports and `show crashes latest` prints the newest. `ze show crashes` reads them even with no daemon running. `ze.crash.dir` overrides the directory and `ze.crash.keep` (default 5) bounds how many are kept. On an appliance a kernel panic is captured too: see [Appliance](appliance#kernel-crash-capture).
 
 ### What `ze doctor` checks
 
@@ -212,11 +332,11 @@ Detected platforms: **gokrazy**, **systemd**, **container**, **plain-linux**, **
 
 Capability flags: `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable`.
 
-The same platform information feeds `ze doctor` checks (e.g. gokrazy /perm writability) and is included in `ze support` archives as the `platform` module.
+The same platform information feeds `ze doctor` checks (for example, gokrazy `/perm` writability) and is included in `request support archive` bundles as the `platform` module.
 
 ## Platform notes
 
-Commands that read `/proc` (sockets, kernel-log, file-descriptors, memory-map) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (tcp-check, traceroute, goroutines, dns, profile) work on all platforms but traceroute requires CAP_NET_RAW.
+Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `triage`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
 
 ## See also
 

@@ -4,7 +4,9 @@ Configuration in Ze is one tree, validated by one set of YANG schemas, edited fr
 
 ## The mental model
 
-Every field in Ze has a YANG type and a YANG path. The CLI prompts, the web UI forms, the validation messages, and the wire format the MCP server speaks all come from the same schemas, which means a config you can write at the CLI is exactly the config the web UI will let you write, and the validators that run before commit are the same in both places.
+Every field in Ze has a YANG type and a YANG path. Built-in YANG schemas compile at build time, while external plugins supply their YANG modules at startup. The CLI prompts, the web UI forms, the validation messages, and the wire format the MCP server speaks all come from the same schemas, which means a config you can write at the CLI is exactly the config the web UI will let you write, and the validators that run before commit are the same in both places.
+
+Plugin endpoints and message wiring live under `bus { ... }`, which replaces the retired `plugin { }` and `attach process` blocks. Inside the editor, `show | implied` (and `show config running | implied` in operational mode) reveals registered defaults such as auto-loaded endpoints, default bus wiring, and auto-inserted filter steps alongside your written configuration.
 
 When you connect, Ze gives you a per-user draft session sitting on top of the committed tree. Edits go into your draft. Other users see their own drafts and the last committed version, not yours. Your draft survives disconnection, so you can leave a half-finished change and come back to it.
 
@@ -17,12 +19,12 @@ ze# edit bgp peer upstream            # Drop into the peer subtree
 ze[bgp peer upstream]# set timer receive-hold-time 180
 ze[bgp peer upstream]# top
 ze# diff                              # See your pending changes
-ze# commit                            # Apply atomically
+ze# commit now                        # Apply atomically
 ```
 
-`diff` shows your draft against the committed tree. `commit` runs the schema validators, then applies your draft as one atomic change. If validation fails, nothing is applied: your draft is still there for you to fix.
+`diff` shows your draft against the committed tree. `commit now` runs the schema validators, then applies your draft as one atomic change. If validation fails, nothing is applied: your draft is still there for you to fix. A bare `commit` is refused so a typo never applies a configuration.
 
-`rollback 1` undoes the last commit. The archive holds every committed config, so `rollback 5` is also legal, and `show archive` lists what is available. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed`. It applies the change, starts a rollback timer, and reverts unless you type `confirm` before the timer expires.
+`rollback 1` undoes the last commit. The archive holds every committed config, so `rollback 5` is also legal, and `show archive` lists what is available. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed <N>`. It applies the change, starts an N-second rollback timer, and reverts unless you type `commit accept` before the timer expires.
 
 `discard` throws away your draft if you change your mind before committing.
 

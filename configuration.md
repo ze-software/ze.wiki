@@ -2,7 +2,11 @@
 
 This is the configuration section. Read [Overview](overview) first if you have not edited a Ze config before. Everything else here can be reached out of order.
 
-A keyword Ze no longer accepts is refused at parse, and the error names its replacement: a peer's `process <name> { }` is now `attach process <name> { }`, and `certificate-fingerprint` is now `ca <pki-ca-name>`. The full list is in [Configuration reference](configuration-reference#retired-keywords).
+A keyword Ze no longer accepts is refused at parse, and the error names its replacement: `plugin`, `attach`, `process`, and `exabgp` are retired in favor of `bus { endpoint <name>; participant <path>; hub; }` at the root and `bus { send; receive; }` on participants, and `certificate-fingerprint` is now `ca <pki-ca-name>`. The full list is in [Deprecated options](deprecated-options) and [Configuration reference](configuration-reference#retired-keywords).
+
+At startup, Ze parses the `bus` and `environment` blocks in a first pass (`ze:first-pass`) so external plugins declared under `bus { endpoint ... }` can load and register their YANG schemas before the rest of the configuration tree is parsed and validated.
+
+Registered defaults run without needing explicit config lines. Use `show config running | implied`, `show config source | implied`, or `show config dump | implied` (and `show | implied` inside the editor) to display auto-loaded endpoints, default bus wiring, and auto-inserted filter chain members alongside what you wrote.
 
 Ze accepts one syntax and converts no old one. `ze config migrate [format set|hierarchical] <file>` only rewrites a current config between the set form (the default) and the hierarchical form, hashing plaintext passwords on the way. A config in an older Ze syntax is refused as a parse error, never rewritten. ExaBGP configs go through `ze exabgp migrate` instead ([ExaBGP migration](exabgp-migration)).
 

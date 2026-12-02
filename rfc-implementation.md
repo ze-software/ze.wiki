@@ -4,7 +4,31 @@ Ze implements a lot of standards documents. This page describes what stands behi
 
 The short form: for every document Ze **enrols**, every MUST-level requirement in that document is either bound to tests that prove it in both directions, or carries a written reason why it is not. `./le rfc check` refuses the moment that stops being true. It is a stage of the full verification (`./le verify current`), which GitHub CI runs on every pushed commit.
 
-Figures below are from 2026-11-09. Each one names the file or command that produces it, so you can check whether this page has drifted from the tree.
+Published figures and interactive tables live on the website at the [RFC coverage map](https://ze-software.net/quality/rfc-map/) (`/quality/rfc-map/`) and the [RFC compliance report](https://ze-software.net/quality/rfc-compliance/) (`/quality/rfc-compliance/`).
+
+## Published RFC snapshot (2026-11-30)
+
+The counting rules and history are recorded in [`plan/records/rfc-counting-history.md`](https://github.com/ze-software/ze/blob/main/plan/records/rfc-counting-history.md). As of 2026-11-30, published RFC figures count published IETF RFCs only:
+
+| Measure | Published RFCs (2026-11-30) |
+|---|---:|
+| Implemented published RFCs | 193 |
+| Implemented RFCs awaiting requirements review | 0 |
+| Verified mandatory requirements (MUSTs) | 2,674 |
+| Applicable mandatory requirements | 4,624 |
+| Share verified (all applicable MUSTs) | 57.8% |
+| Mandatory requirements for shipped features | 3,329 |
+| Share verified (shipped features) | 80.3% |
+
+### Counting rules
+
+- **Non-RFC specifications counted separately.** Seven specifications from other publishers (GRUB environment block, Linux efivarfs, ext4 disk layout, serial console, OpenConfig gNMI authentication, sFlow v5, and ONIE NOS interface) live under `standards/<publisher>/` and are excluded from published RFC counts.
+- **Internet-Drafts separated.** Seven enrolled `draft-*` Internet-Drafts are tracked separately in `DraftSections` and cannot be named as release-profile targets (`checkUseCases` refuses required `Use cases` on any `draft-*`).
+- **Superseded requirements count as proven when satisfied.** When an older RFC requirement is marked `{superseded: restated as <RID>}` and its replacement in a newer RFC is proven, or marked `{superseded: dropped}` for a newer RFC Ze implements, it counts as proven rather than an open gap.
+- **Default-path behavior governs compliance.** When Ze's default behavior satisfies an RFC MUST and tests verify it, an operator's ability to write custom policy overrides that break the RFC does not mark the requirement partial or a gap.
+- **Non-software and non-Ze-role clauses are `{not-applicable}`.** Clauses binding only human operators, network topology, IANA, IETF processes, or roles Ze does not play (including section-heading role scoping verified against the source text) are excluded from the owed denominator with checked evidence.
+
+The detailed ledger breakdown below comes from an earlier snapshot (2026-11-09) and names the file or command that produces each number so you can reproduce current counts directly from the repository.
 
 ## The shape of it
 
@@ -210,8 +234,9 @@ Run them on a clean checkout. The check refuses to run against a stale index, so
 
 ## See also
 
+- [RFC coverage map](https://ze-software.net/quality/rfc-map/) (`/quality/rfc-map/`) and [RFC compliance report](https://ze-software.net/quality/rfc-compliance/) (`/quality/rfc-compliance/`) on the Ze website.
 - [Testing](testing) for the suites the evidence layers refer to.
 - [Coding standards](coding-standards) for the test-first rule this depends on.
 - [Contributing](contributing) for the spec-first workflow.
 - [Claude Code](claude-code) for `/ze-rfc` and `/ze-rfc-audit`.
-- `ai/rules/rfc-compliance.md`, `internal/le/rfc/` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.
+- `plan/records/rfc-counting-history.md`, `ai/rules/rfc-compliance.md`, `internal/le/rfc/` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.

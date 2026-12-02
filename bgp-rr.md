@@ -34,24 +34,17 @@ bgp {
 }
 ```
 
-The `bgp-rr` plugin itself is a program, so a peer must attach it before it receives that peer's events.
+The `bgp-rr` plugin itself is declared as an internal bus endpoint:
 
 ```text
-plugin {
-    internal rr { use bgp-rr; }
-}
-
-bgp {
-    peer client1 {
-        attach process rr {
-            receive [ update-received state open-received ];
-            send    [ update ];
-        }
+bus {
+    endpoint bgp-rr {
+        internal bgp-rr;
     }
 }
 ```
 
-Write `update-received`, never `update`. Both directions of `update` deadlock the plugin: forwarding an UPDATE raises the sent event that the forward is waiting on. The `attach process` block is authoritative since 2026-08-15; see [Attached programs](peers#attached-programs).
+By default, `bgp-rr` subscribes to `bgp:update-received`, `bgp:state`, and `bgp:open-received` and holds permission to send `bgp:update` across configured BGP peers, with no per-peer attachment block needed. To restrict which peers `bgp-rr` receives from or sends to, add `receive` or `send` blocks inside the endpoint definition (for example `send { message bgp:update { to [ /bgp/group/core ]; } }`). Never grant `bgp-rr` sent UPDATE events alongside received ones: receiving the UPDATEs Ze sends deadlocks the plugin because forwarding an UPDATE raises the sent event that the forward is waiting on.
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|

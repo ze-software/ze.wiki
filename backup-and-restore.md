@@ -15,7 +15,7 @@ For rollback between versions and for copying each committed config to a remote 
 
 The directory and every directory below it must be mode 0700, each file 0600, and all of it must belong to the user running the command. Symlinks are refused, and root gets no ownership exception. Each error names the path and the fix.
 
-Only one process owns the store for writing, and it holds `database.lock` until it closes. Reading (credential lookup, `ze data list`, `ze data cat`) works while the daemon runs, and so do `ze data check` and `ze data repair`, which never open the live store as its writer. Offline writers (`ze data backup`, `ze data restore`, `ze connect add`) are refused until the owner has stopped. `ze data rm`, `ze data write`, `ze data import` and `ze config import` are the exception: while the daemon runs they send their work to it (see [Changing the store on a running router](#changing-the-store-on-a-running-router)).
+Only one process owns the store for writing, and it holds `database.lock` until it closes. Reading (credential lookup, `ze data list`, `ze data cat`) works while the daemon runs, and so do `ze data check` and `ze data repair`, which never open the live store as its writer. Offline writers (`ze data backup`, `ze data restore <file> config`, `ze connect add`) are refused until the owner has stopped. `ze data rm`, `ze data write`, `ze data import`, `ze config import`, and `ze data restore <file> full` are the exception: while the daemon runs they send their work to it (see [Restoring on a running router](#on-a-running-router) and [Changing the store on a running router](#changing-the-store-on-a-running-router)).
 
 ### Content-addressed history
 
@@ -65,27 +65,30 @@ ze data restore /var/backups/router-1.zefs full
 
 | Command | Effect |
 |---|---|
-| `ze data restore <file> config [name <source-name>]` | Commits the artifact's config as a new active version of this device's config. Without `name`, the artifact's only config, or the one named like this device, is taken; an ambiguous artifact is refused before anything is written. |
-| `ze data restore <file> full` | Replaces the whole store with the artifact's keys. The previous store is kept as `database.replaced-<stamp>` and the artifact is left unchanged. `name` is refused here, because a full restore takes every key. |
+| `ze data restore <file> config [name <source-name>]` | Commits the artifact's config as a new active version of this device's config, together with any saved IRR prefix lists and firewall DNS answers the config requires. Without `name`, the artifact's only config, or the one named like this device, is taken. An ambiguous artifact or a missing/invalid required filter input is refused before anything is written. |
+| `ze data restore <file> full` | Offline, replaces the whole store with the artifact's keys. The previous store is kept as `database.replaced-<stamp>` and the artifact is left unchanged. While a daemon owns the store, routes the request through that daemon (see below). `name` is refused here, because a full restore takes every key. |
 
-Both need the daemon stopped. A file named `database.zefs` in the configuration folder is refused as a restore source, because the live store refuses that name; the error tells you to import it with `ze init --from` or to rename it first. A staged candidate refuses a config restore. So does a `commit confirmed` window that a stopped daemon left open on this device's config: that daemon's next start reverts the commit and would undo the restore, so the refusal names `ze start <config>` to settle the window first.
+`ze data restore <file> config` needs the daemon stopped. A file named `database.zefs` in the configuration folder is refused as a restore source, because the live store refuses that name; the error tells you to import it with `ze init --from` or to rename it first. A staged candidate refuses a config restore. So does a `commit confirmed` window that a stopped daemon left open on this device's config: that daemon's next start reverts the commit and would undo the restore, so the refusal names `ze start <config>` to settle the window first.
 
 ### On a running router
 
 ```
 request data restore path /var/backups/router-1.zefs config
 request data restore path /var/backups/router-1.zefs config name edge-01.conf
+request data restore path /var/backups/router-1.zefs full
 ```
 
-A live restore is config only. The artifact's config is staged as the candidate and the daemon runs the same reload a SIGHUP runs. The config becomes active only if the reload accepts it. A refused config leaves the active config and its pointers untouched, and the error says so. Nothing else in the store changes. There is no live full restore: stop the daemon and use `ze data restore <file> full`.
+**Single-config restore (`config`).** The artifact's config and any required saved IRR prefix lists and firewall DNS answers are staged as the candidate, and the daemon runs the same reload a SIGHUP runs. On a running router, Ze holds affected BGP route evaluations while the firewall performs an atomic rules-and-sets swap, even when the configuration text matches the running version. If the backup lacks a valid saved IRR or firewall DNS answer required by the configuration, Ze names the configuration and reference and refuses before staging. The config becomes active only if the reload accepts it. A refused config leaves the active config and its pointers untouched, and nothing else in the store changes.
 
-### Restoring a managed client from its hub
+**Live full restore (`full`).** Both `request data restore path <absolute-file> full` and local `ze data restore <file> full` (when a daemon owns the store) perform a verified live full restore. The daemon stages an independent verified copy of the artifact and returns an acceptance receipt containing `state: accepted`, `bytes`, `digest`, and `restart-exit-status: 75`. After delivering the response, the daemon drains cleanly, waits for all runtime borrowers to return, and closes its store writer. Only after a clean close does it swap the live tree (keeping the previous tree as `database.replaced-<stamp>`), and then exits with status `75` so the service supervisor (systemd) restarts Ze on the restored store. An unclean teardown prevents replacement and keeps the live store intact. A foreground invocation exits `75` and must be started again by the caller. `full` cannot be combined with `config`, `name`, or `client`.
+
+### Restoring a managed client from its hub (Fleet, Experimental)
 
 ```
 request data restore path /var/backups/edge-01.zefs config client edge-01
 ```
 
-On a [fleet](fleet) hub, `client <name>` restores the config the hub serves to that managed client (`client-<name>.conf`) as a new version, and pushes `config-changed` to the client. The hub does not reload its own config. The command is refused on a daemon that is not a hub, when the hub has no client entry of that name under `plugin hub server`, and when a change to that client is already staged.
+On a [fleet](fleet) hub (Experimental), `client <name>` restores the config the hub serves to that managed client (`client-<name>.conf`) as a new version, and pushes `config-changed` to the client. The hub does not reload its own config. The command is refused on a daemon that is not a hub, when the hub has no client entry of that name under `bus hub server`, and when a change to that client is already staged. Because managed delivery carries configuration text only, the hub also refuses before staging if the selected configuration requires saved IRR prefix lists or firewall DNS answers. To restore those filter inputs on a managed client, run `ze request fleet disable` on the client, stop Ze there, and run `ze data restore <file> config` directly on the client.
 
 ## Changing the store
 
@@ -124,7 +127,7 @@ update data config name <name> content <base64>
 | `update data key <key> content <base64>` | Creates or replaces one runtime-state key with the decoded bytes, and answers `key` and `bytes`. `ze data write` sends it. |
 | `update data config name <name> content <base64>` | Imports one config as a new version, and answers `name`, `version` and `bytes`. `ze data import` and `ze config import` send one per file. |
 
-Runtime state is every key under `meta/` outside `meta/config/`. A configuration key (under `file/` or `meta/config/`, or outside `meta/`) is refused before the store is touched, because a raw write or removal bypasses its versions, pointers and history; the refusal names `update data config`. A key granted to a plugin is refused while that plugin runs, naming the plugin and `ze request plugin restart <name>`, and until the daemon has started its plugins. A key granted to a plugin that does not run, and a key no plugin is granted, are changed. Removing an absent key is an error, as it is offline.
+Runtime state is every key under `meta/` outside `meta/config/`. A configuration key (under `file/` or `meta/config/`, or outside `meta/`) is refused before the store is touched, because a raw write or removal bypasses its versions, pointers and history; the refusal names `update data config`. Protected fleet audit state (the fleet audit manifest, journal pages, cursors under `meta/fleet/audit`, and device receipt keys under `meta/managed/audit-receipts`) is also refused by both `delete data key` and `update data key` while the daemon runs so the audit trail stays append-only and consistent. A key granted to a plugin is refused while that plugin runs, naming the plugin and `ze request plugin restart <name>`, and until the daemon has started its plugins. A key granted to a plugin that does not run, and a key no plugin is granted, are changed. Removing an absent key is an error, as it is offline.
 
 Runtime state holds the login and HTTPS credentials, so a removal can lock you out: `meta/auth/local/...` holds the local administrator's name, password hash and SSH public keys, `meta/ssh/...` the SSH login the CLI uses, and `meta/web/cert` and `meta/web/key` the HTTPS certificate and key. `update data key` can put a copy of one of them back without stopping ze.
 

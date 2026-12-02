@@ -6,11 +6,11 @@ Every field in Ze comes from a YANG schema. The CLI prompts, the web UI forms, t
 
 The schemas are split between the engine and the plugins.
 
-**Engine schemas.** Each top-level container lives in its own component directory: BGP at `internal/component/bgp/schema/`, system at `internal/component/config/system/schema/`, environment at `internal/component/hub/schema/`, telemetry at `internal/component/telemetry/schema/`. These define the top-level containers (`bgp`, `system`, `environment`, `telemetry`), the ze-specific extensions (`ze:required`, `ze:suggest`, `ze:decorate`), and the cross-cutting types.
+**Engine schemas.** Each top-level container lives in its own component directory: BGP at `internal/component/bgp/yang/`, system at `internal/component/config/system/yang/`, environment at `internal/component/hub/yang/`, telemetry at `internal/component/telemetry/yang/`. These define the top-level containers (`bgp`, `system`, `environment`, `telemetry`), the ze-specific extensions (`ze:required`, `ze:suggest`, `ze:decorate`), and the cross-cutting types.
 
-**Subsystem schemas.** Each subsystem has its own schema directory. The BGP subsystem has one under `main/internal/component/bgp/schema/`, and each BGP plugin has its own under `main/internal/component/bgp/plugins/<plugin>/schema/`. Interface management has one under `main/internal/component/iface/schema/`. The web UI has one. The system block has one.
+**Subsystem schemas.** Each subsystem has its own `yang/` directory. The BGP subsystem has one under `main/internal/component/bgp/yang/`, and each BGP plugin has its own under `main/internal/component/bgp/plugins/<plugin>/yang/`. Interface management has one under `main/internal/component/iface/yang/`. The web UI has one. The system block has one.
 
-**Plugin schemas.** Every plugin that ships config declares a schema. The schema is embedded into the binary with `//go:embed` at compile time.
+**Build-time compiled schemas and external plugins.** Built-in YANG modules compile and validate at build time into generated Go registrations rather than being parsed from text at every startup. On an Apple M4 Max, moving built-in schema compilation to build time reduced median daemon time-to-ready from 169 ms to 140 ms (increasing binary size by 11.4 MB). External plugins still supply YANG module text at startup, and Ze compiles and joins those modules against the built-in schema during Stage 1.
 
 ## Reading a schema from a running daemon
 
@@ -72,11 +72,13 @@ reload error: reload: parse config: config validation failed: ...
 
 A refusal never rewrites the config file on disk. Rollback recovery is declined for a validator refusal and kept for a parse failure, so an operator's typo cannot start the daemon on a config they never wrote. A refusal on a leaf that holds a secret prints the error type and not the value.
 
-A missing mandatory field is graded a warning rather than a refusal, on both surfaces, so a config an operator checked before an upgrade and a daemon that loads it after agree.
+A missing mandatory field is refused on every surface, including below an absent non-presence container (RFC 7950 Section 7.6.5), in every top-level section the configuration writes. In `bgp`, global inheritance is an explicit exception: a global `router-id` or `session asn local` that every peer resolves counts as present, and a `bgp` section with no `peer` and no `group` needs neither. A mandatory node missing inside a `peer` or `group` entry is still refused.
 
 Validation covers the obvious things (type checks, ranges, regex patterns, enum values, `length` limits) and a few of the less obvious ones. `length` is checked before `pattern`, so an over-long value reports its length rather than a pattern miss. The `ze:required` extension checks for presence after inheritance. Leafrefs check that the referenced value exists. Custom validators (IP address, MAC address, prefix, kernel device name) check format and range. Unknown keys are rejected with a suggestion for the closest valid key.
 
 Standard YANG cardinality is enforced too. A leaf-list declared `min-elements 1` is rejected when it is absent and when it is present but empty, which is what catches a VRRP group configured with no virtual address. Absence is the case worth calling out: goyang never marks a leaf-list mandatory, so the schema walk scans for a min-bounded leaf-list that never appeared rather than relying on the mandatory check.
+
+**Build and vocabulary gates.** If a compiled-in module references a `ze:validate` validator or `ze:reference` source that the binary does not hold, startup refuses with doctor code `doctor-build-registration-unheld` naming the module, extension, name, and schema path. In addition, an enum vocabulary agreement gate (`./le arch enumeration check`) compares Go switches, maps, slices, arrays, and const blocks tagged with `// enumeration: yang <module>/<leaf-path>` against the YANG enumeration values so Go code and YANG schemas cannot drift apart.
 
 ## A minimal schema example
 

@@ -2,7 +2,7 @@
 
 Ze includes a gNMI (gRPC Network Management Interface) server that exposes the YANG-modeled configuration over the industry-standard gNMI protocol. This lets tools that speak gNMI manage Ze, including gnmic, Ansible, and network controllers.
 
-The server is gated by an environment variable (`ze.gnmi.enabled`), disabled by default, and listens on port 9339 by default.
+The server is gated by an environment variable (`ze.gnmi.enabled`), disabled by default, and listens on port 9339 by default. Default daemon builds include the `ze_gnmi` build tag. A custom minimal build that needs gNMI must include `-tags "ze_core ze_gnmi"`.
 
 ## Enabling gNMI
 
@@ -61,11 +61,13 @@ Every call and every Subscribe stream runs behind a panic boundary. If a Ze defe
 
 When `ze.gnmi.token` is set, every gNMI request must include a `Bearer` token in the `authorization` gRPC metadata header. The token is compared using constant-time comparison (SHA-256 hash with `subtle.ConstantTimeCompare`) to prevent timing attacks.
 
-When no token is configured, the server accepts unauthenticated requests. This is only appropriate for loopback or trusted-network deployments.
+When no token is configured, gNMI binds only to a literal loopback address (`127.0.0.1` or `::1`) and runs in read-only mode. `Capabilities`, `Get`, and `Subscribe` succeed, while `Set` returns `PermissionDenied`. At `ze start`, a non-loopback listener without a token is not started and is reported under `doctor-service-not-started` while the rest of Ze keeps running. `ze config validate` and offline `ze doctor` report `config-gnmi-invalid`.
+
+Failed bearer token checks record `auth-fail` audit entries (without logging rejected token bytes), and committed `Set` calls record `config-commit` audit entries under the `gnmi` audit surface.
 
 ## TLS
 
-TLS is optional. To enable it on the gNMI gRPC transport, set both cert and key.
+TLS and a bearer token are required on every non-loopback gNMI listener. Loopback listeners (`127.0.0.1` or `::1`) can run without TLS. At `ze start`, a non-loopback listener missing TLS or a token stays down under `doctor-service-not-started` while the rest of Ze keeps running. `ze config validate` and offline `ze doctor` report `config-gnmi-invalid`. To enable TLS on the gNMI gRPC transport, set both cert and key.
 
 Environment variables:
 
@@ -89,7 +91,7 @@ environment {
 
 TLS certificates are loaded once at startup. Certificate rotation requires restarting the gNMI server.
 
-Naming either file asks for TLS, and gNMI then serves TLS or nothing: it never falls back to clear text. When only one of the two files is set, when a file cannot be read, or when the certificate and key are not a valid pair, gNMI does not start. Nothing listens on its port, and Ze logs an error with the code `doctor-gnmi-tls-material` naming the file, why, and the fix. The rest of the daemon keeps running. Restore the file or correct `environment gnmi tls cert` / `key` (or `ze.gnmi.tls.cert` / `ze.gnmi.tls.key`), then run `ze signal restart`: a reload does not restart gNMI.
+Naming either file asks for TLS, and gNMI then serves TLS or nothing: it never falls back to clear text. When only one of the two files is set, when a file cannot be read, or when the certificate and key are not a valid pair, gNMI does not start. Nothing listens on its port, and Ze logs an error with the code `doctor-gnmi-tls-material` naming the file, why, and the fix. The rest of the daemon keeps running. Restore the file or correct `environment gnmi tls cert` / `key` (or `ze.gnmi.tls.cert` / `ze.gnmi.tls.key`), then restart Ze: run `sudo systemctl restart ze` when Ze runs under `ze.service`, otherwise run `ze signal stop` and start Ze again. A reload does not restart gNMI.
 
 `ze doctor` reports the same cause before the daemon starts. Its `gnmi-tls-material` check loads the pair gNMI would serve, environment overrides included, and also reports a certificate that is expired or not yet valid as an error, and one within 30 days of expiry as a warning. It reports nothing when gNMI does not start or names no TLS file. `ze show diagnostic doctor-gnmi-tls-material` explains the code.
 

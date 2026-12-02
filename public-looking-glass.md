@@ -14,21 +14,22 @@ system {
 
 environment {
     looking-glass {
-        enabled true;
+        enabled     true;
+        certificate lg-cert;
         server main {
             ip   0.0.0.0;
             port 8443;
+            tls  true;
         }
-        tls true;
     }
 }
 ```
 
 That is the whole configuration surface. The Looking Glass reads from the same BGP state as the rest of the daemon, so it shows whatever your peers have told you, exactly as your BGP RIB sees it.
 
-`tls true` is the default, so the line above is written for clarity rather than for effect. Set `tls false` when a reverse proxy terminates TLS for you. TLS needs a blob store to hold the certificate, so run `ze init` first: with `tls true` written out and no blob store, Ze reports the error and does not start the Looking Glass, and with the default it serves plaintext and warns.
+`tls true` inside `server main` is the default, so the line above is written for clarity rather than for effect. Set `tls false` inside a `server` block when a reverse proxy terminates TLS for you.
 
-For TLS, Ze generates an ECDSA P-256 self-signed certificate on first start if none is configured. For a public deployment, you want a real certificate. Drop it into the blob store or terminate TLS in front of Ze with a reverse proxy (nginx, Caddy, haproxy) that proxies `/lg/` and `/api/looking-glass/`.
+Set `certificate <name>` to serve a `pki { certificate <name> }` entry (leaf and intermediates) directly from Ze, with live rotation on reload and fail-closed behavior if the named entry is unusable. Without a `certificate` leaf, Ze generates an ECDSA P-256 self-signed certificate in its live store (`ze init`). Without a `certificate` leaf or a live store, a `server` block with explicit `tls true` stays down (`doctor-lg-tls-unservable`), while one with `tls` unset serves plain HTTP and warns (`doctor-lg-plain-http`). For a public deployment, configure a real certificate in `pki` or terminate TLS in front of Ze with a reverse proxy (nginx, Caddy, haproxy) that proxies `/lg/` and `/api/looking-glass/`.
 
 If you want the Looking Glass gated after all, add `token <secret>` to the block. Every `/api/` and `/lg/` route then needs `Authorization: Bearer <secret>`, and a request without it gets `401`. Leave it unset for a genuinely public deployment, which is what this page describes.
 
@@ -43,7 +44,7 @@ Option 2 is what most deployments pick because it lets you terminate TLS, add ra
 
 ## Reverse proxy example (nginx)
 
-The `proxy_pass` lines below speak `http://`, so set `tls false` in the `looking-glass` block for this shape. Leave the default `tls true` and the upstream is HTTPS, which needs `proxy_pass https://127.0.0.1:8443` instead.
+The `proxy_pass` lines below speak `http://`, so set `tls false` inside `server main` for this shape. Leave the default `tls true` and the upstream is HTTPS, which needs `proxy_pass https://127.0.0.1:8443` instead.
 
 ```nginx
 server {
@@ -77,8 +78,8 @@ server {
 
 The web UI lives at `/lg/`. Two tabs plus Help:
 
-- `/lg/peers`: every peer with state, ASN name from Team Cymru, and route counts.
-- `/lg/search`: unified search by prefix, AS path pattern, or community, with the AS path topology graph rendered inline.
+- `/lg/peers`: every peer with state, Last Change, Drops, Description (with group in the tooltip and detail header), remote AS (with Team Cymru AS name on hover), and route counts. Clicking a peer opens per-peer routes with `Last error` in the header.
+- `/lg/search`: unified search by exact prefix (such as `10.0.0.0/8`), covering bare IP address (such as `8.8.8.8`), AS path pattern (`^` start and `$` origin anchors), or community, with route Age and inline topology graphs. Three graph modes are available: **AS path**, **Next hop**, and **Trace** (which walks iBGP routers through BGP next hops to the exit AS path).
 
 `/lg/lookup` is a legacy redirect to `/lg/search`.
 

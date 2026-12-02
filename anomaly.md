@@ -108,7 +108,7 @@ anomaly {
 }
 ```
 
-When armed, it installs a surgical per-source firewall rule (a rate-limit by default, or a drop) for the anomalous source. Its safety properties:
+When armed, `anomaly-shape` installs a surgical per-source firewall rule (a rate-limit by default, or a drop) through the active `firewall backend` (such as `kernel`). If `anomaly shape` is in `armed` mode with no `firewall` block configured, the `anomaly-shape-firewall` doctor check raises warning `doctor-anomaly-shape-armed-no-firewall` with the fix `set firewall backend kernel`. Its safety properties:
 
 - **Per-entity arming.** Each source is armed independently as a whole owner set; re-arming an already-armed source refreshes its timer without reinstalling or double-counting.
 - **Timed auto-revert.** Every armed rule carries an `auto-revert-ttl`. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.
@@ -123,29 +123,6 @@ show anomaly shape
 ```
 
 It reports the mode, the configured action, whether the kill switch is engaged, the armed count, and the list of armed sources.
-
-## Incident lifecycle store
-
-The `anomaly-observe` plugin retains each confirmed incident from its start to its end. `show anomaly detect` reports confirmations only, so it cannot report how long a finished incident lasted. The store keeps the finalized incident in its list, with an end time, so the duration stays readable after the incident clears.
-
-The plugin subscribes to the same lifecycle events the detector emits. `AnomalyDetected` opens an incident and `AnomalyCleared` finalizes it. A detector evicts an idle source without a clear event, so one worker sweeps open incidents and finalizes any that received no signal for `stale-incident-timeout` seconds.
-
-```text
-anomaly {
-    observe {
-        incident-ring-size 1000;
-        stale-incident-timeout 3600;
-    }
-}
-```
-
-Read the store:
-
-```text
-show anomaly observe
-```
-
-It answers `enabled`, `active-count` and `incidents`, newest first. Each incident carries the source entity, its cohort, the fired features with their z-scores, the combined score, the severity, the start time, the end time and whether it is still active. When the plugin is not running, the command answers `enabled: false` with an empty list. That is an answer, not an error.
 
 ## Configuration reference
 
@@ -187,17 +164,10 @@ It answers `enabled`, `active-count` and `incidents`, newest first. Each inciden
 | `kill-switch` | `false` | bool | Revert all armed rules and force shadow |
 | `allowlist` | (none) | list of prefixes | Protected sources never armed |
 
-### anomaly observe
-
-| Parameter | Default | Range | Description |
-|-----------|---------|-------|-------------|
-| `incident-ring-size` | `1000` | 1-100000 | Incidents retained in memory; the oldest finalized incident is dropped first |
-| `stale-incident-timeout` | `3600` | 1-86400 s | Seconds before an open incident with no clear event is finalized |
-
 ## See also
 
 - [DDoS detection and mitigation](ddos) for the volumetric subsystem that shares the traffic-feature facts layer.
-- [Firewall](firewall) for the nftables backend the shadow-first responder installs rate-limits and drops onto.
+- [Firewall](firewall) for the `firewall backend` (such as `kernel`) that the shadow-first responder follows to install rate-limits and drops.
 - [Traffic Control](traffic-control) for per-interface queueing and scheduling.
 
 *Adapted from the in-tree source: internal/plugins/anomaly/ and internal/component/trafficfeature/* .

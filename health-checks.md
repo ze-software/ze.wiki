@@ -26,11 +26,13 @@ ERROR [doctor-fixture-down] fixture is down
       fix: ze start
 ```
 
-Use `ze show diagnostic <code>` for remediation guidance.
+Use `ze show diagnostic <code>` for remediation guidance. Packages register their own diagnostic codes at initialization, so an unknown code in `ze show diagnostic` may belong to an optional feature not compiled into this binary.
 
 ### The local `ze doctor` asks the running daemon first
 
-Some checks read live daemon state (plugins running, event delivery, the report bus). They are in the `runtime` phase and only the daemon runs them, as `show doctor`. So `ze doctor` first asks the running daemon over SSH, with the credentials `ze init` stored (it never prompts), and draws the daemon's answer, runtime and plugin rows included. `--json` still works, and the exit code is computed locally.
+Some checks read live daemon state (plugins running, event delivery, the report bus). They are in the `runtime` phase and only the daemon runs them, as `show doctor`. Inside the daemon, `show doctor` runs plugin checks concurrently across plugins while executing each plugin's own checks serially in declared order (5-second per-check timeout). Each live plugin generation has a worker queue of 16 requests with a 5-second queue-wait limit, and all findings are sorted deterministically. A failed, timed-out, or queue-expired check emits `doctor-plugin-unreachable`.
+
+Local `ze doctor` first asks the running daemon over SSH under a 22-second cap, with the credentials `ze init` stored (it never prompts), and draws the daemon's answer, runtime and plugin rows included. `--json` still works, and the exit code is computed locally.
 
 When no daemon answers, `ze doctor` runs its own checks and adds one `doctor-runtime-not-checked` warning, whose fix says how to get the full answer:
 
@@ -62,7 +64,21 @@ The warning never makes a box not ready on its own.
 | `doctor-plugin-shell-missing` | The shell an external plugin is started with. Ze runs the `run` string as `/bin/sh -c <run>`, so a host with no shell, such as a gokrazy image, starts none of them. |
 | `doctor-plugin-setup-failed` | A plugin's setup step recorded a failure: an error when it stops ze starting, a warning when the plugin runs degraded. |
 | `doctor-plugin-fatal-stop` | The last stop of ze was a plugin whose failure policy is `fatal`, or a boot ze refused: the plugin, what happened and when. |
+| `doctor-plugin-schema-refused`, `doctor-plugin-schema-undeclared`, `doctor-plugin-schema-changed` | An external plugin declared a YANG module Ze refused at start, provided no config schema for a configured section, or changed its YANG modules on restart. |
+| `doctor-build-registration-unheld` | The last start of Ze was refused because a compiled-in YANG module names a validator or reference source no package in this binary registers. |
 | `doctor-plugin-stop-cleanup-late` | Warning: the last stop went on before a plugin finished its cleanup, so state it installed may remain. |
+| `doctor-plugin-stop-unfinished` | An external plugin stopped during boot did not finish stopping within its 2-second bound, so its process or relay may remain. |
+| `doctor-hub-managed-collision` | A `bus hub server` block declares managed clients on the address the bus acceptor binds, so the managed listener cannot bind. |
+| `doctor-managed-chain-unreadable` | Fleet (Experimental). A persisted managed configuration hash chain key failed storage read, write, or strict JSON decode. |
+| `doctor-service-restart` | Effective systemd restart policy preserves clean stop, intentional restart, and failure recovery (`Restart=on-failure`, `SuccessExitStatus=75`, `RestartForceExitStatus=75`). |
+| `doctor-storage-not-grown` | On an appliance, persistent storage is smaller than its disk (or sizes could not be read). Fix: `ze request system storage grow`. |
+| `doctor-bgp-peer-incomplete` | A BGP peer lacks a required address or AS, or uses a dynamic address in a static peer definition. |
+| `doctor-bgp-md5` | This platform cannot install a peer's configured TCP MD5 key (requires Linux). |
+| `doctor-bgp-bfd-strict-without-engine` | Peers wait for strict BFD, but no BFD engine is enabled. Fix: `set bfd enabled true` and commit. |
+| `doctor-bgp-neighbor-table` | BGP cannot read the IPv6 neighbor table to resolve a next hop's link-local address. |
+| `doctor-bgp-learned-export-no-policy` | An internal BGP peer has a selecting owner and no explicit export policy, so Ze withholds learned routes while allowing local announcements. |
+| `doctor-bgp-gr-marker` | BGP could not reserve, prepare, or consume its local Graceful Restart marker. |
+| `doctor-srv6-forward-frag-unavailable` / `doctor-srv6-forward-frag-unknown` | Warning: the kernel FIB does not fragment oversized DF-clear IPv4 packets before SRv6 seg6 encapsulation (`CONFIG_IPV6_SEG6_FORWARD_FRAG`), or the probe could not determine support. |
 | `doctor-plugin-autoload-unresolved` | A plugin the config loads needs a plugin this build does not carry, so ze would refuse to start; the row carries the refusal. |
 | `doctor-plugin-no-dataplane-writer` | The config loads a plugin whose routes need a data-plane writer (static, bgp-epe) and nothing programs the selected data plane, or the build lacks it. An explicit `fib { ... }` block is never reported. |
 | `doctor-plugin-removal-unrecovered` | A plugin a refused reload removed could not be restored; `ze request reload` retries it. |
@@ -84,11 +100,11 @@ The warning never makes a box not ready on its own.
 | `doctor-disk-space` | Partition free space (<5%). |
 | `doctor-dns-resolver` | Name server reachability. |
 | `doctor-clock-skew` | System clock vs NTP (>5 min). |
-| `doctor-vpp-unreachable` | VPP API socket (Linux). |
+| `doctor-vpp-unreachable` | VPP API socket (Linux, post-release). |
 | `doctor-mpls-unavailable` / `doctor-mpls-unknown` | The kernel's AF_MPLS forwarding table. `unavailable` (error) when the config asks the kernel FIB to forward MPLS and the table is absent: ze refuses to start. `unknown` (warning) when the probe could not be read. A table sized zero is no longer reported: ze sizes it itself before the first label. See [MPLS](mpls). |
 | `doctor-ospf-graceful-restart-nvs` | OSPF Graceful Restart's non-volatile restart state. |
 | `doctor-vrrp-config-invalid` | A VRRP cross-leaf rule is broken, such as `accept-mode` with `version 2`, or `track` on the address-owner group. |
-| `doctor-vpp-version` | VPP version compatibility (Linux). |
+| `doctor-vpp-version` | VPP version compatibility (Linux, post-release). |
 | `doctor-module-missing` | Kernel modules (Linux). |
 | `doctor-platform-detect` | Platform detection failure. |
 | `doctor-platform-unknown` | Unrecognized runtime platform. |
@@ -108,13 +124,24 @@ These run only inside the daemon (`show doctor`, or `ze doctor` when a daemon an
 | `doctor-plugin-stopped` | Each configured plugin that is not running, with why (failure policy after an exit, respawn limit, failed restart, failed startup handshake), the exit status and since when. Fix: `ze request plugin restart <name>`. |
 | `doctor-plugin-command-not-registered` | A command or deprecated alias a plugin declared was refused because another plugin, or a builtin, owns the name. |
 | `doctor-plugin-subscription-dropped` | A plugin's event subscriptions were dropped (unknown namespace, no default namespace, ready parameters that did not parse). |
-| `doctor-plugin-delivery-disagreement` | A peer's `attach process` block and the events a plugin declared do not meet, so the event is never delivered. |
+| `doctor-plugin-delivery-disagreement` | A participant's `bus` delivery filter and the messages a plugin declared do not meet, so the event is never delivered. |
 | `doctor-plugin-claim-unbacked` | An exclusive role is claimed and no claimant runs, so nobody performs it. |
 | `doctor-plugin-poststartup-undelivered` | A plugin's post-startup callback failed, so the work it starts after startup never ran. Fix: `ze request plugin restart <name>`. |
 | `doctor-plugin-panic` | A plugin failed to apply an event, or an engine event handler panicked and was recovered. Reported for five minutes. |
-| `doctor-plugin-delivery-failed` | In the last five minutes, event batches failed with no caller waiting, or took over 500 ms. |
+| `doctor-plugin-delivery-failed` | In the last five minutes, event batches failed with no caller waiting, took over 500 ms, or caused producer backpressure waits at the queue ceiling. |
+| `doctor-plugin-unreachable` | A running plugin's doctor check callback failed, timed out after 5 seconds, or expired after waiting 5 seconds in the 16-slot worker queue. Fix: `ze request plugin restart <name>`. |
 | `doctor-plugin-enricher-unavailable` | A plugin's `show` enricher failed to register or its last call failed, so the command answers without its field. |
-| `doctor-plugin-config-unapplied` | A plugin was not told its last transaction committed. Fix: `ze request plugin restart <name>`; a reload of an unchanged config tells no plugin anything. |
+| `doctor-plugin-config-unapplied` | A plugin was not told its last transaction committed. Fix: `ze request plugin restart <name>`. A reload of an unchanged config tells no plugin anything. |
+| `doctor-dataplane-drift` | A registered dataplane drift checker (`firewall`, `fib-kernel`, or `interface`) detected intent-versus-actual divergence or could not read live dataplane state. Fix: `ze show system drift`. |
+| `doctor-command-handler-hung` | A built-in operator command handler exceeded its 60-second execution deadline without returning. Fix: `ze show system goroutines mode blocked`. |
+| `doctor-daemon-stall-detected` | The always-on liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
+| `doctor-internal-defect` | A network-input task boundary (`taskguard`) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. |
+| `doctor-managed-chain-drift` | Fleet (Experimental). A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full replay failed to converge. |
+| `doctor-bgp-peers-not-started` | Named BGP peers are waiting because a configured address family has no loaded decoder. |
+| `doctor-bgp-op-queue-full` | A peer's route operation queue filled and dropped an operation. The fix names the live-reloadable `behavior { op-queue-size }` leaf. |
+| `doctor-bgp-atomic-aggregate-policy` | A BGP import or export policy changed a marked route's destinations or stripped `ATOMIC_AGGREGATE`. |
+| `doctor-bgp-srv6-sid-unresolvable` | BGP routes in Adj-RIB-In carry an SRv6 Service SID with no covering IPv6 locator route in the Loc-RIB, so Ze excludes them from best-path selection (RFC 9252). |
+| `doctor-bgp-mup-locator-mismatch` / `doctor-bgp-mup-locator-unresolved` | A BGP-MUP DSD or ISD route was treated as withdrawn on IS-IS locator originator mismatch, or kept unverified when the locator originator could not be resolved. |
 | `doctor-recent-events` | The report bus's recent errors and active warnings, one row per code and subject, with count, last time and the fix the event carried. Always a warning, because the component may have recovered. |
 
 Three of those are worth reading in full, because each names a failure that is otherwise silent.
@@ -138,29 +165,29 @@ Two things changed with it, and both alter what a passing probe means.
 - **The transport is registered per service.** A listener declares its protocols rather than being assumed TCP, and a service can declare both. The l2tp daemon binds UDP, so a TCP probe of port 1701 succeeded whatever held it. The as112 and geodns listeners bind a UDP `PacketConn` **and** a TCP `Listener` per endpoint, so probing TCP/53 alone passed while UDP/53, the transport nearly every resolver uses, was held by something else.
 - **An entry with an ip and no port is registered separately.** Such an entry fell through the collector while the daemon bound the default port anyway, so doctor probed nothing for a listener that was listening. Registering it plainly would have been wrong in the other direction: doctor would then probe 1701 for an empty list the daemon never binds.
 
-## Offline: `ze support`
+## Support archive: `ze request support archive`
 
-`ze support` generates an offline tech-support bundle for sharing with operators or developers. It runs 20 pure-Go collection modules (no shell-outs, gokrazy-safe), each writing one JSON file into the archive.
+`ze request support archive` generates a tech-support bundle for sharing with operators or developers. It runs 20 static pure-Go collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`), with no shell-outs and gokrazy safety. Each module writes one JSON file into the archive.
 
 ```bash
-ze support
-ze support --module config,routes,interfaces
-ze support --exclude crashes
-ze support --since 1h
-ze support --sensitive --reason "ticket-1234"
-ze support --json
+ze request support archive
+ze request support archive --module config,routes,interfaces,log-ring,watchdog
+ze request support archive --exclude crashes
+ze request support archive --since 1h
+ze request support archive --sensitive --reason "ticket-1234"
+ze request support archive --json
 ```
 
 | Flag | Effect |
 |------|--------|
 | `--module` | Collect only the named modules. |
 | `--exclude` | Collect everything except the named modules. |
-| `--since` | Scope time-based modules (e.g. dmesg) to a window. |
+| `--since` | Scope time-based modules (such as `dmesg`, `log-ring`, `event-ring`, and `reload-history`) to a window. |
 | `--sensitive` | Include secrets (privacy-by-default keeps them out). |
 | `--reason` | Record a reason in the archive manifest. |
 | `--json` | Emit a JSON manifest. |
 
-The archive is named `ze-support-<hostname>-<timestamp>.tar.gz`.
+Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` to disk and report `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat <key>`.
 
 ## Runtime: `show health`
 
@@ -179,13 +206,15 @@ The `/health` HTTP endpoint returns the same data as JSON, with HTTP 503 when an
 |-----------|-----------------|
 | `bgp` | Session stuck, flap, EOR timeout warnings. |
 | `fib` | Sync failure, orphan routes, programming lag. |
-| `firewall` | Stale ze_* tables, chain drift vs config. |
+| `firewall` | Stale `ze_*` tables, chain drift vs config, lost `ze_*` tables, and kernel audit failures. |
 | `iface` | RX/TX error counter increases. |
 | `plugins` | Reads down while a configured plugin is down on any path (failure policy, respawn limit, failed restart, failed startup). |
-| `vpp` | Present only while `interface { backend vpp; }` is the loaded backend. Down, naming the socket path, when the vpp component is not running or the configured `vpp { api-socket }` is missing or refuses connections. |
+| `vpp` | Post-release (not supported in the first release). Present only while `interface { backend vpp; }` is the loaded backend. Down, naming the socket path, when the vpp component is not running or the configured `vpp { api-socket }` is missing or refuses connections. |
 | `ipsec` | IPsec SA state. |
 | `pki` | Certificate expiry. |
 | `l2tp` | L2TP subsystem running, and every listener programming sessions into the kernel data plane. Degraded, with the reason, when the l2tp generic netlink family could not be resolved, `ze.l2tp.disable-kernel-dataplane` is set, or the platform is not Linux. |
+| `flow-export` | Exporter state and collector send errors. |
+| `report-bus` | Report bus registration. |
 
 Each check completes within 1 second. Components report `healthy`, `degraded`, or `down`. The overall status is the worst of all components. A component with nothing to measure on this host, such as `vpp` when another interface backend is loaded, has no row at all rather than a `healthy` row nobody measured.
 
@@ -193,7 +222,7 @@ Each check completes within 1 second. Components report `healthy`, `degraded`, o
 
 The report bus surfaces individual anomalies:
 
-- **Warnings** are state-based (raised when a condition exists, cleared when it resolves). Example: `session-stuck` clears when the peer reaches Established.
+- **Warnings** are state-based (raised when a condition exists, cleared when it resolves). Example: `doctor-bgp-session-stuck` clears when the peer reaches Established.
 - **Errors** are event-based (recorded when something happens). Example: `fib-sync-failure` fires once per failed route install.
 
 ```bash
@@ -208,22 +237,35 @@ show warnings source bgp
 
 | Code | Source | Type | Trigger |
 |------|--------|------|---------|
-| `session-stuck` | bgp | warning | Peer non-Established >5 min. |
-| `session-flap` | bgp | warning | >3 transitions in 5 min. |
-| `eor-timeout` | bgp | warning | EOR incomplete after GR restart-time. |
-| `route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes). |
-| `prefix-threshold` | bgp | warning | Prefix count at warning level. |
-| `prefix-stale` | bgp | warning | Prefix data >180 days old. |
+| `doctor-bgp-session-stuck` | bgp | warning | Peer non-Established >5 min. |
+| `doctor-bgp-session-flap` | bgp | warning | >3 transitions in 5 min. |
+| `doctor-bgp-eor-timeout` | bgp | warning | EOR incomplete after GR restart-time. |
+| `doctor-bgp-route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes). |
+| `doctor-bgp-prefix-threshold` | bgp | warning | Prefix count at warning level. |
+| `doctor-bgp-prefix-stale` | bgp | warning | Prefix data >180 days old. |
+| `doctor-bgp-op-queue-full` | bgp | warning | Peer operation queue filled and dropped an operation. Fix names live-reloadable `behavior { op-queue-size }`. |
+| `doctor-bgp-atomic-aggregate-policy` | bgp | error | Import or export policy altered a marked route's destinations or stripped `ATOMIC_AGGREGATE`. |
+| `doctor-bgp-mup-locator-unresolved` | bgp-nlri-mup | warning | Received BGP-MUP DSD or ISD route kept unverified because its Prefix-SID locator originator could not be resolved from IGP. |
+| `doctor-bgp-mup-locator-mismatch` | bgp-nlri-mup | error | Received BGP-MUP DSD or ISD route treated as withdrawn because its next hop or ISD address did not match the proven IS-IS locator originator. |
 | `fib-sync-failure` | fib | error | Backend add/replace/delete failed. |
 | `fib-orphan` | fib | warning | Orphan routes swept at startup. |
 | `fib-programming-lag` | fib | warning | Routes pending >30s. |
-| `firewall-stale-table` | firewall | warning | ze_* table in kernel not in config. |
-| `firewall-drift` | firewall | warning | Chain count mismatch vs config. |
-| `doctor-plugin-crashed` | plugin | error | Plugin process exited unexpectedly; carries the exit status and the failure policy applied, and clears every warning the plugin raised itself. |
-| `doctor-plugin-stopped` | plugin | warning | A configured plugin is down on any path; fix `ze request plugin restart <name>`. Cleared when the plugin runs again or leaves the config. |
-| `doctor-plugin-stderr-relay-stopped` | plugin | error | The relay copying a plugin's stderr into ze's log stopped while the plugin runs; fix `ze request plugin restart <name>`. |
-| `doctor-plugin-restart-overlap` | plugin | error | A plugin was restarted before ze finished stopping its previous process (2 s for a forked plugin, 1 s in the daemon). The message says what was left; the fix shows it (`ze show system goroutines full`, or `ze show log recent component plugin.relay`). |
-| `doctor-config-reload-refused` | plugin-server | error | A config reload was refused (a plugin refused or did not answer, or the plugins the new config needs could not start). ze keeps the config it was running. The fix is the refusal's own command when it names one, else `ze show errors`. |
+| `firewall-stale-table` | firewall | warning | `ze_*` table in kernel not in config. |
+| `firewall-drift` | firewall | warning | Chain count mismatch vs config, or a `ze_*` table the kernel lost. |
+| `doctor-plugin-crashed` | plugin | error | Plugin process exited unexpectedly, carries the exit status and the failure policy applied, and clears every warning the plugin raised itself. |
+| `doctor-plugin-stopped` | plugin | warning | A configured plugin is down on any path. Fix: `ze request plugin restart <name>`. Cleared when the plugin runs again or leaves the config. |
+| `doctor-plugin-stderr-relay-stopped` | plugin | error | The relay copying a plugin's stderr into Ze's log stopped while the plugin runs. Fix: `ze request plugin restart <name>`. |
+| `doctor-plugin-restart-overlap` | plugin | error | A plugin was restarted before Ze finished stopping its previous process (2 s for a forked plugin, 1 s in the daemon). The message says what was left, and the fix shows it (`ze show system goroutines full`, or `ze show log recent component plugin.relay`). |
+| `doctor-plugin-stop-unfinished` | plugin | error | An external plugin stopped at boot did not finish stopping within its 2-second bound. |
+| `doctor-config-reload-refused` | plugin-server | error | A config reload was refused (a plugin refused or did not answer, or the plugins the new config needs could not start). Ze keeps the config it was running. The fix is the refusal's own command when it names one, else `ze show errors`. |
+| `doctor-plugin-schema-changed` | plugin-server | warning | An external plugin restarted with different YANG modules than at boot. Ze refuses the plugin and keeps existing modules. Fix: restart Ze. |
+| `doctor-plugin-schema-undeclared` | plugin-server | warning | An external plugin provided no YANG config schema at boot. |
+| `doctor-plugin-schema-refused` | plugin-server | error | An external plugin declared a YANG module Ze refused at boot. |
+| `doctor-build-registration-unheld` | plugin-server | error | A compiled-in YANG module names a validator or reference source no package in this binary registers. |
+| `doctor-managed-chain-drift` | managed | warning | Fleet (Experimental). A managed client's SHA-1 configuration hash chain disagreed with its hub and failed to converge. |
+| `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
+| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline without returning. Fix: `ze show system goroutines mode blocked`. |
+| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic, or an internal BGP buffer or encoder defect occurred. Fix names `ze show crashes name <record>` or `ze show log recent level err`. |
 | `iface-errors` | iface | warning | RX/TX error counters increasing. |
 
 The bus holds at most `ze.report.warnings.max` active warnings (default 1024) and `ze.report.errors.max` error events (default 256), both clamped to 10000. Past the cap the oldest entry is lost, `ze doctor` reports `doctor-report-bus-full` with the cap, the loss count and the export that raises it, and a health row whose code may have been dropped reads degraded "report bus full" rather than healthy.

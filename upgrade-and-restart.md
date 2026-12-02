@@ -16,29 +16,55 @@ ze signal reload                 # Re-parse the on-disk config and apply
 
 If a commit forces a session reset (you changed a capability the peer cannot renegotiate, you changed the peer's local IP, you tightened authentication), Ze tells you what is going to bounce before it bounces it. You can dry-run with `ze config diff` against the running tree.
 
+Some bus declarations require a full daemon restart rather than a live reload. Adding or removing an external `bus { endpoint ... }`, or changing its `run`, `encoding`, `respawn`, `timeout`, `on-exit`, or `delivery-queue-max`, is refused at reload under `doctor-config-reload-refused` with fix `restart ze`.
+
+### Restarting a single plugin
+
+To recover or restart one plugin without dropping BGP sessions or other plugins, run:
+
+```bash
+ze request plugin restart <name>
+```
+
+Per-plugin restarts are serialized so overlapping restarts cannot race. Ze waits up to a 3-second grace window for the old instance to finish cleanup (a 1M-route chunked batch withdrawal completes in 1.806 s inside that window) before starting the replacement with the running configuration.
+
 ## Graceful Restart
 
 Graceful Restart preserves forwarding state across a session restart. When the session goes down, both sides keep using the routes they already have for a configurable window. When the session comes back, the new routes replace the stale ones, End-of-RIB is exchanged, and any leftover stale routes are purged.
 
-GR is configured under each peer's `capability` block.
+Declare `bgp-gr` as an endpoint under `bus { }` and enable GR under each peer's `session { capability { } }` block:
 
 ```text
-peer upstream {
-    connection { remote { ip 10.0.0.1; } }
-    session {
-        asn { remote 65001; }
-        capability {
-            graceful-restart {
-                restart-time 120;        # seconds, 0 to 4095
+bus {
+    endpoint gr {
+        internal bgp-gr;
+    }
+}
+
+bgp {
+    peer upstream {
+        connection {
+            remote {
+                ip 10.0.0.1;
+            }
+        }
+        session {
+            asn {
+                remote 65001;
+            }
+            capability {
+                graceful-restart {
+                    short-lived {
+                        restart-time 120;        # seconds, 0 to 4095
+                    }
+                }
             }
         }
     }
-    attach process gr { receive [ open-received state eor ]; send [ update ]; }
-    attach process bgp-rib { receive [ update state refresh ]; send [ update ]; }
 }
 ```
 
-Load `bgp-gr` as an internal plugin named `gr` for the example above. BGP loads the mandatory `bgp-rib` automatically; `bgp-gr` also declares the dependency, so the engine starts the RIB first. Loading alone does not grant event delivery or sends: the peer bindings above are required. If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
+BGP loads `bgp-rib` automatically, and `bgp-gr` declares its dependency on `bgp-rib` so the engine starts the RIB first. Default bus delivery grants route `bgp-gr` and `bgp-rib` without per-peer `attach process` blocks (which are retired). If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
 
 ## Long-Lived Graceful Restart
 
@@ -59,7 +85,7 @@ LLGR only activates when both peers negotiate it. Routes carrying NO_LLGR (`0xFF
 
 Ze does not persist BGP sent history to disk for a binary upgrade. After a daemon restart, routes must come from the current configuration, peers and other live producers. GR or LLGR helpers can retain stale routes within the negotiated restart window while sessions reconnect; this is not restoration of Ze's old process-memory RIB.
 
-The removed `bgp-persist` plugin is not a configuration option or an alias for `bgp-rib`. Remove its instance and replace its peer attachments with explicit RIB receive/send grants. See [RIB migration](bgp-rib#migrating-from-bgp-persist).
+The removed `bgp-persist` plugin is not a configuration option or an alias for `bgp-rib`. Remove its endpoint declaration and rely on `bgp-rib` (which BGP loads automatically) with any required `bus { send; receive; }` filters. See [RIB migration](bgp-rib#migrating-from-bgp-persist).
 
 ```bash
 ze signal restart                # Stop with GR marker (writes the marker file)
@@ -73,7 +99,7 @@ ze start                         # Load config and rebuild routes as peers recon
 
 Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`, `request shutdown`, `request halt`, and a plugin failure under the `fatal` policy. Ze first lets a config commit already running finish, then runs the stop drain: each plugin that declared a drain budget is asked, in parallel, to make Ze unattractive to its neighbours before the sessions close. The wait ends at the latest 60 s after the stop began. Only then does teardown start, and BGP sends Cease (Administrative Shutdown) to every peer. With no drain-registered plugin the stop is as fast as before.
 
-`ze signal restart`, `ze signal reboot` and `request reboot` drain with kind `restart`: BGP sessions are dropped without a Cease so peers keep the routes for graceful restart. Any IGP wait during that drain runs while BGP peers hold the routes as stale, so the BGP restart time must exceed the drain plus teardown and start. `ze signal quit` dumps the goroutines to stderr, then stops like `ze signal stop`.
+`ze signal restart`, `request restart`, `ze signal reboot`, and `request reboot` drain with kind `restart`: BGP sessions are dropped without a Cease so peers keep the routes for graceful restart. Any IGP wait during that drain runs while BGP peers hold the routes as stale, so the BGP restart time must exceed the drain plus teardown and start. After clean teardown, `ze signal restart`, `request restart`, and an accepted live full store restore exit with status `75`: the generated systemd unit sets `SuccessExitStatus=75` and `RestartForceExitStatus=75` so systemd restarts Ze automatically without counting it as a failure (foreground runs exit `75` and must be started again by the caller). `ze signal quit` dumps the goroutines to stderr, then stops like `ze signal stop`.
 
 Each phase prints what the next Ctrl+C or SIGTERM does:
 
@@ -89,11 +115,11 @@ Once the drain has begun the stop is final: a plugin that exits is not restarted
 
 If you are doing a real upgrade in front of customers, the order is this.
 
-1. Confirm GR is negotiated on the peers you care about (`ze show peer <name> capabilities`).
+1. Confirm GR is negotiated on the peers you care about (`ze show bgp peer <name> capabilities`).
 2. Take a backup of the store while the daemon runs: `request data backup path /var/backups/pre-upgrade.zefs`.
 3. `ze signal restart` to stop with the GR marker armed.
 4. Replace the binary.
-5. `ze start`, watching `ze cli monitor bgp` from a second window for sessions to come back.
+5. `ze start`, watching `ze cli -c "monitor bgp"` from a second window for sessions to come back.
 6. Confirm prefix counts have returned to baseline before walking away.
 
 On a native installation made with `ze install`, step 4 is the new build's `sudo ./ze install` with the same prefix: it stops `ze.service`, replaces the binary atomically, puts the previous one back if a step fails, and starts the service again. [Install](install#upgrading) gives the refusals and the checks after it. On an appliance, push the new image instead ([Appliance](appliance#updating)).

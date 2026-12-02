@@ -125,30 +125,71 @@ terminator at all is `truncated`.
 
 Everything an in-tree Go plugin can do, with the exception that in-process optimisations (DirectBridge, shared memory access) are not available. From the API surface:
 
-- Receive BGP events as JSON.
-- Declare and serve commands (`execute-command`).
+- Receive BGP and multi-namespace bus events as JSON (or text).
+- Declare and serve commands (`execute-command`) and custom pipe operations (`pipes` in Stage 1), which receive the parsed `PipeOperation` stages alongside the command.
 - Encode and decode NLRI for a registered address family.
-- Extend the config tree with a YANG schema.
+- Extend Ze with their own YANG modules (`schemas` in Stage 1): `-conf` for configuration roots or augments, `-cmd` for CLI commands, and `-api` for MCP, REST, and gRPC parameters.
 - Verify and apply config diffs at reload time. A plugin that reads config must answer `config-apply`, or declare that it applies nothing; one that does neither refuses every reload that changes a section it reads, so the commit fails rather than being accepted and ignored.
 - Re-declare its OPEN capabilities on each reload, which the engine installs when the reload commits.
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
 - Emit events onto the bus for other plugins to consume.
-- Dispatch commands through the engine. A dispatched line holding a pipe character outside double quotes is refused: send the command's own filters as arguments.
+- Dispatch commands through the engine (`dispatch-command` and `dispatch-command-args`). Both honor pipe chains identically to `ze cli -c`. Dispatched commands are checked against the endpoint's compiled `authz` command-prefix profile (`cli:<command path>` in the compiled bus filter).
 - Raise and clear problems on the daemon's report bus with `ze-plugin-engine:report-issue` (fields `action`, `severity`, `code`, `subject`, `message`, `fix`). The engine sets the source from the plugin's configured name and refuses an unregistered code, an oversized field and more than 60 raises a minute. A forked plugin must use this route: its own copy of the report bus is read by nothing.
 - Answer doctor checks (`ze-plugin-callback:doctor-check`), each finding carrying `fix`, the command that clears it.
+- Answer dataplane drift checks (`ze-plugin-callback:drift-check`) for declared `drift-subsystems`, powering `show system drift` and `doctor-dataplane-drift`.
+- Answer runtime inspection (`| plugin <name>` on `show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, and `show log recent`). In the Go SDK, runtime inspection runs on an independent worker goroutine so it answers even when the plugin's ordinary event loop is deadlocked. If an external plugin is wedged, disconnected, or non-Go, the daemon never sends a terminating signal. Instead, it returns a non-lethal fallback payload carrying Linux `/proc/<pid>` metrics and up to 32 lines of `stderr-tail`.
+
+## Bus configuration and delivery queue
+
+Declare external plugins as endpoints under `bus { }`:
+
+```text
+bus {
+    endpoint collector {
+        external {
+            run "/usr/local/bin/collector";
+            respawn true;
+            timeout 10s;
+            on-exit withdraw;
+        }
+        encoding json;
+        delivery-queue-max 65536;
+        receive {
+            allow [ bgp:update-received bgp:state ];
+            from  [ /bgp/peer/upstream ];
+        }
+        send {
+            allow [ cli:show ];
+        }
+    }
+}
+```
+
+- `external { run; respawn; timeout; on-exit withdraw|keep; }` configures how Ze starts, restarts, and cleans up the process. `on-exit withdraw` is the default, while `keep` preserves ExaBGP compatibility.
+- `send` and `receive` compile into per-participant bus filters and command-prefix `authz` profiles (`cli:<prefix>`). Refused sends increment `ze_bus_send_refused_total{participant,message}`.
+- Inbound events flow through a bounded lossless growable FIFO delivery queue: it starts at 64 entries, grows up to `delivery-queue-max` (`64..1048576`, default `65536`), dispatches up to 512 events per batch, and shrinks back to 64 once drained. Queue depth and ceiling waits are exposed by `ze_plugin_delivery_queue_depth{plugin}` and `ze_plugin_delivery_backpressure_waits_total{plugin}`.
+
+## External YANG schemas and query mode
+
+At `ze start`, the daemon parses `bus` and `environment` first, starts every declared external endpoint, reads each plugin's Stage 1 `schemas` list (`-conf`, `-cmd`, `-api`) while holding Stage 1, joins and publishes those modules once for the daemon's lifetime, and then parses the full configuration.
+
+External endpoint declarations and their YANG modules are fixed until Ze restarts:
+
+- A reload that adds, removes, or changes an `external` endpoint declaration is refused under `doctor-config-reload-refused`.
+- A restarted plugin that declares different YANG modules than at boot fails Stage 1 under `doctor-plugin-schema-changed`.
+- Invalid or clashing modules refuse startup under `doctor-plugin-schema-refused`.
+- A declared plugin that fails to declare at boot records `doctor-plugin-schema-undeclared`.
+
+Offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) when no daemon answers. In query mode, the plugin writes its Stage 1 `declare-registration` line to stdout and exits 0 without opening sockets, files, or timers. The Go SDK provides `sdk.RunOrDeclare(declaration, start)`, which never calls `start` in declare mode. A non-Go plugin implements the `ZE_PLUGIN_MODE=declare` check itself.
 
 ### Naming and placement
 
-An `external` name is 1 to 64 letters, digits and hyphens, the first a letter or digit: `collector` and `looking-glass` are accepted, `my_plugin` and `feed.v2` are not. The forked process authenticates under that name, so the commit refuses any other form. A process that connects back under a refused name, or with a token ze did not issue for that name, is refused; `ze doctor` lists it under `doctor-plugin-connect-back-refused`, naming the claimed name and never the token.
+An `external` endpoint name is 1 to 64 letters, digits, and hyphens, starting with a letter or digit (`collector` and `looking-glass` are accepted, while `my_plugin` and `feed.v2` are not). The forked process authenticates under that name, so commit refuses any other form. A process that connects back under a refused name or with a wrong token is refused and reported in `ze doctor` under `doctor-plugin-connect-back-refused`.
 
-A plugin whose registration says it works only inside the daemon cannot run from an `external` block: it would start and do nothing. `ze doctor` reports such a block under `doctor-plugin-external-unsupported`, with the `internal` block to use instead.
+A plugin whose registration marks it in-daemon only (`RunsInProcessOnly`) cannot run as an `external` endpoint or with `process separate;`. `ze doctor` reports that block under `doctor-plugin-external-unsupported`.
 
-A plugin left stopped by its failure policy or the respawn limit comes back with `ze request plugin restart <name>`, without restarting ze (see [Plugin development](plugin-development#restarting-a-plugin)).
-
-## Query mode
-
-Ze can start a plugin only to ask what it declares, with no daemon and no hub. It sets `ZE_PLUGIN_MODE=declare`; the plugin writes its stage-1 `declare-registration` line to stdout and exits 0, without opening files, dialing, binding or starting timers. The Go SDK does this through `sdk.RunOrDeclare(declaration, start)`, which never calls `start` in that mode. A non-Go plugin implements the same check itself.
+A plugin left stopped by its failure policy or the respawn limit comes back with `ze request plugin restart <name>`, without restarting Ze (see [Plugin development](plugin-development#restarting-a-plugin)).
 
 ## Show enricher callbacks
 

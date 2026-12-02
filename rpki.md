@@ -7,52 +7,45 @@ Ze validates received BGP routes against RPKI ROA data. By default, Invalid rout
 Add the `bgp-rpki` and `bgp-adj-rib-in` plugins, then configure one or more RTR cache servers under `bgp { rpki { ... } }`.
 
 ```
-plugin {
-    internal rpki {
-        use bgp-rpki
+bus {
+    endpoint rpki {
+        internal bgp-rpki;
     }
-    internal adj-rib-in {
-        use bgp-adj-rib-in
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
     }
 }
 
 bgp {
     rpki {
         cache-server 192.0.2.1 {
-            port 323
-            trusted-network true
+            port 323;
+            trusted-network true;
         }
     }
 
     peer peer1 {
         connection {
             remote {
-                ip 10.0.0.1
+                ip 10.0.0.1;
             }
             local {
-                ip 10.0.0.2
+                ip 10.0.0.2;
             }
         }
         session {
             asn {
-                local 65000
-                remote 65001
+                local 65000;
+                remote 65001;
             }
-            router-id 10.0.0.2
+            router-id 10.0.0.2;
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000
+                        maximum 1000000;
                     }
                 }
             }
-        }
-
-        attach process rpki {
-            receive [ update-received state ]
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ]
         }
     }
 }
@@ -231,18 +224,69 @@ Invalid. Replacing a length-only authorization with one for a different origin
 makes the retained route ineligible; restoring the correct origin can admit it
 again without another UPDATE.
 
-### Plugin Bindings
+#### Origin Validation State Extended Community (RFC 8097)
 
-Bind the rpki plugin with `attach process rpki { receive [ update-received state ]; }`. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths. Bind adj-rib-in with `attach process adj-rib-in { receive [ update-received state ]; }` too: it owns the validation gate and retained received routes.
+RFC 8097 defines the BGP Prefix Origin Validation State extended community
+(type `0x43`, sub-type `0x00`). By default, Ze drops this community when
+received from an eBGP peer and strips it from every UPDATE sent to an eBGP
+peer. Internal (iBGP) sessions are unaffected and always accept and send the
+community.
 
-Both bindings grant no send type and do not receive the OPEN, so adding them to
-a peer whose session is already up does not reset that session. A commit or
-reload that attaches them tells each newly attached process the session is up,
-then asks the peer to send its routes again with one ROUTE-REFRESH per
-negotiated family, so the routes the peer announced before the change are
-validated too. A peer that did not advertise Route Refresh and has already
-announced routes cannot be asked again, so that peer is restarted (Cease
-subcode 6) instead.
+| Path | Type | Default | Description |
+|------|------|---------|-------------|
+| `peer / session / accept-origin-validation-state` | boolean | false | Accept and process RFC 8097 extended community (`0x43/0x00`) from this eBGP peer |
+| `peer / session / send-origin-validation-state` | boolean | false | Send RFC 8097 extended community (`0x43/0x00`) to this eBGP peer |
+
+Enable these leaves only for trusted eBGP peers such as an IXP route server or
+an adjacent AS under common administration.
+
+```
+bgp {
+    router-id 192.0.2.1;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    peer trusted-ebgp {
+        connection {
+            remote {
+                ip 198.51.100.1;
+            }
+            local {
+                ip 198.51.100.2;
+            }
+        }
+        session {
+            asn {
+                remote 65001;
+            }
+            accept-origin-validation-state true;
+            send-origin-validation-state true;
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+### Bus Delivery
+
+Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update-received` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes. State events remove a disconnected peer's tracked paths. `bgp-adj-rib-in` owns the validation gate and retained received routes.
+
+Neither plugin sends toward peers or requires OPEN events, so widening a peer's
+receive-only `bus` filter to deliver to them while the session is already up
+can take effect on the established session. A commit or reload that brings a peer
+into scope tells each newly receiving endpoint the session is up, then asks the
+peer to send its routes again with one ROUTE-REFRESH per negotiated family, so
+the routes the peer announced before the change are validated too. A peer that
+did not advertise Route Refresh and has already announced routes cannot be asked
+again, so that peer is restarted (Cease subcode 6) instead.
 
 ## How It Works
 
@@ -449,25 +493,23 @@ When the ROA cache is empty: `"rpki": {"status": "unavailable"}`.
 Instead of receiving separate UPDATE and rpki events, you can use the `bgp-rpki-decorator` plugin to get a single `update-rpki` event containing both the UPDATE data and the RPKI validation state:
 
 ```
-plugin {
-    internal rpki-decorator {
-        use bgp-rpki-decorator
+bus {
+    endpoint rpki {
+        internal bgp-rpki;
     }
-}
-
-bgp {
-    peer peer1 {
-        attach process my-consumer {
-            receive [ update-rpki ]
+    endpoint rpki-decorator {
+        internal bgp-rpki-decorator;
+    }
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
+    }
+    endpoint my-consumer {
+        external {
+            run "/usr/local/bin/my-consumer";
         }
-        attach process rpki {
-            receive [ update-received state ]
-        }
-        attach process rpki-decorator {
-            receive [ update-received rpki ]
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ]
+        encoding json;
+        receive {
+            allow [ rpki:update-rpki ];
         }
     }
 }
@@ -654,7 +696,7 @@ When the rpki plugin is not loaded, routes flow directly into Adj-RIB-In without
 | Routes delayed 30s then accepted | RPKI validation callback missing or unresponsive | Check process bindings and plugin logs; an empty or expired cache returns NotFound without this delay |
 | All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki roa` output, verify VRP coverage |
 | No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
-| Routes accepted without validation | rpki plugin not bound to peer | Add `attach process rpki { receive [ update-received state ]; }` to peer config; the change applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Plugin Bindings) |
+| Routes accepted without validation | `bgp-rpki` endpoint not loaded or peer excluded by a `bus` filter override | Ensure `bgp-rpki` is loaded under `bus { endpoint rpki { internal bgp-rpki; } }` and no `bus` block excludes it from receiving `bgp:update-received` and `bgp:state`. Widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet. A peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
 
 ## See also
 

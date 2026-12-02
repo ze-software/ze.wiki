@@ -149,7 +149,7 @@ Or import into Proxmox:
 qm importdisk <vmid> /path/to/selected-ze-image.img <storage>
 ```
 
-The machine boots to a serial console (`ttyS0`, 115200 baud; the gokrazy config sets `SerialConsole: ttyS0,115200` and `loglevel=8`). `ze-serial-shell` requires authentication with the local admin credentials before granting shell access. If the credentials database is missing or unreadable, access is granted without authentication for emergency recovery. When `admin-enabled: false` is set in the appliance config, the serial console denies the built-in admin (fail-closed) and prints "local admin login disabled".
+The machine boots to a serial console (`ttyS0`, 115200 baud; the gokrazy config sets `SerialConsole: ttyS0,115200` and `loglevel=8`). `ze-serial-shell` requires authentication with the local admin credentials before granting shell access. It fails closed: if the store is missing or unreadable, or the credentials cannot be read, login is refused with the error named (there is no unauthenticated emergency access). When `admin-enabled: false` is set in the appliance config, the serial console denies the built-in admin (fail-closed) and prints "local admin login disabled".
 
 On first boot Ze imports the seed `/perm/ze/database.zefs` into the live store `/perm/ze/database/`, logs the import, and retires the seed as `database.zefs.replaced-*`; later starts use the live store. With no seed at all it creates an empty store. If the store has no committed config, Ze enters bootstrap mode (DHCP client on every ethernet interface, SSH enabled) so the box is reachable before any operator config exists. See [Zero-Touch Provisioning](ze-install) for the bootstrap details. Once configured, Ze starts automatically, gets a DHCP address, and listens for BGP connections per the effective config.
 
@@ -157,33 +157,21 @@ On first boot Ze imports the seed `/perm/ze/database.zefs` into the live store `
 
 ### Seed config
 
-The initial Ze config is embedded in the read-only root filesystem at `/etc/ze/ze.conf`. It is baked in at build time from the `ExtraFileContents` field of `gokrazy/ze/config.json`. The shipped seed enables the web UI on `:8080` and SSH on `:22`, with logging at info level:
+The initial Ze config is stored as the seed template in `gokrazy/ze/ze.conf` in `set` format. `./ze-host appliance assemble` uses it when no base or per-appliance overlay exists. The shipped seed enables the web UI on `:8080`, SSH on `:22`, and interface DHCP auto-discovery, while leaving NTP disabled and logging at info level:
 
 ```text
-environment {
-    log {
-        level info
-    }
-
-    web {
-        enabled true
-        server default {
-            ip 0.0.0.0
-            port 8080
-        }
-    }
-
-    ssh {
-        enabled true
-        server default {
-            ip 0.0.0.0
-            port 22
-        }
-    }
-}
+set environment log level info
+set environment web enabled true
+set environment web server default ip 0.0.0.0
+set environment web server default port 8080
+set environment ssh enabled true
+set environment ssh server default ip 0.0.0.0
+set environment ssh server default port 22
+set environment ntp enabled false
+set interface dhcp-auto true
 ```
 
-To change the seed config, edit `ExtraFileContents` in `gokrazy/ze/config.json` and rebuild.
+To change the seed config, edit `gokrazy/ze/ze.conf`, or use `config-base` and per-appliance `ze.conf` overlays.
 
 ### Runtime config
 
@@ -199,7 +187,8 @@ Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
 | `ze.bgp.api.socketpath` | `/tmp/ze.socket` | Unix socket for the local API. |
 | `ze.bgp.daemon.drop` | `false` | No privilege dropping (no `zeuser` on gokrazy). |
 | `ze.log` | `info` | Log level. |
-| `ze.log.backend` | `stderr` | Logs land in the gokrazy ring buffer. |
+| `ze.log.backend` | `kmsg,stderr` | Logs go to `kmsg` and the gokrazy ring buffer. |
+| `ze.gokrazy.enabled` | `true` | Enables appliance auto-init fallback, coldplug driver loading, and the `/gokrazy/` management proxy. |
 
 ## Kernel crash capture
 
@@ -237,7 +226,13 @@ Images, installer ISOs, appliance directories and retained disks contain configu
 
 ### Internal plugins only
 
-Gokrazy has no shell and no `PATH`. Ze's external plugin mechanism uses `/bin/sh -c` to fork processes, so it does not work here. Instead, every Ze plugin (`bgp-rib`, `bgp-gr`, `bgp-adj-rib-in`, …) is compiled into the `ze` binary as an internal plugin and runs as a goroutine. This is the default build and covers all standard BGP functionality. If you need an external plugin, the gokrazy appliance is the wrong target.
+Gokrazy has no shell and no `PATH`. Ze's external plugin mechanism uses `/bin/sh -c` to fork processes, so it does not work here. Instead, every Ze plugin (`bgp-rib`, `bgp-gr`, `bgp-adj-rib-in`, and others) is compiled into the `ze` binary as an internal plugin and runs as a goroutine. This is the default build and covers all standard BGP functionality. If a configuration still names an `external` plugin, `ze doctor` reports `doctor-plugin-shell-missing`, naming the absent shell and the affected plugins.
+
+### Hardware driver loading (coldplug)
+
+The appliance kernel builds virtual NICs, storage, boot devices, and every networking feature Ze configures directly into the kernel, and loads physical hardware drivers (physical NICs and PHYs, wireless, sensors) from `/lib/modules` on demand. On an appliance image (`ze.gokrazy.enabled=true`), Ze runs a one-time coldplug pass at startup before listing interfaces. It does not hotplug cards added later, and a slow-registering device (such as a USB NIC) receives its interface config at the next commit.
+
+If a module fails to load, the appliance still starts and logs a warning with `code=doctor-module-missing`, naming the module, device, and fix. For driver load or dependency failures, inspect the kernel reason with `show system kernel-log level warning`. For a missing module index or compressed modules (Ze loads uncompressed modules only), rebuild and push the appliance image. On distribution Linux installs, udev loads drivers and Ze coldplug does not run.
 
 ### Process supervision
 
@@ -287,8 +282,8 @@ gokrazy/
         cmd/ntp/          # NTP client
         cmd/heartbeat/    # watchdog heartbeat
         cmd/randomd/      # entropy seeder
-cmd/ze-serial-shell/      # serial console login gate (replaces serial-busybox)
-cmd/ze-gok/               # gok wrapper (built on demand; `./ze-host appliance build` runs gok in process)
+cmd/ze-serial-shell/        # serial console login gate (replaces serial-busybox)
+internal/le/build/gokrazy/  # `le build gokrazy`: vendored gokrazy command wrapper
 ```
 
 The `gok` build tool source is vendored in the main `vendor/github.com/gokrazy/` directory. The `builddir/` files are small text (`go.mod` + `go.sum`, ~27 KB). System packages (kernel, init) live in `gokrazy/modcache` after the module download above.
@@ -348,13 +343,13 @@ Named appliance initialization accepts `credentials.ssh-authorized-keys`, an arr
 
 Ze refuses malformed keys, SSH certificates and all `authorized_keys` options, including `from=`, `command=` and `restrict`. A dedicated plain public key can be exported with `ssh-keygen -y -f <recovery-private-key>`.
 
-`ze doctor` reports `doctor-local-admin-credentials` when the daemon's credential reader refuses the stored recovery account. Explicit disable is separate from a credential fault. Keep console access or another working login during repair. Stop Ze, restore the affected `meta/auth/local/` frame from a known backup, then restart it:
+`ze doctor` reports `doctor-local-admin-credentials` when the daemon's credential reader refuses the stored recovery account. Explicit disable is separate from a credential fault. Keep console access or another working login during repair. Restore the affected `meta/auth/local/` frame from a known backup, then restart Ze:
 
 ```bash
 ze data --path <database> write <credential-key> <credential-backup-file>
 ```
 
-The password frame holds a bcrypt hash. Restoring another frame does not repair the reported credential. A store that cannot be opened leaves this check unresolved. See the [authentication guide](https://github.com/ze-software/ze/blob/main/docs/guide/authentication.md) for accepted-user precedence and credential diagnosis.
+The daemon does not need to stop for the write when a working login exists: while Ze runs, `ze data write` sends the frame through the daemon as `update data key <key> content <base64>` (up to 195,840 bytes, with `<redacted>` in the audit log). Stop the daemon first only when no working login remains or when writing offline. The password frame holds a bcrypt hash. Restoring another frame does not repair the reported credential. A store that cannot be opened leaves this check unresolved. See the [authentication guide](https://github.com/ze-software/ze/blob/main/docs/guide/authentication.md) for accepted-user precedence and credential diagnosis.
 
 ## Reserving hugepages for VPP
 
@@ -405,7 +400,7 @@ It is built to survive an awkward first boot on unknown hardware:
 | Boot-NIC pinning | The kernel command line can pin the installer to the NIC it booted from (by MAC), so it does not race DHCP across every interface. |
 | DHCP recovery | If the pinned NIC has no carrier or DHCP fails, the installer retries rather than aborting. |
 | MAC-pinned recovery | A retry reuses the same boot-NIC identity, so it stays on the interface that has connectivity. |
-| Gated rescue shell | On repeated failure the installer offers a recovery console (retry network and install, show network state, reboot, power off) gated behind the local admin password. With no admin credential set, it reboots after a short delay instead of exposing an open shell. |
+| Gated rescue console | On repeated failure the installer offers a fixed recovery menu (retry network, diagnostics, reboot, power off). With `ze.rescue-auth` set, it gates on a dedicated salted argon2id rescue token minted by `ze plugin provision` (not the admin password). On ISO media without a credential it opens ungated. On a network install without a valid token it waits about 30 seconds and reboots. |
 
 After an HTTP install the installer injects the credentials database and reboots. After an ISO install it powers off so the media can be removed before the next boot.
 

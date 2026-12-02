@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feeds from routers) and as a **sender** (streaming state to collectors). Adj-RIB-Out support per RFC 8671 is included.
+Ze implements RFC 7854 BMP in both directions: as a **receiver** (accepting feeds from routers) and as a **sender** (streaming state to collectors). Adj-RIB-Out support per RFC 8671 and Loc-RIB monitoring per RFC 9069 are included. BMP is supported in the first release alongside BGP.
 
 ## Configuration
 
@@ -57,6 +57,8 @@ bgp {
 |-------|---------|-------------|
 | `collector` | - | Named collector endpoints. |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all`. |
+| `adj-rib-out-pre-policy` | false | Stream pre-policy Adj-RIB-Out candidate UPDATEs with flags O=1 and L=0 before outbound policy runs (RFC 8671 Section 5.2). |
+| `route-mirroring` | false | Stream verbatim copies of every BGP message (OPEN, UPDATE, NOTIFICATION, KEEPALIVE, ROUTE-REFRESH) as Route Mirroring (RFC 7854 Section 4.7). |
 | `loc-rib` | false | Stream local RIB best-path changes as Loc-RIB Route Monitoring (RFC 9069, Peer Type 3). |
 | `statistics-timeout` | 0 | Seconds between Statistics Reports (0 = disabled). Each tick sends one report per established BGP peer to every collector. |
 
@@ -94,7 +96,7 @@ Receiver listeners change atomically. Startup installs every requested listener 
 | Command | Description |
 |---------|-------------|
 | `ze show bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
-| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status), OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp peer <key>` takes. |
+| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status), OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp \| peer <key>` takes. |
 | `ze show bmp collectors` | Sender collector connection status. |
 | `ze show bmp rib` | Show all BMP-monitored routes. |
 
@@ -110,11 +112,11 @@ Ze handles all 7 BMP message types:
 | Peer Down | Marks peer down | Sends on BGP session close or detach, only for a peer whose Peer Up was sent (RFC 7854 Section 3.3), with the Data the reason promises: reason 1 or 3 with the NOTIFICATION PDU Ze sent or received; 5 for a peer removed from the config; 4 with no Data when the transport ended with no NOTIFICATION; otherwise 2 with the two-octet RFC 4271 FSM event code (Event 8, AutomaticStop, is `0008`). A Graceful Restart peer Ze drops because its forwarding is congested is reason 2 with Event 18 (`0012`) |
 | Route Monitoring | Decodes inner BGP UPDATE | Wraps received/sent UPDATEs |
 | Statistics Report | Stores per-peer counters | Every `statistics-timeout` seconds, one report per established peer, carrying Stat Type 13 (duplicate UPDATEs received) |
-| Route Mirroring | Logs raw BGP PDUs | Not implemented (follow-up) |
+| Route Mirroring | Logs raw BGP PDUs | Wraps every BGP PDU when `route-mirroring true` (RFC 7854 Section 4.7) |
 
 ### Adj-RIB-Out (RFC 8671)
 
-The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed.
+The sender wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy). The `route-monitoring-policy` controls which direction(s) are streamed. With `adj-rib-out-pre-policy true`, the sender also streams pre-policy Adj-RIB-Out candidate UPDATEs with flags O=1 and L=0 before outbound policy runs (RFC 8671 Section 5.2).
 
 A Peer Up for a monitored BGP peer carries that peer's real sent and received
 OPEN messages, so the collector sees the capabilities the session negotiated.
@@ -132,7 +134,7 @@ Setting `loc-rib true` on the sender streams the router's own best paths (post b
 - Each Route Monitoring carries the best path's own stored attributes (ORIGIN, LOCAL_PREF, MED, communities and the rest). AS_PATH keeps its stored segment types and four-octet ASNs, including an explicitly empty path for a locally sourced route; the flattened display path never replaces it. The next hop is the resolved one. A best change that lacks its next hop, its attribute set, ORIGIN or AS_PATH is refused and logged with the prefix and the cause, rather than sent with invented values. A stored attribute change is sent even when the selected peer, next hop and metrics stay the same.
 - If a Loc-RIB update cannot be queued for a collector, Ze logs a warning naming the collector and the error and keeps sending to the other collectors. The failure is also kept as an error event, so `show errors` and the daemon's `show doctor` show it even after the collector reconnects. `ze show bmp collectors` shows the collector sessions.
 
-`loc-rib true` needs the internal BMP plugin. Startup and reload refuse the mode, before any BMP session starts, when the live BGP RIB event feed is not available, which is the case for an external BMP process: that process has no transport for the feed. Replace it with `plugin { internal bmp { use bgp-bmp; } }`. Offline config parsing checks only the syntax.
+`loc-rib true` needs the internal BMP plugin. Startup and reload refuse the mode, before any BMP session starts, when the live BGP RIB event feed is not available, which is the case for an external BMP process: that process has no transport for the feed. Replace it with `bus { endpoint bmp { internal bgp-bmp; } }`. Offline config parsing checks only the syntax.
 
 #### Every connection is a fresh session, and the dump always closes
 
@@ -180,7 +182,6 @@ BMP routes are separate from BGP routes: `ze show bgp rib` excludes BMP-monitore
 ## Limitations
 
 - Per-NLRI ribout dedup is not yet implemented; all UPDATEs are forwarded as-is.
-- Route Mirroring encoding on the sender side is not implemented.
 - Statistics Reports carry only Stat Type 13. The other thirteen RFC 7854 counters describe state the BMP plugin does not hold, and RFC 7854 Section 4.8 forbids an empty report.
 
 ## See also

@@ -11,8 +11,9 @@ ze show bgp peer list                  # Brief peer list with state
 ze show bgp                            # The BGP peer table, plus router-id, uptime, and peer counts
 ze show bgp peer <name> detail         # Everything about one peer
 ze show bgp peer <name> capabilities   # Negotiated capabilities for one peer
-ze show bgp rib received [filters...]
-ze show bgp rib sent [filters...]
+ze show bgp family ipv4 unicast        # Per-family BGP overview
+ze show bgp rib | received             # Received BGP routes (pipe-only filters)
+ze show bgp rib | advertised           # Advertised BGP routes (pipe-only filters)
 ze show interface brief                # One-line-per-interface summary
 ze show interface rate                 # Per-interface rate tracking
 ze show uptime                         # Daemon start time and running duration
@@ -40,7 +41,7 @@ backup     10.0.0.2        65001    CONNECT
 
 ## show bgp
 
-`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer: what network operators have read as "the BGP summary" for thirty years, plus the detail rows, in one command. Add a family (`show bgp ipv4/unicast`) for a per-family table.
+`show bgp` answers the router-id, local AS, uptime, and peer counts alongside the peer table, as siblings in one answer. Add a registered family with `show bgp family <afi> <safi>` (for example `show bgp family ipv4 unicast`) for a per-family table. Single-token spellings such as `show bgp ipv4` and `show bgp ipv4/unicast` are retired and report the replacement form.
 
 ```text
 $ ze show bgp
@@ -58,13 +59,16 @@ Two aliases cut the answer to one half of itself. Type one after `|`, like an op
 | `\| peers` | `display peers` |
 
 ```bash
-ze show bgp | summary          # the aggregate fields, without the peer rows
-ze show bgp | peers            # the peer rows, without the aggregate fields
+ze show bgp | summary                      # aggregate fields and compact session summary
+ze show bgp | peers                        # peer rows, without the aggregate fields
+ze show bgp family ipv4 unicast | summary  # per-family summary
 ```
 
-`show bgp | peers` renders as a table in the command's own declared column order: address, name, description, remote-as, peer-type, state, uptime, then the session counters, rather than alphabetically.
+`show bgp | peers` renders as a table in declared column order: `address`, `name`, `description` (the peer's own `description` leaf, not the group name), `group` (the peer's group name), `remote-as`, `peer-type`, `state`, `uptime`, then the session counters.
 
-`show bgp summary` was a second spelling of this command until 2026-08. It is removed, not aliased: the dispatcher answers `unknown command` for it. An authorization entry keyed on the literal `show bgp summary` matches nothing after the removal; key it on `show bgp`.
+The summary and family views include expanded counters: `peers-in-family` (on family views), `table-version`, `rib-entries`, `up-down`, `established-at`, `accepted-prefixes`, `sent-prefixes`, lifetime `messages-received` and `messages-sent`, current-connection `session-messages-received` and `session-messages-sent`, `rib-record-bytes`, `peer-record-bytes`, and `peer-outgoing-buffer-bytes`.
+
+`show bgp summary` was removed in 2026-08 and is not aliased. The dispatcher answers `unknown command` for it. Key any authorization rule on `show bgp`.
 
 ## uptime
 
@@ -78,18 +82,30 @@ Everything Ze knows about one session, including capability negotiation, familie
 
 It reports `connect-retry-counter`, the RFC 4271 Section 8.1.1 session attribute counting how many times the peer has tried to establish a session. Only an operator start or stop resets it to zero, so a high value on an ESTABLISHED session says the session flapped to get there. The same value is exported as the `ze_bgp_connect_retry_counter` gauge.
 
-## show bgp rib received and show bgp rib sent
+## show bgp rib and pre-policy Adj-RIB-In
 
-The Adj-RIB-In and Adj-RIB-Out, filterable by peer, family, prefix, AS path, and community. Pipe through `| match <text>` to keep the rows holding that text, `| count` for a row count, or `| json` for structured output.
+`show bgp rib` streams Adj-RIB-In and Adj-RIB-Out routes using pipe-only filter syntax. Chain scope and filter operators after `|`, then finish with `| count`, `| totals`, `| json`, or `| no-more`.
 
 ```bash
-ze show bgp rib received family ipv4/unicast count
-ze show bgp rib received community 65000:100
-ze show bgp rib received prefix 192.0.2.0/24 | no-more
-ze show bgp rib sent count
+ze cli -c "show bgp rib | received | family ipv4/unicast | count"
+ze cli -c "show bgp rib | received | community 65000:100"
+ze cli -c "show bgp rib | received | prefix 192.0.2.0/24 | no-more"
+ze cli -c "show bgp rib | received | covering 192.0.2.10"
+ze cli -c "show bgp rib | received | exact 192.0.2.0/24"
+ze cli -c "show bgp rib | candidates | family ipv4/unicast"
+ze cli -c "show bgp rib | family ipv4/unicast | detail 192.0.2.0/24"
+ze cli -c "show bgp rib | received | regexp _65001$"
+ze cli -c "show bgp rib | received | cidr-only"
+ze cli -c "show bgp rib | community-list MY-COMMUNITIES"
+ze cli -c "show bgp rib | as-path-list MY-AS-PATHS"
+ze cli -c "show bgp rib | family ipv4/unicast | totals"
+ze cli -c "show bgp rib | advertised | count"
+ze show bgp adj-rib-in pre-policy
 ```
 
-`show bgp rib` answers flat rows, one route per row, streamed. The columns, in order, are `peer`, `direction`, `family`, `prefix`, `next-hop`, `path-id`, `as-path`, `origin`, `local-pref`, `med`, and `communities`. Its address fields are `peer` and `next-hop`, which is what makes `| resolve` and `| origin` apply.
+`show bgp rib` answers flat rows, one route per row, streamed. The columns include `peer`, `direction`, `family`, `prefix`, `next-hop`, `path-id`, `as-path`, `origin`, `local-pref`, `med`, and `communities`. Received rows also carry `age`, the whole seconds since stored attributes last changed. Its address fields are `peer` and `next-hop`, so `| resolve` and `| origin` apply.
+
+`ze show bgp adj-rib-in pre-policy` inspects original routes retained before import policy when `bgp { pre-policy-rib }` is configured. Narrow it with `| peer <sel>`, `| family <afi/safi>`, or `| exact <prefix>`.
 
 ## show interface
 
@@ -150,9 +166,11 @@ ze show errors source l2tp count 5     # the last 5 errors from one subsystem
 
 The login banner reads from the same bus and surfaces the active warnings when you connect.
 
-## show l2tp config and sessions
+## show l2tp config, sessions, pools, and subscribers
 
-`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions; `ze show l2tp session id <id>` selects one local session ID. Both session responses include actual negotiated `mru` (the peer's receive MRU) and `auth-method`. These keys are JSON `null` until negotiation is known; negotiated no-auth is `"none"`, not `null`. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
+`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions and `ze show l2tp session id <id>` selects one local session ID. Both session responses include `birth`, original bound `listener`, actual negotiated `mru` (the peer's receive MRU), and `auth-method`. Single-session reads (`show l2tp session id`, `show l2tp session history id`, `show l2tp session traffic id`, and `show l2tp observer id`) accept optional `tunnel-id`, `listener`, and `expected-id` qualifiers to disambiguate reused session IDs. `show l2tp observer all` summarizes active session event rings with `subscriber-id` and `tunnel-id`.
+
+`ze show l2tp pool` reports default and named IPv4 and IPv6 subscriber pool allocations. `ze show subscriber id <id> detail` prints per-family subscriber registry fields for one subscriber. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
 
 ## Diagnostics
 
@@ -160,30 +178,46 @@ Production debugging commands, all available from the CLI shell.
 
 ```bash
 ze show health                    # Component health (bgp, fib, firewall, iface, ...)
+ze show system triage             # Bounded 10-section live triage snapshot
+ze show system trace [id <id>]    # Flight-recorder status or one go-trace-base64 snapshot
+ze show system watchdog           # Daemon liveness watchdog, probes, hung handlers, recent stalls
+ze show system reload status      # Reload generation fence, last outcome, last-operation-id
+ze show system reload history [count <1..32>]  # Bounded reload transaction journal
+ze show system drift [| subsystem <name>]      # Read-only dataplane drift check
+ze show system bad-packets [count <1..16>] [| protocol <name>]  # Recent malformed wire frames
+ze show firewall trace table <name> ...        # Read-only synthetic packet trace against applied rules
+ze show host trend                # Resource growth trend monitor (e.g. kernel-memory)
 ze show tcp-check <ip> <port>     # TCP connectivity probe
 ze show traceroute <target>       # ICMP path trace
 ze show capture interface <iface> tcp port 179 count 10 format text
+ze show capture raw action start|dump|stop protocol bfd [format pcap|json]
 ze show dns lookup <name> type A  # DNS resolution
 ze show dns cache stats           # Cache hit/miss statistics
 ze show system sockets tcp        # Socket state (replaces ss)
 ze show system kernel-log level warning count 50
-ze show system goroutines summary # Goroutine distribution
+ze show system goroutines summary # Goroutine distribution (supports | plugin <name>)
 ze show system file-descriptors summary
 ze show system profile cpu duration 10s
+ze cli -c "show system profile type heap | summary"   # Top 32 functions (also mutex, block, | plugin <name>)
 ze show crashes                   # Panic crash reports
-ze show mtu [host <address>] [exhaustive] [detail]  # Path MTU to every IPsec peer
+ze show mtu [host <address>] [exhaustive] [detail]  # Path MTU to IPsec peers and 10 non-IPsec tunnel kinds
 ze show ping <target> do-not-fragment honor-cache|bypass-cache
 ze show log levels                # Subsystem log levels
-ze show log recent                # Recent entries from the in-memory log ring
+ze show log recent                # Recent entries from the in-memory log ring (| plugin <name>, | operation <id>)
 ze show plugin list               # Plugins in this binary and their setup outcome
 ze show plugin declarations       # What each plugin declares
 ze show doctor                    # Readiness, runtime and plugin checks, each finding with its fix
 ze show data check                # Store integrity verdict, from the daemon
+ze show resolve rir <asn>         # Which Regional Internet Registry holds an ASN
+ze show thanks list               # Third-party works compiled into this binary
+ze show thanks licence [| name <work>]  # Carried licence texts, optionally for one work
 ```
+
+Five inspection commands accept `| plugin <name>` to inspect an internal or forked plugin process: `show system goroutines`, `show runtime memory`, `show system memory`, `show system profile`, and `show log recent`. Five commands accept `| operation <id>` to correlate one reload or command: `show log recent`, `show event recent`, `show errors`, `show audit`, and `show system reload history`.
 
 `show doctor` runs the offline checks together with the daemon's runtime and plugin checks, and lists recent errors and active warnings from the report bus as `doctor-recent-events` rows, each with its fix. The local `ze doctor` asks the daemon for the same answer first. A stopped plugin (`doctor-plugin-stopped`) comes back with `ze request plugin restart <name>`. See [Health checks](health-checks).
 
-`show plugin list` replaces `show plugins`. `show mtu` measures the path to every IPsec peer and a reference address and sizes each XFRM tunnel; see [Path MTU](path-mtu). `traceroute` takes the same `do-not-fragment` option as `ping`.
+`show plugin list` replaces `show plugins`. `show mtu` measures the path to every IPsec peer, 10 non-IPsec tunnel kinds (GRE, GRETap, IP6GRE, IP6GRETap, VXLAN, WireGuard, IPIP, SIT, IP6Tnl, and IPIP6), and a reference address. See [Path MTU](path-mtu). `traceroute` takes the same `do-not-fragment` option as `ping`.
 
 `show crashes` and `show host` fall back to in-process reading when the daemon is not running, so you can inspect a crash or the hardware inventory after the process has died.
 
@@ -195,14 +229,18 @@ See [Production Diagnostics](production-diagnostics) for the full symptom-based 
 ze show rib                       # Protocol RIB as the system RIB plugin (`rib`) holds it
 ze show nexthop-table             # Resolved next-hops with recursion depth
 ze show ecmp-groups               # ECMP nexthop groups (max 128 members)
-ze show mpls forwarding           # MPLS label table (push/swap/pop): kernel AF_MPLS, or VPP under backend vpp
-ze show ospf neighbor          # OSPF adjacencies (also: interface, database, route, spf, border-routers)
+ze show fib dummy                 # Routes held in memory by fib-dummy (programmed: no)
+ze show fib dummy counters        # Change and label counters for fib-dummy
+ze show fib vpp                   # Routes tracked by fib-vpp (VPP is post-release)
+ze show mpls forwarding [limit <N>] # MPLS label table (push/swap/pop): kernel AF_MPLS, or VPP under backend vpp
+ze show ospf neighbor             # OSPF adjacencies (also: interface, database, route, spf, border-routers)
 ze show ospf route fast-reroute   # LFA / TI-LFA backups (computed and shown, not programmed into the kernel)
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
 ze show isis database [detail]    # LSDB; every row carries own
 ze show vrrp                      # VRRP groups, with effective-priority and tracked-down
 ze show vrrp statistics           # Per-group counters, including the owner, owner-conflict and address-list reasons
 ze show bgp adj-rib-in            # Routes each peer sent that passed the import chain
+ze show bgp adj-rib-in pre-policy # Original received routes before import policy (opt-in)
 ze show bgp adj-rib-in status     # Adj-RIB-In summary
 ze show bgp healthcheck [<name>]  # Healthcheck probes: name, group, state (one probe in full)
 ze show bfd sessions              # BFD sessions
@@ -222,14 +260,18 @@ ze show rib candidates [prefix <prefix>]  # Every Loc-RIB path offered, selected
 ## Subsystem status
 
 ```bash
-ze show flow export [<collector>] # sFlow/NetFlow/IPFIX exporter stats
+ze show flow export [name <collector>] # sFlow/NetFlow/IPFIX exporter stats
+ze show flow recent [dst <prefix>]     # Recent conntrack flows from the bounded ring
+ze show traffic control [<interface>]  # TC qdisc, class, and queue statistics
+ze show traffic usage [name <interface>] # Per-interface eBPF byte accounting
 ze show storage smart             # Per-device SMART health and self-tests
 ze show gnmi                      # gNMI server status and subscriptions
-ze show audit                     # Local audit log (action/actor/surface/time filters)
+ze show audit                     # Local audit log (action/actor/surface/time filters, | operation <id>)
 ze show aaa accounting            # TACACS+ accounting queue drops
+ze tacacs show [<config>]         # Probe configured TACACS+ server reachability
 ze show pki certificates          # Certificate store
-ze show pki certificate name <name> pem        # Export a certificate as PEM
-ze show pki certificate name <name> bundle pem # Export the full chain as PEM
+ze show pki certificate name <name> pem                # Export a certificate as PEM
+ze show pki certificate name <name> bundle pem confirm # Export certificate + private key (RBAC edit + confirm)
 ze show pki certificate name <name> fingerprint
 ze show pki local-ca pem          # The local CA certificate for hub and plugin TLS
 ze show firewall domain-group [<name>]  # DNS-sourced firewall address groups
@@ -241,8 +283,12 @@ ze show system date               # Time; an enabled NTP client adds ntp-synced,
 ## Config, DNS, and discovery
 
 ```bash
-ze show config running            # The configuration the daemon applied, from memory, secrets masked
+ze show config running [| implied]     # The configuration the daemon applied, secrets masked
+ze show config source file <file> [| implied]  # Read-authorized masked source view of a host file
+ze show config dump <file> [| implied] # Parse a config file and print it
 ze show config list               # Configs in the configuration directories
+ze show exabgp migration config content <base64> [name <file>] [dry-run]
+ze show exabgp migration environment content <base64> [name <file>] [dry-run]
 ze show diagnostic <code>         # Explain a diagnostic code and the command that fixes it
 ze show skills                    # Bundled agent skills
 ze show system dns                # Learned resolver records and each dns-source consumer's selection
@@ -250,6 +296,27 @@ ze show dns resolver              # LAN DNS resolver: config, listeners, cache, 
 ze show as112                     # AS112 node status
 ze show geodns                    # GeoDNS server status
 ze show resolve rir <asn>         # Which Regional Internet Registry holds an ASN
+```
+
+## Fleet (Experimental / post-release)
+
+Hub and managed-device fleet inspection commands (Experimental, not supported in the first release):
+
+```bash
+ze show fleet status                      # Managed flag, hub declaration, baseline/active hashes, chain state
+ze show fleet devices [| label <k>=<v>]   # Declared and remembered managed devices on a hub
+ze show fleet device name <name>          # Connection, config, fetch, and acknowledgement history
+ze show fleet device inventory name <name> # Latest reported hardware and software inventory
+ze show fleet device health name <name>   # Latest reported per-component health
+ze show fleet health                      # Aggregated healthy, degraded, down, and unreported counts
+ze show fleet divergence list             # Managed clients whose held config the hub keeps
+ze show fleet divergence name <client>    # Diff between hub-served config and held client config
+ze show fleet sample latest               # Latest metric observations across authorized devices
+ze show fleet sample series               # Dual-resolution metric history series
+ze show fleet sample storage              # Metric history budgets, retention, and byte usage
+ze show fleet alarm                       # Open hub-derived fleet alarms with hidden-behind causes
+ze show fleet alarm history device <name> # Retained alarm openings and clearings for one device
+ze show fleet audit                       # Centralized hub fleet audit log entries
 ```
 
 To give a coding agent the bundled `ze` skill, see [Use Ze with an AI agent](ai-agent).

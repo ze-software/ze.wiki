@@ -82,7 +82,15 @@ This server speaks DHCPv4 only. The subnet prefix, `default-router`, every `dns-
 
 ## Behaviour
 
-The server binds to the specified interfaces using `SO_BINDTODEVICE` (Linux).
+`dhcpserver` runs inside the daemon only. It resolves each `listen-interface` to its kernel device through the interface plugin's in-process selector table (`iface.ResolveDevice`, supporting `os-name` and `mac match` selectors), so starting it as an external plugin process is refused.
+
+The server binds to the resolved kernel devices using `SO_BINDTODEVICE` (Linux).
+
+### Hardware-unicast reply delivery (RFC 2131 Section 4.1)
+
+When replying unicast to an unconfigured client (`yiaddr`, broadcast flag clear, non-relayed), Ze installs a Linux neighbor entry mapping `yiaddr` to the client hardware address (`chaddr`) before sending the UDP reply. Ze never overwrites an existing `PERMANENT` or `NOARP` neighbor entry. If a held entry matches `chaddr`, unicast proceeds. If it names another MAC or the neighbor table cannot be read or updated, Ze falls back to broadcast.
+
+Every UDP reply write failure increments `ze_dhcp_reply_write_errors_total{interface}` and raises `doctor-dhcp-reply-write-failed`.
 
 ### Several subnets on one interface
 
@@ -118,15 +126,17 @@ Leases are tracked with expiry timers. Expired leases return their address to th
 
 Two operational safeguards keep the server honest about what it is actually doing.
 
-### Guard against zero listeners
+### Guard against zero listeners and strict reload rollback
 
-The server binds one UDP listener per configured interface. If none of them bind (a missing or misnamed interface, a permission failure), the server does not pretend it started. Instead of logging a false "started" line, it logs an error naming the interfaces it could not bind and serves nothing. This matches the same silent-failure class already fixed in the TFTP and image servers: a server with zero listeners must never look healthy in the logs.
+The server binds one UDP listener per configured interface. At boot, bind failures are logged non-strictly so the remaining interfaces still serve. If zero listeners bind, the server logs an error naming the failed interfaces and serves nothing instead of reporting healthy startup:
 
 ```text
 ERROR dhcpserver: no interfaces bound; server not serving  interfaces=[eth1]
 ```
 
 When at least one listener binds, the "started" line reports the count of shared networks, the interface list, and the number of listeners that actually bound, so a partial bind is visible rather than hidden.
+
+On reload, listener binding is strict all-or-rollback: every configured `listen-interface` must resolve and bind. If any listener fails to bind, Ze closes the candidate listeners, rebinds the previous handlers and listeners, and rolls back the transaction (reporting lost running state if restoring the previous listeners also fails). Subnets whose address plan (prefix, ranges, and static mappings) did not change keep their active lease tables across reloads.
 
 ### Name the competing server in unanswered-REQUEST logs
 

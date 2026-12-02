@@ -19,7 +19,9 @@ The IPsec stack is split across several packages:
 
 ## Configuration
 
-IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes; each `site-to-site` peer references a group pair, sets its authentication, and binds to a VTI (XFRM) interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are references: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
+IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start. `ze doctor` reports that mismatch under `doctor-dataplane-mismatch` with the fix `set interface backend kernel`.
+
+IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes. Each `site-to-site` peer references a group pair, sets its authentication, and binds to a VTI (XFRM) interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are references: commit, a SIGHUP reload, and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
 
 ```text
 pki {
@@ -86,7 +88,7 @@ Rotating a cipher is the case worth naming, because it edits no peer block at al
 
 A commit that leaves a peer's block and its two groups unchanged does not touch that peer, whatever else in the configuration moved.
 
-One edit does not restart the tunnel. When a peer's IKE SA is up with no Child SA, because the two sides could not agree on ESP, a commit that changes only that peer's `esp-group` keeps the IKE SA: the new `esp-group` applies when the Child SA is created, with no reconnect.
+One edit does not restart the tunnel. When a peer's IKE SA is up with no Child SA, because the two sides could not agree on ESP, a commit that changes only that peer's `esp-group` keeps the IKE SA. Reload gives the childless established IKE SA up to 2 seconds to adopt the new `esp-group` on its owner loop, so the new group applies when the Child SA is created with no reconnect. If the session cannot adopt the group in time (for example while a Child SA creation is already in flight), Ze restarts the peer.
 
 Three consequences are worth planning around:
 
@@ -121,7 +123,7 @@ At daemon start the same configuration is applied and the condition is logged in
 | Second authentication round (RFC 4739) | `second-round` adds one more PSK or X.509 round in each direction. See below. |
 | Path MTU | `show mtu` measures the path to every IPsec peer and names the XFRM interface MTU each tunnel should carry. See [Path MTU](path-mtu). |
 | Virtual IP pool | A `respond` peer with `virtual-ip-pool` is leased a unique inner address from the named `remote-access pool` in IKE_AUTH (RFC 7296 Section 2.19). The `eap-user` list is not served yet. |
-| Byte-based rekeying | Not implemented. An SA is rekeyed on the time-based `lifetime` alone, and the kernel state carries no byte limit. |
+| Volume-based rekeying | Simultaneous time, byte (`life-bytes`), and packet (`life-packets`) Child SA lifetimes in `esp-group`, polled on a 1-second XFRM 64-bit counter tick (RFC 4301 Section 4.4.2.1). |
 
 ### AES-CCM for the IKE SA
 
@@ -222,7 +224,18 @@ Both `clear vpn ipsec sa` forms (`all`, `peer <name>`) send a best-effort encryp
 
 Ze refuses a config that names no `ca-certificate` at commit and at reload. It does NOT refuse it under `ze config validate`, which reads the schema and does not run a plugin's config verifier.
 
-The EAP peer path-validates the authenticator's chain against that trust anchor, as RFC 5216 Section 5.3 requires. EAP-TLS carries no server hostname, so the chain is validated without DNS-name matching.
+The EAP peer path-validates the authenticator's chain against that trust anchor, as RFC 5216 Section 5.3 requires, and both EAP-TLS roles authorize the certificate identity.
+
+### EAP-TLS certificate identity authorization
+
+Both EAP-TLS roles verify the remote certificate chain and authorize the certificate identity. Ze reads `subjectAltName` first and falls back to Subject Common Name only when the certificate carries no `subjectAltName` extension (RFC 5216 Section 5.2).
+
+`ze config validate`, commit, and reload fail closed when an `eap-tls` peer lacks an identity constraint. Both `allowed-identities` and `server-identity` are refused on non-`eap-tls` peers and on the wrong `connection-type`.
+
+- **Responder (`connection-type respond`)**: Must set `authentication allowed-identities` (RFC 5216 Section 5.3). Accepted forms are exact DNS name, single-label DNS wildcard (such as `*.branch.example.com`), exact NAI (`user@realm`), NAI realm (`@example.com`), exact IP address, exact URI, or `*` alone to allow any CA-signed client with a non-empty identity. Commit refuses `*` beside any other entry.
+- **Initiator (`connection-type initiate`)**: Verifies the authenticator certificate against `authentication server-identity` (exact IP address, DNS hostname, or `user@realm` NAI without wildcards). When `server-identity` is unset, Ze uses `remote-address` only if it is an unambiguous multi-label FQDN (such as `vpn.example.com`). An IP literal, single-label name, or empty `remote-address` requires an explicit `server-identity`.
+
+On a mismatch, either role sends a fatal TLS `bad_certificate` alert and closes the handshake. Resumed TLS 1.3 sessions re-check the certificate identity against the cached leaf, and policy edits invalidate cached tickets. Completed exchanges log `peer-id` on the responder and `server-id` on the initiator. `ze doctor` reports an unconstrained startup config under `doctor-ipsec-eap-tls-identity`.
 
 ### EAP-TLS with TLS 1.3
 
@@ -497,19 +510,25 @@ Child SAs define the traffic selectors and the ESP proposal. Ze programs XFRM po
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode (RFC 7296 Section 1.3.1). |
 | Connection | Per peer: `connection-type initiate` starts the exchange, `connection-type respond` waits for the peer (see IKEv2 responder role). |
 | Replay protection | Anti-replay window (default 64, RFC 4303 Section 3.4.3). |
-| Lifetime | Time-based only, from the ESP group's `lifetime` in seconds (0-86400). There is no byte or packet lifetime, so the RFC 4301 Section 4.4.2.1 requirement to support both at once is not met. |
+| Lifetime | Simultaneous time and volume rekeying from the ESP group's `lifetime` (seconds, 0 to 86400, default 3600, 0 disables), `life-bytes` (0 or 65536 to 18446744073709551615, default 0), and `life-packets` (0 or 100 to 18446744073709551615, default 0). Ze polls 64-bit XFRM SA counters every 1 second and applies a 5% to 10% randomized soft lead on `max(out, in)` to start a make-before-break `CREATE_CHILD_SA` rekey. Whichever hard ceiling hits first tears down the Child SA unconditionally (RFC 4301 Section 4.4.2.1, RFC 7296 Section 2.8). Commit refuses non-zero volume lifetimes on backends without SA counter readback. |
 
 ### Policy priority
 
 The Security Policy Database is an ordered database, and RFC 4301 Section 4.4.1 states that "a user or administrator MUST be able to order the entries". `policy-priority` is that control for a peer's Child SA policies.
 
 ```text
-vpn { ipsec { site-to-site { peer branch-1 {
-    policy-priority 500
-} } } }
+vpn {
+    ipsec {
+        site-to-site {
+            peer branch-1 {
+                policy-priority 500;
+            }
+        }
+    }
+}
 ```
 
-The value is a `uint32` in the range 101 to 2147483647, and it defaults to 2000. A LOWER value is searched first. Ze maps the value onto the kernel XFRM policy order. A rekeyed Child SA inherits the value of the Child SA it replaces.
+The value is a `uint32` in the range 1 to 2147483647, and it defaults to 2000. A lower value is searched first. No rank is reserved for IKE because Ze's own IKE sockets carry per-socket bypass policies evaluated ahead of the SPD. Ze maps the value onto the kernel XFRM policy order. A rekeyed Child SA inherits the value of the Child SA it replaces.
 
 ### ICMP error messages
 
@@ -592,7 +611,7 @@ set vpn ipsec policy drop-guest order 800
 | Leaf | Values | Default | Meaning |
 |---|---|---|---|
 | `action` | `bypass`, `discard` | none, required | What the entry does with matching traffic |
-| `order` | 101 to 2147483647 | 1000 | Rank, lowest searched first |
+| `order` | 1 to 2147483647 | 1000 | Rank, lowest searched first |
 | `direction` | `out`, `in`, `both` | `both` | Which half of the database the entry joins. `both` installs a mirrored pair |
 | `protocol` | 0 to 255 | 0 (any) | Next-layer protocol selector |
 | `local prefix` | CIDR | none, required | Ze's own side |
@@ -602,7 +621,15 @@ set vpn ipsec policy drop-guest order 800
 | `icmp-type` | 0 to 255, or `any` | `any` | ICMP message type, under protocol 1 or 58 |
 | `icmp-code` | 0 to 255, `start-end`, or `any` | `any` | ICMP code or inclusive code range, under one `icmp-type` |
 
-The default order of 1000 sits between the IKE control-plane bypass at 100 and a peer's default of 2000, so an entry with no order carves its hole out of the tunnels. Refused at commit: prefixes of different families, a port without a protocol that has ports (6, 17 or 132), a port range (Ze does not split one entry into several kernel selectors), a missing `action`, an `icmp-type` or `icmp-code` without protocol 1 or 58, an `icmp-code` without an `icmp-type`, and an `out` or `both` entry with `icmp-type 0` and a code range that includes 0 (Linux classifies every IP fragment as type 0 code 0, so such an entry would decide every forwarded ICMP fragment; write it `direction in`, or start the code range at 1). On Linux a discard entry is an XFRM `block` policy and a bypass is `allow` with no template. The entries are installed when the configuration is applied, whether or not any tunnel is up, and removed when they leave the configuration or the engine stops.
+The default order of 1000 sits between the lowest order Ze accepts (1) and a peer's default rank of 2000, so an entry with no order carves its hole out of the tunnels. No order captures Ze's own IKE exchange.
+
+Policy entries also decide forwarded traffic between a protected subnet behind Ze and the outside (RFC 4301 Section 6). An `in` or `both` entry installs a `fwd` policy at its order, and an `out` or `both` entry decides forwarded outbound traffic, with matching lowest-rank bypass allows beneath other entries so `unmatched discard` does not drop forwarded traffic the entry passed. `show vpn ipsec dataplane policy` lists every one of these entries with role `operator`.
+
+Total ordering is enforced wherever entries or peers overlap (RFC 4301 Section 4.4.1). Commit refuses two overlapping `policy` entries at the same order, a `policy` entry overlapping a site-to-site peer at the same order, or two entries (or an entry and a peer, including forwarding policies) with the exact same selector and direction. A kernel install failure refuses the commit and preserves previous entries. Startup failures are logged and reported by `ze doctor` under `doctor-ipsec-spd-install-refused`, and an incomplete rollback or delete leaves `doctor-ipsec-spd-undo-incomplete`.
+
+A bypass entry with a port decides forwarded traffic only on a kernel with forwarded XFRM fragment reassembly (RFC 4301 Section 7.4, present in Ze's runtime kernel). On other Linux kernels, commit refuses a port-scoped bypass unless `local prefix` is a single `/32` or `/128` address on this host, and a startup config or lost host address is reported under `doctor-ipsec-spd-forward-bypass`.
+
+Also refused at commit: prefixes of different families, a port without a protocol that has ports (6, 17, 132, or 136), a port range (Ze does not split one entry into several kernel selectors), a missing `action`, an `icmp-type` or `icmp-code` without protocol 1 or 58, an `icmp-code` without an `icmp-type`, and an `out` or `both` entry with `icmp-type 0` and a code range that includes 0 (Linux classifies every IP fragment as type 0 code 0, so write it with `direction in` or start the code range at 1). On Linux a discard entry is an XFRM `block` policy and a bypass is `allow` with no template. The entries are installed when the configuration is applied, whether or not any tunnel is up, and removed when they leave the configuration or the engine stops.
 
 ### ICMP type and code selectors
 
@@ -619,7 +646,7 @@ set vpn ipsec policy no-redirect local prefix 0.0.0.0/0
 set vpn ipsec policy no-redirect remote prefix 0.0.0.0/0
 ```
 
-With the protected-side subnet as the remote prefix (`remote prefix 10.1.0.0/16`, `icmp-type 3`), the same kind of entry refuses Destination Unreachable from the hosts behind Ze. An ICMP message that arrives on a Child SA is decided by that SA's peer, under its `icmp-error-check` (see ICMP error messages above). These entries install inbound and outbound policies only: ICMP Ze forwards between two other hosts is not reached by them yet. The VPP dataplane compares ports only for TCP, UDP and SCTP, so Ze refuses an ICMP type entry there rather than install it wider than written.
+With the protected-side subnet as the remote prefix (`remote prefix 10.1.0.0/16`, `icmp-type 3`), the same kind of entry refuses Destination Unreachable from the hosts behind Ze. An ICMP message that arrives on a Child SA is decided by that SA's peer, under its `icmp-error-check` (see ICMP error messages above). Operator policy entries also decide forwarded ICMP traffic between protected hosts and the outside through their `fwd` and `out` policies. The VPP dataplane compares ports only for TCP, UDP, and SCTP, so Ze refuses an ICMP type entry there rather than install it wider than written.
 
 A tunnel can negotiate an ICMP selector too: IKE carries the type in the high eight bits of the port and the code in the low eight.
 
@@ -636,7 +663,7 @@ set vpn ipsec unmatched discard
 | `discard` (default) | Traffic no entry matches is dropped, the disposition Section 5 names |
 | `bypass` | Traffic no entry matches crosses in the clear |
 
-The default is `discard`, the nominal final entry RFC 4301 Section 4.4.1 asks for. It also drops the router's own traffic wherever it crosses in the clear: BGP, SSH and web logins, DNS and NTP; ICMP, including ping, traceroute, `show mtu` probes and path-MTU errors; and IPv6 neighbor discovery. Only IKE (the control-plane bypass at order 100), the negotiated tunnels and your `policy` entries stay open. Write a `bypass` entry for every flow that must cross in the clear, for example a BGP neighbor and ICMP:
+The default is `discard`, the nominal final entry RFC 4301 Section 4.4.1 asks for. It also drops the router's own traffic wherever it crosses in the clear: BGP, SSH and web logins, DNS and NTP, ICMP (including ping, traceroute, `show mtu` probes, and path-MTU errors), and IPv6 neighbor discovery. Only Ze's own IKE sockets (UDP 500 and 4500), the negotiated tunnels, and your `policy` entries stay open. Each IKE socket carries a per-socket bypass policy evaluated before any SPD entry (listed by `show vpn ipsec dataplane policy` as SPD `socket`, role `ike-bypass`), rather than an order-100 SPD entry. If the kernel refuses the socket bypass, Ze keeps the socket and `ze doctor` reports `doctor-ipsec-ike-socket-bypass`. Write a `bypass` entry for every flow that must cross in the clear, for example a BGP neighbor and ICMP:
 
 ```text
 set vpn ipsec policy frr-bgp action bypass
@@ -660,7 +687,7 @@ Order 3000 ranks the ICMP entries after a tunnel's default 2000, so ICMP a tunne
 
 To turn `discard` on without a gap, commit the `bypass` entries while `unmatched` is still `bypass`, then set `unmatched discard` in a later commit: the catch-all is installed before the `policy` entries of the same configuration, so entries added in the same commit leave a short window where their traffic is dropped.
 
-A catch-all that cannot be installed (the VPP backend, a kernel without XFRM, a daemon without `CAP_NET_ADMIN`) is never reported as applied: the commit or the start fails with the fix. When the engine stops, tunnels go first, then the IKE bypass and your `policy` entries, and the catch-all last; an entry that cannot be removed is logged with the exact `ip xfrm policy delete` (or `vppctl ipsec policy del`) command.
+A catch-all that cannot be installed (the VPP backend, a kernel without XFRM, a daemon without `CAP_NET_ADMIN`) is never reported as applied: the commit or the start fails with the fix. When the engine stops, tunnels go first, then your `policy` entries, and the catch-all last (the per-socket IKE bypasses leave with their sockets). An entry that cannot be removed is logged with the exact `ip xfrm policy delete` (or `vppctl ipsec policy del`) command.
 
 ### Route-based tunnels under `discard`
 
@@ -687,7 +714,7 @@ RFC 4301 Section 4.4.1 says the administrator "MUST be able to specify whether o
 | A `CAP_NET_ADMIN` holder can still write the SPD over netlink | `doctor-ipsec-spd-writer` |
 | A process holding `CAP_SYS_ADMIN` or `CAP_BPF` can detach the program | `doctor-ipsec-override-guard` |
 
-`show vpn ipsec dataplane policy` lists every socket policy with SPD `socket` and role `esp-form-socket` (Ze's own ESP form reader) or `socket-override`.
+`show vpn ipsec dataplane policy` lists every socket policy with SPD `socket` and role `ike-bypass` (Ze's own IKE sockets), `esp-form-socket` (Ze's own ESP form reader), or `socket-override`.
 
 ## Traffic selectors and narrowing
 
@@ -820,7 +847,7 @@ The doctor checks name each condition with its cause and fix:
 | `doctor-ipsec-esp-form-fast-path` | warning | The fast path could not load (`CAP_BPF` and `CAP_NET_ADMIN`, or a kernel with TCX), stopped following new interfaces, detached itself because its firewall gate could not be shut, or two Child SAs drew the same inbound SPI (fix: `ze clear vpn ipsec sa peer <name>` for one of them) |
 | `doctor-ipsec-esp-form-link` | warning | An interface the fast path does not serve, with the reason |
 | `doctor-ipsec-esp-form-firewall` | warning | A firewall site that could drop ESP keeps the fast path off, naming the table, chain and term and who owns the table; also a ruleset that keeps changing for ten seconds or more (fix line `sudo nft monitor`) |
-| `doctor-ipsec-esp-form-tun` | error | Ze could not open its complete-path receiver or create a usable `ze-espform` |
+| `doctor-ipsec-esp-form-tun` | error | Ze could not open its complete-path receiver or create a usable `ze-espform`. Removing the last IPsec peer silences this finding without clearing the stored record, and adding a peer reports it again until an open succeeds |
 | `doctor-ipsec-esp-form-reader-stopped` | error event | The raw ESP socket failed after it opened; Ze reopens it by itself, backing off up to 30 seconds |
 | `doctor-ipsec-esp-form-offload` | warning | `esp4_offload` is loaded while a dual-form SA is installed |
 | `doctor-ipsec-esp-form-offload-unknown` | warning | The receiver state or the module list could not be read |
@@ -851,7 +878,7 @@ The health registry folds the same comparison in: a peer whose Child SA the kern
 
 ## Dataplane backends
 
-XFRM is the default backend and the production path. A VPP backend exists behind the `ze_vpp` build tag and programs a real VPP through the generated binapi, but it **cannot be driven by IKE and no configuration selects it**. It installs security associations and refuses every security policy the IKE engine produces for them, because a VPP policy lives in a security policy database bound to interfaces and nothing tells the backend which interface to use. It also implements no transport mode, and refuses such an install rather than programming a tunnel-mode entry and reporting success.
+XFRM is the default backend and the production path. A VPP backend exists behind the `ze_vpp` build tag and programs a real VPP through the generated binapi, but it is not supported in the first release and **cannot be driven by IKE**: under `interface backend vpp`, any `vpn ipsec` configuration is refused under `doctor-dataplane-mismatch`. When run as an external plugin, `ze plugin ike` uses the shared plugin CLI runner (`cli.RunPlugin`) and connects to the daemon plugin hub over TLS authenticated against the hub CA root.
 
 ## PKI certificate store
 

@@ -12,7 +12,7 @@ A config file records the schema stamp of the release that wrote it, and recover
 |---|---|
 | Current config | `ze config validate <file>` checks it directly. |
 | Older pre-release Ze syntax (`neighbor`, root-level peer globs, `template { neighbor }`, and the rest) | The parse fails, naming the line and the unknown keyword. Edit the file to the current syntax. |
-| A retired keyword | The parse error names the replacement, for example `unknown field in <block>: process (process is retired: write attach process instead) (line N)`. The list is in [Configuration reference](configuration-reference#retired-keywords). |
+| A retired keyword | The parse error names the replacement, for example `plugin`, `attach`, `process`, and `exabgp` now live under `bus { }`. See [Retired keywords](#retired-keywords) below and [Configuration reference](configuration-reference#retired-keywords). |
 | ExaBGP syntax | `ze exabgp migrate` converts the shapes it supports and warns about the extensions it does not translate. See [ExaBGP migration](exabgp-migration). |
 | Newer schema stamp after downgrade | Startup tries rollback files newest-first and writes back the first one this binary can parse. |
 
@@ -31,11 +31,23 @@ A config file records the schema stamp of the release that wrote it, and recover
 
 The capability block is the only place a warning replaces a refusal. Two of the keywords come from IETF drafts that expired without becoming an RFC: `multi-session` (draft-ietf-idr-bgp-multisession-07, capability code 68) and `operational` (draft-ietf-idr-operational-message-00, which never had a capability code or message type allocated). ExaBGP fills the second with private values of its own, and Ze does not copy a private codepoint.
 
+## Retired keywords
+
+These keywords are refused at parse with an error naming the replacement:
+
+| Retired keyword | Write instead |
+|---|---|
+| `plugin`, `attach`, `process`, `exabgp` | `bus { endpoint <name>; participant <path>; hub; }` at the root, and `bus { send; receive; }` on participants |
+| `bgp-epe` (top-level root) | `bgp { epe { ... } }` |
+| `bgp-ls-export` (top-level root) | `bgp { ls-export { ... } }` |
+| `admin-distance` | `rib { distance { ... } }` |
+| `certificate-fingerprint` | `ca <pki-ca-name>` |
+
 ## Top-level `env { }` block removed
 
 A top-level `env { }` block is refused with a parse error, because `env` is not a top-level keyword. `ze config validate` has always rejected it. The daemon used to accept it on one code path, read it once, and discard it. Both keys the block carried have homes under `environment { }`.
 
-## Bare command forms removed
+## Bare command forms and RIB argument forms removed
 
 Every command starts with its verb. The bare spellings that once worked without one were removed from the command tree, and the dispatcher answers `unknown command` for them.
 
@@ -45,7 +57,8 @@ Every command starts with its verb. The bare spellings that once worked without 
 | `daemon status` | `show status` |
 | `daemon quit` | `request halt` |
 | `daemon shutdown` | `request shutdown` |
-| `bgp summary`, `bgp health`, `bgp monitor` | `show bgp summary`, `show bgp health`, `monitor bgp` |
+| `bgp summary`, `show bgp summary`, `bgp health`, `bgp monitor` | `show bgp` (or `show bgp \| summary`), `show bgp health`, `monitor bgp` |
+| `show bgp rib received count` (bare RIB scope, filter, or reducer arguments) | `show bgp rib \| received \| count` (all RIB scope, filter, and reducer keywords are pipe operations only; argument form is refused with the pipe form as fix) |
 | `system memory`, `system platform`, `system sockets tcp`, `system profile heap`, `system goroutines summary`, `system file-descriptors summary`, `system update` | the same words after `show` |
 | `interface rate`, `capture interface`, `runtime memory` | `show interface rate`, `show capture interface`, `show runtime memory` |
 
@@ -69,6 +82,7 @@ ze show interface name eth0 counters
 ```bash
 ze config validate config.conf                      # Check a file against the current binary
 ze exabgp migrate exabgp.conf                       # Convert an ExaBGP config to Ze syntax
+ze config migrate --list                            # List format conversions this binary carries
 ze config migrate config.conf                       # Rewrite a current Ze config in set form (stdout)
 ze config migrate format hierarchical config.conf   # Rewrite it in hierarchical form
 ze config migrate -o new.conf config.conf           # Write to a file

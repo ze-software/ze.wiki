@@ -44,7 +44,7 @@ Position 1 takes a command, not a path. A bare `ze <config-file>` is rejected: a
 | `--server <host:port>` | Override the hub address for managed mode. |
 | `--name <name>` | Override the client name for managed mode. |
 | `--token <token>` | Override the auth token for managed mode. |
-| `--connect-timeout <duration>` | Time allowed to reach the hub in managed mode, for each attempt. Default `5s`. |
+| `--connect-timeout <duration>` | Time allowed for dial, TLS handshake, and first-start authentication to the hub in managed mode. Default `5s`. Configuration fetches use a separate 30-second bound. |
 | `--no-color` / `--color` | Disable or force coloured output. |
 
 ## ze start
@@ -123,6 +123,12 @@ This is the opposite of the older behaviour, where these three notified by defau
 
 `ze config dump`, `ze config history`, and `ze config ls` answer with structured data and run through the pipe layer, so `ze config dump router.conf | json` and `ze config history router.conf | count` work with no daemon. `ze config cat`, `ze config fmt`, and `ze config diff` do not: their answer is the configuration text itself, or a diff, not a set of rows a pipe operator can act on.
 
+`ze config diff` compares every part of two configurations: `bgp` as resolved values after inheritance, every other root as written, and the order of every `ordered-by user` list. Changed secrets appear masked as `/* SECRET-DATA */` on both sides.
+
+To inspect registered bus defaults and auto-inserted filters beside written configuration, pipe `show config running`, `show config source file <path>`, or `show config dump <path>` through `| implied`.
+
+To inspect or transform configuration bytes on another host without naming a daemon-host file, use `show config supplied <op> content <base64>` (`dump`, `validation`, `fmt`, `graph`, `migrate`, `fix-plan`, `source`, `diff`, `set`, `activate`, `deactivate`, `replace`). Caller-owned backup artifacts use `show config artifact ...` and `request config artifact ...` with private transfer tokens for inspection, editing, key operations, import, and restore.
+
 ## ze signal
 
 Send commands to the running daemon over SSH.
@@ -180,25 +186,30 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 
 | Group | Command examples |
 |---|---|
-| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp [<afi>/<safi>]`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `request peer <sel> disable [<message>]`, `send bgp <sel> raw <hex\|b64> <data> [type <type>]`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix`, `update bgp config` (write the running peer set to the config file), `show bgp update-delay`, `show bgp reject-asn [name <name>]`, `show bgp reject-asn known transit-free` |
+| Peers | `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> capabilities`, `show bgp peer <sel> statistics`, `show bgp peer <sel> history`, `show bgp peer <sel> rib`, `show bgp`, `show bgp family <afi> <safi>`, `show bgp \| summary` (aggregate fields alone), `show bgp \| peers` (peer rows alone), `show bgp health`, `request peer <sel> teardown <code> [message]`, `request peer <sel> pause`, `request peer <sel> resume`, `request peer <sel> flush`, `request peer <sel> clear soft`, `request peer <sel> refresh <family>`, `request peer <sel> borr <family>`, `request peer <sel> eorr <family>`, `request peer <sel> disable [<message>]`, `request bgp reset all`, `request bgp reset external <afi> <safi>`, `request bgp reset peer-group hard <group> <afi> <safi>`, `request bgp reset peer-group soft in\|out\|both <group> <afi> <safi>`, `send bgp <sel> raw <hex\|b64> <data> [type <type>]`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix`, `update bgp config` (write the running peer set to the config file), `show bgp update-delay`, `show bgp reject-asn [name <name>]`, `show bgp reject-asn known transit-free` |
 | Interfaces | `show interface`, `show interface brief`, `show interface delegated-prefix`, `show interface scan`, `show interface type <type>`, `show interface errors`, `show interface rate [<name>]`, `show interface name <name> detail`, `show interface name <name> counters`, `clear interface counters [<name>]` |
 | Connectivity tests | `resolve ping <target>`, `resolve ping --source <addr> --count <N> --size <bytes> <target>`, `resolve traceroute <target>`, `resolve traceroute --source <addr> <target>` |
-| Routes | `send bgp <sel> update text <attrs> nlri <family> <op> <prefix>`, `send bgp <sel> update hex <hex>`, `send bgp <sel> update b64 <b64>`, `show bgp rib [received\|sent\|in\|out] [filters...]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `show bgp adj-rib-in`, `show bgp adj-rib-in status`, `show rib candidates [prefix <prefix>]`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>` |
+| Routes | `send bgp <sel> update text <attrs> nlri <family> <op> <prefix>`, `send bgp <sel> update hex <hex>`, `send bgp <sel> update b64 <b64>`, `show bgp rib [\| received \| advertised \| sent \| sent-received \| candidates] [\| peer <sel>] [\| family <afi/safi>] [\| prefix <prefix>] [\| covering <ip>] [\| exact <prefix>] [\| detail <prefix-or-ip>] [\| path <pattern>] [\| regexp <regex>] [\| cidr-only] [\| community <val>] [\| community-list <name>] [\| as-path-list <name>] [\| totals] [\| count \| first \| last \| histogram \| graph \| reason]`, `show bgp rib best [filters...]`, `show bgp rib best status`, `show bgp rib status`, `show bgp adj-rib-in`, `show bgp adj-rib-in pre-policy [\| peer <sel>] [\| family <afi/safi>] [\| exact <prefix>]`, `show bgp adj-rib-in status`, `show rib candidates [prefix <prefix>]`, `clear bgp rib in <selector>`, `clear bgp rib out <selector> [family <afi/safi>]`, `clear bgp rib advertised <selector> [family <afi/safi>]`, `request bgp rib inject <peer> <family> <prefix> [attrs...]`, `request bgp rib withdraw <peer> <family> <prefix>`, `show policy test peer <sel> export [route-kind learned\|local] [filter <name>] update <HEX>` |
+| FIB | `show fib dummy`, `show fib dummy counters`, `show fib vpp` (VPP is not supported in the first release) |
 | Cache | `show cache`, `request cache retain <id>`, `request cache release <id>`, `request cache expire <id>`, `request cache forward <id> <selector>` |
 | Commit windows | `request commit start <name>`, `request commit end <name>`, `request commit eor <name>`, `request commit rollback <name>`, `request commit show <name>`, `request commit withdraw <name> route <prefix>`, `request commit list` |
 | RPKI | `show bgp rpki status`, `show bgp rpki cache`, `show bgp rpki roa [<prefix>]`, `show bgp rpki summary`, `show bgp rpki aspa`, `request bgp rpki validate <prefix> <origin-asn>` |
 | Metrics | `show metrics values`, `show metrics list`, `show metrics name <name>`, `show metrics pool` |
-| Events | `request subscribe <namespace> event <type> [direction received\|sent\|both]`, `request unsubscribe <namespace> event <type> [direction received\|sent\|both]` |
+| Events | `request subscribe <namespace> event <type> [direction received\|sent\|both]`, `request unsubscribe <namespace> event <type> [direction received\|sent\|both]`, `show event recent [\| operation <id>]` |
 | Monitor | `monitor bgp`, `monitor bgp peer <addr> event <type> direction <dir>`, `monitor event` |
-| System | `show status`, `show system conntrack`, `show system platform`, `show system update`, `show system sockets`, `show system kernel-log [level <level>] [count <n>]`, `show system dns`, `show system goroutines`, `show system file-descriptors`, `set system file-descriptors <n\|max>`, `show system profile cpu/heap`, `show runtime memory` (Go allocator), `show system memory` (OS process), `show health`, `show crashes`, `show debug`, `show plugin list`, `show plugin declarations [config <path>]`, `show log levels`, `show log recent`, `request log level <subsystem> <level>` |
-| Data store | `request data backup path <absolute-file> [spare <n>] [force]`, `request data restore path <absolute-file> config [name <name>] [client <name>]`. See [Backup and restore](backup-and-restore). |
-| Class of Service | `show class-of-service` |
+| System | `show status`, `show system triage`, `show system trace [id <id>]`, `request system trace snapshot`, `show system watchdog`, `show system reload status`, `show system reload history [count <1..32>] [\| operation <id>]`, `show system drift [\| subsystem <name>]`, `show system bad-packets [count <1..16>] [\| protocol <name>]`, `show system conntrack`, `show system platform`, `show system update`, `show system sockets`, `show system kernel-log [level <level>] [count <n>]`, `show system dns`, `show system goroutines [\| plugin <name>]`, `show system file-descriptors`, `set system file-descriptors <n\|max>`, `show system profile cpu\|heap\|goroutine\|allocs\|mutex\|block [\| summary] [\| plugin <name>]`, `show runtime memory [\| plugin <name>]` (Go allocator), `show system memory [\| plugin <name>]` (OS process), `show health`, `show crashes`, `show debug`, `show plugin list`, `show plugin declarations [config <path>]`, `show log levels`, `show log recent [\| plugin <name>] [\| operation <id>]`, `request log level <subsystem> <level>`, `show thanks list`, `show thanks licence [\| name <work>]` |
+| Data store | `request data backup path <absolute-file> [spare <n>] [force]`, `request data restore path <absolute-file> config [name <name>] [client <name>]`, `request data restore path <absolute-file> full`. See [Backup and restore](backup-and-restore). |
+| Class of Service | `show class-of-service`, `request class-of-service cleanup` |
+| Traffic and Flow | `show traffic control [<interface>]`, `show traffic usage [name <interface>]`, `show flow export [name <collector>]`, `show flow recent [dst <prefix>]` |
+| AAA | `show aaa accounting`, `show audit [\| operation <id>]` |
 | IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>` |
 | IRR data | `show irr`, `update irr all`, `update irr asn <asn>`, `update irr as-set <as-set>`, `clear irr asn <asn>`, `clear irr as-set <as-set>` (the `irr` plugin, for BGP and the firewall alike; AS-SET names complete on Tab) |
-| Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `update resolve rir` |
+| Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show capture raw action start\|dump\|stop protocol bfd [format pcap\|json]`, `show firewall trace table <name> ...`, `show host trend`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `show resolve rir <asn>`, `update resolve rir` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
 | IPsec | `show vpn ipsec status`, `show vpn ipsec sa`, `show vpn ipsec peer name <name>`, `show vpn ipsec dataplane sa [spi <spi>]`, `show vpn ipsec dataplane policy`, `show vpn ipsec dataplane drift`, `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>`, `monitor vpn ipsec` |
-| PKI | `show pki certificates`, `show pki local-ca pem` |
+| PKI | `show pki certificates`, `show pki certificate name <name> bundle pem confirm`, `show pki local-ca pem` |
+| MPLS | `show mpls forwarding [limit <N>]` |
+| L2TP | `show l2tp sessions`, `show l2tp session id <sid>`, `clear l2tp session id <sid> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]`, `clear l2tp session user <name>`, `clear l2tp session address <ipv4>` |
 | DNS cache | `show dns cache list/stats/record`, `clear dns cache all\|stats\|record <name> [type <type>]` |
 | LAN DNS resolver | `show dns resolver`, `clear dns resolver cache all` |
 | Lookup caches | `clear peeringdb cache all`, `clear peeringdb cache asn <asn>`, `clear irr cache all`, `clear irr cache as-set <name>`, `clear cymru cache all`, `clear cymru cache address <ip>` |
@@ -206,22 +217,26 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | Config archive | `request config archive [<name>]` (snapshot the running config to the store; optional name, defaults to a timestamp) |
 | Announcements | `send bgp <sel> unicast <prefix> [next-hop <addr>] [community <val>] [tag <k> <v>] [for <dur>]`, `send bgp <sel> blackhole <prefix> [tag <k> <v>] [for <dur>]`, `send bgp <sel> flowspec <components...> (community <val> \| rate-limit <bytes-per-second> \| discard) [tag <k> <v>] [for <dur>]`, `send bgp <sel> withdraw tag <k> [value <v>]`, `send bgp <sel> withdraw id <id>`, `send bgp <sel> withdraw all`, `show announcements` |
 | Static routes | `show static` |
-| Healthcheck and watchdog | `show bgp healthcheck [<name>]`, `clear bgp healthcheck <name>`, `request bgp watchdog announce <name>`, `request bgp watchdog withdraw <name>` (the ExaBGP bridge also uses `request bgp watchdog give` and `forget`) |
+| Healthcheck and watchdog | `show bgp healthcheck [<name>]`, `clear bgp healthcheck <name>`, `request bgp watchdog announce <name>`, `request bgp watchdog withdraw <name>` (the ExaBGP wrapper also uses `request bgp watchdog give` and `forget`) |
 | BFD | `show bfd sessions`, `show bfd session address <peer>`, `show bfd profile [name <name>]` |
 | VRRP | `show vrrp`, `clear vrrp statistics all` |
 | AS112 | `show as112`, `request as112 healthcheck [target <ip>]` |
 | Policy routes | `show policy routes` |
 | OSPF | `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database [router\|network\|summary\|asbr-summary\|external\|nssa-external]`, `show ospf route`, `show ospf spf`, `show ospf border-routers`, `show ospf ipv6 {neighbor,interface,database,spf,route,graceful-restart,segment-routing} [address-family <af>]` (OSPFv3, one row set per running address family), `show ospf ipv6 instance`, `clear ospf process all`, `clear ospf neighbor all`, `clear ospf counters` |
 | IS-IS | `show isis neighbor`, `show isis database [detail]` (every row carries `own`, true for an LSP this node originated), `show isis route [ipv6]`, `show isis interface`, `show isis hostname`, `show isis spf-log`, `clear isis adjacency all`, `clear isis counters` |
-
-A `clear` that empties every member of a set takes the word `all`: the bare `clear ospf process`, `clear ospf neighbor`, `clear isis adjacency`, `clear vrrp statistics`, `clear vpn ipsec sa`, `clear dns cache` and `clear dns resolver cache` are refused and name the `all` form, so a typed prefix never empties the set.
 | RSVP-TE | `show rsvp-te lsp`, `show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te fast-reroute` |
 | Firewall domain groups | `show firewall domain-group [<name>]`, `update firewall domain-group <name>`, `clear firewall domain-group <name>` |
 | Firewall IRR | `show firewall irr`, `show firewall irr prefix <asn-or-as-set>` (fetching is `update irr`, above) |
 | BMP | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` |
 | Route reflection | `show rr status`, `show rr peers` |
 | RPF | `show bgp rib rpf <family> <source-addr>` (reverse-path forwarding LPM lookup on sharded Loc-RIB; CIDR families only) |
+| Fleet (Experimental / post-release) | `show fleet status`, `request fleet disable`, `request fleet enable`, `show fleet devices [\| label <k>=<v>]`, `show fleet device [inventory\|health] name <name>`, `show fleet health`, `show fleet divergence list`, `show fleet divergence name <client>`, `update fleet divergence name <client> adopt version <hash>`, `request fleet divergence name <client> revert version <hash> hub-version <hash>`, `show fleet sample latest\|series\|storage`, `show fleet alarm`, `show fleet alarm history device <name>`, `show fleet audit` |
+| Containers (Future / Pre-Alpha) | `show container list`, `request container restart name <name>`, `show container image list`, `create container image reference <ref>` |
 | Daemon | `request reload`, `request shutdown`, `request halt`, `request quiesce`, `request reboot`, `show status`, `show reload-status`, `show uptime`, `show version`, `who`, `help`, `show command list`, `show command help <name>` |
+
+Single-token BGP family forms such as `show bgp ipv4` and `show bgp summary` are retired. Use `show bgp family <afi> <safi>` or `show bgp | summary`.
+
+A `clear` that empties every member of a set takes the word `all`: the bare `clear ospf process`, `clear ospf neighbor`, `clear isis adjacency`, `clear vrrp statistics`, `clear vpn ipsec sa`, `clear dns cache` and `clear dns resolver cache` are refused and name the `all` form, so a typed prefix never empties the set.
 
 Every announce and withdraw form answers at one path, `send bgp <sel>`. Sending a route is announcing it, so there is no `announce` keyword: the token after the selector names what goes on the wire. A form with no selector is refused, and `send bgp *` reaches every peer. `flowspec` takes its match components from the FlowSpec plugin, which contributes its own grammar through a YANG augment, and exactly one action: `community`, `rate-limit` or `discard`.
 
@@ -262,7 +277,9 @@ The peer selector takes `*`, an exact IP, a peer name, an ASN (`as65001`), a pre
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 | `\| save <path>` | Write the answer to a file (0600) and pass it through. |
 
-A command declares whether it answers one document or rows, and the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports. Some commands also declare a pipe alias, a fixed name for a `| display` chain: `show bgp | summary` and `show bgp | peers` are the two built into Ze itself. `| save` works only where your own process runs the chain (an interactive session, the monitors, `ze pipe`); it is refused by name over `ze cli -c`, SSH, and the web, where the daemon expands the chain.
+A command declares whether it answers one document or rows, and the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists the exact operators a command supports. Some commands also declare a pipe alias, a fixed name for a `| display` chain: `show bgp | summary` and `show bgp | peers` are the two built into Ze. `| save` works only where your own process runs the chain (an interactive session, the monitors, `ze pipe`). It is refused by name over `ze cli -c`, SSH, and the web, where the daemon expands the chain.
+
+Pipe chains are honored across every command surface: interactive CLI, SSH, web, REST, gRPC, MCP, plugin `dispatch-command`, and streams. Double-quoted pipe values keep spaces and literal pipe characters, such as `| match "error|warn"`.
 
 ## ze bgp
 
@@ -293,17 +310,23 @@ The replay tool is development tooling in `le`, not part of `ze`; the old `ze-te
 
 The report gives the steps applied, the config operations replayed alongside them, the FSM states walked, what the session sent, and the dropped-event count. Exit code 2 is a usage error, 1 is a replay failure.
 
+For multi-seed in-process BGP swarm fuzzing, `le` also provides `./le chaos fuzz` (for example `./le chaos fuzz --seeds 20 --workers 4 --duration 15s --shrink`).
+
 ## ze exabgp
 
 ExaBGP compatibility tools.
 
 ```bash
-ze exabgp plugin <cmd> [args]    # Run an ExaBGP plugin under Ze
+ze exabgp plugin <cmd> [args]    # Run an ExaBGP plugin as an external bus endpoint wrapper
 ze exabgp migrate <file>         # Convert an ExaBGP config
 ze exabgp migrate --env <file>   # Convert an ExaBGP env file
+show exabgp migration config content <base64> [name <file>] [dry-run]
+show exabgp migration environment content <base64> [name <file>] [dry-run]
 ```
 
-`ze exabgp migrate` is the ExaBGP converter. `ze config migrate` only upgrades an older Ze config.
+`ze exabgp plugin` runs an ExaBGP process script as an external `bus { endpoint }` wrapper. On `ze_bgp` builds, it automatically selects `base64` wire transport whenever a script receives UPDATE messages.
+
+`ze exabgp migrate` is the ExaBGP converter. The daemon also exposes the same converters as `show exabgp migration config` and `show exabgp migration environment` for caller-supplied base64 bytes. `ze config migrate` only converts a current Ze config between set and hierarchical forms.
 
 ## ze interface
 
@@ -362,6 +385,7 @@ ze data repair --output <new-path>
 ze data backup <file> [spare <n>]           # Copy every key to one blob artifact
 ze data restore <file> config [name <source-name>]  # Commit the artifact's config
 ze data restore <file> full                 # Replace the whole tree with the artifact's keys
+ze init --confirm                           # Ask before writing each discovered interface
 ze init --from <path|URL> [--sha256 <hex>]  # Seed a store from a local file or http(s) URL
 ```
 
@@ -545,6 +569,27 @@ ze show host thermal             # Temperature sensors
 ze show host storage             # Disk, SMART health
 ze show host kernel              # Kernel version, modules
 ze show host all                 # Everything
+ze show host trend               # Resource growth trend monitor (daemon only)
+```
+
+## ze thanks
+
+Third-party credits and license texts compiled into the binary.
+
+```bash
+ze thanks                                     # One row per carried third-party work
+ze thanks licence                             # Every carried licence text
+show thanks list                              # Same list over daemon surfaces
+show thanks licence [| name <work>]           # Licence texts over daemon surfaces, optionally one work
+```
+
+## ze traffic control and ze tacacs show
+
+Standalone operational checks for traffic control and TACACS+ reachability.
+
+```bash
+ze traffic control show interface <name>      # Local human-readable QoS and stats view
+ze tacacs show [<config>]                     # Probe configured TACACS+ server reachability
 ```
 
 ## ze appliance
@@ -606,6 +651,14 @@ ze l2tp decode --pretty          # Offline L2TP wire decode (stdin hex)
 ```
 
 Inside the shell, `request l2tp outgoing-call remote <name> called <number>` places an LNS-side outgoing call toward a configured remote (which must have `outgoing-calls` enabled). It sends an OCRQ and blocks until the session establishes or the call fails.
+
+To disconnect sessions selectively inside the shell, use:
+
+```bash
+clear l2tp session user <name>
+clear l2tp session address <ipv4>
+clear l2tp session id <sid> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]
+```
 
 ## ze help, ze env, ze show warnings, ze show errors
 
@@ -722,28 +775,35 @@ ze secret encode -               # Read the plaintext from stdin
 These run inside the CLI shell or via `ze cli -c "..."`. Each is a node in the YANG command tree, so `ze help` and completion offer it, and each answers structured data, so pipes such as `| json` apply.
 
 ```bash
-show config running                       # The configuration the daemon applied, from memory, secrets masked
+show config running [| implied]           # The configuration the daemon applied, secrets masked (| implied adds bus defaults and inserted filters)
 show config list                          # Configs in the configuration directories
-show config dump [strip-private] <file>   # Parse a config file and print it
+show config source file <file> [| implied] # Read-authorized masked source view of a host file
+show config dump [strip-private] <file> [| implied]  # Parse a config file and print it
 show config validation <file>             # The `ze config validate` verdict
 show config graph <file>                  # Config dependency analysis
 show config fmt diff <file>               # What `ze config fmt` would change
+show config supplied <op> content <base64> [name <file>] # Inspect or transform caller-supplied config bytes
+show config artifact ... / request config artifact ...   # Inspect, edit, import, or restore caller-owned backup artifacts
 show diagnostic <code>                    # Explain a diagnostic code and the command that fixes it
 show skills                               # List the bundled agent skills
 show skill <name>                         # Load one skill's version-matched content
-request support archive                   # Tech-support bundle (was `ze support`)
+request support archive                   # Tech-support bundle (20 static + 10 live runtime modules; remote manifest returns archive-key)
 request wireguard keypair                 # Print a new WireGuard key pair, made in process (no wg binary needed)
 request plugin restart <name>             # Start a stopped plugin, or stop and start a running one
 show policy chain peer <selector> [import|export]          # Effective filters and final per direction
 show policy test peer <selector> import update <HEX>       # Dry-run the import chain against an UPDATE
+show policy test peer <selector> export [route-kind learned|local] [filter <name>] update <HEX>
 show rib candidates [prefix <prefix>]     # Every Loc-RIB path each protocol offered, selected or hidden, and which chain hid it
 clear bgp rib in <selector>               # Clear Adj-RIB-In (`*` for all; the bare form is refused)
 clear bgp rib out <selector> [family <f>] # Regenerate and re-advertise Adj-RIB-Out
+clear bgp rib advertised <selector> [family <f>] # Withdraw every route in Adj-RIB-Out
 show system dns                           # Learned resolver records and each dns-source consumer's selection
 show dns resolver                         # LAN resolver config, listeners, cache, hit rate, upstream results
 clear dns resolver cache all              # Empty the answer and negative caches; counters kept
 show resolve rir <asn>                    # Which Regional Internet Registry holds an ASN
 ```
+
+`request support archive` collects 20 static host and configuration modules plus 10 bounded live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Over daemon surfaces, it stores the bundle under `support/archive/<name>` and returns its `archive-key` in the manifest.
 
 `request wireguard keypair` generates the private key and derives its public key inside Ze, so it works on the appliance, which ships no `wg` tool. `request plugin restart <name>` (also `request plugin restart name <name>`) is the fix `ze doctor` names for `doctor-plugin-stopped`. It refuses a name no configuration started, a restart a plugin asks for itself, a restart during a config transaction, and a plugin whose removal is pending, and it waits at most 3 seconds for the old process's cleanup. Tab offers every configured plugin, marked running or not running. See [Plugin development](plugin-development#restarting-a-plugin).
 
@@ -770,17 +830,31 @@ These commands run inside the CLI shell or via `ze cli -c "..."`.
 
 ```bash
 show health                      # Component health registry
+show system triage               # Bounded 10-section live triage snapshot
+show system trace [id <id>]      # Flight-recorder status or one go-trace-base64 snapshot
+request system trace snapshot    # Freeze the rolling Go execution trace into the 4-slot ring
+show system watchdog             # Liveness watchdog status, probes, hung handlers, recent stalls
+show system reload status        # Reload generation counter, last outcome, and last-operation-id
+show system reload history [count <1..32>] [| operation <id>] # Bounded reload transaction journal
+show system drift [| subsystem <name>] # Read-only dataplane drift check across subsystems
+show system bad-packets [count <1..16>] [| protocol <name>] # Recent malformed or panic wire frames
+show firewall trace table <name> ... # Read-only synthetic packet trace against applied rules
 show tcp-check <ip> <port>       # TCP connectivity probe
 show traceroute <target>         # ICMP path trace
 show capture interface <iface> tcp port <N> count <N> format text
+show capture raw action start|dump|stop protocol bfd [format pcap|json]
 show system sockets tcp          # Socket state (replaces ss)
 show system kernel-log level warning count 50
-show system goroutines summary   # Goroutine dump
+show system goroutines summary [| plugin <name>] # Goroutine dump (daemon or plugin process)
 show system file-descriptors summary
 show system profile cpu duration 10s
-show system profile heap
-show runtime memory              # Go allocator: alloc, heap, GC (runtime.MemStats)
-show system memory               # OS process memory (VmRSS/VmSize) from /proc/self/status
+show system profile heap|goroutine|allocs|mutex|block [| summary] [| plugin <name>]
+show runtime memory [| plugin <name>] # Go allocator: alloc, heap, GC (runtime.MemStats)
+show system memory [| plugin <name>]  # OS process memory (VmRSS/VmSize) from /proc/self/status
+show log recent [| plugin <name>] [| operation <id>] # In-memory log ring
+show event recent [| operation <id>]  # Global event ring filtered by operation-id
+show errors [| operation <id>]        # Recent errors filtered by operation-id
+show audit [| operation <id>]         # Local audit log filtered by operation-id
 show crashes                     # Panic crash reports
 
 show ping <target>                       # Bounded batch (5 probes, 5s timeout), prints a summary
@@ -819,11 +893,14 @@ Inspect and clear are split into separate per-action commands: `show dns cache s
 All read-only, safe in scripts. The `show traffic feature`, `show anomaly detect`, and `show anomaly shape` views report facts and status only; they do not act.
 
 ```bash
+show traffic control [<interface>] # TC qdisc, class, and queue statistics
 show traffic stat                # Aggregated snapshot: per-interface rates, top talkers, top ports, protocol mix
 show traffic stat name <iface>   # One interface by name
 monitor traffic stat             # Full-screen live traffic monitor (Esc/q to quit)
 show traffic usage               # Per-interface eBPF byte accounting (traffic-usage plugin)
 show traffic usage name <iface>  # One interface by name
+show flow export [name <collector>] # sFlow, NetFlow v9, and IPFIX collector stats
+show flow recent [dst <prefix>]  # Recent conntrack flow records from the bounded ring
 show traffic feature             # Neutral per-source traffic feature signals (fan-out, ratios, entropy)
 show traffic feature name <addr> # One source entity by address
 show anomaly detect              # Recent behavioral anomaly incidents (report-only)

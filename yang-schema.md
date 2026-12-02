@@ -6,30 +6,34 @@ This page covers how to author a schema for a plugin. The deeper reference mater
 
 ## Registering a schema
 
-You declare the schema in the `Schema` field of `sdk.Registration`, the struct you pass to `p.Run()`.
+External plugins declare their modules in the `Schemas` slice of `sdk.Registration`, the struct passed to `p.Run()` and `sdk.RunOrDeclare()`. Each entry is an `sdk.SchemaDecl`:
+
+- A `-conf` module adds config roots or augments a shared container.
+- A `-cmd` module declares CLI commands with `ze:command` nodes.
+- An `-api` module supplies RPC definitions and parameter metadata.
 
 ```go
 p := sdk.NewWithConn("my-plugin", conn)
 
 p.Run(ctx, &sdk.Registration{
-    Schema: &sdk.SchemaDecl{
-        Module:    "ze-my-plugin",
+    Schemas: []sdk.SchemaDecl{{
+        Module:    "ze-my-plugin-conf",
         Namespace: "urn:ze:my-plugin",
         YANGText:  myPluginYANG,
         Handlers:  []string{"my-plugin"},
-    },
+    }},
     WantsConfig: []string{"my-plugin"},
 })
 ```
 
 | Field | Purpose |
 |---|---|
-| `Module` | YANG module name. |
+| `Module` | YANG module name, matching the module text. |
 | `Namespace` | URI unique to this module. |
 | `YANGText` | The full text of the YANG module. |
 | `Handlers` | Config path prefixes this plugin handles. |
 
-Internal plugins embed the YANG file at compile time with `//go:embed`. External plugins can load it from any source: a file, a constant, a network fetch.
+**In-tree plugins vs. external plugins.** In-tree plugins place their `.yang` files in their component's `yang/` directory and run `./le repo update` to generate build-time compiled Go registrations, linked from `registry.Registration.YANG`. External plugins supply `YANGText` at runtime (embedded with `//go:embed`, read from a file, or generated), and Ze compiles and joins those modules against the built-in schema at startup.
 
 ```go
 import _ "embed"
@@ -37,6 +41,35 @@ import _ "embed"
 //go:embed my-plugin.yang
 var myPluginYANG string
 ```
+
+## Stage 1 loading, offline query mode, and lifecycle rules
+
+At `ze start`, Ze reads the first-pass blocks (`bus` and `environment`) before parsing the rest of the configuration. It starts each declared external plugin, collects its Stage 1 `Schemas` declaration, compiles and joins those modules into the schema, and only then parses and validates the full configuration file.
+
+Offline commands that parse configuration (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, `ze config edit`, and `ze plugin test`) need the same modules without starting the plugin's run loop. Ze launches each declared external program with `ZE_PLUGIN_MODE=declare`, reads its Stage 1 declaration JSON from stdout, and joins its schemas before validating. In Go, use `sdk.RunOrDeclare(reg, start)` in `main()` so your plugin answers `ZE_PLUGIN_MODE=declare` cleanly and exits 0 without starting its run loop.
+
+Once the daemon is running, the published external schema set is fixed until restart:
+
+| Rule | Behavior | Doctor code |
+|---|---|---|
+| Missing or timed-out declaration | External plugin could not run, timed out, or declared no module for a root present in config. | `doctor-plugin-schema-undeclared` |
+| Invalid or conflicting module | Module fails to compile, collides with an existing module/root/command/wire method, references an unheld `ze:validate` or `ze:reference`, or adds nothing. Refuses startup. | `doctor-plugin-schema-refused` |
+| Reload immutability | A reload that adds or removes an external plugin, or changes its `run`, `encoding`, `respawn`, `timeout`, or `on-exit`, is refused whole. Fix is `restart ze`. | `doctor-config-reload-refused` |
+| Restart schema stability | When a plugin respawns or restarts via `request plugin restart <name>`, it must declare the exact same modules (names, namespaces, and text). Any change is refused at Stage 1 without running the plugin. | `doctor-plugin-schema-changed` |
+
+## Extending a shared container (`augment`)
+
+External plugins do not need a new top-level root. Import the module that owns a shared container and attach your configuration with `augment`, then request the augmented path in `WantsConfig` (for example, `service/acme-monitor`).
+
+| Config path | Owning module | Prefix |
+|---|---|---|
+| `service` | `ze-service-conf` | `svc` |
+| `environment` | `ze-hub-conf` | `hub` |
+| `environment/api-server` | `ze-api-conf` | `api` |
+| `system` | `ze-system-conf` | `sys` |
+| `system/authentication` | `ze-authz-conf` | `authz` |
+| `interface` | `ze-iface-conf` | `iface` |
+| `l2tp` and `l2tp/auth` | `ze-l2tp-conf` | `l2tp` |
 
 ## A minimal schema
 
@@ -227,7 +260,7 @@ leaf group {
 ## A complete example
 
 ```yang
-module acme-monitor {
+module acme-monitor-conf {
     namespace "urn:acme:monitor";
     prefix   acme;
 
@@ -285,33 +318,39 @@ import (
 var acmeMonitorYANG string
 
 func main() {
-    p, err := sdk.NewFromEnv("acme-monitor")
-    if err != nil {
-        log.Fatal(err)
-    }
-
-    p.OnConfigure(func(sections []sdk.ConfigSection) error {
-        for _, s := range sections {
-            log.Printf("config root=%s data=%s", s.Root, s.Data)
-        }
-        return nil
-    })
-
-    ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-    defer cancel()
-
-    err = p.Run(ctx, &sdk.Registration{
-        Schema: &sdk.SchemaDecl{
-            Module:    "acme-monitor",
+    reg := &sdk.Registration{
+        Schemas: []sdk.SchemaDecl{{
+            Module:    "acme-monitor-conf",
             Namespace: "urn:acme:monitor",
             YANGText:  acmeMonitorYANG,
             Handlers:  []string{"acme-monitor"},
-        },
+        }},
         WantsConfig: []string{"acme-monitor"},
-    })
-    if err != nil {
-        log.Fatal(err)
     }
+
+    os.Exit(sdk.RunOrDeclare(reg, func() int {
+        p, err := sdk.NewFromEnv("acme-monitor")
+        if err != nil {
+            log.Print(err)
+            return 1
+        }
+
+        p.OnConfigure(func(sections []sdk.ConfigSection) error {
+            for _, s := range sections {
+                log.Printf("config root=%s data=%s", s.Root, s.Data)
+            }
+            return nil
+        })
+
+        ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+        defer cancel()
+
+        if err := p.Run(ctx, reg); err != nil {
+            log.Print(err)
+            return 1
+        }
+        return 0
+    }))
 }
 ```
 

@@ -1,10 +1,10 @@
 > **Unreviewed draft.** This wiki was authored in bulk and has not been reviewed. Expect inaccuracies. File corrections on the [issue tracker](https://github.com/ze-software/ze/issues).
 >
-> **Pre-Alpha.** APIs and config syntax will change without notice. The core BGP engine works; many advanced features are incomplete.
+> **Pre-Alpha.** APIs and config syntax will change without notice. The first release supports BGP and BMP on the kernel data plane. Every other capability ships Experimental. VPP and Fleet management are post-release, and Containers is Future and in progress.
 
 **Ze turns a Linux server into a programmable network device.** It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP, REST/gRPC). Everything beyond the engine is a plugin, in Go or any other language. A [gokrazy VM appliance](appliance) build is also available for locked-down, single-purpose deployments.
 
-Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). Existing ExaBGP scripts run unchanged through the bridge plugin, and `ze exabgp migrate` converts ExaBGP config files.
+Ze is the successor to [ExaBGP](https://github.com/Exa-Networks/exabgp). `ze exabgp plugin` runs unconverted ExaBGP scripts as external `bus { endpoint }` wrappers, and `ze exabgp migrate` converts ExaBGP config files.
 
 ## Where to start
 
@@ -34,7 +34,7 @@ The built-in Looking Glass, with live peer dashboard, route search, and a server
 
 ## Coming from ExaBGP
 
-If you run ExaBGP today, the [ExaBGP migration guide](exabgp-migration) is the right entry point. `ze exabgp migrate` converts most setups, and the bridge plugin runs the parts it cannot. The [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) is the worked example end to end.
+If you run ExaBGP today, the [ExaBGP migration guide](exabgp-migration) is the right entry point. `ze exabgp migrate` converts most setups, and `ze exabgp plugin` runs unconverted scripts as external `bus { endpoint }` wrappers. The [ExaBGP Migration Walkthrough](exabgp-migration-walkthrough) is the worked example end to end.
 
 ## Why Ze exists
 

@@ -231,7 +231,9 @@ Use these when you want to inspect or reroute a specific cached message. They ar
 
 ### Without `bgp-rs`
 
-When `bgp-rs` is not loaded, routes are not forwarded between peers. The `bgp-rib` plugin (if loaded) stores routes and runs best-path selection, but it does not re-advertise them. Ze becomes a passive route collector in that mode. Load `bgp-rs` when you want forwarding.
+For ordinary BGP transit without `bgp-rs` or `bgp-rr`, `bgp-rib` advertises selected learned routes to destination peers when the same `bgp-rib` instance receives updates and state from the source peer and holds state, refresh, sent observation, and update send grants for the destination peer. Each destination peer also needs an explicit export policy that accepts learned routes. An absent export policy rejects learned routes (raising `doctor-bgp-learned-export-no-policy` on internal peers or `doctor-bgp-rfc8212-no-policy` on external peers), while locally originated announcements keep their separate policy rules.
+
+Use `bgp-rs` for an explicit route-server role or `bgp-rr` for a route-reflector role. Those roles keep their own route population and replay behavior.
 
 ## Route reflection vs route server
 

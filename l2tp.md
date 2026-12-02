@@ -33,6 +33,12 @@ environment {
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
 
+L2TP programs Linux kernel L2TP/PPP devices only. When an active listener (`environment l2tp server`) is configured and `l2tp enabled` is not `false`, `ze config validate`, commit, reload, and daemon start refuse the configuration under `interface backend vpp` (and `ze doctor` reports `doctor-dataplane-mismatch`) with the fix `set interface backend kernel`. An `l2tp` block that holds shared subscriber authentication or address-pool settings for PPPoE with no L2TP listener stays accepted under `vpp`.
+
+Ended sessions keep their `max-sessions` slot until Ze confirms kernel and PPP cleanup, and tunnels holding such sessions keep their `max-tunnels` slot. If cleanup stalls and fills the limit, new calls receive CDN Result Code 4 and `ze doctor` reports `doctor-ppp-cleanup`.
+
+`shared-secret` also reveals LAC hidden AVPs (RFC 2661 Section 4.3) using the tunnel secret and the preceding Random Vector. If a hidden AVP cannot be revealed, Ze logs `hidden AVP left hidden` with the reason and fix, refuses mandatory hidden AVPs (CDN or StopCCN), ignores optional ones, and reports `doctor-l2tp-hidden-avp-unrevealed` (rate-limited to once per minute per peer).
+
 `max-retransmit` is the number of retransmissions of an unacknowledged control message before the tunnel and all its sessions are cleared (RFC 2661 Section 5.8 recommends 5 and asks for it to be configurable). The first retransmission waits 1 second and each later one doubles the wait up to 16 seconds, so each retransmission above the default adds 16 seconds to the time a silent tunnel takes to clear.
 
 `mru` counts PPP Information-field octets and defaults to 1500. It limits both the receive MRU Ze requests in LCP and the session's transmit MTU. Ze transmits at most the smaller of this admitted limit and the peer's negotiated receive MRU, including omitted-MRU and accepted proxy sessions. An omitted peer option means a peer receive MRU of 1500; it does not raise the local transmit cap. A smaller request does not reduce receive capacity: Ze still accepts a full 1500-octet Information field.
@@ -85,7 +91,7 @@ Place an LNS-side outgoing call (RFC 2661 S10.4) with:
 request l2tp outgoing-call remote lns-retail called <number>
 ```
 
-A dialed tunnel sends from the L2TP listener socket, so the listener's `ip` is the tunnel's source address (RFC 2661 Section 8.1 keeps addresses and ports static for the life of the tunnel). Every dial, from this command or from a relay, uses the first `environment l2tp server`. A listener on a loopback address cannot reach another host, so Ze refuses a config that pairs it with an off-host remote, at start and at reload; `ze config validate` does not check this yet. The error names the remote, the listener and the fix: bind `environment l2tp server <name> ip` to an address that reaches the remote, or to the wildcard of its family (`0.0.0.0`, `::`). A listener is bound only at start, so after a reload that moves it, a dial asks for a restart.
+A dialed tunnel sends from an L2TP listener socket, so the listener's `ip` is the tunnel's source address (RFC 2661 Section 8.1 keeps addresses and ports static for the life of the tunnel). Each dial, from this command or from a relay, picks a bound `environment l2tp server` listener that reaches the remote's IP family and scope: a loopback remote prefers a same-family loopback listener and falls back to a non-loopback listener of that family, while an off-host remote requires a non-loopback listener of the same family. `ze config validate`, startup, and reload all enforce this reachability check (reload refuses the change and keeps the running configuration). The error names the remote, the listener, and the fix: bind `environment l2tp server <name> ip` to an address that reaches the remote, or to the wildcard of its family (`0.0.0.0` or `::`). A listener is bound only at start, so after a reload that moves it, a dial asks for a restart.
 
 The command dials the remote if no tunnel is up, sends an OCRQ, and blocks until the call establishes (returning the local and remote session IDs) or fails. On failure it reports the cause and, when known, the RFC 2661 Result Code: tunnel auth reject, tie-breaker loss, peer CDN, or timeout. The remote must have `outgoing-calls true`.
 
@@ -157,20 +163,24 @@ When a tunnel's first session reaches the kernel data plane, Ze hands the kernel
 
 Without that read, Ze went deaf to the peer's control plane once the first session came up: no second ICRQ, no CDN, no HELLO, no StopCCN.
 
-The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up.
+The reorder queue also carries the session id through gap-fill delivery. It previously carried only the sequence number and payload, so a gap-filled frame was delivered with session id 0, which is reserved and never allocated. Every reordered session message (ICCN, ICRP, OCCN, OCRP, CDN, WEN, SLI) was therefore dropped as an unknown session id, and a peer whose ICCN was reordered ahead of its ICRQ left Ze stuck in wait-connect while the peer believed the call was up. When an incoming acknowledgment opens the send window, queued messages released by that acknowledgment are transmitted before any new replies created from the delivered message so outbound `Ns` sequence numbers stay strictly ordered (RFC 2661 Section 5.8).
 
 A session's events reach their readers (accounting, the subscriber registry, route redistribution) in the order its state changed, per tunnel. Before, a teardown from the operator, a timeout or a CoA Disconnect could publish the session's down event ahead of its address or up event, which re-created the subscriber entry, started a RADIUS accounting session nothing stopped, and re-injected the subscriber route. A slow reader delays only the later events of its own tunnel.
 
 ## PPP negotiation
 
-When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit. The kernel creates a `pppN` interface.
+When a session is established (ICRQ/ICRP/ICCN exchange), the subsystem creates kernel L2TP tunnel and session resources via Generic Netlink, opens a PPPoL2TP socket, and attaches a `/dev/ppp` channel and unit (retrying pre-bind `/dev/ppp` `EBUSY` contention without replacing the original channel). The kernel creates a `pppN` interface.
 
 PPP negotiation proceeds through these phases:
 
-1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 Section 4.4.5) is supported.
+1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 Section 4.4.5) is supported. If a peer Code-Rejects `Echo-Request`, Ze stops sending echo probes so the session is not torn down for unanswered probes and relies on tunnel liveness instead.
 2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler. An unanswered CHAP or MS-CHAPv2 Challenge is followed by a new one, with a new Identifier and Value, every 3 seconds (RFC 1994 Section 4.1); after 10 unanswered Challenges, or the auth timeout, the session ends. Only the newest Challenge is answerable.
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877). A DNS option the pool holds no server for is Configure-Rejected, so IPCP still opens.
-4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled.
+4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled. `show subscriber id <id> detail` prints the negotiated `ipv6-interface-id`.
+
+IPCP and IPv6CP have independent lifetimes (RFC 1661 Section 3.7). A peer `Protocol-Reject`, a per-NCP Terminate-Request, or reaching `max-configure` unanswered ends only that NCP while the other family and the PPP link stay up. When one family closes on a live session, only that family's routes are withdrawn. The session comes up once at least one NCP is open, and a link with no open NCP is held for `l2tp ncp timeout` (default 30 seconds): expiry before session-up ends with NAS Error, and expiry after session-up sends an LCP Terminate-Request and ends with Idle Timeout.
+
+A RADIUS `Framed-MTU` in Access-Accept lowers the installed `pppN` IP MTU (values 64 to 67 are raised to 68, values below 1280 keep IPv6CP from starting, and invalid values are ignored and reported under `doctor-radius-framed-mtu`). RADIUS `Framed-Route` and `Framed-IPv6-Route` entries (up to 64 combined) are installed through `pppN` and redistributed. Exceeding 64 routes ends the session and raises `doctor-l2tp-framed-route-limit`, while an unparseable framed route attribute is skipped and reported under `doctor-radius-framed-route-skipped`.
 
 Router Advertisements sent to the subscriber on `pppN` leave with Hop Limit 255, as RFC 4861 requires. Earlier builds sent a lower value, every conforming subscriber discarded them, and IPv6 autoconfiguration never worked.
 
@@ -197,7 +207,7 @@ Periodic re-auth is configurable via `reauth-interval` under `l2tp > authenticat
 
 ## Authentication
 
-Ze separates PPP auth wire format from credential validation. Two auth handlers ship. The slot holds one handler, and configuration decides its owner: `l2tp-auth-radius` claims it when a RADIUS server is configured, and `l2tp-auth-local` keeps it otherwise. Both transports read that one slot, so the same rule governs a PPPoE subscriber.
+Ze separates PPP auth wire format from credential validation. Two auth handlers ship. Handler selection uses priority (`AuthPriorityRemote` outranks `AuthPriorityLocal`): `l2tp-auth-radius` registers at `AuthPriorityRemote` when a RADIUS server is configured and unregisters on removal, while `l2tp-auth-local` stays registered at `AuthPriorityLocal`. Both transports read that one slot, so the same priority governs PPPoE subscribers.
 
 ### l2tp-auth-local
 
@@ -272,7 +282,7 @@ A Ze defect (a Go panic) met while handling a login denies that login with `inte
 
 Ze supports three identification attributes, in both CoA and Disconnect requests: Acct-Session-Id, User-Name and NAS-Port. Every occurrence narrows the match: User-Name must equal the session's user name and NAS-Port its local session ID. A request carrying none of the three matches no session and gets NAK 503. Every other identification attribute, NAS-Identifier and Framed-IP-Address included, gets NAK 401, so no identification attribute a request carries is ignored. A Disconnect-Request also refuses any Vendor-Specific with NAK 401.
 
-Acct-Session-Id is compared whole. A subscriber registry hit must also match every User-Name and NAS-Port the request carries (NAS-Port is the local L2TP or PPPoE session ID), so a conflicting selector cannot bypass the combination match. On a registry miss an L2TP session is found by the full accounting ID Ze issued, `tunnelID-sessionID-boottag-sequence`: an ID issued to a session that has ended never selects a later session that reuses the same tunnel and session numbers. A matching Disconnect-Request for a PPPoE session gets NAK 504: PPPoE teardown from it is not connected yet.
+Acct-Session-Id is compared whole. A subscriber registry hit must also match every User-Name and NAS-Port the request carries (NAS-Port is the local L2TP or PPPoE session ID), so a conflicting selector cannot bypass the combination match. On a registry miss an L2TP session is found by the full accounting ID Ze issued, `tunnelID-sessionID-boottag-sequence`: an ID issued to a session that has ended never selects a later session that reuses the same tunnel and session numbers. A matching Disconnect-Request for a PPPoE session is now supported: the PPPoE subsystem stops PPP, sends a PADT, sends Accounting-Stop with Admin Reset (6), and answers Disconnect-ACK once the session is gone. It answers NAK 504 only if the PPPoE subsystem is not running or teardown fails or times out within 2 seconds (raising `doctor-radius-coa-apply`).
 
 A CoA-Request prepares every requested control before changing any, then asks the shaper and class-of-service owners to apply and waits for their backend results before it sends the ACK. A failure rolls the prepared owners back in reverse order: the shaper restores both rates and the queueing discipline it last programmed, and the class-of-service owner the VLAN maps it read. A pending rate change holds a one-minute lease, after which the shaper rolls it back. When restoring itself fails, the listener sends NAK 506. `show doctor` keeps a `doctor-radius-coa-apply` finding after an owner fails to apply or restore a change, with the backend cause and `show l2tp shaper` as the next step; a successful retry for the same session, its teardown or provider shutdown clears it. A retransmission (same source address, source port, Identifier and Request Authenticator) is answered from a five-minute cache. A request whose handling hits a Ze defect is answered with NAK 506 when it had passed authentication, the listener keeps serving, and the panic is counted in `ze_task_panics_total{component="radius-coa",task="request"}`.
 
@@ -285,6 +295,8 @@ Every Accounting-Request carries User-Name, Acct-Status-Type, Acct-Session-Id, S
 **NAS-Port-Id** (RFC 2869 Section 5.17) is composed by the operator, because an LNS has no physical port to number. `nas-port-id-format` is a template over `{nas-id}`, `{tunnel-id}` and `{session-id}`; every other character is copied. All three values are known before the session has an interface, so the Access-Request and every accounting record of one session carry the same text and a billing system can join them. The text is resolved once per session, so a config reload does not move it mid-session.
 
 Every Start, Interim-Update and Stop record also carries **Event-Timestamp** (RFC 2869 Section 5.3). **Calling-Station-Id** carries the Calling Number the LAC sent in the ICRQ (RFC 2661 attribute 22), on every accounting record. The Stop record carries **Acct-Terminate-Cause** (RFC 2866 Section 5.10), and only the Stop record, as the RFC says.
+
+Each session's Start, Interim-Update, and Stop records run in order inside a per-session asynchronous task so a silent accounting server does not block other tunnels. When a session ends, Ze captures the end-of-service time, cause, and counters and hands the Stop to that task without blocking teardown (each record waits up to 10 seconds). If traffic counters cannot be read or the final measurement times out, Ze omits them rather than sending zero and reports `doctor-radius-accounting-counters`. If no accounting server acknowledges a record, the session stays up and `ze doctor` reports `doctor-radius-accounting-unacknowledged`.
 
 An operator can hold an attribute back with `attributes { exclude { ... } }` under `l2tp auth radius`. Each of `calling-station-id`, `event-timestamp`, `acct-delay-time`, `acct-terminate-cause`, `nas-port-id` and `framed-ip-address` is its own container. Naming it alone suppresses the attribute everywhere; a `packet-type` list under it (`access-request`, `accounting-start`, `accounting-interim`, `accounting-stop`, as the attribute allows) narrows that.
 
@@ -321,9 +333,11 @@ l2tp {
 }
 ```
 
-Session-down events release allocated addresses back to the pool.
+Session-down events release allocated addresses back to the pool. `l2tp-pool` runs inside the daemon only: configuring it as an external process is refused and reported by `ze doctor` under `doctor-plugin-external-unsupported`.
 
-A RADIUS Framed-IP-Address of `255.255.255.254` (the NAS selects) or `255.255.255.255` (the user selects) names no address (RFC 2865 Section 5.8): the pool chooses, and accounting reports the address it gave.
+A RADIUS `Framed-IP-Address` of `255.255.255.254` (NAS selects) leaves address selection to the pool, and accounting reports the real assigned address. A value of `255.255.255.255` (user selects) bypasses pool allocation, supplies the selected pool's gateway and DNS, and lets IPCP accept a peer-proposed unicast IPv4 address that is distinct from the local gateway, outside every configured IPv4 pool, and not held by another live session (releasing it on IPCP down, LCP reset, or teardown).
+
+A committed pool edit reloads live pools without disconnecting subscribers. Live IPv4 addresses and delegated IPv6 prefixes stay reserved in any new ranges that contain them, and assignments outside all new ranges stay with their subscribers until teardown. A rollback restores the previous ranges while carrying live assignments held at rollback time. `show l2tp pool` keeps default pool fields at the top level and reports named pools in `named-pools` and `named-ipv6-pools`. Validation at startup and reload enforces disjointness across all default and named IPv4 ranges and IPv6 blocks, bounds each IPv4 range to 1 through 1,048,576 addresses, and rejects `0.0.0.0` and `255.255.255.255`.
 
 The IPCP DNS offered follows the pool's `dns-source` list. With none written, an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548) come first, then the pool's `dns-primary` and `dns-secondary`, then the resolvers Ze learned on its WAN (`source radius configured received mode first-usable`). Write `dns-source { source configured; }` to offer only the pool's own servers. Under `first-usable` a RADIUS reply naming only a primary yields that primary alone; under `merge` it is followed by the pool's primary.
 
@@ -343,7 +357,11 @@ l2tp {
 }
 ```
 
-TBF programs the download rate as a classless root rate; HTB uses one default class with rate and ceil both set to it. Configured bits per second are converted to Linux's byte rate, so `10mbit` programs 1,250,000 bytes/s. Invalid or unrepresentable rates are refused before the root qdisc is replaced.
+TBF programs the download rate as a classless root rate. HTB uses one default class with rate and ceil both set to it. Configured bits per second are converted to Linux's byte rate, so `10mbit` programs 1,250,000 bytes/s. Invalid or unrepresentable rates are refused before the root qdisc is replaced.
+
+If the traffic backend refuses to shape a session, the session stays up and `ze doctor` reports `doctor-l2tp-shaper-not-applied` (with `ze show l2tp shaper` as the inspection step). If restoring the original queueing fails on teardown, `ze doctor` reports `doctor-l2tp-shaper-not-restored`.
+
+RADIUS `Idle-Timeout` polls the `pppN` receive byte counter every second (every half second when `Idle-Timeout` is 1) and tears down the session after that many idle seconds. If the counter cannot be read, the session stays up and Ze reports `doctor-l2tp-idle-counter-unread`.
 
 ## CQM (Call Quality Metrics)
 
@@ -389,7 +407,7 @@ The web interface at `/l2tp` provides session management and CQM graphing (requi
 | URL | Purpose |
 |-----|---------|
 | `/l2tp` | Session list with sortable columns |
-| `/l2tp/<sid>` | Session detail: state, PPP options, CQM chart, event timeline, disconnect |
+| `/l2tp/<sid>` | Session detail: state, PPP options, CQM chart, event timeline, disconnect (accepts `tunnel-id`, `listener`, and `expected-id` query parameters to pin an immutable birth identity) |
 | `/l2tp/<login>/samples` | CQM buckets as columnar JSON |
 | `/l2tp/<login>/samples.csv` | CQM buckets as CSV download |
 | `/l2tp/<login>/samples/stream` | SSE stream pushing new CQM buckets every 100s |
@@ -407,12 +425,17 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 | `show l2tp tunnels` | Array of tunnel summaries. |
 | `show l2tp tunnel <id>` | One tunnel's detail (AVPs, capabilities, session list). |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
-| `show l2tp session id <id>` | One session's detail (PPP state, assigned IP, speeds, negotiated MRU and authentication method). |
+| `show l2tp session id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's detail (PPP state, assigned IP, speeds, negotiated MRU, `mtu`, `auth-method`, `birth`, and `listener`). |
+| `show l2tp session history id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's state transition history. |
+| `show l2tp session traffic [id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]]` | Raw traffic counters for one captured session or the current session inventory. |
+| `show l2tp observer id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's observer event history. |
 | `show l2tp statistics` | Protocol counters. |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
 
-`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU) and `auth-method`, not configured preferences. Both keys are JSON `null` until known; negotiated no-auth is the string `"none"`.
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU), installed `mtu`, and `auth-method`, not configured preferences. Both `mru` and `auth-method` are JSON `null` until known, and negotiated no-auth is `"none"`.
+
+Session reads and clears use birth-based immutable session identity. When a bare session ID matches more than one live session across tunnels or listeners, Ze refuses the command and lists the qualified commands using `tunnel-id`, `listener`, and `expected-id <birth>`. Passing `expected-id <birth>` ensures an ended session is never confused with a later session reusing the same numeric ID.
 
 ### Destructive commands
 
@@ -420,7 +443,9 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 |---------|--------|
 | `clear l2tp tunnel id <id>` | Sends StopCCN Result Code 6 (administrative). |
 | `clear l2tp tunnel all` | Same, for every live tunnel. |
-| `clear l2tp session id <id> [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative). |
+| `clear l2tp session id <id> [expected-id <birth>] [tunnel-id <tid>] [listener <name-or-endpoint>] [reason <text>] [cause <code>]` | Sends CDN Result Code 3 (administrative) to one captured session and confirms cleanup. |
+| `clear l2tp session user <name> [actor <label>] [reason <text>] [cause <code>]` | Clears the single live session whose exact username matches `<name>` (refuses if zero or multiple match, listing qualified `id` commands). |
+| `clear l2tp session address <ipv4> [actor <label>] [reason <text>] [cause <code>]` | Clears the single live session assigned `<ipv4>` by IPCP. |
 | `clear l2tp session all` | Same, for every live session. |
 
 The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint16) alongside it.

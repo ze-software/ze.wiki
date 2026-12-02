@@ -20,16 +20,17 @@ Errors are event-based. Each occurrence is a distinct entry with a timestamp. Er
 ```bash
 ze show warnings                    # Active warnings, newest-updated first
 ze show errors                      # Recent error events, newest first
+ze show errors | operation <id>     # Filter recent errors to one operation ID
 ```
 
-Both return JSON. Both take an optional `source <name>` filter (`ze show warnings source bgp`), and `ze show errors` also takes `count <N>` to keep only the newest N events.
+Both return JSON. Both take an optional `source <name>` filter (`ze show warnings source bgp`). `ze show errors` also takes `count <N>` to keep only the newest N events and `| operation <id>` to correlate errors with a specific reload or command operation.
 
 ```json
 {
   "warnings": [
     {
       "source": "bgp",
-      "code": "prefix-threshold",
+      "code": "doctor-bgp-prefix-threshold",
       "severity": "warning",
       "subject": "10.0.0.1/ipv4/unicast",
       "message": "ipv4/unicast prefix count 8500 at or above warning threshold 8000 (max 10000)",
@@ -65,32 +66,49 @@ Every entry, regardless of severity or source, has the same shape.
 
 ## BGP vocabulary
 
-The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-failure`, `firewall-drift`, `doctor-plugin-crashed`, `iface-errors` and more): the full list is in [Health checks](health-checks). Any subsystem can add its own by calling the push API documented in the architecture reference. The `bgp/` prefix below is the `source` field; the `code` field holds the rest.
+The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-failure`, `firewall-drift`, `doctor-plugin-crashed`, `iface-errors`, and more). The full list is in [Health checks](health-checks). Any subsystem can add its own by calling the push API documented in the architecture reference. All BGP codes use `source: "bgp"` and the canonical `doctor-bgp-*` prefix.
 
 ### Warnings
 
 | Code | Raised when | Cleared when |
 |---|---|---|
-| `bgp/prefix-threshold` | Per-family received prefix count crosses the configured warning threshold upward. | Count drops back below the threshold. |
-| `bgp/prefix-stale` | The peer config's `prefix { updated ... }` date is older than 180 days (checked at peer-add time). | Peer is removed, or peer is re-added with a fresher date. |
-| `bgp/prefix-hold` | A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts. The message names the family. | The peer stops or is recreated. |
-| `bgp/session-stuck` | The peer has not reached Established for 5 minutes. | The peer reaches Established, stops, or is held down. |
-| `bgp/session-flap` | The session left Established 3 times within 5 minutes. | A later transition finds the last 3 older than 5 minutes, or the peer stops. |
-| `bgp/eor-timeout` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established. | The last End-of-RIB arrives, the session leaves Established, or the peer stops. |
-| `bgp/op-queue-full` | The peer's route operation queue reached its cap: routes for the peer are dropped, not delayed. | The reactor holds no clear for this code today. |
+| `doctor-bgp-prefix-threshold` | Per-family received prefix count crosses the configured warning threshold upward. | Count drops back below the threshold. |
+| `doctor-bgp-prefix-stale` | The peer config's `prefix { updated ... }` date is older than 180 days (checked at peer-add time). | Peer is removed, or peer is re-added with a fresher date. |
+| `doctor-bgp-prefix-hold` | A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts. The message names the family. | The peer stops or is recreated. |
+| `doctor-bgp-session-stuck` | The peer has not reached Established for 5 minutes. | The peer reaches Established, stops, or is held down. |
+| `doctor-bgp-session-flap` | The session left Established 3 times within 5 minutes. | A later transition finds the last 3 older than 5 minutes, or the peer stops. |
+| `doctor-bgp-eor-timeout` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established. | The last End-of-RIB arrives, the session leaves Established, or the peer stops. |
+| `doctor-bgp-op-queue-full` | The peer's route operation queue reached its cap and Ze dropped an operation. The fix names live-reloadable `behavior { op-queue-size }`. | The reactor holds no clear for this code today. |
 
 ### Errors
 
 | Code | Raised when |
 |---|---|
-| `bgp/notification-sent` | Ze sends any BGP NOTIFICATION to a peer. Includes operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
-| `bgp/notification-received` | A peer sends a NOTIFICATION to Ze. |
-| `bgp/session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). `detail.reason` is `tcp-failure` when the transport ended, `local-close` when Ze closed the session and no NOTIFICATION reached the peer, or `adj-rib-in-invalid` when Ze could not publish an UPDATE the peer sent. |
-| `bgp/doctor-bgp-peer-not-reading` | Ze closed a session because the peer accepted no data for a whole write budget while it kept the TCP connection open. `detail.budget` is the budget that passed (such as `30s`). The event carries its fix, and is raised in place of `session-dropped`. See [Debugging](debugging). |
-| `bgp/doctor-bgp-write-path-held` | Ze closed a session while another writer still held its write path (a route write blocked on a peer that stopped reading, or a writer waiting on a plugin). `detail.notification` is `not-sent` when a NOTIFICATION was due and could not go out, otherwise `detail.waited` says how long the close waited. |
-| `bgp/route-count-anomaly` | A peer's prefix count drops by more than half in a single UPDATE. |
+| `doctor-bgp-prefix-threshold` | A received UPDATE took the prefix count above the maximum. Repeated refusals for one peer and family emit once per minute. |
+| `doctor-bgp-notification-sent` | Ze sends any BGP NOTIFICATION to a peer. Includes operator teardown, hold-timer expiry, protocol error, and prefix-max exceeded. |
+| `doctor-bgp-notification-received` | A peer sends a NOTIFICATION to Ze. |
+| `doctor-bgp-session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). `detail.reason` is `tcp-failure` when the transport ended, `local-close` when Ze closed the session and no NOTIFICATION reached the peer, or `adj-rib-in-invalid` when Ze could not publish an UPDATE the peer sent. |
+| `doctor-bgp-send-hold-expired` | The RFC 9687 Send Hold Timer expired because Ze could send nothing to the peer for the whole duration. |
+| `doctor-bgp-peer-not-reading` | Ze closed a session because the peer accepted no data for a whole write budget while it kept the TCP connection open. `detail.budget` is the budget that passed (such as `30s`). The event carries its fix and is raised in place of `doctor-bgp-session-dropped`. See [Debugging](debugging). |
+| `doctor-bgp-write-path-held` | Ze closed a session while another writer still held its write path (a route write blocked on a peer that stopped reading, or a writer waiting on a plugin). `detail.notification` is `not-sent` when a NOTIFICATION was due and could not go out, otherwise `detail.waited` says how long the close waited. |
+| `doctor-bgp-route-count-anomaly` | A peer's prefix count drops by more than half in a single UPDATE. |
 
-`session-dropped` is suppressed when a `notification-sent` or `notification-received` was already raised in the same session, or when the close was raised as `doctor-bgp-peer-not-reading` or `doctor-bgp-write-path-held`, so one close gives one event.
+`doctor-bgp-session-dropped` is suppressed when `doctor-bgp-notification-sent` or `doctor-bgp-notification-received` was already raised in the same session, or when the close was raised as `doctor-bgp-peer-not-reading` or `doctor-bgp-write-path-held`, so one close gives one event.
+
+## Cross-subsystem runtime faults
+
+Core runtime guards also raise structured errors and warnings on the report bus:
+
+| Code | Source | Severity | Trigger |
+|---|---|---|---|
+| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. Fix names `ze show crashes name <record>` or `ze show log recent level err`. |
+| `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
+| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline without returning. Fix: `ze show system goroutines mode blocked`. |
+
+Two warning behaviors stay aligned across `show warnings` and `show doctor`:
+
+- **Stopped plugins owing cleanup.** When a stopped plugin still owes runtime cleanup from its predecessor, `doctor-plugin-stopped` in `show warnings` and `show doctor` share the same cleanup-owed refusal wording and daemon-restart last resort while keeping `ze request plugin restart <name>` as the `fix` field.
+- **PPPoE and L2TP counter-read failures.** When a RADIUS accounting record for a PPPoE or L2TP session is sent without traffic counters because counter reads failed, `show warnings` surfaces the warning under the session subject (`pppoe:<iface>-<sid> <acct-id>` or `l2tp:<tunnel>-<session> <acct-id>`) and clears it when a later accounting record carries counters again.
 
 `show doctor` turns the recent errors and active warnings into `doctor-recent-events` rows, one per code and subject, with the count, the last time and the fix (see [Health checks](health-checks)).
 
@@ -117,12 +135,12 @@ The ring buffer keeps the most recent 256 events by default. For a specific peer
 If your alerting reads `ze_peer_notifications_received_total` or the login banner count, both sources come from this bus. Correlate with:
 
 ```bash
-ze show errors | jq '.errors[] | select(.code == "notification-received")'
+ze show errors | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
 ```
 
 ### "Clear a warning I already fixed"
 
-You do not. Warnings clear automatically when their condition resolves. For `prefix-threshold`, withdraw routes until the count drops below threshold. For `prefix-stale`, update the peer config with a fresh `updated` date and reload. The bus is state-driven, not operator-driven, and that is the point.
+You do not. Warnings clear automatically when their condition resolves. For `doctor-bgp-prefix-threshold`, withdraw routes until the count drops below threshold. For `doctor-bgp-prefix-stale`, update the peer config with a fresh `updated` date and reload. The bus is state-driven, not operator-driven, and that is the point.
 
 ## The login banner
 

@@ -34,7 +34,9 @@ The default listener is `127.0.0.1:8080`. That is deliberate: MCP is local-only 
 | `oauth { authorization-server; audience; required-scopes; }` | Validate JWT access tokens issued by an external authorization server. |
 | `tls { cert; key; }` | Serve the endpoint over native TLS. |
 
-Naming either `tls cert` or `tls key` asks for TLS, and MCP then serves TLS or nothing: it never falls back to plain text. A half-named pair, a file that cannot be read, or a certificate and key that do not match keeps the MCP listener from starting, with an error naming the file and the fix, while the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. See [System](system) for the same rule on gNMI.
+Naming either `tls cert` or `tls key` asks for TLS, and MCP serves TLS or nothing. It never falls back to plain text. A non-loopback listener requires both authentication (`auth-mode` `bearer`, `bearer-list`, or `oauth`) and TLS (`tls cert` and `tls key`). If a listener fails validation, is exposed off loopback without auth and TLS, or has unreadable or mismatched TLS files, Ze leaves only the failing MCP listener down and logs an error with the fix under `doctor-service-not-started`. Safe addresses and the rest of the daemon keep running. `ze config validate` and `ze doctor` report the same refusal and fix before startup. Correct the file or the leaf, then restart Ze. See [System](system) for the same rule on gNMI.
+
+With `auth-mode bearer-list`, an identity that lists `scopes` may call only what those scopes grant. An identity with no `scopes` keeps full access. Supported scopes are `mcp.read` (read-only commands, `ze_reference`, and `ze://triage`), `mcp.write` (commands that change state and provider tools), and `mcp.admin` (all tools, including handcrafted tools with no separate scope rule). `mcp.write` does not include `mcp.read`, so an identity that reads and writes must list both. Any piped command using `| save`, and any unrecognized command, requires `mcp.write`. A missing scope returns HTTP 403 with OAuth error code `insufficient_scope` and the required scope name.
 
 With `auth-mode oauth`, `iss` and `aud` must equal the configured `authorization-server` and `audience` exactly: Ze does not normalise case, ports, path escaping or a trailing slash. Discovery fetches `/.well-known/oauth-authorization-server` inserted before the issuer's path (RFC 8414), over HTTPS only, and the listener does not start if discovery or key loading fails. The JWKS is cached for 15 minutes. Tokens are validated locally, so revoking one at the authorization server does not revoke it in Ze immediately.
 
@@ -46,7 +48,7 @@ A reload can move MCP listen addresses. Authentication, OAuth discovery settings
 
 ## The tools
 
-Two tools are fixed: `ze_execute` and `ze_reference`. Generated tool groups read the live command list at `tools/list` time. Groups with named actions expose an `action` enum; YANG RPC input metadata supplies typed parameters where available. Discover the current names and schemas rather than assuming a route-specific tool exists.
+Two tools are fixed: `ze_execute` and `ze_reference`. Generated tool groups read the live command list at `tools/list` time. Groups with named actions expose an `action` enum, and YANG RPC input metadata supplies typed parameters where available. For example, `ze_show_system` exposes action `triage` alongside the other system diagnostics. External plugins that declare `-cmd` and `-api` YANG modules at startup surface automatically as typed MCP tools in the same catalog. Discover the current names and schemas rather than assuming a route-specific tool exists.
 
 | Tool | Description |
 |---|---|
@@ -58,9 +60,9 @@ A plugin command registered with `Hidden` true reaches no tool list. The flag al
 
 When Ze cannot build one tool's definition, `tools/list` does not return the list without it. It answers JSON-RPC error `-32603` (internal error) naming the tool and why its input schema cannot be written as JSON, so a client sees no tool at all rather than an incomplete list that looks complete. No command Ze registers causes this today; if you see it, report the full message at <https://github.com/ze-software/ze/issues>.
 
-`ze_execute` sends the command line whole, so a line holding a pipe character outside double quotes is refused, with the line to send instead (the command's own filters as arguments, or the bare command). A refused argument names the accepted values and ends with a `fix:` line restating the whole command. See [REST API](rest-api#refused-commands).
+Pipe chains are honored on MCP. `ze_execute` accepts piped command lines directly, and every generated tool accepts an optional structured `pipe` array of ordered `{"name": "...", "args": [...]}` stages (omit `args` when the stage takes no argument). Diagnostic tools use structured pipes such as `summary`, `plugin`, `operation`, `subsystem`, and `protocol`, for example `pipe: [{"name": "plugin", "args": ["bgp"]}, {"name": "summary"}]`. Each stage name must be one of the command's registered pipe operations. A refused argument or pipe name lists the accepted values and ends with a `fix:` line. See [REST API](rest-api#refused-commands).
 
-`ze_execute` uses the daemon command grammar. Offline commands may have a different daemon path, and interactive or streaming-only operations are not automatically equivalent MCP calls. Notification metadata in `ze_reference` describes the schema; it does not itself provide an event subscription.
+`ze_execute` uses the daemon command grammar. Offline commands may have a different daemon path, and interactive or streaming-only operations are not automatically equivalent MCP calls. Notification metadata in `ze_reference` describes the schema and does not provide an event subscription.
 
 ## A typical flow
 
@@ -69,7 +71,7 @@ An assistant connected through MCP can:
 1. Read `tools/list` and call `ze_reference` to discover this daemon's commands.
 2. Call `ze_execute` with `show bgp peer list` to inspect configured peers.
 3. Call `ze_execute` with `send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24` to announce a route.
-4. Call `ze_execute` with `show bgp rib sent peer peer1 family ipv4/unicast` to inspect that peer's sent routes.
+4. Call `ze_execute` with `show bgp rib | sent | peer peer1 | family ipv4/unicast` to inspect that peer's sent routes.
 5. If withdrawal is needed, use the current `send bgp` withdrawal grammar through `ze_execute`, rather than assuming a `ze_withdraw` tool exists.
 
 Current tool results use MCP text-content envelopes. JSON references and rendered command data are carried in that text; clients should not assume every tool returns a separate typed result object.
@@ -112,7 +114,7 @@ Two consequences are worth stating plainly.
 
 Capability discovery is a single optional call. `server/discover` returns the supported versions, the server's capabilities, and natural-language instructions. Its `capabilities.extensions` names two: `io.modelcontextprotocol/ui` (MCP Apps) and `io.modelcontextprotocol/tasks` (Tasks). The second is what makes the `task` result type interpretable, because a client may reject a `resultType` that no advertised extension defines.
 
-`server/discover`, `tools/list`, `resources/list` and `resources/read` return `ttlMs` and `cacheScope`, so a client can hold a result rather than re-fetch it every turn. The tool inventory and the discovery result are fresh for 60 seconds; the embedded UI assets for one hour. Every one is scoped `private`, so a shared gateway may not serve one caller's response to another. `tools/call` and the `tasks/*` methods return no hints and are not cacheable.
+`server/discover`, `tools/list`, `resources/list` and `resources/read` return `ttlMs` and `cacheScope`, so a client can hold a result rather than re-fetch it every turn. The tool inventory and the discovery result are fresh for 60 seconds (`ttlMs: 60000`). Embedded `ui://` assets are fresh for one hour (`ttlMs: 3600000`). Live-state `ze://` resources such as `ze://triage` are fresh for 5 seconds (`ttlMs: 5000`). Every cacheable result carries `cacheScope: "private"`, so a shared gateway may not serve one caller's response to another. `tools/call` and the `tasks/*` methods return no hints and are not cacheable.
 
 Ze has no push invalidation, so that 60-second TTL is also the window in which a client can still offer a command a config reload has removed. Calling it returns an error, which the protocol names as grounds for an early re-fetch.
 
@@ -123,6 +125,8 @@ Background execution goes through the Tasks extension: a `tools/call` the server
 ### Resources and MCP Apps
 
 `resources/list` and `resources/read` serve every conformant caller, with no client-capability gate. `resources` is a member of `ServerCapabilities`, not of `ClientCapabilities`, so a conformant client never declares it and a gate on it refused everybody. A `ui://` URI is validated before any read: the scheme must match, the cleaned path must equal the given path, and the depth is capped at eight segments.
+
+Ze also exposes the read-only live-state resource `ze://triage` through `resources/read` when command dispatch is active. Reading `ze://triage` checks the caller's command scope against `show system triage`, runs `show system triage` in JSON format, and returns the live triage snapshot with `ttlMs: 5000` and `cacheScope: "private"`. Unknown `ze://` URIs return `resource not found`.
 
 Tool descriptors for command groups carrying a `ze:ui-resource` YANG annotation include `_meta.ui`, pointing at a `ui://` asset the host renders in a sandboxed panel. That metadata is emitted only when the request declared the UI extension. A host without MCP Apps support gets the same tool list, the same tools and the same behavior, minus the panel metadata. Ze rejects nothing.
 

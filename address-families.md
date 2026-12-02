@@ -60,7 +60,7 @@ That is 23 families in all, four built in and nineteen from plugins.
 
 The "Encode" and "Decode" columns are worth reading carefully. BGP-LS is decode-only apart from the note below: Ze parses received NLRIs but has no generic encoding for the family. MVPN encodes route types 5, 6 and 7 (from config and `update text`) and decodes all seven. RTC encodes memberships sent with `update text` and has no config route form. See [MVPN](bgp-nlri-mvpn) and [RTC](bgp-nlri-rtc).
 
-BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates `bgp-ls/bgp-ls` routes from Ze's own IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding for the family, and `bgp-ls/bgp-ls-vpn` is not originated.
+BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates `bgp-ls/bgp-ls` routes from Ze's own IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding for the family, and `bgp-ls/bgp-ls-vpn` is not originated. For `MP_REACH_NLRI` next hops, `bgp-ls/bgp-ls` (SAFI 71) carries native 4-octet IPv4, 16-octet IPv6, or 32-octet IPv6 global plus link-local addresses. `bgp-ls/bgp-ls-vpn` (SAFI 72) prefixes each address with an 8-octet zero Route Distinguisher, giving 12-octet, 24-octet, or 48-octet next hops (`[RD8][IPv6][RD8][link-local IPv6]`).
 
 ## Enabling a plugin-provided family
 
@@ -87,10 +87,10 @@ If the family is listed but the plugin is not loaded, Ze fails to start with an 
 
 Ze advertises every enabled family in the Multiprotocol Extensions capability (RFC 4760) during OPEN. The session only negotiates the families both peers advertise. If the local side lists `ipv4/unicast` and `ipv6/unicast` and the peer lists only `ipv4/unicast`, only `ipv4/unicast` is active.
 
-The `peer <name> capabilities` command shows the negotiated result after the session is up.
+The `show bgp peer <name> capabilities` command shows the negotiated result after the session is up.
 
 ```text
-ze# peer upstream capabilities
+ze# show bgp peer upstream capabilities
 capabilities {
     four-octet-asn       yes
     route-refresh        yes
@@ -152,7 +152,7 @@ RFC 7606 Section 5.4 requires a speaker that advertises a typed address family t
 |---|---|
 | `l2vpn/evpn` | Discard an unrecognized route type. |
 | `ipv4/mvpn`, `ipv6/mvpn` | Discard an unrecognized route type (RFC 6514 Section 4 framing). |
-| `ipv4/mup`, `ipv6/mup` | Discard an unrecognized route type (draft-ietf-bess-mup-safi Section 3.1 framing). Treat a malformed route of an implemented type as withdrawn (Section 3.1.3.1), and a Direct Segment Discovery route announced with no Prefix-SID attribute too (Section 3.3.6). |
+| `ipv4/mup`, `ipv6/mup` | Discard an unrecognized route type (draft-ietf-bess-mup-safi Section 3.1 framing). Treat a malformed route of an implemented type as withdrawn (Section 3.1.3.1). Treat a Direct Segment Discovery (Section 3.3.6) or Interwork Segment Discovery (Section 3.3.3) route announced with no Prefix-SID attribute, or whose next hop (DSD) or Address (ISD) disagrees with the IS-IS SRv6 locator originator, as withdrawn. |
 | `bgp-ls/bgp-ls` | No discard. RFC 9552 Section 5.2 deviates from Section 5.4 and requires an unknown Link-State NLRI type to be preserved and propagated. |
 | Every other family | No discard. A family nobody has ruled on discards nothing. |
 

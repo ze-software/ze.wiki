@@ -9,49 +9,62 @@ Link state and traffic engineering.
 ## Configuration
 
 ```text
-plugin {
-    internal native-export { use bgp-ls-export; }
+bus {
+    endpoint native-export {
+        internal bgp-ls-export;
+    }
 }
 
-bgp-ls-export { }
-
 isis {
-    net 49.0001.0000.0000.0001.00
-    level l1
+    net 49.0001.0000.0000.0001.00;
+    level l1;
 }
 
 bgp {
+    ls-export { }
+
     peer collector {
         connection {
-            remote { ip 192.0.2.10; }
+            remote {
+                ip 192.0.2.10;
+            }
         }
         session {
-            asn { local 65000; remote 65000; }
-            family { bgp-ls/bgp-ls { prefix { maximum 10000; } } }
-            capability { route-refresh enable; }
-        }
-        attach process native-export {
-            receive [ state refresh ];
-            send    [ update ];
+            asn {
+                local 65000;
+                remote 65000;
+            }
+            family {
+                bgp-ls/bgp-ls {
+                    prefix {
+                        maximum 10000;
+                    }
+                }
+            }
+            capability {
+                route-refresh enable;
+            }
         }
     }
 }
 ```
 
-The `bgp-ls-export` block is a presence container: writing it starts the exporter, and removing it stops the exporter and withdraws its routes. The schema is always loaded, so no `--plugin` flag is needed. A collector peer negotiates `bgp-ls/bgp-ls` and attaches the plugin with `state` and `refresh` delivery and permission to send UPDATEs.
+The `bgp { ls-export }` block is a presence container: writing it starts the exporter, and removing it stops the exporter and withdraws its routes. The schema is always loaded, so no `--plugin` flag is needed. A collector peer negotiates `bgp-ls/bgp-ls`. By default the `bgp-ls-export` bus endpoint receives session state and refresh events and holds permission to send UPDATEs to collector peers with no per-peer attachment block required.
 
 ### Instance-ID mapping
 
 Each native domain keeps its own identifier unless you map it to a routing-universe Instance-ID.
 
 ```text
-bgp-ls-export {
-    domain core-isis {
-        source isis;
-        protocol-id 2;
-        native-instance 0;
-        native-area 1;
-        instance-id 100;
+bgp {
+    ls-export {
+        domain core-isis {
+            source isis;
+            protocol-id 2;
+            native-instance 0;
+            native-area 1;
+            instance-id 100;
+        }
     }
 }
 ```

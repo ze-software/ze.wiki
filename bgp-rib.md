@@ -28,6 +28,33 @@ bgp {
 
 When candidates tie under multipath selection, the winner and its equal-cost sibling next hops both go into the shared Loc-RIB, and the system RIB emits one ECMP group to the active FIB backend. A membership-only change, such as one equal-cost peer going away, updates the installed group without the winning peer having to change. `show rib` reports the primary `next-hop` plus an `ecmp-paths` array; the two together are the complete installed next-hop set.
 
+### Ordinary BGP transit
+
+Without `bgp-rs` or `bgp-rr`, `bgp-rib` still advertises selected learned routes between ordinary peers when the same `bgp-rib` instance receives routes from the source and holds send permission for the destination. Each destination must have an explicit export policy that accepts the route.
+
+An internal peer with no export policy rejects learned routes and triggers the `doctor-bgp-learned-export-no-policy` warning in `ze show doctor`. Local announcements to that internal peer remain permitted under their separate policy rules. External peers without an export policy reject all outbound routes under RFC 8212 (`doctor-bgp-rfc8212-no-policy`).
+
+### SRv6 Service SID resolvability
+
+Before best-path selection, `bgp-rib` enforces RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability by default. Every received path carrying a valid SRv6 Service SID must resolve its reconstructed 128-bit Service SID in the Loc-RIB before competing for best path. Unresolvable paths stay in Adj-RIB-In, appear in `show bgp rib | match srv6-sid-unresolvable` with `"srv6-sid-resolvable": false` and `"ineligible-reason": "srv6-sid-unresolvable"`, and raise `doctor-bgp-srv6-sid-unresolvable` in `ze show doctor`. When a covering IPv6 locator route appears, the retained path re-enters selection automatically.
+
+You can bypass this pre-selection reachability check at `bgp`, `group`, `peer`, or `group/peer` scope, globally or per address family, using `srv6-sid-resolvability`:
+
+```text
+bgp {
+    group rr-clients {
+        srv6-sid-resolvability {
+            ignore true;
+            family ipv4/mpls-vpn {
+                ignore false;
+            }
+        }
+    }
+}
+```
+
+The most specific scope wins: peer family overrides peer, then group family, group, global `bgp` family, global `bgp`, and the strict default (`false`). Reloading or rolling back this setting re-evaluates retained routes immediately without waiting for another UPDATE. Setting `ignore true` never bypasses RFC 9252 Section 7 SID validity or RFC 4271 `NEXT_HOP` resolvability, and `sysrib` still guards single-SID FIB installation.
+
 ### A route naming this speaker is not a candidate
 
 RFC 4271 Section 5.1.3 states that a BGP speaker shall not install a route with itself as the next hop, because the route tells it to forward through itself. Ze removes such a route from best-path candidacy rather than refusing it at install, so a sound alternative still wins instead of the prefix being blackholed. That is what Section 9.1.2 already does with a next hop it cannot resolve.
@@ -84,11 +111,25 @@ Row order is deterministic and the same whether or not a terminal such as `| jso
 
 For a table too large to hold as one JSON document, the daemon never builds the whole answer in memory first: it walks the RIB and hands rows to the encoder one at a time, which decides from the row count whether to collapse a short answer into one document or keep it a stream. Building the whole document under one lock, the previous approach, both held that lock for as long as the drain took and reached the size ceiling of a single wire message on a full table.
 
+### `show bgp rib` pipeline operators
+
+In addition to `| received`, `| advertised` (`| sent`), `| peer`, `| family`, `| prefix`, `| path`, `| community`, `| covering`, `| exact`, `| count`, `| first`, `| last`, `| histogram`, and `| graph`, `show bgp rib` (and `show bgp peer <selector> rib`) supports these pipeline operators:
+
+| Operator | Purpose |
+|---|---|
+| `\| candidates` | Select accepted learned paths and locally originated route candidates. |
+| `\| regexp <regex>` | Match an RE2 regular expression against space-separated decimal AS numbers (also supported on `show bgp rib best`). Quote expressions with spaces or pipes. |
+| `\| cidr-only` | Select IPv4 unicast routes whose prefix length differs from their natural classful `/8`, `/16`, or `/24` mask (also supported on `show bgp rib best`). |
+| `\| community-list <name>` | Select routes permitted by a configured `policy { community-match <name> }` list. |
+| `\| as-path-list <name>` | Select routes permitted by a configured `policy { as-path-list <name> }`. |
+| `\| detail <prefix-or-ip>` | Show available paths for one exact prefix, or the longest match per selected family for an IP address, including selection details and advertised peers. |
+| `\| totals` | Count distinct destinations and individual matching paths after preceding RIB filters. |
+
 ### The best-path walk streams under no lock
 
 `show bgp rib best` walks the RIB the same way: the peer-keyed maps are read once to build the row list, and the lock covering them (`peerMu`) is given back before any row is encoded or written. Each row's attributes are covered by a reference taken from the storage lock, not by holding a lock across the walk, so a route being received on another peer never waits behind an operator draining a full table.
 
-`last N` (`show bgp rib best last N`) buffers its final N rows before emitting any of them, which puts it outside the guarantee above: it now takes its own reference to each row it holds until it emits it. Without that, every buffered row but the last could be encoded from a pool slot the RIB had already freed and possibly reused for a different route's attributes.
+`last N` (`show bgp rib best | last N`) buffers its final N rows before emitting any of them, which puts it outside the guarantee above: it now takes its own reference to each row it holds until it emits it. Without that, every buffered row but the last could be encoded from a pool slot the RIB had already freed and possibly reused for a different route's attributes.
 
 ## Metrics
 
@@ -102,6 +143,7 @@ Registered via `ConfigureMetrics`. Includes both route counts and attribute-pool
 | `ze_rib_routes_out{peer}` | gauge | Adj-RIB-Out route count per peer. |
 | `ze_rib_route_inserts_total{peer,family}` | counter | Routes inserted into Adj-RIB-In. |
 | `ze_rib_route_withdrawals_total{peer,family}` | counter | Routes withdrawn from Adj-RIB-In. |
+| `ze_rib_srv6_sid_unresolvable_exclusions_total{family}` | counter | Forwarding candidates excluded from best-path selection due to an unresolvable SRv6 Service SID. |
 | `ze_attr_pool_intern_total{pool}` | gauge | Total `Intern()` calls per attribute pool. |
 | `ze_attr_pool_dedup_hits_total{pool}` | gauge | `Intern()` dedup hits per pool. |
 | `ze_attr_pool_slots_used{pool}` | gauge | Active slots per pool. |

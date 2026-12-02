@@ -33,7 +33,7 @@ bgp {
 }
 ```
 
-An EBGP session can establish without policy, but it cannot exchange routes: RFC 8212 requires an explicit import policy for received routes and an explicit export policy for advertised routes. This example deliberately permits both directions with `final accept`; use that only when unrestricted exchange is intended, or add the filters your routing agreement requires. IBGP keeps accepting when policy is absent, and automatic filters do not supply operator policy.
+An EBGP session can establish without policy, but it cannot exchange routes: RFC 8212 requires an explicit import policy for received routes and an explicit export policy for advertised routes. This example deliberately permits both directions with `final accept`. Use that only when unrestricted exchange is intended, or add the filters your routing agreement requires. On iBGP, ordinary learned transit through `bgp-rib` also requires an explicit export policy (`final-source: learned-export-policy`, warning `doctor-bgp-learned-export-no-policy`), while local announcements and explicit route-server or route-reflector roles keep their accepting default. Automatic filters do not supply operator policy.
 
 That is a complete peer. The router ID and local AS live at the BGP level and are inherited. The peer's transport settings go under `connection` (remote IP, local bind address). The peer's protocol settings go under `session` (remote AS, the address families to negotiate, their prefix maximums). Ze will not start without per-family maximums (RFC 4486), and the migration from ExaBGP fills them in with a conservative default that you should adjust before you point it at a full table.
 
@@ -65,13 +65,19 @@ Capabilities live under `session/capability/` at any inheritance level. The most
 ```text
 session {
     capability {
-        asn4;                                # 4-byte ASN, RFC 6793, on by default
-        route-refresh;                       # RFC 2918
-        extended-message;                    # RFC 8654, 65535-byte messages
-        graceful-restart { restart-time 120; }
+        asn4 enable;                         # 4-byte ASN, RFC 6793, on by default
+        route-refresh enable;                # RFC 2918
+        extended-message enable;             # RFC 8654, 65535-byte messages
+        graceful-restart {
+            short-lived {
+                restart-time 120;
+            }
+        }
     }
 }
-role { import provider; }                    # RFC 9234 BGP Role, at the peer level
+role {
+    import provider;                         # RFC 9234 BGP Role, at the peer level
+}
 ```
 
 `asn4` is on by default and you should not turn it off. `route-refresh` lets you ask the peer to re-send its full table without bouncing the session. `graceful-restart` lets a helper retain stale routes for forwarding during a peer's restart window; it does not store Ze's sent history on disk. See [RIB reconnect replay](bgp-rib#route-replay-on-reconnect) for the separate process-memory mechanism. The `role` container is a peer-level leaf (not inside `capability`) as `role { import <role>; }`; values are `provider`, `customer`, `peer`, `rs`, and `rs-client`.
@@ -97,25 +103,9 @@ peer client-a {
 
 `session/cluster-id` is kept in sync with the `loop-detection` filter's `cluster-id` automatically, so ingress CLUSTER_LIST checks and egress CLUSTER_LIST prepending use the same value even if you only set one.
 
-### Next-hop control
+### Next-hop policy
 
-Controls the NEXT_HOP attribute on outbound UPDATEs.
-
-```text
-session {
-    next-hop auto;        # default
-    # next-hop self;        # always rewrite to the local address
-    # next-hop unchanged;   # never rewrite (route-server / third-party NH)
-    # next-hop 192.0.2.1;   # explicit address
-}
-```
-
-| Value | Behaviour |
-|---|---|
-| `auto` | RFC 4271 default: rewrite for eBGP peers, preserve for iBGP peers. |
-| `self` | Always rewrite to the local address. Common for iBGP overlays. |
-| `unchanged` | Never rewrite. Used by route servers and third-party next-hop setups. |
-| `<ip>` | Set next-hop to the literal address. |
+`session { next-hop }` is removed. Outbound next-hop rewriting is configured in the export filter chain using the built-in references `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged`, or conditionally through `policy { modify <name> { set { next-hop ...; } } }`. Ze appends `next-hop:auto` at the tail of an export chain unless an unconditional `next-hop:*` reference is already present. See [Policies: Next-hop policy](policies#next-hop-policy).
 
 ### AS override
 
@@ -140,12 +130,28 @@ session {
 }
 ```
 
-| Option | Behaviour |
+| Option | Behavior |
 |---|---|
-| `no-prepend` | Do not prepend the real local ASN in front of the advertised local-as. |
-| `replace-as` | Replace the real local ASN entirely with the advertised local-as. |
+| `no-prepend` | Inbound (RFC 7705 Section 3.3): do not add the local-as to routes received from this peer. Pairing `no-prepend` with an active import `policy { modify }` carrying `as-path-prepend` is refused fail-closed at config load. |
+| `replace-as` | Outbound (RFC 7705 Section 3.3): prepend only the local-as toward this peer, without the globally configured ASN. |
 
-With both set, AS_PATH contains only the advertised local-as and the true ASN is never visible to the peer.
+With both set, received routes do not carry the local-as and outbound routes toward the peer carry only the local-as without the global ASN.
+
+### Origin Validation State boundary (RFC 8097)
+
+By default, Ze drops the RFC 8097 BGP Prefix Origin Validation State extended community (`0x43/0x00`) received from an eBGP peer and strips it from every UPDATE sent to an eBGP peer. Enable these leaves only for trusted eBGP peers such as an IXP route server or an adjacent AS under common administration. Internal (iBGP) sessions are unaffected and always accept and send the community.
+
+```text
+session {
+    accept-origin-validation-state true;
+    send-origin-validation-state true;
+}
+```
+
+| Leaf | Type | Default | Description |
+|---|---|---|---|
+| `accept-origin-validation-state` | boolean | `false` | Accept and process RFC 8097 extended community (`0x43/0x00`) from this eBGP peer. |
+| `send-origin-validation-state` | boolean | `false` | Send RFC 8097 extended community (`0x43/0x00`) to this eBGP peer. |
 
 ### Community filtering
 
@@ -371,6 +377,7 @@ timer {
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
+| `delay-open` | uint16 | `0` | RFC 4271 DelayOpen timer (`0` to `240` seconds). `0` sends OPEN immediately after TCP connects. |
 | `receive-hold-time` | uint16 | `90` | Hold time proposed in OPEN (RFC 4271). `0` or `3`–`65535`. |
 | `send-hold-time` | uint16 | `0` | Send-side hold timer (RFC 9687). `0` or `480`–`65535`. `0` means auto: `max(480, 2 * receive-hold-time)`. A non-zero value MUST be greater than `receive-hold-time`, and the parser refuses the peer otherwise (RFC 9687 Section 4.4). |
 | `keepalive` | uint16 | `0` | Keepalive interval in seconds (RFC 4271 Section 10). `0` means auto: negotiated hold-time / 3. Non-zero overrides the derivation. Validation rejects values >= hold-time. During negotiation, clamped to negotiated-hold/3 if the peer proposes a lower hold-time. |
@@ -403,7 +410,7 @@ bgp {
 }
 ```
 
-While Ze holds, sessions negotiate, reach Established and receive UPDATEs as usual, but Ze sends no UPDATE and no End-of-RIB. The hold ends when every configured peer has sent its End-of-RIB, when `establish-wait` ends it, or when `max-delay` elapses, whichever comes first. Peers that advertised no graceful-restart capability, and peers that are restarting themselves, are not waited for (RFC 4724 Section 4.1). The hold applies at startup only: a reload validates a changed value and it takes effect at the next restart. Keep `max-delay` below the Restart Time you advertise. `show bgp update-delay` reports whether Ze is holding and what for.
+While Ze holds, sessions negotiate, reach Established and receive UPDATEs as usual, but Ze sends no UPDATE and no End-of-RIB. With `max-delay` set, `bgp-rib` also defers per-family route selection until every non-restarting Graceful Restart peer sends its End-of-RIB marker for that family or `max-delay` expires (RFC 4724 Section 4.1). The hold ends when every configured peer has sent its End-of-RIB, when `establish-wait` ends it, or when `max-delay` elapses, whichever comes first. Peers that advertised no graceful-restart capability, and peers that are restarting themselves, are not waited for (RFC 4724 Section 4.1). The hold applies at startup only: a reload validates a changed value and it takes effect at the next restart. Keep `max-delay` below the Restart Time you advertise. `show bgp update-delay` reports whether Ze is holding and what for.
 
 ## BFD strict mode
 
@@ -455,17 +462,17 @@ The `behavior { }` container holds operational knobs that affect how Ze builds a
 
 ```text
 behavior {
+    op-queue-size 50000;
     group-updates true;
     manual-eor    false;
-    auto-flush    true;
 }
 ```
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
+| `op-queue-size` | uint32 (`1..2000000`) | auto | Maximum queued operations (announces, withdrawals, refresh markers, teardowns) held for this peer. Auto uses the greater of `10000` and the largest configured family prefix maximum, capped at `2000000`. Live-reloadable on a running peer: lowering the limit keeps queued items and refuses new ones until backlog falls below the limit. |
 | `group-updates` | boolean | `true` | Batch NLRI that share the same path attributes into a single UPDATE rather than one UPDATE per prefix. |
 | `manual-eor` | boolean | `false` | Manual End-of-RIB. `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends, and the one a plugin's replay (route server, route reflector) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. RFC 4724 Section 4 still owes the peer the marker once the initial update completes, so the process that originates the routes must ask for it. |
-| `auto-flush` | boolean | — | Auto-flush routes. When set, Ze flushes pending outbound updates to the peer immediately rather than waiting for the reactor loop. |
 
 ## RIB tuning
 
@@ -561,7 +568,7 @@ peer upstream {
 ze# peer upstream capabilities
 ```
 
-`ze show peer <name> detail` is the long version. `ze show bgp summary` is the table view across all peers, including per-session uptime.
+`ze show bgp peer <name> detail` shows full session state, negotiated capabilities, timers, and counters. `ze show bgp | summary` displays the table view across all peers, including per-session uptime. `ze show bgp family <afi> <safi>` lists sessions configured for one address family, including peers that are down or have not negotiated that family.
 
 Every command that answers a row per peer (`show bgp`, `show bgp health`, `show bgp peer` in both its list and per-peer forms) answers them sorted by address and port, on every call. Peers are held in a map internally, so an unsorted answer had a different row order on each run of the same command against the same configuration, which broke `| first`, `| last`, and any script comparing two runs. `clear bgp <peer> soft` sorts the `families-refreshed` list in its answer for the same reason.
 

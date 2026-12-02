@@ -23,7 +23,8 @@ ze init --force
 
 | `ze init` flag | Effect |
 |---|---|
-| `--managed` | Create a managed fleet client store. It also asks for the hub address and this client's secret. See [Fleet](fleet). |
+| `--confirm` | Ask about each discovered interface (showing kind, name, MAC address, bridge or bond membership, and alias) and write only those confirmed with `yes`/`y` (`no`/`n` skips). Refused with `--seed`, `--managed`, and `--from`. |
+| `--managed` | Create a managed fleet client store (Experimental). It also asks for the hub address and this client's secret. See [Fleet](fleet). |
 | `--hub-ca <file>` | With `--managed`: the hub's root, one PEM certificate. The client checks its hub against it. |
 | `--hub-trust-first-use` | With `--managed`: keep the certificate authority the hub presents on the first connection. Cannot be given with `--hub-ca`. |
 | `--force` | Replace an existing store, keeping the old one as `database.replaced-<stamp>`. |
@@ -44,6 +45,8 @@ ze -                              # Read the config from stdin
 ```
 
 A bare `ze <config-file>` used to work and no longer does. Position 1 of `ze` accepted a command name or a free-form config path, so a config file named like a command (`bgp`, `signal`) was dispatched as that command and never loaded. The path now follows the `start` keyword. The one free-form value left at position 1 is `-`, which cannot collide with a command name and reads the config from stdin.
+
+**Startup schema compilation and Stage 1 external plugins.** Built-in YANG modules compile at build time, which reduced median time-to-ready on an Apple M4 Max from 169 ms to 140 ms. At `ze start`, Ze reads the first-pass `bus` and `environment` blocks, launches any external plugins declared under `bus { endpoint ... }`, joins their Stage 1 YANG schemas, and then parses the full configuration. Once the daemon is running, reloads that add, remove, or alter external plugin declarations are refused with `doctor-config-reload-refused` (fix: restart `ze`).
 
 The useful flags are all listed in the [command reference](command-reference). The short version:
 
@@ -68,6 +71,24 @@ ze signal restart                 # Graceful stop WITH GR marker, for restart
 `ze signal restart` is the one you want for binary upgrades. It does the same shutdown but writes the GR marker file on the way out, so when you start the daemon again, peers that negotiated Graceful Restart hold their routes during the handover. The full story is in [Upgrade and restart](upgrade-and-restart).
 
 Both commands exit non-zero on failure. `1` means the daemon is not running. `2` means no SSH credentials (you forgot `ze init`). `4` means delivery failed for another reason.
+
+### Three-phase stop drain and `ze start` exit codes
+
+Every stop runs three ordered phases:
+
+| Phase | What happens | Next `Ctrl+C` or `SIGTERM` |
+|---|---|---|
+| 1. Config fence | Lets an in-flight config transaction finish before tearing down plugins. | Skips the drain phase. |
+| 2. Drain | Asks drain-registered plugins in parallel to drain routing protocols, bounded at 60 seconds. | Aborts the drain and starts teardown. |
+| 3. Teardown | Stops plugins, listeners, and BGP sessions, then closes the store. | Forces immediate exit with status `1`. |
+
+`ze start` exits with one of three status codes:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Ordinary clean stop (`ze signal stop`, `request shutdown`, `SIGTERM`, `SIGINT`). |
+| `75` | Intentional in-place restart (`ze signal restart`, `request restart`, or an accepted live full store restore). The generated systemd unit sets `SuccessExitStatus=75` and `RestartForceExitStatus=75` so systemd restarts Ze cleanly without marking a failure. Foreground invocations exit `75` and must be restarted by the caller. |
+| `1` | Refused startup, a plugin failure under the `fatal` policy, or a forced exit (a signal during teardown). |
 
 ## Reloading
 
@@ -146,6 +167,8 @@ Group=ze
 ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'
 ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
 Restart=on-failure
+SuccessExitStatus=75
+RestartForceExitStatus=75
 RestartSec=5
 TimeoutStopSec=90
 KillMode=mixed
@@ -180,7 +203,7 @@ The daemon socket is `/run/ze/ze.socket`. Local commands that read the stored cr
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
 
-Offline maintenance (`ze data backup`, `ze data restore`) needs the daemon stopped: stop `ze.service` as root, then run the storage command with `sudo -u ze`, or use the live forms `request data backup` and `request data restore ... config` instead. `ze data check` and `ze data repair` run beside the daemon, and `ze data rm`, `ze data write`, `ze data import` and `ze config import` send their work to it; see [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router). `ze doctor` checks that the unit's `ExecStart` binary exists and that its `User` and `Group` exist.
+Offline maintenance (`ze data backup`, `ze data restore <file> config`) needs the daemon stopped: stop `ze.service` as root, then run the storage command with `sudo -u ze`, or use the live forms `request data backup`, `request data restore ... config`, and `request data restore ... full` instead. While the daemon runs, local `ze data restore <file> full` routes through the running daemon and triggers an exit-`75` restart after clean teardown. `ze data check` and `ze data repair` run beside the daemon, and `ze data rm`, `ze data write`, `ze data import` and `ze config import` send their work to it; see [Backup and restore](backup-and-restore#changing-the-store-on-a-running-router). `ze doctor` checks that the unit's `ExecStart` binary exists, that its `User` and `Group` exist, and (`doctor-service-restart`) that the effective systemd policy preserves `Restart=on-failure`, `SuccessExitStatus=75`, `RestartForceExitStatus=75`, and no restart-prevention override.
 
 ## Health checks
 
@@ -191,8 +214,8 @@ ze status                         # Liveness, 0 = running, 1 = not
 `ze status` dials the SSH port without completing the handshake. It is cheap enough to run from a systemd watchdog or a load-balancer TCP probe. For a deeper check, go through the CLI.
 
 ```bash
-ze cli -c "peer list"             # Brief peer list
-ze cli -c "bgp summary"           # Per-peer state and uptime
+ze cli -c "show bgp peer list"    # Brief peer list
+ze cli -c "show bgp"              # Per-peer state and uptime
 ```
 
 If you want a dedicated service healthcheck that drives route announcement and withdrawal from a shell command, that is a different feature. See [healthcheck](healthcheck).

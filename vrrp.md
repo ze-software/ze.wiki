@@ -27,7 +27,7 @@ A VRRP group lives under the interface unit's address family, next to the addres
 
 ```
 interface {
-    backend netlink;
+    backend kernel;
     ethernet eth0 {
         unit 0 {
             ipv4 {
@@ -231,7 +231,7 @@ For Prometheus:
 
 **Tracking watches an interface, not a route or a script.** Route tracking and health-check-script tracking are not implemented. Apart from tracking, failover is driven by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
 
-**Netlink backend only.** VRRP needs macvlan devices and raw sockets, which the VPP backend does not provide. A VPP-backed config carrying a VRRP group is rejected at validation rather than started in a degraded state.
+**Kernel backend only.** VRRP needs macvlan devices and raw sockets, which the VPP backend does not provide. A VPP-backed config carrying a VRRP group is rejected at validation rather than started in a degraded state.
 
 **Raw socket privileges.** Ze needs `CAP_NET_RAW` and `CAP_NET_ADMIN` to send adverts (IP protocol 112) and to manage the macvlan.
 
@@ -244,7 +244,7 @@ For Prometheus:
 | Code | Meaning |
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
-| `doctor-vrrp-backend-unusable` | The tree configures VRRP on a backend that cannot run it. |
+| `doctor-dataplane-mismatch` | The tree configures VRRP under a data-plane backend (`vpp`) that cannot run it. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
 
 Run `ze show diagnostic <code>` for the remediation.

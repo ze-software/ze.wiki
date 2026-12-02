@@ -37,7 +37,7 @@ The Linux kernel needs MPLS support (`mpls_router` and `mpls_iptunnel`, as modul
 
 RSVP-TE transit routes carry the LSP's path MTU only on a kernel with `CONFIG_MPLS_IP_MTU`, which Ze's appliance kernel adds. On a stock kernel Ze still installs every transit swap and pop without the MTU, so the LSP comes up and forwards, but an oversized labeled packet is dropped rather than fragmented or answered with ICMP (Linux limitation `LL-MPLS-FORWARD-NO-PMTU`). The daemon logs this once, and `ze doctor` reports `doctor-mpls-transit-mtu-unenforced` at warning severity; neither refuses a start.
 
-A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The requirement belongs to `fib-kernel`, the plugin that programs kernel labels. LDP and RSVP-TE load it under `interface { backend netlink; }` with no `fib { }` block, and a `fib { kernel { } }` block loads it too.
+A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The requirement belongs to `fib-kernel`, the plugin that programs kernel labels. LDP and RSVP-TE load it under `interface { backend kernel; }` with no `fib { }` block, and a `fib { kernel { } }` block loads it too.
 
 **Label TTL.** The sysctl `net.mpls.ip_ttl_propagate 0` is refused in the `sysctl {}` block: with it, Linux writes `net.mpls.default_ttl` into every label Ze pushes instead of the packet's IP TTL, which RFC 3032 Section 2.4.3 forbids. Leave the key unset (the kernel default is 1) or set it to 1. A value written outside Ze is caught too: while MPLS is in use on the kernel FIB, `ze doctor` reads the key and reports `0` as `doctor-mpls-ttl-propagate-off` (error, with the sysctl command that fixes it), and an unreadable or unexpected value as `doctor-mpls-ttl-propagate-unknown` (warning).
 
@@ -48,11 +48,11 @@ On `interface { backend vpp; }`, `fib-vpp` programs the LDP and RSVP-TE swap and
 ## Inspecting the forwarding table
 
 ```text
-ze show mpls forwarding              # all installed MPLS entries
-ze show mpls forwarding --limit 500  # cap the response size
+ze show mpls forwarding            # all installed MPLS entries (default limit 100000)
+ze show mpls forwarding limit 500  # cap the response size
 ```
 
-Each row reports the incoming label (`in-label`), the `operation` (`swap` or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. The command reads the data plane the interface backend selects: the kernel AF_MPLS table under `backend netlink`, and VPP MPLS table 0 plus VPP's labeled IP routes, in the same row format, under `backend vpp`. When VPP does not answer, the command fails and names `ze doctor`; it never answers an empty table.
+Each row reports the incoming label (`in-label`) or destination prefix (`fec`), the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. The `limit <N>` keyword caps the number of rows returned (default `100000`, setting `truncated` when the data plane holds more). The command reads the selected data plane: the kernel AF_MPLS table and labeled IP routes under `backend kernel`, and VPP MPLS table 0 plus VPP's labeled IP routes, in the same row format, under `backend vpp`. When VPP does not answer, the command fails and names `ze doctor`. It never answers an empty table.
 
 ## Metrics
 
@@ -98,9 +98,9 @@ ldp {
 
 **Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). Earlier builds retried at the Hello rate. A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
 
-Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry toward that neighbor, in the kernel MPLS FIB under `interface { backend netlink; }` and in VPP under `backend vpp`.
+Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry toward that neighbor, in the kernel MPLS FIB under `interface { backend kernel; }` and in VPP under `backend vpp`.
 
-With the LDP log at info (`environment { log { ldp info } }`), Ze logs `ldp: session operational` with the peer address when a session reaches OPERATIONAL, and `ldp: session ended` with the peer and the cause when a session ends on an error, so the log shows when each session came up and went down.
+With the LDP log at info (`environment { log { ldp info } }`), Ze logs `ldp: session operational` with the peer address when a session reaches OPERATIONAL. When a session ends without Ze stopping it (peer close, fatal Notification, KeepAlive expiry, or an unacceptable message), Ze logs a WARN with the peer, cause, and fix (`ze show ldp neighbor`) under `doctor-ldp-session-ended` and raises an error event visible in `ze show errors` and `ze doctor`.
 
 LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) when the port cannot be bound: it needs `CAP_NET_BIND_SERVICE` or root, or the port is already in use.
 
