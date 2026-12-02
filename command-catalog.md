@@ -12,7 +12,7 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (117)
+- [request](#request) (118)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
@@ -2064,6 +2064,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request peer refresh` | daemon | Ask a peer to re\-send all routes \(RFC 2918\)\. |
 | `request peer resume` | daemon | Resume reading from a previously paused peer\. |
 | `request peer teardown` | daemon | Tear down a peer session\. |
+| `request plugin conformance` | daemon | Check a configured external plugin against the plugin protocol\. |
 | `request plugin restart` | daemon | Restart a plugin\, stopping it first if it runs\. |
 | `request quiesce` | daemon | Block until every subsystem has drained pending async work\, then reply\. |
 | `request reboot` | daemon | Gracefully shutdown then reboot the system\. |
@@ -4254,6 +4255,29 @@ Mode: daemon | Wire: `ze-bgp:peer-teardown`
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
 When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `request plugin conformance`
+
+Starts one external plugin endpoint already accepted in the running
+configuration in declare mode\, in its accepted working directory\, and judges its output
+with the daemon\'s Stage 1 check table\. Unconfigured names\, staged candidates\, and removed
+endpoints are refused without starting any program\. Requires edit authorization\.
+
+Mode: daemon | Wire: `ze-plugin:request-conformance`
+Answer shape: `tab`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Name of the accepted external plugin endpoint to check\. | Configured external bus endpoint name accepted in the running configuration\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
 
 While the command keeps answering: `log`
 
@@ -13786,4 +13810,4 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*653 commands total.*
+*654 commands total.*
