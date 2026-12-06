@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Netlink backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
+Kernel backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
 
 ## Category
 
@@ -12,7 +12,7 @@ Selected implicitly as the default backend on Linux. No explicit configuration i
 
 ```text
 interface {
-    backend netlink;           # Default
+    backend kernel;            # Default
 }
 ```
 
