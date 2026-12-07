@@ -214,7 +214,7 @@ A reload that changes `name-server` or `dns-source` re-runs the selection at onc
 ```text
 show dns cache stats
 show dns cache list
-show dns cache record example.com
+show dns cache record | limit name example.com
 
 clear dns cache all
 clear dns cache stats

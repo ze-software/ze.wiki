@@ -872,7 +872,7 @@ The `df-bit`, `dscp-map` and `icmp-error-check` of each SA row are read back fro
 
 Drift is compared in ONE direction. An SPI the kernel holds that the engine does not name is not drift: RFC 7296 Section 2.8 keeps the old and the new Child SA alive together until the old one is deleted, so a rekey window holds two SPIs.
 
-`show vpn ipsec sa` and `show vpn ipsec peer name <name>` carry the kernel counters in each child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from the kernel because the IKE engine never sees ESP payload. Each is null rather than zero when the SAD could not be read, and `counters-known` says which answer you hold.
+`show vpn ipsec sa` and `show vpn ipsec peer | limit name <name>` carry the kernel counters in each child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from the kernel because the IKE engine never sees ESP payload. Each is null rather than zero when the SAD could not be read, and `counters-known` says which answer you hold.
 
 The health registry folds the same comparison in: a peer whose Child SA the kernel does not hold reports `degraded` and names the peer. `ze doctor` adds `doctor-ipsec-xfrm-unavailable`, a warning raised when `vpn ipsec` is configured and the kernel XFRM dataplane does not answer, which is a kernel without CONFIG_XFRM_USER or a process without CAP_NET_ADMIN.
 
@@ -896,7 +896,7 @@ XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM inter
 |---|---|
 | `show vpn ipsec status` | Tunnel and peer status summary. |
 | `show vpn ipsec sa` | Active IKE and Child SAs: algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection (`nat-detected`, `behind-nat`, `peer-behind-nat`), `original-tsi` and `original-tsr`, `is-initiator` (initiator vs responder role), and `peer-window-size`. |
-| `show vpn ipsec peer name <name>` | Detail for one configured peer. |
+| `show vpn ipsec peer \| limit name <name>` | Detail for one configured peer (omit `\| limit name <name>` for every active peer). |
 | `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane. |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds. |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift. |

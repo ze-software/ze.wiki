@@ -4,11 +4,20 @@ Ze can act as a Linux MPLS label-switching router (LSR). BGP labeled-unicast rou
 
 ## Kernel MPLS forwarding
 
-Labeled-unicast next-hops become label-push entries in the Linux MPLS FIB. Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel`. Other control-plane components (BGP labeled-unicast, LDP, RSVP-TE) emit push/swap/pop forwarding entries on the `mpls-fib` event bus, and `fib-kernel` programs them into the kernel (IP route plus label for push, AF_MPLS routes for swap/pop). This keeps `fib-kernel` the single kernel-FIB owner. Under `interface { backend vpp; }` the same entries go to `fib-vpp` instead (see [On VPP](#on-vpp)).
+Labels are validated as 20-bit values, and the label stack is limited to 16 entries deep. The dataplane is owned by a single producer: `fib-kernel` under `interface { backend kernel; }`, or `fib-vpp` under `interface { backend vpp; }` (see [On VPP](#on-vpp)).
+
+All table-0 MPLS ingress label pushes flow through the unified Loc-RIB and `sysrib` under single-writer administrative-distance selection, rather than bypassing `sysrib` on `mpls-fib`:
+
+- **BGP labeled-unicast (SAFI 4)** routes arbitrate in the same unicast Loc-RIB table as SAFI 1 routes, so a better-ranked BGP labeled-unicast route wins cleanly against OSPF, IS-IS, static, RSVP-TE, and LDP bindings.
+- **OSPF Segment Routing** attaches outgoing Prefix-SID labels to OSPF's own routes in the Loc-RIB.
+- **RSVP-TE** ingress LSPs compete under `rib { distance { rsvp-te } }` (default `100`), carrying path MTU to Linux `RTAX_MTU` and omitting Implicit NULL label 3 on the wire.
+- **LDP** publishes remote FEC-to-label bindings so `sysrib` decorates unlabeled winning OSPF, IS-IS, and static unicast routes whose resolved next hop matches the advertising LDP peer (never overwriting connected, BGP, RSVP-TE, or already-labeled routes).
+
+The direct `mpls-fib` bus carries only `AF_MPLS` transit swap/pop entries and RSVP-TE private-table facility-backup bypasses; table-0 pushes on that channel are refused. `fib-kernel` persists `AF_MPLS` in-label ownership in Ze's state store so restarts with `flush-on-stop false` reclaim attributed labels without `EEXIST` and sweep dropped labels after `sweep-delay`, while `flush-on-stop true` flushes all Ze-owned `AF_MPLS` labels on stop.
 
 ### BGP labeled-unicast to the kernel
 
-BGP labeled-unicast routes (RFC 8277) received from peers carry an MPLS label per prefix. `fib-kernel` programs each into the Linux MPLS FIB as a label-push entry over the resolved next-hop (an IP route plus the label, via netlink lwtunnel), so Ze forwards labeled traffic without VPP. See [Labeled Unicast](bgp-nlri-labeled) for the BGP family that feeds these labels.
+BGP labeled-unicast routes (RFC 8277) received from peers carry an MPLS label per prefix. They compete in the same unicast Loc-RIB table as SAFI 1 routes, and when selected `fib-kernel` programs each into the Linux MPLS FIB as a label-push entry over the resolved next-hop (an IP route plus the label, via netlink lwtunnel), so Ze forwards labeled traffic without VPP. See [Labeled Unicast](bgp-nlri-labeled) for the BGP family that feeds these labels.
 
 ## Enabling MPLS
 
@@ -98,7 +107,7 @@ ldp {
 
 **Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). Earlier builds retried at the Hello rate. A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
 
-Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor programs an ingress push entry toward that neighbor, in the kernel MPLS FIB under `interface { backend kernel; }` and in VPP under `backend vpp`.
+Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor is published to `sysrib`, which decorates unlabeled winning OSPF, IS-IS, and static unicast routes whose resolved next hop matches the advertising LDP peer (in the kernel MPLS FIB under `interface { backend kernel; }` and in VPP under `backend vpp`). Transit swap and pop entries emit on `mpls-fib`.
 
 With the LDP log at info (`environment { log { ldp info } }`), Ze logs `ldp: session operational` with the peer address when a session reaches OPERATIONAL. When a session ends without Ze stopping it (peer close, fatal Notification, KeepAlive expiry, or an unacceptable message), Ze logs a WARN with the peer, cause, and fix (`ze show ldp neighbor`) under `doctor-ldp-session-ended` and raises an error event visible in `ze show errors` and `ze doctor`.
 
@@ -106,7 +115,7 @@ LDP binds UDP/TCP port 646. `ze doctor` warns (`doctor-ldp-port-unavailable`) wh
 
 ## Status
 
-LDP and RSVP-TE are experimental. Both work in the control plane and emit to the `mpls-fib` bus. Ze-to-Ze fast reroute is covered by an in-memory fabric test, and cross-vendor RSVP-TE interop runs against freeRouter in the Docker suite `./le test integration interop-rsvpte` (see [RSVP-TE](rsvp-te)). Open gaps: RSVP message validation, RFC 4090 one-to-one backup, and interop with RSVP-TE implementations other than freeRouter. Use for evaluation, not production forwarding.
+LDP and RSVP-TE are experimental. Both work in the control plane: table-0 ingress label pushes arbitrate through the unified Loc-RIB and `sysrib`, while transit swap/pop entries and RSVP-TE private-table facility-backup bypasses emit on the `mpls-fib` bus. Ze-to-Ze fast reroute is covered by an in-memory fabric test, and cross-vendor RSVP-TE interop runs against freeRouter in the Docker suite `./le test integration interop-rsvpte` (see [RSVP-TE](rsvp-te)). Open gaps: RSVP message validation, RFC 4090 one-to-one backup, and interop with RSVP-TE implementations other than freeRouter. Use for evaluation, not production forwarding.
 
 LDP and RSVP-TE compile out with the `ze_ldp` and `ze_rsvpte` build tags (on by default; a build without them rejects `ldp {}` and `rsvp-te {}` as unknown). The `show mpls` operational surface compiles out with `ze_mpls`; kernel MPLS forwarding itself stays.
 

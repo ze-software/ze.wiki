@@ -12,11 +12,11 @@
 - [help](#help) (3)
 - [monitor](#monitor) (8)
 - [plugin](#plugin) (10)
-- [request](#request) (118)
+- [request](#request) (113)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (387)
+- [show](#show) (377)
 - [system](#system) (8)
 - [thanks](#thanks) (2)
 - [update](#update) (23)
@@ -178,6 +178,33 @@ Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `ma
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| The owner\-excluded route replay has an invalid scope | Supply one nonzero original owner and an optional registered address family | `ze clear bgp rib out-excluding-owner owner <nonzero-owner> [family <afi/safi>]` |
+| The owner\-excluded route replay could not complete\: context deadline exceeded | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a live destination has no original owner | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a live destination has no captured control metadata | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a live destination has no observed address | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a live destination has no matching original owner | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a live destination has no captured UP receipt | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: a retained sent route has no immutable attribute snapshot | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: an ordinary destination has no deciding refresh worker | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: the captured ordinary destination has ended | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay could not complete\: the captured ordinary destination has another owner | Replay must preserve each destination\'s original owner and live UP receipt | `ze show bgp rib status` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: selected dispatcher failed fatally | The dispatcher stopped deciding output for every destination\, so no refresh can settle and the bracket was left open with no EoRR\. | `ze request plugin restart <configured-name>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: selected refresh dispatcher has stopped | The deciding dispatcher stopped before queueing the family refresh\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: selected refresh family was not registered for this captured Session | The requested family was not negotiated in the destination\'s OPEN\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: selected refresh marker writer is unavailable | The deciding dispatcher has no marker writer bound\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: selected refresh owner differs from the captured Session | An active or queued refresh on the destination carries a different owner\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: ordinary destination did not queue or settle before the deadline | The command deadline expired before every ordinary destination family was queued and settled\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: captured ordinary destination session ended | The captured session ended\, and the new session\'s initial advertisement sends this family again\. | `ze show bgp peer \| limit peer <peer> \| extensive` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: captured auxiliary destination session ended | The captured session ended\, and the new session\'s initial advertisement sends this family again\. | `ze show bgp peer \| limit peer <peer> \| extensive` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: auxiliary BoRR\, bound replay\, or EoRR request failed | A BoRR\, bound replay\, or EoRR request failed or expired\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destination\(s\) \(\<family\>\)\: overtaken row did not settle before the command deadline | A captured sent row stayed overtaken when the 30 s budget ended\, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again\. | `ze clear bgp rib out <peer> <afi/safi>` |
+| The owner\-excluded route replay failed for \<count\> destinations \(\<family\>\) | Two or more live destinations failed with brackets left open without EoRR\; repeat the owner\-excluded replay as typed\. | `ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]` |
 
 ### `clear container layer`
 
@@ -848,6 +875,7 @@ Mode: daemon | Wire: `ze-bgp:peer-create`
 | `family` | `string` |  |  | Address families to negotiate\, comma separated | Each name is an AFI\/SAFI pair such as ipv4\/unicast\, and a name Ze does not know is refused\. Ze negotiates each family in the OPEN\. Absent\, the session uses the configured default families\. |
 | `graceful-restart` | `uint` |  |  | Graceful restart time in seconds \(RFC 4724\) | The value is 0 to 4095 seconds\. It is the Restart Time Ze advertises in the graceful restart capability of its OPEN\. Absent\, the session advertises none\. |
 | `group-updates` | `enum` |  | `true`, `false` | Group this peer\'s UPDATEs with other peers\, default true | The value is true or false and nothing else\. Packing reduces the number of UPDATE messages from one per route to one per set of path attributes\. Use false for a peer that requires one prefix per UPDATE\. |
+| `endpoint` | `string` |  |  | Bus endpoint names granted send access\, comma separated | One or more bus endpoint names\, comma separated\, granted send access to the created peer beside their written send rules\. Every named endpoint MUST exist in the running configuration\, or the command is refused and no peer is created\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -2043,11 +2071,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request fleet divergence name revert` | daemon, offline | Make a client that holds take the hub\'s configuration\. |
 | `request fleet enable` | daemon, offline | Rejoin the fleet\: follow the hub again\. |
 | `request halt` | daemon | Dump goroutine stacks to stderr\, then shut down as \'request shutdown\' does\. |
-| `request interface down` | daemon | Shut down an interface\. |
-| `request interface mac` | daemon | Set the MAC address on an interface\. |
-| `request interface migrate` | daemon | Move IP addresses between interfaces with minimal downtime\. |
-| `request interface mtu` | daemon | Set the MTU on an interface\. |
-| `request interface up` | daemon | Bring an interface up\. |
 | `request l2tp outgoing-call remote called` | daemon | Place an LNS\-side outgoing call \(RFC 2661 S10\.4\)\. |
 | `request log level` | daemon | Change a subsystem\'s log level without restarting\. |
 | `request mrt dump-rib` | daemon | Write the current RIB to the MRT table dump file\. |
@@ -2070,7 +2093,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `request reboot` | daemon | Gracefully shutdown then reboot the system\. |
 | `request reload` | daemon | Reload the configuration without restarting\. |
 | `request restart` | daemon | Restart the daemon with graceful\-restart state while keeping the host running\. |
-| `request shutdown` | daemon | Gracefully shutdown\: drain connections\, close peers\, exit\. |
+| `request shutdown` | daemon | Gracefully shutdown\: drain routing protocols \(when configured\)\, close peers\, exit\. |
 | `request subscribe` | daemon | Start receiving events of one or more types\. |
 | `request support archive` | daemon, offline | Collect logs\, config\, state and diagnostics into one archive\. |
 | `request system storage grow` | daemon | Grow the persistent storage to the size of its disk\. |
@@ -3712,7 +3735,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Decides that the client drops the configuration it holds and takes
 the configuration this hub serves it\, then tells the client\. The
 decision is bound to the two hashes given here\, the client\'s and the
-hub\'s\, both as show fleet divergence name answered them\: a revert
+hub\'s\, both as show fleet divergence \| limit name \<client\> answered them\: a revert
 whose hashes no longer match is refused\, and a later edit on the
 client\, or a later write of the client\'s configuration on the hub\,
 voids a stored decision\. A client that is not connected takes it at
@@ -3725,8 +3748,8 @@ Mode: daemon, offline | Wire: `ze-managed:fleet-divergence-revert`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed client name | The name of a managed client\, as the client entry of a hub server block names it\. The hub keeps one held copy for each client\. |
-| `version` | `string` | yes |  | Device configuration hash | The version hash of the client\'s configuration\, as show fleet divergence name answers it\. A held copy with another hash is refused\, so a decision is made only on the copy the operator saw\. |
-| `hub-version` | `string` | yes |  | Hub configuration hash | The version hash of the configuration this hub serves the client\, as show fleet divergence name answers it\. A hub configuration written since hashes otherwise and is refused\, so the client is reverted only to the configuration the operator saw\. |
+| `version` | `string` | yes |  | Device configuration hash | The version hash of the client\'s configuration\, as show fleet divergence \| limit name \<client\> answers it\. A held copy with another hash is refused\, so a decision is made only on the copy the operator saw\. |
+| `hub-version` | `string` | yes |  | Hub configuration hash | The version hash of the configuration this hub serves the client\, as show fleet divergence \| limit name \<client\> answers it\. A hub configuration written since hashes otherwise and is refused\, so the client is reverted only to the configuration the operator saw\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -3766,115 +3789,6 @@ stop drain included\. Use it where a daemon is stuck and the stacks are the
 evidence\.
 
 Mode: daemon | Wire: `ze-plugin:system-daemon-quit`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `request interface down`
-
-Only the administrative state changes\. A name bound to hardware by
-a selector is refused when the selector resolves to no device\, so the shutdown cannot reach
-another port\.
-
-Mode: daemon | Wire: `ze-iface:interface-down`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that up\, down\, mtu and mac act on\. Each of those commands inherits it\, and migrate names its own interfaces instead\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `request interface mac`
-
-The address is written as xx\:xx\:xx\:xx\:xx\:xx\. Ze checks that form
-before it calls the backend\, so a malformed address is refused with its own message\.
-
-Mode: daemon | Wire: `ze-iface:interface-mac`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that up\, down\, mtu and mac act on\. Each of those commands inherits it\, and migrate names its own interfaces instead\. |
-| `address` | `string` | yes |  | MAC address\, as xx\:xx\:xx\:xx\:xx\:xx | Six hexadecimal byte pairs separated by colons\, in either case\. The kernel device takes this address in place of the one it has\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `request interface migrate`
-
-Takes a source interface\, a target interface\, and the
-address to move\. Adds addresses to the target before removing them from the
-source \(make\-before\-break\)\.
-
-Mode: daemon | Wire: `ze-iface:interface-migrate`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-**Subcommands:** `address`, `create`, `from`, `timeout`, `to`
-
-### `request interface mtu`
-
-The MTU is between 68 and 65535 bytes\.
-
-Mode: daemon | Wire: `ze-iface:interface-mtu`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that up\, down\, mtu and mac act on\. Each of those commands inherits it\, and migrate names its own interfaces instead\. |
-| `bytes` | `uint` | yes |  | MTU in bytes | The largest frame payload the interface accepts\. A value outside 68 to 65535 is refused before the backend is called\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `request interface up`
-
-Only the administrative state changes\. show interface reports the
-operational state\, which a dummy\, bridge or veth reports as unknown rather than up\.
-
-Mode: daemon | Wire: `ze-iface:interface-up`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that up\, down\, mtu and mac act on\. Each of those commands inherits it\, and migrate names its own interfaces instead\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -4237,10 +4151,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 The subcode is the NOTIFICATION subcode for error code 6 and it takes 0 to 255\.
 Ze sends an RFC 9003 Shutdown Communication with subcode 2\, Administrative
 Shutdown\, and with subcode 4\, Administrative Reset\, and with no other subcode\.
-The message follows the subcode on the command line\, and the answer echoes the
-truncated text that went on the wire\. With no message\, Ze sends the subcode\'s
-name\, such as Administrative Shutdown\, as the communication\. The selector names
-one peer\: \*\, an exclusion and a selector matching several peers are refused\.
+The message follows the subcode on the command line as UTF\-8\, and the answer
+echoes the text sent on the wire\. A message longer than 128 UTF\-8 octets or
+containing invalid UTF\-8 is refused without closing the session\, matching
+request peer notify \(RFC 9003 Sections 2 and 3\)\. With no message\, Ze sends the
+subcode\'s name\, such as Administrative Shutdown\, as the communication\. The
+selector names one peer\: \*\, an exclusion and a selector matching several peers
+are refused\.
 
 Mode: daemon | Wire: `ze-bgp:peer-teardown`
 
@@ -4388,10 +4305,14 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `request shutdown`
 
-Ze writes the accepted answer first and stops after\, so teardown cannot close
-the requesting connection under its own reply\. The answer message is \'shutdown
-initiated\'\. A daemon with no reactor uses the same signal\-based teardown that
-SIGTERM triggers\.
+Ze writes the accepted answer \(\'shutdown initiated\'\) first so teardown cannot
+close the requesting connection under its own reply\, then fences config reloads
+and runs the stop drain for every plugin with a configured drain\-on\-shutdown wait
+\(BGP RFC 8326 GRACEFUL\_SHUTDOWN\, OSPF RFC 6987 MaxLinkMetric and raised
+injected\-prefix metrics\, IS\-IS RFC 3787 overload and raised prefix metrics\)
+before tearing down sessions and sending BGP Cease\. With all waits at 0\,
+teardown starts immediately\. A daemon with no reactor uses the same hub stop
+sequence that SIGTERM triggers\.
 
 Mode: daemon | Wire: `ze-plugin:system-daemon-shutdown`
 
@@ -4598,8 +4519,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `resolve dns ptr`
 
 The address is turned into its in\-addr\.arpa or ip6\.arpa name before
-the query\. The cache holds the answer under that name\, so show dns cache record takes it in
-that form\.
+the query\. The cache holds the answer under that name\, so show dns cache record \| limit name
+takes it in that form\.
 
 Mode: read-only | Wire: `ze-resolve:dns-ptr`
 
@@ -5165,7 +5086,6 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show as112` | read-only | AS112 node status\. |
 | `show audit` | read-only | Show who did what and when on this box\. |
 | `show bfd profile` | read-only | Show BFD timer profiles with effective values\. |
-| `show bfd profile name` | read-only | Show one BFD profile by name\. |
 | `show bfd session address` | read-only | Show full detail for one BFD session\. |
 | `show bfd sessions` | read-only | List all active BFD sessions\. |
 | `show bgp` | read-only | BGP peers\, sessions\, RIB\, and protocol tools\. |
@@ -5180,15 +5100,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show bgp irr` | read-only | Show IRR filter status per ASN\. |
 | `show bgp irr check` | read-only | Check if a prefix is accepted by the IRR filter\. |
 | `show bgp irr prefix` | read-only | Show IRR\-resolved prefixes for a peer\. |
-| `show bgp peer capabilities` | read-only | Show what capabilities were negotiated with a peer\. |
-| `show bgp peer detail` | read-only | Show full detail for one or more peers\. |
+| `show bgp peer` | read-only | Show BGP peers\, or pipe to narrow or expand detail\. |
 | `show bgp peer history` | read-only | Show FSM state transitions for a peer over time\. |
-| `show bgp peer list` | read-only | List your peers\, one line each\. |
-| `show bgp peer rib` | read-only | Show RIB data scoped to one peer\. |
-| `show bgp peer statistics` | read-only | Show UPDATE throughput for your peers\. |
-| `show bgp reject-asn` | read-only | Show every reject\-asn list\. |
+| `show bgp peer rib` | read-only | Show RIB data for BGP peers\. |
+| `show bgp reject-asn` | read-only | Show reject\-asn lists\. |
 | `show bgp reject-asn known transit-free` | read-only | Print the curated transit\-free ASNs as a config block\. |
-| `show bgp reject-asn name` | read-only | Show one reject\-asn list\. |
 | `show bgp rib` | read-only | Query routes in the BGP RIB\. |
 | `show bgp rib best` | read-only | Show the winning route for each prefix\. |
 | `show bgp rib best status` | read-only | Check whether best\-path computation is still running\. |
@@ -5231,7 +5147,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show config artifact list` | read-only | List private uploaded artifacts\. |
 | `show config artifact source` | read-only | Inspect masked committed configuration source\. |
 | `show config artifact transfer read` | read-only | Read one bounded immutable snapshot chunk\. |
-| `show config cat` | read-only, offline | Print the full text of a stored configuration snapshot\. |
+| `show config cat` | read-only, offline | Print the full text of one stored configuration snapshot\. |
 | `show config deactivate` | read-only, offline | Return a detached file transformed by one deactivate command\. |
 | `show config diff` | read-only, offline | Compare two configuration versions side by side\. |
 | `show config dump` | read-only, offline | Show the fully resolved configuration tree of a file\. |
@@ -5265,7 +5181,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show container store` | read-only | Show the image store\'s place\, its space and its layers\. |
 | `show container volume list` | read-only | Show the stored volumes\, their size and their use\. |
 | `show crashes` | read-only | View saved crash reports\, and whether kernel capture is armed\. |
-| `show data cat` | read-only, offline | Print the value of a storage key\. |
+| `show data cat` | read-only, offline | Print the value of one storage key\. |
 | `show data check` | read-only, offline | Check the integrity of the store\'s entries and config history\. |
 | `show data encode` | read-only, offline | Encode supplied bytes as a ZeFS frame\, header or checksum\. |
 | `show data list` | read-only, offline | List the keys in the selected store\. |
@@ -5302,18 +5218,18 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show firewall domain-group` | read-only | Show what each configured domain group\'s DNS names resolve to\. |
 | `show firewall group` | read-only | Show members of a firewall address\/port group\. |
 | `show firewall irr` | read-only | Show the IRR lists the firewall enforces\. |
-| `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for a reference\. |
-| `show firewall ruleset` | read-only | Show the live firewall ruleset with per\-term counters\. |
+| `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for configured references\. |
+| `show firewall ruleset` | read-only | Show live firewall rulesets with per\-term counters\. |
 | `show firewall trace` | read-only | Trace a synthetic packet through applied firewall rules\. |
 | `show fleet alarm` | read-only | Show open hub\-derived fleet alarms\. |
-| `show fleet alarm history device` | read-only | Show retained alarm history for one managed device\. |
+| `show fleet alarm history` | read-only | Show retained alarm history for one managed device \(use \| limit name \<name\>\)\. |
 | `show fleet audit` | read-only | Show centralized fleet audit log entries\. |
-| `show fleet device health name` | read-only | Show one managed device\'s reported component health\. |
-| `show fleet device inventory name` | read-only | Show one managed device\'s reported inventory\. |
-| `show fleet device name` | read-only | Show one managed device by name\. |
+| `show fleet device` | read-only | Show one managed device by name \(use \| limit name \<name\>\)\. |
+| `show fleet device health` | read-only | Show one managed device\'s reported component health \(use \| limit name \<name\>\)\. |
+| `show fleet device inventory` | read-only | Show one managed device\'s reported inventory \(use \| limit name \<name\>\)\. |
 | `show fleet devices` | read-only | List the hub\'s managed devices\. |
+| `show fleet divergence` | read-only, offline | What differs for a managed client that holds \(use \| limit name \<client\>\)\. |
 | `show fleet divergence list` | read-only, offline | The managed clients that hold\, and what the hub keeps for each\. |
-| `show fleet divergence name` | read-only, offline | What differs for a managed client that holds\. |
 | `show fleet health` | read-only | Show aggregated component health across declared managed devices\. |
 | `show fleet sample latest` | read-only | Show the latest metric observations reported by managed devices\. |
 | `show fleet sample series` | read-only | Show metric history time series for managed devices\. |
@@ -5337,14 +5253,12 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show host trend` | read-only | Show host resources heading for exhaustion\. |
 | `show interface` | read-only, offline | Show network interfaces on this box\. |
 | `show interface brief` | read-only | One\-line summary per interface\: name\, state\, IP\, and MTU\. |
+| `show interface counters` | read-only | Show interface Rx and Tx counters\. |
 | `show interface delegated-prefix` | read-only | Show the \/64 each LAN unit takes from a delegated prefix\, and its source\. |
 | `show interface errors` | read-only | Show interfaces that have errors or drops\. |
-| `show interface name counters` | read-only | Show counters for one interface\. |
-| `show interface name detail` | read-only | Show full detail for one interface\. |
 | `show interface pppoe-client` | read-only | Show PPPoE client sessions\, the DNS servers they learned and their delegated prefixes\. |
 | `show interface rate` | read-only | Show per\-second traffic rates on your interfaces\. |
 | `show interface scan` | read-only | Discover and classify all OS interfaces\. |
-| `show interface type` | read-only | Show only interfaces of a given type\. |
 | `show irr` | read-only | Show the stored IRR datasets and their refresh schedule\. |
 | `show isis database` | read-only | Show the IS\-IS link\-state database\. |
 | `show isis database detail` | read-only | Show the IS\-IS link\-state database with TLV detail\. |
@@ -5360,27 +5274,25 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show l2tp echo` | read-only | Show LCP echo health for a subscriber session\. |
 | `show l2tp health` | read-only | Find your worst L2TP sessions at a glance\. |
 | `show l2tp listeners` | read-only | Show which UDP sockets are listening for L2TP\. |
-| `show l2tp observer` | read-only | Show recent events for a session \(debug aid\)\. |
+| `show l2tp observer` | read-only | Show recent events for a session \(narrow with \| limit id \<id\>\)\. |
 | `show l2tp observer all` | read-only | Summarize all current event rings\. |
-| `show l2tp observer id` | read-only | Select one original session\'s event history\. |
 | `show l2tp pool` | read-only | Show the IPv4 and IPv6 subscriber address pools and what each has allocated\. |
 | `show l2tp reliable` | read-only | Show the reliable transport window for a tunnel\. |
-| `show l2tp session history id` | read-only | Select one original session\'s transitions\. |
-| `show l2tp session id` | read-only | Show full detail for one L2TP session\. |
-| `show l2tp session traffic` | read-only | Show traffic counters for a subscriber\'s PPP interface\. |
-| `show l2tp session traffic id` | read-only | Select one original session\'s traffic counters\. |
+| `show l2tp session` | read-only | Show full detail for one L2TP session \(narrow with \| limit id \<id\>\)\. |
+| `show l2tp session history` | read-only | Show state transitions for one L2TP session \(narrow with \| limit id \<id\>\)\. |
+| `show l2tp session traffic` | read-only | Show traffic counters for subscriber PPP interfaces \(narrow with \| limit id \<id\>\)\. |
 | `show l2tp sessions` | read-only | List all active L2TP sessions\. |
 | `show l2tp shaper` | read-only | Show each shaped subscriber session with its download and upload rate\. |
 | `show l2tp statistics` | read-only | Show aggregate L2TP protocol counters\. |
+| `show l2tp tunnel` | read-only | Show full detail for one L2TP tunnel \(narrow with \| limit id \<id\>\)\. |
 | `show l2tp tunnel history` | read-only | Show state transitions for a tunnel over time\. |
-| `show l2tp tunnel id` | read-only | Show full detail for one L2TP tunnel\. |
 | `show l2tp tunnels` | read-only | List all active L2TP tunnels\. |
 | `show ldp binding` | read-only | Show LDP FEC\-to\-label bindings\. |
 | `show ldp neighbor` | read-only | Show LDP neighbors and their session state\. |
 | `show log levels` | read-only | Show what log level each subsystem is using\. |
 | `show log recent` | read-only | Show recent log entries from the in\-memory ring\. |
+| `show metrics` | read-only | Query Prometheus metrics\, optionally narrowed by label or \| limit name\. |
 | `show metrics list` | read-only | List all registered metric names \(no values\)\. |
-| `show metrics name` | read-only | Show one Prometheus metric by name\. |
 | `show metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency\. |
 | `show metrics values` | read-only | Dump all metrics in Prometheus text format\. |
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane\. |
@@ -5438,23 +5350,23 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database \(RFC 3630 \/ RFC 5392\)\. |
 | `show ospf virtual-links` | read-only | Show OSPF virtual links \(RFC 2328 section 15\)\. |
 | `show ping` | read-only, offline | Ping a target from the router itself\. |
-| `show pki certificate name` | read-only | Inspect a specific certificate in detail\. |
-| `show pki certificate name bundle pem` | read-only | Export the certificate\, its intermediates and its private key as one PEM stream\. |
-| `show pki certificate name fingerprint` | read-only | Show the hash of the certificate\, to verify its identity against the one another system reports\. |
-| `show pki certificate name pem` | read-only | Export the certificate\, and any intermediate it carries\, as PEM\. |
+| `show pki certificate` | read-only | Inspect a specific certificate in detail or export forms \(narrow with \| limit name \<name\>\)\. |
+| `show pki certificate bundle pem` | read-only | Export certificate\, intermediates and private key as PEM \(use \| limit name \<name\>\)\. |
+| `show pki certificate fingerprint` | read-only | Show a certificate\'s hash to verify its identity \(use \| limit name \<name\>\)\. |
+| `show pki certificate pem` | read-only | Export a certificate and its intermediates as PEM \(use \| limit name \<name\>\)\. |
 | `show pki certificates` | read-only | List all loaded certificates with expiry dates\. |
 | `show pki local-ca pem` | read-only | Export the root certificate of the local certificate authority as PEM\. |
 | `show plugin conformance run` | read-only, offline | Start a program in declare mode and check it behaves as a plugin\. |
 | `show plugin declarations` | read-only, offline | Show what each plugin declares about its command surface\. |
 | `show plugin declarations config` | read-only, offline | Read the plugin blocks of a config file as well\. |
 | `show plugin list` | read-only, offline | List the plugins compiled into this binary\. |
-| `show policy chain peer` | read-only | Show the import\/export filter chain applied to a peer\. |
+| `show policy chain` | read-only | Show the effective filter chain for peers\. |
 | `show policy list` | read-only | List all available filter types and named instances\. |
 | `show policy routes` | read-only | Show policy\-based routing rules\. |
-| `show policy test peer` | read-only | Test what your policy does to a specific UPDATE\. |
+| `show policy test` | read-only | Dry\-run a BGP UPDATE through a policy chain \(read\-only\, safe\)\. |
 | `show pppoe` | read-only | PPPoE session and protocol state\. |
 | `show pppoe interfaces` | read-only | Show which interfaces are accepting PPPoE sessions\. |
-| `show pppoe session id` | read-only | Show full detail for one PPPoE session\. |
+| `show pppoe session` | read-only | Show full detail for one PPPoE session \(narrow with \| limit id \<id\>\)\. |
 | `show pppoe sessions` | read-only | List all active PPPoE sessions\. |
 | `show pppoe statistics` | read-only | Show PPPoE protocol message counters\. |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target\. |
@@ -5478,13 +5390,12 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show schema protocol` | read-only, offline | Show the wire protocol version and format details\. |
 | `show secret decode` | read-only, offline | Decode a supplied \$9\$ value to its plaintext\. |
 | `show secret encode` | read-only, offline | Encode a supplied private value in the reversible \$9\$ form\. |
-| `show skill` | read-only, offline | Fetch one bundled agent skill by name\. |
+| `show skill` | read-only, offline | Fetch one bundled agent skill narrowed with \| limit name \<name\>\. |
 | `show skills` | read-only, offline | List the agent skills this binary carries\. |
 | `show static` | read-only | Show static routes defined in the configuration\. |
 | `show status` | read-only | Show process status\, uptime\, and resource usage\. |
 | `show storage smart` | read-only | Show disk health via SMART data\. |
-| `show subscriber` | read-only | Show a summary of all subscriber sessions\. |
-| `show subscriber id detail` | read-only | Show everything about one subscriber session\. |
+| `show subscriber` | read-only | Show subscriber sessions \(narrow with \| limit id \<id\>\, full detail with \| extensive\)\. |
 | `show sysctl` | read-only | Show all active sysctl keys with source and persistence |
 | `show sysctl key` | read-only | Show detail for one sysctl key |
 | `show sysctl keys` | read-only | List all known sysctl keys with descriptions |
@@ -5510,7 +5421,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show system subsystem list` | read-only | List every registered subsystem and whether it is running\. |
 | `show system trace` | read-only | Inspect flight\-recorder status or fetch a trace snapshot\. |
 | `show system triage` | read-only | Show a single\-call live runtime triage snapshot of the daemon\. |
-| `show system update` | read-only | Check if a firmware update is available\. |
+| `show system update` | read-only | Show firmware update status or package\-manager ownership\. |
 | `show system update history` | read-only | Show recent firmware update activity\. |
 | `show system watchdog` | read-only | Show daemon liveness watchdog status\, probes\, and stall records\. |
 | `show tcp-check` | read-only | Test TCP connectivity to a remote host and port\. |
@@ -5523,10 +5434,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show traffic usage` | read-only | Show per\-interface traffic byte counters captured by eBPF TCX\. |
 | `show uptime` | read-only | Show how long the daemon has been running\. |
 | `show version` | read-only, offline | Show the running Ze version and build date\. |
+| `show version list` | read-only, offline | List installed Ze releases and which one runs\. |
 | `show vpn ipsec dataplane drift` | read-only | Compare what the IKE engine believes against what the kernel holds\. |
 | `show vpn ipsec dataplane policy` | read-only | Show the Security Policy Database the kernel holds\. |
 | `show vpn ipsec dataplane sa` | read-only | Show the Security Association Database the kernel holds\. |
-| `show vpn ipsec peer name` | read-only | Show full detail for one IPsec peer\. |
+| `show vpn ipsec peer` | read-only | Show IPsec peer detail\. |
 | `show vpn ipsec sa` | read-only | Show all IKE and Child Security Associations\. |
 | `show vpn ipsec status` | read-only | Quick IPsec health check\. |
 | `show vpp runtime` | read-only | Show VPP graph node processing statistics\. |
@@ -5534,8 +5446,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 | `show vpp trace show` | read-only | Retrieve packets captured since the last trace start\. |
 | `show vpp trace start` | read-only | Start capturing packets in the VPP dataplane\. |
 | `show vrrp` | read-only | Show every VRRP virtual router\. |
-| `show vrrp interface` | read-only | Show the VRRP virtual routers hosted on one interface\. |
-| `show vrrp interface name` | read-only | Show the VRRP virtual routers on one parent interface\. |
+| `show vrrp interface` | read-only | Show the VRRP virtual routers hosted on one parent interface\. |
 | `show vrrp statistics` | read-only | Show per\-virtual\-router counters\. |
 | `show warnings` | read-only | Show active warnings across all subsystems\. |
 | `show yang completion` | read-only, offline | Show YANG paths available for tab completion\. |
@@ -5746,7 +5657,7 @@ Command-specific:
 
 Returns min\-tx\, min\-rx\, and detect\-multiplier after
 inheritance\. Use \'show bfd profile\' for every profile or \'show bfd profile
-name \<name\>\' for one profile\.
+\| limit name \<name\>\' for one profile\.
 
 Mode: read-only | Wire: `ze-bfd:show-profile`
 
@@ -5759,28 +5670,8 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `name`
-
-### `show bfd profile name`
-
-Give the profile name after the name keyword\. The answer is one profile object\, not a list\. An unknown name fails with \'bfd\: no profile named \<name\>\'\.
-
-Mode: read-only | Wire: `ze-bfd:show-profile`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Profile name | The name a bfd profile block declares in the configuration\. The match is exact\, and the values answered are the ones in effect after inheritance\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+Command-specific:
+- `limit` `name` `<value>` -- Narrow BFD profiles by profile name
 
 ### `show bfd session address`
 
@@ -5828,7 +5719,7 @@ to one address family\.
 
 Mode: read-only | Wire: `ze-bgp:overview`
 Answer shape: `tab`
-Address fields: `address`
+Address fields: `address`, `peer`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -5839,7 +5730,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Named chains:
 - `peers` -- The peer rows\, without the aggregate fields (`display peers`)
-- `summary` -- Router statistics and a compact per\-peer session table (`display address name remote-as bgp-version fsm-state up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers`)
+- `summary` -- Router statistics and a compact per\-peer session table (`display address name remote-as bgp-version state peer-state state-reason up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers`)
+
+Command-specific:
+- `capabilities` -- Show negotiated capabilities per peer
+- `statistics` -- Show per\-peer update statistics with rates
 
 **Subcommands:** `decode`, `encode`, `family`, `health`, `irr`, `peer`, `reject-asn`, `rib`, `update-delay`
 
@@ -5947,10 +5842,13 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Lists sessions configured to carry the selected AFI and SAFI\,
 including peers whose sessions are down or have not negotiated that family\.
+Each row shows the session FSM state\, peer lifecycle and current reason\, and
+reports whether the session negotiated the selected family\. Pipe to capabilities
+or statistics for those per\-peer views scoped to the family\.
 
 Mode: read-only | Wire: `ze-bgp:overview-family`
 Answer shape: `tab`
-Address fields: `address`
+Address fields: `address`, `peer`
 
 **Arguments:**
 
@@ -5968,13 +5866,17 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 Named chains:
 - `peers` -- The peer rows\, without the aggregate fields (`display peers`)
-- `summary` -- Router statistics and a compact per\-peer session table (`display address name remote-as bgp-version fsm-state up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers`)
+- `summary` -- Router statistics and a compact per\-peer session table (`display address name remote-as bgp-version state peer-state state-reason up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers`)
+
+Command-specific:
+- `capabilities` -- Show negotiated capabilities per peer
+- `statistics` -- Show per\-peer update statistics with rates
 
 ### `show bgp health`
 
-Lists every peer with address\, state\, ASN\, and uptime\. Reports how
-many are not Established\. Much faster than \'show bgp peer \*\' when
-you just need a status overview\.
+Lists each peer with its address\, session FSM state\, peer lifecycle\,
+current reason\, ASN and uptime\. Also counts all peers and the peers whose
+lifecycle has not reached established\.
 
 Mode: read-only | Wire: `ze-bgp:show-health`
 Answer shape: `tab`
@@ -6061,28 +5963,24 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show bgp peer capabilities`
+### `show bgp peer`
 
-The row carries the peer address and the FSM state\. Once the OPEN exchange
-completed\, a negotiated map follows with the address families\, the extended
-message capability\, enhanced route refresh\, and 4\-byte ASN support\.
-negotiated\.paths\-limit carries nonzero limits keyed by family\: send is the
-peer\'s maximum paths per prefix enforced on our outbound updates\; receive is
-our advertised receive request\, not a locally enforced inbound limit\. Zero or
-absent limits are omitted\. When the peer advertised a valid FQDN capability
-\(code 73\)\, negotiated\.fqdn carries its hostname and\/or domain name for
-troubleshooting display\. A selector that matches no peer is refused with
-\'no matching peers\'\.
+Shows configured BGP peers indexed by address\. Without a pipe\, each row is
+lightweight\: name\, address\, ASN\, session FSM state\, peer lifecycle\, current
+reason\, uptime\, and when available reason detail and scheduled retry time\.
+Pipe to \'\| limit peer \<selector\>\' to narrow peers by IP address\, peer name\,
+AS pattern \(such as as65001\)\, glob\, comma\-separated list\, exclusion\, or \*\.
+Pipe to \'\| extensive\' for full peer detail\: local ASN\, router ID\, peer type\,
+receive\/send hold\, keepalive and connect\-retry timers\, connect\/accept flags\,
+per\-direction message counters\, connect\-retry\-counter\, negotiated
+capabilities\.paths\-limit and capabilities\.fqdn\, and policies\.
+Pipe to \'\| capabilities\' for per\-peer negotiated capabilities\, \'\| statistics\'
+for per\-peer update counters and rates\, or \'\| session\-facts\' for ordered
+per\-session inspection facts\.
 
-Mode: read-only | Wire: `ze-bgp:peer-capabilities`
+Mode: read-only | Wire: `ze-bgp:peer-list`
 Answer shape: `tab`
-Address fields: `peer`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+Address fields: `local-ip`, `peer`, `address`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -6091,54 +5989,25 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show bgp peer detail`
+Command-specific:
+- `capabilities` -- Show negotiated capabilities per peer
+- `extensive` -- Include full peer detail
+- `limit` `peer` `<value>` -- Narrow peers by selector
+- `session-facts` -- Project per\-session peer inspection facts in deterministic order
+- `statistics` -- Show per\-peer update statistics with rates
 
-Each peer row carries the remote and local ASN\, the router ID\, the peer type\,
-\'state\' \(the peer\'s lifecycle\) and \'fsm\-state\' \(the session\'s RFC 4271 Section 8\.2\.2
-state\, IDLE\, ACTIVE\, CONNECT\, OPENSENT\, OPENCONFIRM or ESTABLISHED\)\,
-and four timers\: receive hold time\, send hold time\, keepalive\, and connect
-retry\. The \'connect\' and \'accept\' flags say which directions this session opens\.
-A \'messages\' map counts OPEN\, UPDATE\, NOTIFICATION\, KEEPALIVE\, ROUTE\-REFRESH and
-End\-of\-RIB in each direction\. Negotiated nonzero PATHS\-LIMIT values appear
-under capabilities\.paths\-limit\, keyed by family\: send is the peer\'s maximum
-paths per prefix enforced on our outbound updates\; receive is our advertised
-receive request\, not a locally enforced inbound limit\. Zero or absent limits
-are omitted\. When the peer advertised a valid FQDN capability \(code 73\)\, its
-hostname and domain appear on the peer row and under capabilities\.fqdn\.
-
-Mode: read-only | Wire: `ze-bgp:peer-detail`
-Answer shape: `tab`
-Address fields: `local-ip`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+**Subcommands:** `history`, `rib`
 
 ### `show bgp peer history`
 
 Each row reads as a sentence\: when the transition happened\, the state it left\,
-the state it reached\, and the reason\. Only the first matched peer is read\, so a
-wildcard selector with no argument is refused with \'no peer specified\'\. A peer
-whose transitions were never recorded answers \'no history for peer\'\.
+the state it reached\, and the reason\. Narrow to one peer with \'\| limit peer \<selector\>\'\.
+A missing selector or one that matches multiple peers is refused\. A peer whose
+transitions were never recorded answers \'no history for peer\'\.
 
 Mode: read-only | Wire: `ze-bgp:peer-history`
 Answer shape: `tab`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
-
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
 
@@ -6146,39 +6015,21 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show bgp peer list`
-
-Shows name\, address\, ASN\, state\, and uptime\. Quick overview without
-the per\-peer detail\.
-
-Mode: read-only | Wire: `ze-bgp:peer-list`
-Answer shape: `tab`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+Command-specific:
+- `limit` `peer` `<value>` -- Narrow peers by selector
 
 ### `show bgp peer rib`
 
-The command forwards to the RIB plugin with the peer selector attached\, so the
-RIB plugin MUST be loaded for it to answer\. \'show bgp rib\' reads the same plugin
-without a peer scope\. The direction is a pipe operation\: \'\| received\' reads the
-routes the peer sent to Ze\, \'\| sent\' or \'\| advertised\' the routes Ze sent to it\,
-and \'\| sent\-received\'\, the default\, both\. The other pipe operations of
-\'show bgp rib\' apply too\, such as \'\| prefix\'\, \'\| count\' and \'\| first\'\.
+Forwards to the RIB plugin so the RIB plugin MUST be loaded for it to answer\.
+Narrow routes to specific peers with \'\| limit peer \<selector\>\'\. The direction
+is a pipe operation\: \'\| received\' reads the routes the peer sent to Ze\,
+\'\| sent\' or \'\| advertised\' the routes Ze sent to it\, and \'\| sent\-received\'\,
+the default\, both\. The other pipe operations of \'show bgp rib\' apply too\,
+such as \'\| prefix\'\, \'\| count\' and \'\| first\'\.
 
 Mode: read-only | Wire: `ze-bgp:peer-rib`
 Answer shape: `tab`
 Address fields: `peer`, `next-hop`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
@@ -6205,8 +6056,8 @@ Command-specific:
 - `family` `<value>` -- Filter by AFI\/SAFI
 - `graph` -- Render AS\-path topology graph
 - `histogram` -- Count routes by family and prefix length
+- `limit` `peer` `<value>` -- Narrow routes by peer selector
 - `path` `<value>` -- Filter by AS path
-- `peer` `<value>` -- Filter by peer
 - `prefix` `<value>` -- Filter by prefix
 - `received` -- Select received routes
 - `regexp` `<value>` -- Match an AS\-path regular expression
@@ -6214,37 +6065,13 @@ Command-specific:
 - `sent-received` -- Select received and advertised routes\, the default
 - `totals` -- Count distinct destinations and individual matching paths
 
-### `show bgp peer statistics`
-
-Each row carries the peer address\, its ASN\, the FSM state\, and the session
-uptime\. Six counters follow\, for UPDATE\, KEEPALIVE and End\-of\-RIB messages in
-each direction\. Each rate is the cumulative counter divided by the uptime in
-seconds\, so a session that is not established reports 0\.
-
-Mode: read-only | Wire: `ze-bgp:peer-statistics`
-Answer shape: `tab`
-Address fields: `address`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
 ### `show bgp reject-asn`
 
 Lists each configured reject\-asn list with every ASN it holds\, the
 effective position set for that ASN\, the network the curated table
 names for it\, and how many peers name the list on import and on
-export\. An ASN the curated table does not know prints with no
-annotation\.
+export\. Narrow to one list with \'show bgp reject\-asn \| limit name \<name\>\'\.
+An ASN the curated table does not know prints with no annotation\.
 
 Mode: read-only | Wire: `ze-bgp:show-reject-asn`
 Answer shape: `tab`
@@ -6256,7 +6083,10 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `known`, `name`
+Command-specific:
+- `limit` `name` `<value>` -- Narrow reject\-asn listing by list name
+
+**Subcommands:** `known`
 
 ### `show bgp reject-asn known transit-free`
 
@@ -6277,31 +6107,11 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show bgp reject-asn name`
-
-The same answer for a single list\, for a config that holds many\.
-
-Mode: read-only | Wire: `ze-bgp:show-reject-asn-name`
-Answer shape: `doc`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Reject\-ASN list name | The name of one configured reject\-asn list\. A name no list carries is refused\, and the answer names the missing list\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
 ### `show bgp rib`
 
 Look at received or advertised routes\, each choice a pipe operation
 typed after the command\: the scope \| received\, \| advertised \(or \| sent\) or
-\| sent\-received\; the filters \| peer\, \| family\, \| prefix \(a text match that
+\| sent\-received\; the filters \| limit peer\, \| family\, \| prefix \(a text match that
 can also list longer prefixes\)\, \| path \(or \| aspath\)\, \| community\, \| match\,
 \| covering\, which lists the received routes whose prefix contains an IP
 address\, and \| exact\, which lists the received routes of one prefix\; then
@@ -6338,8 +6148,8 @@ Command-specific:
 - `family` `<value>` -- Filter by AFI\/SAFI
 - `graph` -- Render AS\-path topology graph
 - `histogram` -- Count routes by family and prefix length
+- `limit` `peer` `<value>` -- Narrow routes by peer selector
 - `path` `<value>` -- Filter by AS path
-- `peer` `<value>` -- Filter by peer
 - `prefix` `<value>` -- Filter by prefix
 - `received` -- Select received routes
 - `regexp` `<value>` -- Match an AS\-path regular expression
@@ -6377,8 +6187,8 @@ Command-specific:
 - `family` `<value>` -- Filter by AFI\/SAFI
 - `graph` -- Render AS\-path topology graph
 - `histogram` -- Count routes by family and prefix length
+- `limit` `peer` `<value>` -- Narrow routes by peer selector
 - `path` `<value>` -- Filter by AS path
-- `peer` `<value>` -- Filter by peer
 - `prefix` `<value>` -- Filter by prefix
 - `reason` -- Explain best\-path selection
 - `regexp` `<value>` -- Match an AS\-path regular expression
@@ -6441,7 +6251,7 @@ Answers the same rows as show bgp rib\, limited to the Adj\-RIB\-In
 tables one protocol feeds\. bgp reads the BGP peers\. Every other protocol\, bmp for
 example\, reads the tables its monitored peers fill\. The pipe operations are
 the ones show bgp rib takes\, without a scope\, because these tables hold
-received routes only\: \| peer \<selector\> limits the answer to the matching
+received routes only\: \| limit peer \<selector\> limits the answer to the matching
 peers\, and a scope such as \| advertised is refused\.
 
 Mode: read-only | Wire: `ze-bgp:rib-protocol`
@@ -6474,8 +6284,8 @@ Command-specific:
 - `family` `<value>` -- Filter by AFI\/SAFI
 - `graph` -- Render AS\-path topology graph
 - `histogram` -- Count routes by family and prefix length
+- `limit` `peer` `<value>` -- Narrow routes by peer selector
 - `path` `<value>` -- Filter by AS path
-- `peer` `<value>` -- Filter by peer
 - `prefix` `<value>` -- Filter by prefix
 - `regexp` `<value>` -- Match an AS\-path regular expression
 
@@ -6851,11 +6661,10 @@ Gives you the full description\, expected arguments\, and usage pattern for one
 command\.
 
 Mode: read-only | Wire: `ze-meta:bgp-command-help`
+Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -7113,16 +6922,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show config cat`
 
-Outputs the config as\-is\.
+Outputs a stored configuration snapshot as\-is\. Narrow to one snapshot key
+printed by show config list using \| limit id \<id\>\.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-cat`
 Answer shape: `blob`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Stored configuration snapshot id\. | The value is a key that show config list prints\. Ze reads that file from the configuration store and writes its bytes unchanged\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -7130,6 +6934,9 @@ Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `id` `<value>` -- Select one stored configuration snapshot by id
 
 ### `show config deactivate`
 
@@ -7849,16 +7656,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show data cat`
 
-Outputs the decoded value for the given storage key\.
+Outputs the decoded value for one storage key\. Narrow to one key printed
+by show data list using \| limit key \<key\>\.
 
 Mode: read-only, offline | Wire: `ze-config-storage:show-data-cat`
 Answer shape: `blob`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `key` | `string` | yes |  | Storage key to print | The key of one entry\, as show data list prints it\. The bytes stored under it are written out unchanged\, and a key the store does not hold is an error\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -7866,6 +7668,9 @@ Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `key` `<value>` -- Select one storage key to print
 
 ### `show data check`
 
@@ -7911,7 +7716,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show data list`
 
-Lists the keys in the selected store\. Use \'show data cat \<key\>\' to read one value\.
+Lists the keys in the selected store\. Use \'show data cat \| limit key \<key\>\' to read one value\.
 
 Mode: read-only, offline | Wire: `ze-config-storage:show-data-list`
 Answer shape: `tab`
@@ -8097,17 +7902,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show dns cache record`
 
-The name must match the cache key exactly\, and a reverse lookup
-is held under its in\-addr\.arpa or ip6\.arpa name\. A name that is not cached answers an empty
-list and a count of zero\.
+Select one cache key with \'show dns cache record \| limit name \<name\>\'\.
+The name must match the cache key exactly\, and a reverse lookup is held under its in\-addr\.arpa
+or ip6\.arpa name\. A name that is not cached answers an empty list and a count of zero\.
 
 Mode: read-only | Wire: `ze-resolve:show-dns-cache-record`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Record name to inspect\. | The cache key\, compared as an exact string\. Each entry reported under it carries the name\, the type\, the records and the seconds of TTL left\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -8117,6 +7916,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one DNS cache record by exact cache key name
 
 ### `show dns cache stats`
 
@@ -8216,15 +8018,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show env get`
 
 Returns the variable name\, current value\, default\, and what it controls\.
+Narrow to one registered variable name using \| limit name \<name\>\. A name Ze never
+declared is refused\, even when the process inherited it\.
 
 Mode: read-only, offline | Wire: `ze-env:show-get`
 Answer shape: `tab`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Environment variable name | The variable\'s full name as Ze registered it\, matched exactly\. A name Ze never declared is refused\, even when the process inherited it\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -8232,6 +8030,9 @@ Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `ma
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one registered environment variable by name
 
 ### `show env list`
 
@@ -8532,16 +8333,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show firewall irr prefix`
 
-Lists all IPv4 and IPv6 prefixes the firewall
-enforces for the given ASN or AS\-SET\.
+Without a pipe filter\, lists all IPv4 and IPv6 prefixes the
+firewall enforces for every configured reference\. Narrow to one ASN or AS\-SET with
+\'show firewall irr prefix \| limit name \<asn\-or\-as\-set\>\'\.
 
 Mode: read-only | Wire: `ze-firewall:show-irr-prefix`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | ASN or AS\-SET name | The reference as the firewall config names it\: an ASN in the form AS64500\, or an AS\-SET name\. A name no rule references\, or one with nothing stored\, is an error\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -8552,21 +8348,20 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+Command-specific:
+- `limit` `name` `<value>` -- Narrow enforced prefixes by ASN or AS\-SET name
+
 ### `show firewall ruleset`
 
 Joins applied desired state with kernel counters from
-the kernel backend\.
+the kernel backend\. Without a pipe filter\, returns every applied table\. Narrow
+to one table with \'show firewall ruleset \| limit name \<name\>\' \(the bare table
+name without the ze\_ backend prefix\)\.
 
 Mode: read-only | Wire: `ze-firewall:show-ruleset`
 
 **Requires backend:** `kernel`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Firewall table name | The table name as the configuration spells it\, without the ze prefix the backend adds\. A name no applied table carries is an error that lists the tables applied\. |
-
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
@@ -8575,6 +8370,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Narrow firewall rulesets by table name
 
 ### `show firewall trace`
 
@@ -8610,7 +8408,7 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show fleet alarm`
 
-Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\.
+Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\. Narrow or page with \| severity\, \| kind\, \| device\, \| hidden\, \| cursor\, and \| first \<N\>\.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-alarm`
 Answer shape: `tab`
@@ -8623,27 +8421,21 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 Command-specific:
+- `first` `<value>` -- Limit open alarms returned per page \(1 to 1024\)
 - `cursor` `<value>` -- Continue an open\-alarm listing from a prior page cursor
 - `device` `<value>` -- Filter open alarms by managed device name
 - `hidden` `<value>` -- Filter open alarms by hidden state\: true or false
 - `kind` `<value>` -- Filter open alarms by registered alarm kind
-- `limit` `<value>` -- Limit open alarms returned per page \(1 to 1024\)
 - `severity` `<value>` -- Filter open alarms by severity\: critical\, warning\, or informational
 
 **Subcommands:** `history`
 
-### `show fleet alarm history device`
+### `show fleet alarm history`
 
-Show one managed device\'s retained alarm openings and clearings over the hub retention period\, with earliest retained time\, truncation status\, and continuation paging\.
+Show one managed device\'s retained alarm openings and clearings over the hub retention period\, with earliest retained time\, truncation status\, and continuation paging\. Select the device with \| limit name \<name\> and page with \| first \<N\> and \| cursor \<token\>\.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-alarm-history`
 Answer shape: `tab`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Managed device name\. | The managed device name declared or recorded on this hub\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
@@ -8653,8 +8445,9 @@ While the command keeps answering: `log`
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
 Command-specific:
+- `first` `<value>` -- Limit history events returned per page \(1 to 512\)
 - `cursor` `<value>` -- Continue alarm history from a prior page cursor
-- `limit` `<value>` -- Limit history events returned per page \(1 to 512\)
+- `limit` `name` `<value>` -- Select one managed device by name
 
 ### `show fleet audit`
 
@@ -8676,58 +8469,31 @@ Command-specific:
 - `type` `<value>` -- Select fleet audit entries by dot\-separated event type
 - `until` `<value>` -- Select fleet audit entries at or before an RFC 3339 timestamp
 
-### `show fleet device health name`
+### `show fleet device`
 
-Show the named managed device\'s latest reported component health status and per\-component results\, or report that none has been received\.
-
-Mode: read-only | Wire: `ze-managed:fleet-device-health`
-Answer shape: `doc`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Managed device name | The device name declared or recorded on this hub\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show fleet device inventory name`
-
-Show the named managed device\'s latest reported hardware and software inventory\, or report that none has been received\.
-
-Mode: read-only | Wire: `ze-managed:fleet-device-inventory`
-Answer shape: `doc`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Managed device name | The device name declared or recorded on this hub\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show fleet device name`
-
-Show the named device\'s connection and configuration history\.
+Show one managed device\'s connection and configuration history on this hub\. Narrow to a device with \| limit name \<name\>\.
 
 Mode: read-only | Wire: `ze-managed:fleet-device`
 Answer shape: `doc`
 
-**Arguments:**
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Managed device name | The device name declared or recorded on this hub\. |
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one managed device by name
+
+**Subcommands:** `health`, `inventory`
+
+### `show fleet device health`
+
+Show one managed device\'s latest reported component health status and per\-component results\, or report that none has been received\. Narrow to a device with \| limit name \<name\>\.
+
+Mode: read-only | Wire: `ze-managed:fleet-device-health`
+Answer shape: `doc`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -8735,6 +8501,26 @@ Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one managed device by name
+
+### `show fleet device inventory`
+
+Show one managed device\'s latest reported hardware and software inventory\, or report that none has been received\. Narrow to a device with \| limit name \<name\>\.
+
+Mode: read-only | Wire: `ze-managed:fleet-device-inventory`
+Answer shape: `doc`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one managed device by name
 
 ### `show fleet devices`
 
@@ -8753,6 +8539,30 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 Command-specific:
 - `label` `<value>` -- Select devices with this key\=value label
 
+### `show fleet divergence`
+
+On a hub\: what differs between the configuration this hub serves a
+managed client and the one the client holds\, as a list of changes
+with every secret masked\, their count\, both hashes\, when the
+client\'s configuration became active and when the hub received it\,
+and any revert decision\. Select the client with \| limit name \<client\>\.
+It answers no configuration text\.
+
+Mode: read-only, offline | Wire: `ze-managed:fleet-divergence-show`
+Answer shape: `doc`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one managed client by name
+
+**Subcommands:** `list`
+
 ### `show fleet divergence list`
 
 On a hub\: every managed client whose held configuration this hub
@@ -8764,30 +8574,6 @@ Answer shape: `tab`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show fleet divergence name`
-
-On a hub\: what differs between the configuration this hub serves a
-managed client and the one the client holds\, as a list of changes
-with every secret masked\, their count\, both hashes\, when the
-client\'s configuration became active and when the hub received it\,
-and any revert decision\. It answers no configuration text\.
-
-Mode: read-only, offline | Wire: `ze-managed:fleet-divergence-show`
-Answer shape: `doc`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Managed client name | The name of a managed client\, as the client entry of a hub server block names it\. The hub keeps one held copy for each client\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
 While the command keeps answering: `log`
 
@@ -9178,8 +8964,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show interface`
 
 Without arguments\, returns all interfaces with full detail\.
-Subcommands\: brief\, type \<t\>\, errors\, rate \[\<name\>\]\, pppoe\-client\,
-delegated\-prefix\, name \<name\> detail\, name \<name\> counters\.
+Narrow with \'\| limit name \<name\>\' or \'\| limit type \<type\>\'\, and request full
+detail with \'\| extensive\'\. Subcommands\: brief\, counters\, errors\, rate \[\<name\>\]\,
+scan\, pppoe\-client\, delegated\-prefix\.
 
 Mode: read-only, offline | Wire: `ze-iface:show-interface`
 
@@ -9192,7 +8979,11 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `brief`, `delegated-prefix`, `errors`, `name`, `pppoe-client`, `rate`, `scan`, `type`
+Command-specific:
+- `extensive` -- Show full detail for matched interfaces
+- `limit` `<name|type>` `<value>` -- Narrow interfaces by name or type
+
+**Subcommands:** `brief`, `counters`, `delegated-prefix`, `errors`, `pppoe-client`, `rate`, `scan`
 
 ### `show interface brief`
 
@@ -9209,6 +9000,27 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+### `show interface counters`
+
+Without a pipe filter\, returns Rx and Tx statistics for every
+interface\. Narrow to one interface with \'show interface counters \| limit name \<name\>\'\.
+A backend that keeps no statistics for an interface answers no counters available rather
+than an error\.
+
+Mode: read-only | Wire: `ze-iface:show-interface-counters`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Narrow interface counters by interface name
 
 ### `show interface delegated-prefix`
 
@@ -9240,52 +9052,6 @@ Filters to only interfaces with non\-zero Rx\/Tx error or
 drop counters\. It is the quick way to find troubled links\.
 
 Mode: read-only | Wire: `ze-iface:show-interface-errors`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show interface name counters`
-
-The answer is the interface name and its Rx and Tx statistics\.
-A backend that keeps no statistics for the interface answers no counters available rather
-than an error\.
-
-Mode: read-only | Wire: `ze-iface:show-interface-counters`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface whose statistics are read\. The answer repeats this name beside the Rx and Tx values\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show interface name detail`
-
-The answer is the whole record the backend holds for that
-interface\, and the counters are part of it\. An unknown name is reported as the backend\'s own
-error\.
-
-Mode: read-only | Wire: `ze-iface:show-interface-detail`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface whose record is shown\. The backend looks it up by this name\, and an unknown name answers the backend\'s error\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9343,29 +9109,6 @@ and MAC for each interface found\. Pipe to table\, yaml\, or json for different
 views\. Use it during initial setup to see what the box has\.
 
 Mode: read-only | Wire: `ze-iface:show-interface-scan`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show interface type`
-
-Types include ethernet\, bridge\, vxlan\, wireguard\,
-tunnel\, bond\, and more\. If you pick an invalid type\, the error lists all valid
-ones\.
-
-Mode: read-only | Wire: `ze-iface:show-interface-type`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `type` | `string` | yes |  | Ze interface type to filter by | The type name the backend reports for an interface\, compared without regard to case\. When no interface has it\, the error lists the types present\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9626,41 +9369,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show l2tp observer`
 
-Returns the event ring buffer for one session ID or
-\'all\'\. Use it to find why a session failed to establish\.
-
-Mode: read-only | Wire: `ze-l2tp:observer`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-**Subcommands:** `all`, `id`
-
-### `show l2tp observer all`
-
-Return the summary of every current event ring with its original identity\.
-
-Mode: read-only | Wire: `ze-l2tp:observer`
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show l2tp observer id`
-
-Read the bounded event ring of one captured original\.
-Qualify a shared session ID with tunnel\-id and listener\.
+Returns the summary of all current event rings when run bare\, or
+the bounded event ring of one captured original when narrowed with \'\| limit id \<id\>\'
+and optional tunnel\-id\/listener qualifiers\.
 
 Mode: read-only | Wire: `ze-l2tp:observer`
 
@@ -9668,10 +9379,29 @@ Mode: read-only | Wire: `ze-l2tp:observer`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Local session ID\. | The local session ID whose original event ring is wanted\. |
 | `expected-id` | `string` |  |  | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
 | `listener` | `string` |  |  | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
+
+**Subcommands:** `all`
+
+### `show l2tp observer all`
+
+Return the summary of every current event ring with its original identity\.
+
+Mode: read-only | Wire: `ze-l2tp:observer`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9712,35 +9442,11 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show l2tp session history id`
+### `show l2tp session`
 
-Read the transition history of one captured original\.
-Qualify an ambiguous session ID with tunnel\-id and listener\.
-
-Mode: read-only | Wire: `ze-l2tp:session-history`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Local session ID\. | The local session ID whose original FSM history is wanted\. |
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
-| `listener` | `string` |  |  | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
-| `tunnel-id` | `string` |  |  | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show l2tp session id`
-
-Capture one original by session ID\, with tunnel\-id and listener
-qualifiers when the ID is shared\. Returns its PPP state and assigned addresses\.
+Capture one original by session ID with \'\| limit id \<id\>\'\, adding
+tunnel\-id\, listener\, or expected\-id qualifiers when the ID is shared\. Returns
+its PPP state and assigned addresses\. List all sessions with show l2tp sessions\.
 
 Mode: read-only | Wire: `ze-l2tp:session`
 
@@ -9748,7 +9454,6 @@ Mode: read-only | Wire: `ze-l2tp:session`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Local session ID\. | The decimal local session ID from the show l2tp session table\. Zero is refused because RFC 2661 reserves it\, and an unknown ID is refused with \'no session with local\-sid\'\. |
 | `expected-id` | `string` |  |  | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
 | `listener` | `string` |  |  | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
@@ -9762,13 +9467,26 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show l2tp session traffic`
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
-Returns byte and packet counts\, error counters\, and
-current rates\. Compare with CQM data to get the full picture of subscriber
-health\.
+**Subcommands:** `history`, `traffic`
 
-Mode: read-only | Wire: `ze-l2tp:session-traffic`
+### `show l2tp session history`
+
+Read the timestamped FSM transition history of one captured
+original selected with \'\| limit id \<id\>\'\. Qualify an ambiguous session ID with
+tunnel\-id and listener\.
+
+Mode: read-only | Wire: `ze-l2tp:session-history`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
+| `listener` | `string` |  |  | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
+| `tunnel-id` | `string` |  |  | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9779,12 +9497,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `id`
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
-### `show l2tp session traffic id`
+### `show l2tp session traffic`
 
-Read counters from one captured original PPP control\.
-Qualify an ambiguous session ID with tunnel\-id and listener\.
+Returns byte and packet counts\, error counters\, and current
+rates for all current sessions\, or for one captured original PPP control when
+narrowed with \'\| limit id \<id\>\' and optional tunnel\-id\/listener qualifiers\.
 
 Mode: read-only | Wire: `ze-l2tp:session-traffic`
 
@@ -9792,7 +9512,6 @@ Mode: read-only | Wire: `ze-l2tp:session-traffic`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Local session ID\. | The local session ID whose original counters are wanted\. |
 | `expected-id` | `string` |  |  | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
 | `listener` | `string` |  |  | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
@@ -9805,6 +9524,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
 ### `show l2tp sessions`
 
@@ -9852,13 +9574,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show l2tp tunnel history`
+### `show l2tp tunnel`
 
-Timestamped FSM entries showing how the tunnel
-reached its current state\. Use this to diagnose a tunnel establishment
-failure\.
+Narrow by local tunnel ID with \'\| limit id \<id\>\'\. Returns control channel
+state\, peer endpoint\, hello interval\, and all assigned sessions\. Zero is refused
+because RFC 2661 reserves it\, and an unknown ID is refused with \'no tunnel with
+local\-tid\'\.
 
-Mode: read-only | Wire: `ze-l2tp:tunnel-history`
+Mode: read-only | Wire: `ze-l2tp:tunnel`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9869,18 +9592,18 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show l2tp tunnel id`
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
-Pass the local tunnel ID\. Returns control channel
-state\, peer endpoint\, hello interval\, and all assigned sessions\.
+**Subcommands:** `history`
 
-Mode: read-only | Wire: `ze-l2tp:tunnel`
+### `show l2tp tunnel history`
 
-**Arguments:**
+Timestamped FSM entries showing how the tunnel
+reached its current state\. Use this to diagnose a tunnel establishment
+failure\.
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Local tunnel ID\. | The decimal local tunnel ID from the show l2tp tunnel table\. Zero is refused because RFC 2661 reserves it\, and an unknown ID is refused with \'no tunnel with local\-tid\'\. |
+Mode: read-only | Wire: `ze-l2tp:tunnel-history`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -9983,6 +9706,28 @@ Command-specific:
 - `operation` `<value>` -- Filter entries by operation correlation ID
 - `plugin` `<value>` -- Inspect recent logs from a running plugin process by endpoint name instead of the daemon
 
+### `show metrics`
+
+Returns matching Prometheus time series from the internal registry\. Narrow to
+one metric by name with \| limit name \<name\> and filter by labels with repeatable
+label \<key\> \<value\> clauses \(multiple label filters are ANDed\)\.
+
+Mode: read-only | Wire: `ze-cmd:show-metrics-query`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
+
+When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Filter Prometheus metrics to one metric by name
+
+**Subcommands:** `label`, `list`, `pool`, `values`
+
 ### `show metrics list`
 
 Useful for discovering what metrics exist before querying them\.
@@ -9997,30 +9742,6 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-### `show metrics name`
-
-Returns matching time series from the internal registry\. Multiple label
-filters are ANDed\. More targeted than the full metrics dump\.
-
-Mode: read-only | Wire: `ze-cmd:show-metrics-query`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Prometheus metric name | The value is the whole metric name\, such as ze\_bgp\_connect\_retry\_counter\, compared as text with the start of each sample line\. A name that matches no sample answers an empty list\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-**Subcommands:** `label`
 
 ### `show metrics pool`
 
@@ -11131,17 +10852,13 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show pki certificate name`
+### `show pki certificate`
 
-Each export form is a command of its own\.
+The detail view decodes one certificate narrowed with \'\| limit name \<name\>\'\.
+An export form writes it in a shape another program consumes\, and each export form
+is a command of its own\.
 
 Mode: read-only | Wire: `ze-pki:show-certificate`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Certificate name | The name of a CA or device certificate in the store\. An unknown name is refused\, and the refusal lists the names the store holds\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -11152,11 +10869,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+Command-specific:
+- `limit` `name` `<value>` -- Select one certificate by configured store name
+
 **Subcommands:** `bundle`, `fingerprint`, `pem`
 
-### `show pki certificate name bundle pem`
+### `show pki certificate bundle pem`
 
-Device certificates only\: a CA certificate in the store holds no private key\.
+Device certificates only\, selected with \'\| limit name \<name\>\'\: a CA certificate in the store holds no private key\.
 
 Mode: read-only | Wire: `ze-pki:show-certificate-bundle-pem`
 
@@ -11164,7 +10884,6 @@ Mode: read-only | Wire: `ze-pki:show-certificate-bundle-pem`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Certificate name | The name of a device certificate in the store\. A CA name and a device certificate with no private key are each refused\. |
 | `confirm` | `flag` | yes |  | Confirm cleartext private\-key export\. | Confirm exporting the private key in cleartext\; also requires an explicit RBAC grant\. |
 
 **Pipes:**
@@ -11176,18 +10895,15 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show pki certificate name fingerprint`
+Command-specific:
+- `limit` `name` `<value>` -- Select one certificate by configured store name
 
-Without an algorithm\, SHA\-256\.
+### `show pki certificate fingerprint`
+
+Select one certificate with \'\| limit name \<name\>\'\. Without an algorithm\, SHA\-256\.
 
 Mode: read-only | Wire: `ze-pki:show-certificate-fingerprint`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Certificate name | The name of a CA or device certificate in the store\. The hash is taken over its DER bytes\. An unknown name is refused\, and the refusal lists the names the store holds\. |
-
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
@@ -11197,18 +10913,15 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show pki certificate name pem`
+Command-specific:
+- `limit` `name` `<value>` -- Select one certificate by configured store name
 
-Use this form to give the certificate to another system\.
+### `show pki certificate pem`
+
+Use this form with \'\| limit name \<name\>\' to give the certificate to another system\.
 
 Mode: read-only | Wire: `ze-pki:show-certificate-pem`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Certificate name | The name of a CA or device certificate in the store\. An unknown name is refused\, and the refusal lists the names the store holds\. |
-
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
@@ -11217,6 +10930,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one certificate by configured store name
 
 ### `show pki certificates`
 
@@ -11351,20 +11067,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show policy chain peer`
+### `show policy chain`
 
-The selector
-\(IP\, name\, as\<N\>\) and the optional direction are parsed by the handler\.
-Shows the effective chain after group inheritance is resolved\. Without
-a direction keyword\, shows both import and export\.
+Shows the effective import and export filter chains after group inheritance
+is resolved\. Without a direction keyword\, shows both import and export\.
+Narrow to specific peers with \'\| limit peer \<selector\>\' \(IP\, peer name\,
+AS pattern such as as65001\, or \*\)\.
 
 Mode: read-only | Wire: `ze-bgp:show-policy-chain`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, an AS pattern such as as65001\, or \* for every peer\. The chain of each peer it matches is shown\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -11374,6 +11084,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `peer` `<value>` -- Narrow policy inspection by peer selector
 
 ### `show policy list`
 
@@ -11406,16 +11119,16 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show policy test peer`
+### `show policy test`
 
 Feed a hex\-encoded BGP UPDATE through a peer\'s external policy chain and
 see its final decision and attribute modifications\. Named in\-process protocol
 checks are marked not\-evaluated\, not simulated\; the result does not establish
 that those checks would accept a live UPDATE\. Selecting one as a single\-filter
 override is refused\. Read\-only\: no routes are actually forwarded\.
-The selector and the direction\, filter\, update\, source\-asn4 and route\-kind tokens are
-parsed by the handler\, so the peer selector can be a free\-form name or
-address and the tokens can arrive in any order\.
+Select the peer with \'\| limit peer \<selector\>\' \(IP\, peer name\, or AS pattern
+matching exactly one peer\)\. The direction\, filter\, update\, source\-asn4 and
+route\-kind tokens can arrive in any order\.
 
 Mode: read-only | Wire: `ze-bgp:show-policy-test`
 
@@ -11423,7 +11136,6 @@ Mode: read-only | Wire: `ze-bgp:show-policy-test`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | Peer selector | The value is an IP address\, a peer name\, or an AS pattern such as as65001\. It MUST match exactly one peer\: no match\, and a match of several peers\, are each refused\. |
 | `direction` | `enum` | yes | `import`, `export` | Which half of the chain to test | The word is required\, and a call without it is refused\. It picks which of the peer\'s two chains the UPDATE is fed through\. |
 
 **Pipes:**
@@ -11434,6 +11146,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `peer` `<value>` -- Narrow policy inspection by peer selector
 
 **Subcommands:** `filter`, `route-kind`, `source-asn4`, `update`
 
@@ -11471,18 +11186,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show pppoe session id`
+### `show pppoe session`
 
-Pass the session ID\. Returns discovery tags\,
-LCP\/NCP state\, assigned addresses\, and traffic counters\.
+Narrow by local session ID with \'\| limit id \<id\>\'\. Returns
+discovery tags\, LCP\/NCP state\, assigned addresses\, and traffic counters\. Zero is
+refused because RFC 2516 reserves it\, and an unknown id is refused with \'no
+session with sid\'\. List all sessions with show pppoe sessions\.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-session`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | PPPoE session ID\. | The decimal sid column of the show pppoe session table\. Zero is refused because RFC 2516 reserves it\, and an unknown id is refused with \'no session with sid\'\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -11492,6 +11203,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `id` `<value>` -- Narrow PPPoE session detail by local session ID
 
 ### `show pppoe sessions`
 
@@ -11897,7 +11611,8 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show skill`
 
-Prints the named skill\'s Markdown document\.
+Prints one bundled skill\'s Markdown document\. Select a skill name printed
+by show skills using \| limit name \<name\>\. An unknown name is refused\.
 
 Mode: read-only, offline | Wire: `ze-skills:show-skill`
 
@@ -11905,7 +11620,6 @@ Mode: read-only, offline | Wire: `ze-skills:show-skill`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Skill name\. | A skill name as show skills prints it\. An unknown name is refused\. |
 | `full` | `flag` |  |  | Return expanded content \(with examples and patterns\)\. | Print the expanded document\, with examples and patterns\, where the skill carries one\. |
 
 **Pipes:**
@@ -11916,6 +11630,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one bundled agent skill by name
 
 ### `show skills`
 
@@ -11983,8 +11700,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show subscriber`
 
-Counts by access type \(PPPoE\, L2TP\, IPoE\) with totals\. It
-is the quick way to see how many subscribers are online\.
+Counts by access type \(PPPoE\, L2TP\, IPoE\) with lightweight session rows\.
+Narrow to one session with \'\| limit id \<id\>\' and request full per\-session detail
+\(assigned addresses\, DNS\, authentication state\, rates\, and accounting session ID\)
+with \'\| extensive\'\.
 
 Mode: read-only | Wire: `ze-l2tp:subscriber-summary`
 
@@ -11997,29 +11716,9 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-**Subcommands:** `id`
-
-### `show subscriber id detail`
-
-Pass the session ID\. Returns access type\, assigned
-addresses\, authentication state\, uptime\, and traffic counters\.
-
-Mode: read-only | Wire: `ze-l2tp:subscriber-detail`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` | yes |  | Subscriber session ID\. | The id column of the show subscriber table\. An L2TP session is named l2tp\-\<tunnel\-id\>\-\<session\-id\> and a PPPoE session pppoe\-\<ifindex\>\-\<session\-id\>\. An unknown id is refused with \'session not found\'\. |
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+Command-specific:
+- `extensive` -- Show full detail for subscriber sessions
+- `limit` `id` `<value>` -- Narrow subscriber sessions by subscriber ID
 
 ### `show sysctl`
 
@@ -12515,8 +12214,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show system update`
 
-Shows the running version\, latest available version\, and when the last check
-ran\. Use \'update system firmware check\' to trigger an immediate re\-check\.
+Shows the active update backend\, running version\, latest available version\, and
+last check time\. Package\-managed DEB\, RPM\, and Homebrew installs report
+package\-manager ownership\, refuse in\-place binary mutations\, and return the
+host package\-manager upgrade command\.
 
 Mode: read-only | Wire: `ze-update:show-system-update`
 
@@ -12533,8 +12234,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `show system update history`
 
-Lists the last 20 update events\: checks\, downloads\, installs\, and rollbacks
-with timestamps and outcomes\.
+Lists the last 20 update events \(checks\, downloads\, installs\, and rollbacks\)
+with timestamps and outcomes\. Package\-managed DEB\, RPM\, and Homebrew installs
+keep package upgrade history in the host package manager\.
 
 Mode: read-only | Wire: `ze-update:show-system-update-history`
 
@@ -12770,6 +12472,22 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
+**Subcommands:** `list`
+
+### `show version list`
+
+Returns one row per installed Ze release with whether it is the latest\, whether this command would run it\, whether a daemon runs it\, its owner\, and its path\. On a package install or appliance it returns one row\.
+
+Mode: read-only, offline | Wire: `ze-cmd:show-version-list`
+Answer shape: `tab`
+
+**Pipes:**
+Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`, `match`, `count`, `first`, `last`, `display`, `fill`
+
+While the command keeps answering: `log`
+
+Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
 ### `show vpn ipsec dataplane drift`
 
 Reports each Child SA the engine counts as
@@ -12836,18 +12554,14 @@ While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
 
-### `show vpn ipsec peer name`
+### `show vpn ipsec peer`
 
-Returns IKE SA state\, all child SAs with
-traffic selectors\, and byte counts\.
+This is the IKE layer\, so it reports the negotiation and the
+authentication rather than the traffic selectors the kernel enforces\. Without a pipe
+filter\, lists every active IPsec peer with its IKE SAs and child SAs\. Narrow to one
+peer with \'show vpn ipsec peer \| limit name \<name\>\'\.
 
 Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-peer`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Configured IPsec peer name\. | The value is the key of a site\-to\-site peer entry\, at most 255 characters\. Ze returns every IKE SA that peer holds\, and answers \'peer not found\' when none is up\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -12857,6 +12571,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Narrow IPsec peer display by peer name
 
 ### `show vpn ipsec sa`
 
@@ -12976,34 +12693,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `show vrrp interface`
 
 One interface can host several virtual routers\. Each one has its own
-VRID and its own election\. This view can therefore report more than
-one state for one link\.
-
-Mode: read-only
-
-**Pipes:**
-Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
-
-While the command keeps answering: `log`
-
-Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
-
-**Subcommands:** `name`
-
-### `show vrrp interface name`
-
-Pass the interface name\: show vrrp interface name \<interface\>\.
+VRID and its own election\. Select the parent interface with
+\'show vrrp interface \| limit name \<interface\>\'\.
 
 Mode: read-only | Wire: `ze-vrrp:show-interface`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `value` | `string` |  |  | Parent interface name | The name of the parent interface whose virtual routers the answer lists\. The word after the name keyword is the value\, and a bare word with no keyword is accepted from a programmatic sender\. |
-
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
 
@@ -13012,6 +12706,9 @@ When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -
 While the command keeps answering: `log`
 
 Local process only: `save` -- daemon-expanded SSH and web chains refuse these operators.
+
+Command-specific:
+- `limit` `name` `<value>` -- Select one parent interface by name
 
 ### `show vrrp statistics`
 
@@ -13157,6 +12854,7 @@ plugin registered also carries args and its timeout\. An unknown name fails
 with \'unknown command\: \<name\>\'\.
 
 Mode: read-only | Wire: `ze-plugin:system-command-help`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -13166,8 +12864,6 @@ Mode: read-only | Wire: `ze-plugin:system-command-help`
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
-
-When the answer has rows: `match`, `count`, `first`, `last`, `display`, `fill` -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.
 
 While the command keeps answering: `log`
 
@@ -13324,7 +13020,7 @@ This command runs offline.
 | `update serve pause` | daemon | Toggle the update server\'s pause\. |
 | `update serve start` | daemon | Start the update server and answer its listen address\. |
 | `update serve stop` | daemon | Stop the update server\. |
-| `update system firmware apply` | daemon | Full upgrade\: download\, verify\, stage\, and restart\. |
+| `update system firmware apply` | daemon | Run full upgrade or report package\-manager upgrade ownership\. |
 | `update system firmware check` | daemon | Check for a new firmware version right now\. |
 | `update system firmware download` | daemon | Download the latest firmware image right now\. |
 | `update system firmware restart` | daemon | Reboot into the already\-staged firmware\. |
@@ -13560,7 +13256,7 @@ Mode: daemon, offline | Wire: `ze-managed:fleet-divergence-adopt`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Managed client name | The name of a managed client\, as the client entry of a hub server block names it\. The hub keeps one held copy for each client\. |
-| `version` | `string` | yes |  | Device configuration hash | The version hash of the client\'s configuration\, as show fleet divergence name answers it\. A held copy with another hash is refused\, so a decision is made only on the copy the operator saw\. |
+| `version` | `string` | yes |  | Device configuration hash | The version hash of the client\'s configuration\, as show fleet divergence \| limit name \<client\> answers it\. A held copy with another hash is refused\, so a decision is made only on the copy the operator saw\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -13651,11 +13347,11 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update serve`
 
-The daemon serves its running binary and a version manifest for update checks\,
+The daemon serves a signed release archive \(or binary\) and a version manifest for update checks\,
 until it is told to stop\. A daemon runs one such server at a time\. Through the daemon\,
 \'update serve\' alone answers that server\'s status\: whether it runs\, the address it
-listens on and whether it is paused\. The foreground \'ze update serve\'\, given the
-address to listen on\, runs the same server in the operator\'s own process instead\.
+listens on and whether it is paused\. The foreground \'ze update serve\'\, given a listen
+address and an optional archive path\, runs the same server in the operator\'s own process instead\.
 
 Mode: daemon, offline | Wire: `ze-update:update-serve`
 
@@ -13690,9 +13386,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update serve start`
 
 The answer names the address the server listens on\, the bound port included
-when the listen leaf asked for port 0\. A second start while one server runs is refused\:
-stop it first with \'update serve stop\'\. Meant for build infrastructure rather than for a
-router in production\.
+when the listen leaf asked for port 0\. Pass archive to serve an explicit signed release
+\.tar\.gz archive with its \.statement and \.statement\.sig sidecars\. A second start while
+one server runs is refused\: stop it first with \'update serve stop\'\. Meant for build
+infrastructure rather than for a router in production\.
 
 Mode: daemon | Wire: `ze-update:update-serve-start`
 
@@ -13701,6 +13398,7 @@ Mode: daemon | Wire: `ze-update:update-serve-start`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `listen` | `string` |  |  | Listen on this host\:port \(default \:8080\)\. | The address the server listens on\, as host\:port\, an IPv6 host in brackets\. An empty host listens on every address\. Without it\, the server listens on \:8080\. |
+| `archive` | `string` |  |  | Serve this signed release archive path\. | Path to a signed release archive \(\.tar\.gz\) to serve together with its \<archive\>\.statement and \<archive\>\.statement\.sig sidecars\. When omitted\, update serve looks for \<executable\>\.tar\.gz and falls back to the running executable\. |
 
 **Pipes:**
 Always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `save`
@@ -13729,9 +13427,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update system firmware apply`
 
-Runs the complete update cycle in one command\. Only available on platforms
-where Ze owns the update lifecycle \(e\.g\. gokrazy\)\. The box will reboot into
-the new version\.
+Runs the complete update cycle in one command on platforms where Ze owns
+the update lifecycle \(direct Linux installs and gokrazy\)\. On DEB\, RPM\, and
+Homebrew installs\, package\-manager ownership applies\: in\-place binary mutations
+are refused and the host package\-manager upgrade command is returned\.
 
 Mode: daemon | Wire: `ze-update:system-firmware-apply`
 
@@ -13747,7 +13446,9 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 ### `update system firmware check`
 
 Bypasses the scheduled interval timer and contacts the update server
-immediately\. Compare the result with \'show system update\'\.
+immediately on direct or gokrazy installs\. Package\-managed DEB\, RPM\, and
+Homebrew installs keep package\-manager ownership\, refuse the check\, and return
+the host package\-manager upgrade command\. Compare with \'show system update\'\.
 
 Mode: daemon | Wire: `ze-update:system-firmware-check`
 
@@ -13762,8 +13463,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update system firmware download`
 
-Bypasses the maintenance window and spread timers\. The image is staged but not
-applied\. Use \'update system firmware apply\' or \'restart\' to activate it\.
+Bypasses the maintenance window and spread timers on direct Linux
+installs so the release is staged without restarting\. Package\-managed DEB\, RPM\,
+and Homebrew installs keep package\-manager ownership\, refuse in\-place downloads\,
+and return the host package\-manager upgrade command\.
 
 Mode: daemon | Wire: `ze-update:system-firmware-download`
 
@@ -13778,8 +13481,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update system firmware restart`
 
-No download happens\. Use this after \'update system firmware download\' when you
-are ready to activate the new version\.
+Activates an already\-staged version on direct or appliance installs
+without downloading\. Package\-managed DEB\, RPM\, and Homebrew installs keep
+package\-manager ownership\, refuse in\-place restart mutations\, and return the
+host package\-manager upgrade command\.
 
 Mode: daemon | Wire: `ze-update:system-firmware-restart`
 
@@ -13794,8 +13499,10 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ### `update system firmware rollback`
 
-Reverts to the prior image\. Only available on platforms with A\/B partitioning
-\(e\.g\. gokrazy\)\. Use this if the new version has issues\.
+Reverts to the prior image on platforms with A\/B partitioning \(gokrazy\) or
+prints version removal steps on direct installs\. Package\-managed DEB\, RPM\, and
+Homebrew installs keep package\-manager ownership\, refuse in\-place rollback\, and
+return the host package\-manager upgrade command\.
 
 Mode: daemon | Wire: `ze-update:system-firmware-rollback`
 
@@ -13810,4 +13517,100 @@ Local process only: `save` -- daemon-expanded SSH and web chains refuse these op
 
 ---
 
-*654 commands total.*
+*639 commands total.*
+
+## Hidden commands
+
+### `request bgp adj-rib-in replay-routes`
+
+Answer one page of stored routes for one target peer\, optionally scoped to one address family\.
+
+Owner: `bgp-adj-rib-in`
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| request bgp adj\-rib\-in replay\-routes requires \<target\> \<from\-index\> \[\<max\-msg\-id\>\] | Supply a target peer IP address and cursor\, with optional max\-msg\-id or trailing family \<afi\/safi\>\. | `ze request bgp adj-rib-in replay-routes <peer> <cursor> [<max-msg-id>] [family <afi/safi>]` |
+| adj\-rib\-in replay\-routes\: invalid target peer address \<target\> \(expected an IP address\) | The target peer argument must parse as an IPv4 or IPv6 address\. | `ze request bgp adj-rib-in replay-routes <peer> <cursor> [<max-msg-id>] [family <afi/safi>]` |
+| adj\-rib\-in replay\-routes\: source\-progress requires exact form \<target\> 0 source\-progress \<json\> | The source\-progress projection takes exactly four arguments and cannot be combined with a family suffix\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay\-routes\: invalid from\-index \<from\-index\> \(expected a non\-negative integer\) | The sequence cursor must parse as an unsigned 64\-bit integer\. | `ze request bgp adj-rib-in replay-routes <peer> <from-index> [<max-msg-id>]` |
+| adj\-rib\-in replay\-routes\: family requires \<afi\/safi\> | The trailing family selector must name a registered address family\. | `ze request bgp adj-rib-in replay-routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
+| adj\-rib\-in replay\-routes\: invalid max\-msg\-id \<max\-msg\-id\> \(expected a non\-negative integer\) | The upper message ID cut must parse as an unsigned 64\-bit integer\. | `ze request bgp adj-rib-in replay-routes <peer> <cursor> <max-msg-id> [family <afi/safi>]` |
+| adj\-rib\-in replay\-routes\: invalid family replay cursor \<cursor\> \(expected 0 or \<msg\-id\>\:\<store\-sequence\>\) | A family\-scoped replay cursor must be 0 or two nonzero unsigned integers separated by a colon\. | `ze request bgp adj-rib-in replay-routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
+| adj\-rib\-in replay\-routes\: unknown family \<afi\/safi\> | The requested address family is not registered\. | `ze request bgp adj-rib-in replay-routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
+| adj\-rib\-in replay\-routes\: eligible \<afi\/safi\> route from source \<source\> has no receive message ID | Family\-scoped replay orders routes by ascending receive message ID and cannot order a route without one\. | `ze show bgp adj-rib-in status` |
+| adj\-rib\-in replay source progress requires cursor zero | The source\-progress projection reads committed source progress rather than resuming a route cursor\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| decode adj\-rib\-in replay sources\: invalid JSON payload | The source\-progress payload must be a JSON array of ReplaySource objects\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress batch exceeds its limit | One source\-progress request may inspect at most ReplaySourceBatchMax sources at once\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress requires a source address | Each source\-progress entry must carry a valid IP address\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress requires an original peer owner | Each source\-progress entry must carry a nonzero original peer owner\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress requires an original physical connection | Each source\-progress entry must carry a nonzero connection ID\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress requires a received UPDATE ID | Each source\-progress entry must carry a nonzero received message ID\. | `ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>` |
+| adj\-rib\-in replay source progress\: receive store was removed | The Adj\-RIB\-In store was removed and can no longer report committed source progress\. | `ze show doctor` |
+| adj\-rib\-in replay source progress\: receive store entered terminal state | The Adj\-RIB\-In store stopped or failed terminally and can no longer report committed source progress\. | `ze request restart` |
+| adj\-rib\-in replay source progress names a different original address | The source\-progress request named a different IP address than the live session recorded for that original peer owner\. | `ze show bgp adj-rib-in status` |
+
+### `request bgp rib refeed-local`
+
+Rebuild direct local Adj\-RIB\-Out rows for one captured session and family
+
+Owner: `bgp-rib`
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| request bgp rib refeed\-local\: expected 7 arguments \(\<peer\> owner \<peer\-owner\> session \<destination\-session\> family \<afi\/safi\>\) | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: peer address is not a valid IP address | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: expected keyword \"owner\" before peer owner | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: peer owner must be an unsigned integer | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: peer owner must be nonzero | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: expected keyword \"session\" before destination session | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: destination session must be an unsigned integer | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: destination session must be nonzero | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: expected keyword \"family\" before address family | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refeed\-local\: unknown address family \<afi\/safi\> | The requested address family is not registered\. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| the captured destination session is no longer current | Direct\-row refeed must preserve the destination\'s live captured owner and session\. | `ze show bgp rib status` |
+| direct\-row refeed has no bound update\-route sender | The RIB process cannot issue bound rebuild requests without an engine RPC sender\. | `ze request plugin restart <configured-name>` |
+| direct\-row refeed did not complete before the deadline\: \<cause\> | The command deadline expired before every direct row was rebuilt\. | `ze show bgp rib status` |
+| the captured destination session has ended | The destination session ended before direct\-row refeed completed\; its replacement session advertises current routes from scratch\. | `ze show bgp peer \| limit peer <peer> \| extensive` |
+| direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row\'s stored sent message receipt\. | `ze show bgp rib status` |
+| the captured destination session has ended\: \<cause\> | The destination session retired before direct\-row refeed completed\; its replacement session advertises current routes from scratch\. | `ze show bgp peer \| limit peer <peer> \| extensive` |
+| direct\-row refeed request failed\: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport\. | `ze show bgp rib status` |
+| direct\-row refeed received no bound update\-route output | The bound rebuild for \<prefix\> returned no writer output\. | `ze show bgp rib status` |
+| direct\-row refeed failed for \<prefix\>\: \<failure\> | The engine refused the bound rebuild for this direct row\. | `ze show bgp rib status` |
+| direct row \<prefix\> was not rebuilt\: \<warnings\> | The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current\. | `ze show bgp rib status` |
+
+### `request bgp rib refresh-selected`
+
+Run a settled selected\-output refresh for one captured ordinary session and family
+
+Owner: `bgp-rib`
+
+**Failures:**
+
+| Error | Why | Fix |
+|-------|-----|-----|
+| request bgp rib refresh\-selected\: expected 7 arguments \(\<peer\> owner \<peer\-owner\> session \<destination\-session\> family \<afi\/safi\>\) | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: peer address is not a valid IP address | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: expected keyword \"owner\" before peer owner | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: peer owner must be an unsigned integer | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: peer owner must be nonzero | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: expected keyword \"session\" before destination session | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: destination session must be an unsigned integer | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: destination session must be nonzero | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: expected keyword \"family\" before address family | Supply a peer IP address followed by owner \<nonzero\-owner\>\, session \<nonzero\-session\>\, and family \<afi\/safi\>\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| request bgp rib refresh\-selected\: unknown address family \<afi\/safi\> | The requested address family is not registered\. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
+| an ordinary destination has no deciding refresh worker | Selected family refresh requires an active deciding refresh dispatcher\. | `ze request plugin restart <configured-name>` |
+| the captured ordinary destination session is no longer current | Selected refresh must preserve the destination\'s live captured owner and session\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh dispatcher has stopped\; reconnect the deciding process | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh names no admitted destination Session\; use its current ordinary UP receipt | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh owner differs from its captured destination\; preserve the original Peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected output to \<peer\> Session \<destination\-session\> was refused because the engine retired that Session \(\<cause\>\)\; its routes leave with the Session\'s DOWN and its successor Session sends its own initial sync\, so repeat the operation once the peer is established again | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh family was not registered for this captured Session\; use a family from its OPEN | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh marker writer is unavailable\; bind the SDK refresh operation before admitting destinations | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh owner differs from the active captured Session\; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| selected family refresh was refused\: selected refresh owner differs from the queued captured Session\; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family\. | `ze show bgp rib status` |
+| the selected refresh dispatcher failed fatally\: \<cause\> | The dispatcher stopped deciding output for every destination\, so no refresh can settle\. | `ze request plugin restart <configured-name>` |
+| selected family refresh did not settle\: \<cause\> | The destination refresh did not finish before the command deadline or its captured session ended\. | `ze show bgp rib status` |

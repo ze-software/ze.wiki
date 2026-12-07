@@ -5,13 +5,13 @@ The CLI is a network OS shell, not a Unix wrapper. You connect over SSH, you get
 ## The four entry points
 
 ```bash
-ze cli                              # Interactive shell
-ze cli -c "show bgp peer list"      # One-shot command, exits after
-ze show bgp peer upstream detail    # Read-only query, safe in scripts
-ze start --cli                      # Start daemon + interactive CLI attached
-ze show debug | ze pipe match reactor    # Offline pipe formatting
-ze start --web-only                 # Start daemon with web UI only (no SSH CLI)
-
+ze cli                                                        # Interactive shell
+ze cli -c "show bgp peer"                                     # One-shot command, exits after
+ze cli -c "show bgp peer | limit peer upstream | extensive"   # Narrowed peer detail (server-side)
+ze show bgp                                                   # Read-only query, safe in scripts
+ze start --cli                                                # Start daemon + interactive CLI attached
+ze show debug | ze pipe match reactor                         # Offline pipe formatting
+ze start --web-only                                           # Start daemon with web UI only (no SSH CLI)
 ```
 
 `ze cli` is the interactive path. `ze cli -c` runs a single command and exits, with a non-zero exit code on error so it composes with shell pipelines. `ze show` is the read-only subset: it cannot mutate state, which is exactly what you want in a monitoring script. `ze start --cli` starts the daemon and immediately drops into an interactive CLI session attached to it. `ze pipe` (formerly `ze format`) brings the pipe operators of the table below to any command's output offline: pipe through `ze pipe json` or `ze pipe match <text>`. `ze start --web-only` starts the daemon with the web UI but without the SSH CLI server.
@@ -43,7 +43,7 @@ request l2tp outgoing-call remote lns1 called 5551234
 send bgp * flowspec destination 192.0.2.0/24 discard
 ```
 
-After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. After the object come positional keyword filters. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
+After the verb comes the object, which is the component or plugin that owns the command (`host`, `crashes`, `ddos`, `anomaly`, `traffic`, `l2tp`, and so on), so the command tree mirrors the plugin tree. Operational display commands stop at their subject and narrow server-side through `| limit <key> <value>` (plus optional `| extensive` for full detail), while state-changing action commands (`request`, `create`, `delete`, `update`, `clear`, `send`) keep mandatory positional selectors in the path. Address family and other qualifiers are keywords in the grammar (`show neighbor ipv6`, `show traffic usage name eth0`), never `--flags`. The `--flag` spelling belongs only to the offline `ze ...` shell tooling, not to the command model.
 
 The grammar is now uniform: the last noun-first reads were nested under `show` (`event list` became `show event list`, `command list`/`help`/`complete` became `show command ...`), enabling debug for a subsystem became `set debug module <name>` and disabling it `delete debug module <name>`, and `clear interface counters [<name>]` puts the action ahead of the interface name.
 
@@ -59,8 +59,10 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `bgp health` | `show bgp health` |
 | `bgp monitor` | `monitor bgp` |
 | `bgp metrics values` / `bgp metrics list` | `show metrics values` / `show metrics list` |
-| `peer list` | `show bgp peer list` |
-| `rib routes received` / `rib routes sent` | `show bgp rib \| received` / `show bgp rib \| sent` |
+| `peer list`, `show bgp peer list` | `show bgp peer` |
+| `show bgp peer <sel> detail`, `capabilities`, `statistics` | `show bgp peer \| limit peer <sel> \| extensive` (or `\| capabilities`, `\| statistics`, `\| session-facts`; omit `\| limit peer <sel>` for all peers) |
+| `show bgp peer <sel> history` / `show bgp peer <sel> rib` | `show bgp peer history \| limit peer <sel>` / `show bgp peer rib \| limit peer <sel>` |
+| `rib routes received` / `rib routes sent`, `show bgp rib \| peer <sel>` | `show bgp rib \| received` / `show bgp rib \| sent`, `show bgp rib \| limit peer <sel>` |
 | `rib clear-in` / `rib clear-out` | `clear bgp rib in` / `clear bgp rib out` |
 | `rib inject` / `rib withdraw` | `request bgp rib inject` / `request bgp rib withdraw` |
 | `cache list` | `show cache` |
@@ -77,7 +79,10 @@ The grammar is now uniform: the last noun-first reads were nested under `show` (
 | `system file-descriptors max <n>` | `set system file-descriptors max <n>` |
 | `system kernel-log count <n>` / `system memory-map` | `show system kernel-log count <n>` / `show system memory` |
 | `interface rate [<name>]` | `show interface rate [<name>]` |
-| `show interface detail <name>` / `show interface counters <name>` | `show interface name <name> detail` / `show interface name <name> counters` |
+| `show interface detail <name>`, `show interface name <name> detail` | `show interface \| limit name <name> \| extensive` |
+| `show interface counters <name>`, `show interface name <name> counters` | `show interface counters \| limit name <name>` |
+| `show interface type <type>` | `show interface \| limit type <type>` |
+| `request interface migrate\|up\|down\|mtu\|mac` | Removed with no replacement. Interface admin state, MTU, MAC, and migration are declarative through config editing and `commit`. |
 | `capture interface [<name>]` | `show capture interface [<name>]` |
 | `runtime memory` | `show runtime memory` |
 | `traceroute <target>` / `tcp-check <host> <port>` | `show traceroute <target>` / `show tcp-check <host> <port>` |
@@ -161,13 +166,15 @@ The full list lives in [reference/command-reference.md](command-reference). The 
 ### Peer commands
 
 ```text
-show bgp peer list
-show bgp peer <selector> detail
-show bgp peer <selector> capabilities
-show bgp peer <selector> statistics
-show bgp peer <selector> history
-show bgp peer <selector> rib
-show bgp [<afi>/<safi>]
+show bgp peer
+show bgp peer | extensive
+show bgp peer | limit peer <selector> | extensive
+show bgp peer | limit peer <selector> | capabilities
+show bgp peer | limit peer <selector> | statistics
+show bgp peer | limit peer <selector> | session-facts
+show bgp peer history | limit peer <selector>
+show bgp peer rib | limit peer <selector>
+show bgp [family <afi> <safi>]
 show bgp | summary          # aggregate fields alone (router-id, local-as, uptime, peer counts)
 show bgp | peers            # peer rows alone, as a table
 show bgp health
@@ -189,10 +196,10 @@ The peer selector takes `*` (all peers), an exact IP, a peer name, an ASN (`as65
 ```text
 send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>
 send bgp <sel> update hex <hex>
-show bgp rib | received [| peer <selector>] [| family <family>]
-show bgp rib | advertised [| peer <selector>] [| family <family>]
+show bgp rib | received [| limit peer <selector>] [| family <family>]
+show bgp rib | advertised [| limit peer <selector>] [| family <family>]
 show bgp rib | received | count
-show bgp peer <name> rib | received
+show bgp peer rib | limit peer <name> | received
 show bgp rib best [| reason]
 show bgp rib best status
 show bgp rib status
@@ -205,10 +212,10 @@ show bgp rib rpf <family> <source-addr>   # reverse-path LPM lookup in the Loc-R
 
 `request bgp rib inject` takes a peer label, not a live session, so you can prime the Adj-RIB-In without anyone connected.
 
-On `show bgp rib` and `show bgp peer <name> rib`, every scope, filter, and reducer is a **pipe operation only**:
+On `show bgp rib` and `show bgp peer rib`, every scope, filter, and reducer is a **pipe operation only**:
 
 - **Scope:** `received`, `advertised` (or `sent`), `sent-received`, `candidates`
-- **Filters:** `peer`, `family`, `prefix`, `covering`, `exact`, `detail`, `path` (supports `^` start and `$` end anchors), `regexp`, `cidr-only`, `community`, `community-list`, `as-path-list`, `match`
+- **Filters:** `limit peer`, `family`, `prefix`, `covering`, `exact`, `detail`, `path` (supports `^` start and `$` end anchors), `regexp`, `cidr-only`, `community`, `community-list`, `as-path-list`, `match`
 - **Reducers:** `count`, `first`, `last`, `histogram`, `graph`, `reason`
 
 Passing these as bare arguments is refused, and the refusal prints the pipe form to type instead (for example, `show bgp rib | received | count` instead of `show bgp rib received count`).
@@ -249,18 +256,18 @@ In edit mode, `show | compare` diffs the candidate against the committed config 
 show host [cpu|nic|memory|dmi|thermal|storage|kernel|platform|all]
 show health                     # Component health registry
 show policy list                # BGP filter types and named instances
-show policy chain peer <peer>   # Effective BGP filter chain for a peer
+show policy chain [import|export] | limit peer <peer>   # Effective BGP filter chain for a peer
 show policy routes              # Policy-based routing rules (PBR)
 show static                     # Static routes with BFD status
 show rib                        # Protocol RIB (route-type marks a discard route)
-show interface                  # Every interface, full detail
+show interface                  # Every interface, brief summary (add | extensive for full detail)
 show interface brief            # One line each: name, state, IP, MTU
 show interface scan             # Discover and classify every OS interface
-show interface type <type>      # Only interfaces of that type
-show interface errors           # Only interfaces with a non-zero error or drop counter
-show interface rate [<name>]    # Per-interface rate tracking
-show interface name <n> detail  # Full detail for one interface
-show interface name <n> counters # Counters for one interface
+show interface | limit type <type>            # Only interfaces of that type
+show interface errors                         # Only interfaces with a non-zero error or drop counter
+show interface rate [<name>]                  # Per-interface rate tracking
+show interface | limit name <n> | extensive   # Full detail for one interface
+show interface counters | limit name <n>      # Counters for one interface
 show bmp sessions               # BMP receiver sessions
 show bmp peers                  # BMP monitored peers
 show bmp collectors             # BMP sender collector status
@@ -269,7 +276,7 @@ show rr status                  # Route reflector running state
 show rr peers                   # Route reflector peer states
 show vpn ipsec status           # IPsec engine status
 show vpn ipsec sa               # Active IKE and Child SA details, with byte and packet counters
-show vpn ipsec peer name <name> # One IPsec peer, full detail
+show vpn ipsec peer | limit name <name> # One IPsec peer, full detail
 show vpn ipsec dataplane sa [spi <spi>]   # Kernel SAD read back
 show vpn ipsec dataplane policy # Kernel SPD read back
 show vpn ipsec dataplane drift  # Child SAs the kernel does not hold; exits non-zero on drift
@@ -381,7 +388,7 @@ A row operator acts on rows, and it is refused when the answer holds none. `matc
 
 `| json` is the one that matters most for scripting. The output is the same JSON envelope every other Ze surface produces, so you can pipe it through `jq` and get the same fields you would see from the REST API. Pipes compose: `monitor traceroute <target> | log | origin` adds one line per round with ASN annotations.
 
-`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer list | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest by field name instead, and `| fill alpha reverse` turns that order around. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
+`| display` and `| fill` are independent. `| display` names the fields that lead; `| fill` decides whether the columns it did not name come back, and how they are ordered. `show bgp peer | display state | fill` shows state first, then every other column in the command's own order; `| fill alpha` sorts the rest by field name instead, and `| fill alpha reverse` turns that order around. `| display` reaches `| json`, `| ndjson`, and `| yaml` too, because which fields to answer with is a question you asked out loud; `| fill` does not, because JSON key order carries no meaning for a program.
 
 `| save <path>` works only where your own process runs the chain: an interactive session, the monitors, and `ze pipe`. It is refused by name over `ze cli -c`, an SSH exec channel, and the web, because the daemon expands the chain there on the caller's behalf and would write to its own filesystem with its own privileges. A shell redirect already does the job on those surfaces.
 
@@ -404,9 +411,11 @@ A plugin can declare both pipe aliases and custom pipe operations for its own co
 
 ### What a command supports
 
-`show command help <command>` and `ze help command [<filter>] --json` publish a unified `pipe-operations` list for each command. Every entry names its `source` (`generic`, `override`, `command`, or `alias`), its `argument`, its `available` status, and its `description`, matching what Tab completion offers.
+`show command help <command>` and `ze help command [<filter>] --json` publish a unified `pipe-operations` list for each command. Every entry names its `source` (`generic`, `override`, `command`, or `alias`), its `argument`, its `available` status, its `description`, and any registered `keys` for `| limit <key> <value>`, matching what Tab completion offers.
 
 Help comes in two fields. `short-help` carries the one-line summary that listings render. `description` carries the fuller explanation when the command declares one. Neither field is derived from the other.
+
+Built-in commands and plugins (compiled-in or external over Stage 1) can also declare their operational failure modes, each carrying `message` (what the operator sees), an optional `why` explanation, and `fix` (the exact corrective command or action). Every help surface derives them from that single declaration: `show command help <command>` emits a `failures` list for the exact command path (without inheriting parent failures), `ze <verb> ... --help` renders a `Failures:` section, and `ze help command --json`, `ze help command --verbose`, and the generated command catalog publish the same entries.
 
 ```bash
 ze help command "show bgp" --json
@@ -436,11 +445,18 @@ environment {
 }
 ```
 
-A session override is `set cli format <value>` in operational mode; `set cli format` with no argument prints the current format. An explicit display pipe on a command always wins over the configured or session default, so `show bgp peer list | json` is JSON regardless of the default.
+A session override is `set cli format <value>` in operational mode; `set cli format` with no argument prints the current format. An explicit display pipe on a command always wins over the configured or session default, so `show bgp peer | json` is JSON regardless of the default.
 
-### Command-owned filters
+### Command-owned filters and keyed narrowing
 
-Some pipe segments are owned by the command rather than the shell. `show bgp rib | received`, `show bgp rib | advertised`, and `show bgp rib | peer <selector>` are folded into server-side arguments so the daemon does the filtering and streams only the matching rows, instead of the shell filtering a full response after the fact. Display and transform pipes (`json`, `table`, `resolve`, `origin`, and so on) stay client-side. In interactive mode the whole pipe chain is validated up front against each command's declared filter metadata, so an unsupported or misspelled filter is rejected before the command runs rather than after it has already produced output.
+Some pipe segments are owned by the command rather than the shell. Operational display commands narrow server-side through one keyed pipe operator, `| limit <key> <value>`, rather than embedding item selectors in the command path. Pressing Tab after `| limit ` autocompletes each command's registered YANG key names across CLI, SSH, and web, and `show command help` and `ze help command --json` publish the same keys.
+
+- `show bgp peer` returns lightweight rows for all configured peers; narrow server-side with `| limit peer <selector>` and select full or specialized views with `| extensive`, `| capabilities`, `| statistics`, or `| session-facts`.
+- `show bgp rib | received`, `show bgp rib | advertised`, and `show bgp rib | limit peer <selector>` fold into server-side arguments so the daemon filters and streams only the matching rows instead of filtering a full response after the fact.
+- Single-item display commands across interfaces, BFD, L2TP, PPPoE, subscriber, PKI, IPsec, firewall, DNS cache, config, data, env, metrics, skills, VRRP, and fleet narrow with `| limit <key> <value>` (and `| extensive` on `show interface` and `show subscriber`).
+- State-changing action commands (`request`, `create`, `delete`, `update`, `clear`, `send`) keep mandatory positional selectors in the command path so the target is explicit before the pipe.
+
+Display and transform pipes (`json`, `table`, `resolve`, `origin`, and so on) stay client-side. In interactive mode the whole pipe chain is validated up front against each command's declared filter metadata, so an unsupported or misspelled filter or key is rejected before the command runs rather than after it has already produced output.
 
 ## Interactive features
 
@@ -452,7 +468,7 @@ Operational command arguments are YANG-typed. The schema that drives completion 
 
 ### Show convention
 
-Read-only queries follow the `show <noun> ...` convention with the selector inside the path: `show bgp peer <selector> detail`, `show bgp peer <selector> capabilities`, `show bgp`, and `show bgp <afi>/<safi>` for a per-family summary. The family argument on `show bgp` is checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
+Read-only queries stop at their subject and narrow server-side through pipes: `show bgp peer | limit peer <selector> | extensive`, `show bgp peer | limit peer <selector> | capabilities`, `show interface | limit name <n> | extensive`, `show bgp`, and `show bgp family <afi> <safi>` for a per-family summary. Retired display spellings that put selectors or `detail`/`list` tokens inside the path are refused without compatibility aliases. The family arguments on `show bgp family <afi> <safi>` are checked against the families peers have actually negotiated, and an unknown or un-negotiated family rejects with the set of families currently reachable on the running daemon.
 
 ## Session transcript
 

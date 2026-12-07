@@ -28,7 +28,7 @@ On the appliance build, Ze also sets the kernel host name (what `uname -n`, sysl
 
 ## Users and SSH
 
-The user database and the SSH host key live in the live store directory (`database/`) and are created by `ze init`. (`database.zefs` is used for backup artifacts and appliance seeds.) `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ED25519 host key.
+The user database and the SSH host key live in the live store directory (`database/`) and are created by `ze init`. (`database.zefs` is used for backup artifacts and appliance seeds.) `ze init` is interactive by default and prompts for a username, a password, an SSH host, and an SSH port. Defaults are `127.0.0.1:2222` and an auto-generated ECDSA P-384 host key (`ssh_host_ecdsa_key`; existing `ssh_host_ed25519_key` files continue to load unchanged).
 
 The same `database/` store also holds **runtime state** that must survive a restart: BFD authentication sequence numbers, DDoS baselines, the NTP last-sync time, and traffic-control qdisc snapshots. That store is opened whenever a config directory is pinned, including when the config itself is read from a file rather than from stored versions. Which backend holds the *config* does not decide whether runtime state survives a restart.
 
@@ -46,7 +46,7 @@ Every credential surface reads the user list of the RUNNING config, not a snapsh
 
 ### SSH public key authentication
 
-Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521. Multiple keys per user are supported.
+Users can authenticate with SSH public keys instead of (or in addition to) passwords. Supported key types: `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, `ecdsa-sha2-nistp256`, `ssh-ed25519`, `ssh-rsa`, `ssh-mldsa-44`, `ssh-mldsa-65`, and `ssh-mldsa-87`. Multiple keys per user are supported. The SSH server prefers `mlkem768x25519-sha256` first, orders P-384 and P-521 ahead of 256-bit key exchange, and drops SHA-1 key exchange and `ssh-rsa` server algorithms.
 
 ### Static DNS nameservers
 
@@ -72,7 +72,7 @@ environment {
 }
 ```
 
-When no TLS certificate is configured, Ze generates an ECDSA P-256 self-signed certificate on first start with SANs for `localhost`, `127.0.0.1`, `::1`, and the listen address.
+When no TLS certificate is configured, Ze generates an ECDSA P-384 self-signed certificate on first start with SANs for `localhost`, `127.0.0.1`, `::1`, and the listen address (existing stored P-256 certificates continue to load unchanged). Management and bus TLS listeners enforce TLS 1.2 minimum and prefer `X25519MLKEM768`, P-384, P-521, X25519, and P-256 key-exchange groups.
 
 To serve your own chain instead, name a `pki { }` store entry with the `certificate` leaf:
 
@@ -106,22 +106,21 @@ The `--insecure-web` command-line flag turns off authentication and forces the l
 ```text
 environment {
     looking-glass {
-        enabled true;
+        enabled   true;
+        auth-mode open;
         server main {
             ip   0.0.0.0;
-            port 3443;
+            port 8443;
         }
     }
 }
 ```
 
-The Looking Glass runs on its own port, separate from the web UI. It is read-only and unauthenticated by design.
+The Looking Glass runs on its own port, separate from the web UI, and is always read-only. Enabling it requires an explicit `auth-mode` (`open`, `secret`, or `user`; there is no default).
 
-**TLS is on by default.** A `looking-glass` block with no `tls` leaf serves `https://`. Write `tls false` in the block, or set `ze.looking-glass.tls=false`, to serve plaintext behind a TLS-terminating proxy. A box with no blob storage that only inherited the default gets a warning naming `ze init` rather than a failure, so a hardening default does not remove a working looking glass. An explicit `tls true` on such a box is an error.
+**TLS is on by default.** Each `server` entry serves `https://` unless it specifies `tls false`. In `auth-mode open`, you may set `tls false` to serve plaintext behind a TLS-terminating proxy (and a box without a store falls back to HTTP with a warning unless `tls true` is explicit). In `auth-mode secret` or `auth-mode user`, every non-loopback endpoint requires TLS; plaintext and storeless HTTP fallback are refused off loopback.
 
-An optional bearer token gates the routes. Write it in the `token` leaf, or set `ze.looking-glass.token`.
-
-The `tls`, `token`, and `server` settings apply whenever the block exists, whatever started the server. `ze.looking-glass.enabled` and `ze.looking-glass.listen` start a listener without any `enabled true` leaf, and the block still supplies its settings to it. When no block names a server at all, an env-started looking glass binds `0.0.0.0:8443`.
+Configure `secret` (`ze.looking-glass.secret`) for `auth-mode secret`, or authenticate named AAA accounts in `auth-mode user`. `ze.looking-glass.enabled`, `ze.looking-glass.listen`, `ze.looking-glass.auth-mode`, `ze.looking-glass.secret`, and `ze.looking-glass.certificate` override from the environment. Changing `auth-mode` or `secret` on a running looking glass requires a restart.
 
 See [looking-glass](looking-glass) for the deeper reference.
 
@@ -139,33 +138,32 @@ environment {
 }
 ```
 
-The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it. Bearer-token authentication is available through `ze.mcp.token` or the `token` leaf. A token written beside an explicit `auth-mode none` does not authenticate: the server builds its accept-all authenticator, and the guard below reads the mode the server will actually use.
+The MCP server defaults to `127.0.0.1:8080`. That is deliberate: MCP is local-only unless you explicitly override it. Shared-secret authentication uses `ze.mcp.secret` or `secret` (`auth-mode secret`), per-identity secrets use `auth-mode secret-list`, and OAuth uses `auth-mode oauth`. A secret written beside an explicit `auth-mode none` does not authenticate: the server builds its accept-all authenticator, and the guard below reads the mode the server will actually use.
 
 **MCP and gNMI serve TLS or nothing once a TLS file is named.** Naming either `tls cert` or `tls key` asks for TLS. A half-named pair, a file that cannot be read, or a certificate and key that do not match disables that listener, which never falls back to plain text. The error names the file, why, and the fix, and the rest of the daemon keeps running. Correct the file or the leaf, then run `ze signal restart`. For gNMI the error carries `doctor-gnmi-tls-material`, which `ze doctor` also reports before the daemon starts: see [gNMI: TLS](gnmi#tls).
 
 ## Management listener guard
 
-Ze isolates any management listener bound to a non-loopback address without authentication, or without TLS where the service requires it (gNMI, MCP, and gRPC). At `ze start`, the guard filters each listener per address so safe addresses (loopback or protected) start normally and Ze itself keeps running. Each breaching address or service stays down and is reported under `doctor-service-not-started` in logs, `show errors`, and `show doctor`, naming the service, address, and fix.
+Ze isolates any management listener bound to a non-loopback address without authentication, or without TLS where the service requires it (gNMI, MCP, gRPC, and looking glass in `secret` or `user` mode). At `ze start`, the guard filters each listener per address so safe addresses (loopback or protected) start normally and Ze itself keeps running. Each breaching address or service stays down and is reported under `doctor-service-not-started` in logs, `show errors`, and `show doctor`, naming the service, address, and fix.
 
 Offline `ze config validate`, offline `ze doctor`, and live configuration reloads refuse breaching listeners.
 
 | Service | Authentication and transport that permit a remote listener |
 |---|---|
 | Web in insecure mode | Drop `insecure` and configure users |
-| MCP | `ze.mcp.token` or an `environment.mcp auth-mode` that gates every request (`bearer`, `bearer-list`, `oauth`), plus TLS (`tls cert` and `tls key`) |
-| gNMI | `ze.gnmi.token` or `environment.gnmi token`, plus TLS |
+| MCP | `ze.mcp.secret` or an `environment.mcp auth-mode` that gates every request (`secret`, `secret-list`, `oauth`), plus TLS (`tls cert` and `tls key`) |
+| gNMI | `auth-mode user` (default) or `auth-mode secret` (`ze.gnmi.secret` / `environment.gnmi secret`), plus TLS |
+| Looking Glass | `auth-mode open` (public HTTP or HTTPS), or `auth-mode secret` / `auth-mode user` plus TLS |
 | REST API | Plain HTTP is restricted to loopback. Place a TLS terminator in front for remote access |
 | gRPC API | `ze.api-server.token` (or initialized users) plus `environment.api-server.grpc` `tls-cert` and `tls-key` |
 
 Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard addresses (`0.0.0.0`, `::`, `:port`), empty addresses, DNS names, and the name `localhost` all count as non-loopback, because the guard fails closed when it cannot prove an address is local. A surface whose feature gate is compiled out of the binary never declares, because it cannot bind.
 
-The public Looking Glass is a separate, intentionally unauthenticated read-only service and is not covered by this guard.
-
-`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for a remote gNMI listener with no token or TLS, and `config-mcp-invalid` for an MCP block that asks for a remote bind without authentication or TLS. Neither command can read another process's environment, so a listener published only by an environment variable is isolated at boot under `doctor-service-not-started`.
+`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for an invalid or unprotected gNMI listener, `config-lg-invalid` for a missing `auth-mode` or plaintext non-loopback `secret`/`user` looking glass, and `config-mcp-invalid` for an MCP block that asks for a remote bind without authentication or TLS. Neither command can read another process's environment, so a listener published only by an environment variable is isolated at boot under `doctor-service-not-started`.
 
 ### A dormant block still names the listener it authenticates
 
-`enabled` answers "start a listener". It never answers "how does this service authenticate". A block without `enabled true` still supplies the token, the TLS material, and the address of a service that `ze.web.enabled`, `ze.gnmi.enabled`, `ze.looking-glass.enabled`, `ze.api-server.rest.enabled`, or `ze.api-server.grpc.enabled` starts.
+`enabled` answers "start a listener". It never answers "how does this service authenticate". A block without `enabled true` still supplies the authentication settings (`auth-mode`, `secret`, or API `token`), the TLS material, and the address of a service that `ze.web.enabled`, `ze.gnmi.enabled`, `ze.looking-glass.enabled`, `ze.api-server.rest.enabled`, or `ze.api-server.grpc.enabled` starts.
 
 Two upgrade consequences follow. A service you reached from off-box through the `0.0.0.0` default now answers only where its block says, so delete the `server` entry or name the address you want in order to publish on every interface again. And a boot that used to be refused for a missing credential now finds the credential the operator had already written in the dormant block.
 
@@ -284,7 +282,7 @@ The SSH server is configured under `environment { ssh { } }`. It is disabled by 
 environment {
     ssh {
         enabled true;
-        host-key /etc/ze/ssh_host_ed25519_key;
+        host-key /etc/ze/ssh_host_ecdsa_key;
         idle-timeout 600;
         max-sessions 16;
         server main {
@@ -298,9 +296,9 @@ environment {
 | Leaf | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | boolean | `false` | Enable the SSH server. |
-| `host-key` | string | config dir + `ssh_host_ed25519_key` | Path to the host key file. Auto-generated if missing. |
+| `host-key` | string | config dir + `ssh_host_ecdsa_key` | Path to the host key file. Generates ECDSA P-384 if missing; existing `ssh_host_ed25519_key` files continue to load unchanged. |
 | `idle-timeout` | uint32 | `600` | Idle timeout in seconds before a session is closed. |
-| `max-sessions` | uint16 | — | Maximum concurrent SSH sessions. |
+| `max-sessions` | uint16 | `8` | Maximum concurrent SSH sessions. |
 
 The `server` list works the same as the web and looking-glass listeners: each entry has a `name`, an `ip` (default `0.0.0.0`), and a `port` (default `2222`). You can define more than one listener if you need to bind to multiple addresses.
 
@@ -375,27 +373,31 @@ The `environment { }` block contains several sub-containers that control process
 
 ### daemon
 
-Process management. Controls privilege dropping and daemonisation.
+Process management. Controls privilege dropping, daemonisation, and vendor-kernel module loading.
 
 ```text
 environment {
     daemon {
-        pid       /run/ze.pid;
-        user      zeuser;
-        daemonize true;
-        drop      true;
-        umask     0137;
+        pid                 /run/ze/ze.pid;
+        user                ze;
+        daemonize           true;
+        drop                true;
+        umask               0137;
+        load-kernel-modules true;
     }
 }
 ```
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `pid` | string | — | PID file path. |
-| `user` | string | `zeuser` | System user for privilege drop. |
-| `daemonize` | boolean | — | Run as a background daemon. |
-| `drop` | boolean | `true` | Drop privileges after startup. |
+| `pid` | string | -- | PID file path (must live in a daemon-writable directory such as `/run/ze/ze.pid` when dropping privileges). |
+| `user` | string | `zeuser` | System user for privilege drop (`ze.user` / `ZE_USER`). |
+| `daemonize` | boolean | -- | Run as a background daemon. |
+| `drop` | boolean | `true` | Drop privileges at startup. |
 | `umask` | string | `0137` | File creation mask (octal). |
+| `load-kernel-modules` | boolean | `true` | Automatically load missing kernel modules via `modprobe` on vendor Linux kernels (`ze.daemon.load-kernel-modules`). No-op on Ze's `-ze` kernel. |
+
+When `ze start <file>` or `ze -` starts as root on Linux with `ze.user` configured, Ze drops root privileges **early** -- before crashlog initialization, store open or creation, external plugin forks, engine startup, and PID file creation -- while retaining the retainable subset of four Linux daemon capabilities (`CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`) across every OS thread and forked external plugin. Bare `ze start` as root without `ZE_USER` refuses to switch users under an already-open root-owned database. See [Starting and stopping](starting-and-stopping#privilege-drop-and-linux-capabilities-zeuser) for privilege drop details and opt-in `drain-on-shutdown` routing protocol drains (`bgp`, `ospf`, `isis`, bounded at 60 seconds).
 
 ### api
 
@@ -406,9 +408,9 @@ Plugin API tuning. Affects how Ze communicates with external processes.
 | `ack` | boolean | `true` | Acknowledge API commands. |
 | `chunk` | int32 | `1` | Maximum lines before yield. |
 | `encoder` | enum: `json`, `text` | `json` | Default encoder for the plugin API. |
-| `compact` | boolean | — | Compact JSON encoding for INET. |
+| `compact` | boolean | -- | Compact JSON encoding for INET. |
 | `respawn` | boolean | `true` | Respawn dead plugin processes. |
-| `terminate` | boolean | — | Terminate Ze if a plugin process dies. |
+| `terminate` | boolean | -- | Terminate Ze if a plugin process dies. |
 | `cli` | boolean | `true` | Create the CLI named pipe. |
 
 ### debug
@@ -433,7 +435,7 @@ Fault injection for testing. Disabled unless `seed` is set to a non-zero value.
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `seed` | int64 | — | PRNG seed. `0` disables fault injection. |
+| `seed` | int64 | -- | PRNG seed. `0` disables fault injection. |
 | `rate` | string | `0.1` | Fault probability per operation (`0.0`-`1.0`). |
 
 ### cache
@@ -552,17 +554,33 @@ Per-device output covers health, temperature, power-on hours, error count, NVMe 
 
 ## PKI certificate store
 
-The `pki { }` block holds CA certificates and device certificates with private keys, shared by the IPsec and TLS consumers. Certificates are parsed from base64-DER, private keys are detected as PKCS8/SEC1/PKCS1, and key material uses `$9$` sensitive encoding. The store validates chains, checks expiry (health degraded at 30 days, down when expired), and raises report-bus warnings as expiry approaches.
+The `pki { }` block holds CA certificates and device certificates with private keys, shared by the IPsec and TLS consumers. Certificates are parsed from PEM or base64-DER, private keys are detected as PKCS8/SEC1/PKCS1 (including ECDSA, RSA, Ed25519, Ed448, and ML-DSA-44/65/87), and key material uses `$9$` sensitive encoding. Newly generated local CA roots, issued leaves, and self-signed HTTPS certificates default to ECDSA P-384 (existing stored P-256 material continues to load unchanged). The store validates chains, checks expiry (health degraded at 30 days, down when expired), and raises report-bus warnings as expiry approaches.
 
 ```bash
 show pki certificates
-show pki certificate <name>
-show pki certificate <name> pem
-show pki certificate <name> bundle pem
-show pki certificate <name> fingerprint
+show pki certificate | limit name <name>
+show pki certificate pem | limit name <name>
+show pki certificate bundle pem confirm | limit name <name>
+show pki certificate fingerprint | limit name <name>
+show pki local-ca pem
 ```
 
-The `pem` and `bundle pem` sub-commands export PEM for downstream consumers; `fingerprint` shows the certificate fingerprint.
+`show pki certificate pem | limit name <name>` exports the public certificate, `show pki certificate bundle pem confirm | limit name <name>` exports the certificate and private key (requires an explicit RBAC grant in `edit` and `confirm`; see [Authorization](authorization#explicit-grant-commands-pki-private-key-export)), `fingerprint` prints the certificate fingerprint, and `show pki local-ca pem` exports the active local CA's public certificate.
+
+### Local certificate authority (`pki local-ca`)
+
+By default, Ze keeps its local CA (used for plugin bus and managed listeners without a named `certificate`) in its live store. To keep or migrate an existing CA outside the store, configure `pki { local-ca { ... } }` with either a private `0700` directory (`type location`, containing `ca-cert.pem` and `ca-key.pem` at `0600`, owned by the daemon startup user) or an inline PEM pair (`type blob`, stored with `$9$` sensitive encoding):
+
+```text
+pki {
+    local-ca {
+        type     location;
+        location "/etc/ze/local-ca";
+    }
+}
+```
+
+Ze keeps the selected CA for the life of the daemon. Automatic downgrade recovery accepts a historical configuration only when the daemon can preserve its trust anchor, and `ze doctor` names the missing half when a CA pair is incomplete.
 
 A TLS listener names a store entry rather than a file path, and `ServerTLSMaterial` gives it the leaf certificate plus every stored intermediate. Five listeners read the PKI store:
 
@@ -606,6 +624,7 @@ system {
 system {
     update-check {
         url https://update.example.com/version.json;
+        trusted-key "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ... ops@example.com";
         interval 3600;
         auto-apply true;
         spread 1800;
@@ -622,23 +641,25 @@ system {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `auto-apply` | boolean | `false` | Enable automated download, verify, and stage. |
+| `trusted-key` | leaf-list | compiled-in keys | Up to 16 `ecdsa-sha2-nistp384` or `ssh-mldsa-87` OpenSSH public key lines (replaces compiled-in release keys when set). |
+| `auto-apply` | boolean | `false` | Enable automated signed download, verify, and version-directory staging (direct `/usr/local` installs only). |
 | `spread` | uint32 | `3600` | Maximum random delay before download (deterministic per device+version). |
-| `maintenance-window/start` | string | -- | Start of binary replacement window (HH:MM). |
-| `maintenance-window/end` | string | -- | End of binary replacement window (HH:MM). |
+| `maintenance-window/start` | string | -- | Start of version-directory staging window (HH:MM). |
+| `maintenance-window/end` | string | -- | End of version-directory staging window (HH:MM). |
 | `restart/time` | string | -- | Restart time (HH:MM). Use `restart { immediate; }` for immediate restart. |
 
-SHA-256 verified download, atomic binary replacement via rename with `.prev` rollback. Manual CLI commands: `update system firmware {check,download,apply,restart,rollback}`. See [Self-Update](self-update) for the full guide.
+Every update path verifies OpenSSH SSHSIG signatures (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`) and SHA-256 digests, unpacks into `<prefix>/lib/ze/<release>/` beside the running release, and rolls back via `ze uninstall version <release>`. Manual CLI commands: `update system firmware {check,download,apply,restart,rollback}`. See [Self-Update](self-update) for the full guide.
 
 ### ze update serve
 
 Standalone update server for build infrastructure:
 
 ```bash
-ze update serve --listen :8080
+ze appliance sign binary /path/to/ze_26.12.03_linux_amd64.tar.gz version 26.12.03
+ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
 ```
 
-Serves an enhanced manifest at `/version.json`, binaries at `/<goos>/<goarch>`, and SHA-256 digests. Supports file-based and SIGUSR1 pause toggling.
+Serves a signed manifest envelope at `/version.json`, release archives at `/<goos>/<goarch>`, and SHA-256 digests. Refuses to start without valid `.statement` and `.statement.sig` sidecars. Supports file-based and SIGUSR1 pause toggling.
 
 ## System readiness: ze doctor
 
@@ -671,7 +692,7 @@ ze request support archive --sensitive --reason "ticket-1234"
 ze request support archive --json
 ```
 
-Privacy-by-default keeps secrets out unless `--sensitive` is given. Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` and return `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat <key>`. See [Health Checks](health-checks) for the module list.
+Privacy-by-default keeps secrets out unless `--sensitive` is given. Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` and return `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat | limit key <key>`. See [Health Checks](health-checks) for the module list.
 
 ## Runtime health
 
@@ -716,7 +737,7 @@ When a config reload changes listener endpoints (web UI, Looking Glass, REST, gR
 
 A reload rebuilds the credentials of the running REST and gRPC servers. Add a token, rotate it, remove it, or edit the user list, and the change takes effect on the next reload with no restart and no rebind.
 
-The web and MCP servers choose their authentication once, when they are built. A reload that asks either of them for a different mode fails the whole commit before anything is applied:
+The web, MCP, gNMI, and looking-glass servers choose their authentication once when they start (and gNMI also binds its TLS files and config-driven `enabled` state at start). A reload that tries to change those settings on a running server is refused pre-apply before anything is applied:
 
 ```
 <service> cannot change its authentication while running: it is serving

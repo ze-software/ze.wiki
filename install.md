@@ -34,99 +34,127 @@ cd ze
 ./ze version
 ```
 
-The launcher builds `bin/ze` with the checkout's feature gates and patched Go standard library. It is both the daemon and CLI. [Building](building) covers custom builds; the [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) covers distribution prerequisites and a manual RBAC setup.
+The launcher builds `bin/ze` with the checkout's feature gates and patched Go standard library. It is both the daemon and CLI. The fleet web interface (`ze_fleet_ui`) is omitted from default `ze` builds and built by default only in `./zem` and `./zem-demo`. [Building](building) covers custom builds and `./le build release`; the [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) covers distribution prerequisites and a manual RBAC setup.
 
-The development binaries are separate builds of the same `./cmd/ze` tree under other tags, and you do not need them to run a peer:
+## Linux packages (`.deb` and `.rpm`)
 
-- `bin/ze-test`. Test helpers: a sink peer that accepts any BGP session, encoding and protocol test fixtures. Built for you by `./le functional ...` into the running session's own directory.
-- `bin/ze-chaos`. The deterministic chaos orchestrator. Built for you when a chaos suite needs it.
-- `bin/ze-analyse`. Offline analysis tools: `go build -tags ze_analyze -o bin/ze-analyse ./cmd/ze`.
+Linux `.deb` (Debian 12+, Ubuntu 24.04+) and GPG-signed `.rpm` (Rocky Linux 9+, Fedora 41+) packages can be built from source with `./le build release` (no prebuilt public packages are published yet). They install Ze under `/usr`:
 
-## Verify
+- `/usr/bin/ze` (POSIX shell launcher) and `/usr/lib/ze/<release>/ze` (root-owned versioned binary)
+- `/usr/lib/systemd/system/ze.service`, `sysusers.d`, `tmpfiles.d`, and `/usr/share/ze/install-method` (`deb` or `rpm`)
+- Vendor shell completions for bash, zsh, and fish, plus RPM `50-ze.preset` and `%license`
+- Release artifacts include deterministic pure-Go SPDX 2.3 binary SBOMs (`ze_<version>_linux_<arch>.spdx.json`), `release-manifest.json`, and `SHA256SUMS` alongside `checksums.txt`
 
-Check the binary runs and reports a version:
+On fresh installation, the package creates the locked `ze:ze` system account, bootstraps a loopback-only `127.0.0.1:2222` store in `/etc/ze` via `/usr/bin/ze init --automatic` (with a 32-byte CSPRNG `admin` credential stored hashed only), enables `ze.service` (honoring `/dev/null` masks, `policy-rc.d`, RPM presets, and non-PID1 containers), and starts the service cleanly. Because `/usr/lib/ze` is root-owned, packaged units run `ExecStartPre=+/usr/bin/ze kernel module load` (and matching `ExecReload`) to load vendor-kernel modules while reading `/etc/ze/database` safely as user `ze` and keeping the daemon unprivileged.
+
+Upgrades, downgrades, and interrupted-transaction retries snapshot service state atomically in `/var/lib/ze-package/transaction.json` and preserve `/etc/ze` and administrator drop-ins byte-identically. Package removal (`apt remove ze` / `dnf remove ze`) keeps `/etc/ze` (removed only on Debian `apt purge ze` / `dpkg --purge ze`). Because the package manager owns binary upgrades, Ze selects the `package-managed` update backend and refuses self-update (`ze doctor` warns with `doctor-update-package-managed` if `system { update-check { auto-apply true; } }` is set).
+
+## Install on PATH (versioned `/usr/local` layout)
+
+Direct Linux installations use a versioned directory layout under `/usr/local` (and `/usr` for `.deb`/`.rpm` packages):
+
+| Path | Purpose |
+|------|---------|
+| `<prefix>/bin/ze` | Regular-file POSIX `sh` launcher script (never a symlink). Runs the numerically newest installed CalVer release (`YY.MM.DD` or `YY.MM.DD.N`), or `ZE_VERSION=<release>` for one invocation. |
+| `<prefix>/lib/ze/<release>/ze` | Real `ze` binary for `<release>`. |
+| `<prefix>/share/ze/install-method` | Package marker (`deb`, `rpm`, or `homebrew`); absent on direct `/usr/local` installs. |
+
+Extract a release tarball at `/` and initialize `/etc/ze` and `ze.service` (or run `sudo ./ze install` from a built checkout):
 
 ```bash
-bin/ze version
-```
-
-You should see a version string and the build commit. If `ze version` prints nothing or errors out, the build is broken and you should file an issue before going any further.
-
-## Install on PATH
-
-Install the running binary, initialize absent state and start the systemd service:
-
-```bash
-sudo ./ze install
+sudo tar -C / -xzf ze_26.12.03_linux_amd64.tar.gz
+sudo ze install
 systemctl status ze.service --no-pager
 ```
 
-The default binary is `/usr/local/bin/ze`, with private state in `/etc/ze`. A fresh installation prompts for management credentials and creates loopback-only SSH access. It does not configure host interfaces. Follow the connection command the installer prints, then run `ze doctor` and inspect your routing state.
+Once one release is installed, add later releases through the launcher, which verifies the signed statement, SHA-256 digest, size, and safe archive members before extracting:
+
+```bash
+sudo ze install release ze_26.12.07_linux_amd64.tar.gz
+ze show version list
+ZE_VERSION=26.12.03 ze show version
+```
+
+`ze version list` is refused and points to `ze show version list`. A fresh `sudo ze install` prompts for management credentials and creates loopback-only SSH access in `/etc/ze` without configuring host interfaces. Follow the connection command the installer prints, then run `ze doctor`.
 
 Repeat installation preserves configuration, credentials and compatible service customizations. Select another prefix, foreground operation, or a dry run explicitly:
 
 ```bash
-sudo ./ze install --prefix /opt/ze
-sudo ./ze install --no-service
-sudo ./ze install --dry-run
+sudo ze install --prefix /opt/ze
+sudo ze install --no-service
+sudo ze install --dry-run
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--prefix` | `/usr/local` | Installation prefix (binary goes to `<prefix>/bin/ze`). |
+| `--prefix` | `/usr/local` | Installation prefix (launcher at `<prefix>/bin/ze`, versions under `<prefix>/lib/ze/`). |
 | `--no-service` | | Install for foreground operation without a service. |
 | `--dry-run` | | Print what would be done without making changes. |
 
-The config directory is derived from the binary path: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. Without systemd, installation prints the foreground start command. For separate binary, initialization and service steps, use the manual workflow below; do not initialize an existing service store again.
+The config directory is derived from either the launcher or a version binary: `/usr/local/bin/ze` and `/usr/bin/ze` map to `/etc/ze`, while `/opt/ze/bin/ze` maps to `/opt/ze/etc/ze`. On standalone `/usr/local` installs, `sudo ze install` transfers `/usr/local/lib/ze` to `ze:ze` (with `ReadWritePaths=/usr/local/lib/ze`) so unattended self-updates need no root, while keeping `/usr/local/bin/ze` root-owned and omitting the root `ExecStartPre` kernel-module step. Without systemd, installation prints the foreground start command.
 
 ## Upgrading
 
-To upgrade, run the install command of the new build over the existing installation, with the same prefix. From the new build's checkout or extracted preview:
+On a direct `/usr/local` installation, install a newer release beside existing versions and restart the service:
 
 ```bash
-sudo ./ze install
-# For an installation under another prefix:
-sudo ./ze install --prefix /opt/ze
+sudo ze install release ze_26.12.07_linux_amd64.tar.gz
+sudo systemctl restart ze.service
 ```
 
-The installer finds the existing store and keeps it. Configuration and credentials stay, and the first-time setup does not run again. A running `ze.service` stops. The new binary is written to a temporary file beside the old one and renamed into place while the store's maintenance lock is held, then the service starts again. An inactive service stays inactive. If a step fails, the installer puts the previous binary back and starts the service again if it was running.
+Older versions remain under `/usr/local/lib/ze/`. A running daemon stays on the version it started with until restart, when `/usr/local/bin/ze` runs the new latest release. Configuration and credentials in `/etc/ze` are untouched. On `.deb`/`.rpm` hosts, upgrade with `apt` or `dnf`.
 
 The installer checks the selected paths before it changes anything, and refuses without changing anything in these cases:
 
 | Condition | The message says |
 |-----------|------------------|
-| A component of the binary or configuration path is a symbolic link | `selected path <path> is a symbolic link; select a real installation path` |
-| The binary path is not a regular file, or the configuration path is not a directory | `... is not a regular file` or `... is not a directory; select a real installation path` |
+| A component of the launcher, Ze home, or configuration path is a symbolic link | `selected path <path> is a symbolic link; select a real installation path` |
+| The launcher path is not a regular file, or the Ze home or configuration path is not a directory | `... is not a regular file` or `... is not a directory; select a real installation path` |
 | A `ze init --from` import did not finish | `existing import artifact <path> requires recovery; complete ze init --from before installing` |
 | The store is not a private directory | `store <path> is not private; restore its mode to 0700 before installing` |
-| A distribution package owns the binary or `/etc/ze` | `package-managed installation marker <path> exists; use its package manager to upgrade or remove Ze` |
+| A distribution package owns the binary or `/etc/ze` | `package-managed installation marker <path> exists` and names the package manager command |
 | The command runs without root while a service is in use | `service installation requires root; run sudo ze install or use --no-service with a writable --prefix` |
 | `ze.service` is masked, differs from the policy systemd loaded, or another service definition supplies Ze | the problem and the `systemctl cat`, `systemctl show` or `systemctl daemon-reload` command to run |
 
 Each refusal starts with `Ze install did not finish` and names the `ze doctor` command for the selected configuration directory.
 
-After the upgrade, confirm the new release and the same login:
+After the upgrade, confirm the installed releases and the same login:
 
 ```bash
-/usr/local/bin/ze show version
+/usr/local/bin/ze show version list
 systemctl status ze.service --no-pager
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 ```
 
-`show version` answers without the daemon and prints `ze <release> (built <date>)`; it must name the new release. Log in with the same username and password as before. Keep the previous build: to go back, run its install command the same way. Configuration rollback is on [Archive and rollback](archive-and-rollback).
+To roll back from a bad latest release on a direct `/usr/local` install, stop the service, remove that version directory, and start the service again (the launcher automatically runs the previous installed release):
+
+```bash
+sudo systemctl stop ze.service
+sudo ze uninstall version 26.12.07
+sudo systemctl start ze.service
+```
+
+Configuration rollback is on [Archive and rollback](archive-and-rollback).
 
 ## Uninstalling
 
-Ordinary removal stops and removes the service and executable while retaining configuration, credentials and the service account. A stop failure leaves the binary installed. `--purge` also removes the selected standalone state. Without `--yes`, uninstall shows what it will remove and asks for confirmation.
+Bare `ze uninstall` is refused and names both explicit commands:
 
 ```bash
-sudo /usr/local/bin/ze uninstall
-sudo /usr/local/bin/ze uninstall --purge
-sudo /usr/local/bin/ze uninstall --dry-run
-sudo /opt/ze/bin/ze uninstall --prefix /opt/ze
+# Remove one stopped version directory (refuses any version a running daemon uses):
+sudo ze uninstall version 26.12.03
+
+# Remove all version directories, the launcher, and ze.service while keeping /etc/ze:
+sudo systemctl stop ze.service
+sudo ze uninstall all
+sudo ze uninstall all --dry-run
+sudo ze uninstall all --purge
+sudo /opt/ze/bin/ze uninstall all --prefix /opt/ze
 ```
 
-The default `/usr/local` prefix shares `/etc/ze` with distribution packages. Standalone installation and purge refuse while a package owns that shared state, including with `--no-service`, and `ze uninstall local --purge` refuses the same way even when the standalone binary is absent. Remove a packaged installation with its package manager. A custom prefix has its own state directory and can be installed or purged independently.
+`ze uninstall all` refuses while `ze.service` or a manual daemon is running and ends with `sudo systemctl stop ze.service`. Ordinary removal keeps `/etc/ze`, credentials, and the `ze` account; `--purge` also removes the selected standalone state. Without `--yes`, `ze uninstall all` asks for confirmation.
+
+The default `/usr/local` prefix shares `/etc/ze` with distribution packages. Standalone installation and purge refuse while a package owns that shared state, including with `--no-service`, and `ze uninstall local --purge` refuses the same way even when the standalone launcher is absent. Remove a packaged installation with its package manager (`sudo apt remove ze`, `sudo dnf remove ze`, or `brew uninstall ze`). A custom prefix has its own state directory and can be installed or purged independently.
 
 ## Running as a service
 
@@ -140,7 +168,7 @@ sudo ze init
 sudo ze install systemd --start
 ```
 
-`ze install systemd` refuses to run unless the live store `<config-dir>/database/` exists, and refuses while a daemon owns it. It creates the `ze` user and group if missing, transfers the config directory, the store and its ownership lock to `ze:ze`, writes `/etc/systemd/system/ze.service` (with `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`, `NoNewPrivileges`, and `XDG_RUNTIME_DIR=/run/ze`, and with SIGHUP ignored until ze installs its own handler; see [Starting and stopping](starting-and-stopping#under-systemd)), runs `systemctl daemon-reload`, and enables the unit. `ExecReload` sends SIGHUP with the shell's builtin `kill` (`/bin/sh -c 'kill -HUP $MAINPID'`), so the unit needs no program beyond `/bin/sh` and ze. `TimeoutStopSec=90` and `KillMode=mixed` serve the stop drain: ze drains its routing protocols for up to 60 s, then tears down for up to 30 s, and `mixed` sends the stop SIGTERM to ze alone so it can drain its external plugins first. `ze doctor` reads the values systemd actually applies, drop-ins included, and warns under `doctor-service-stop` when either is weaker, and under `doctor-service-executable` when a program `ExecStart` or `ExecReload` runs is missing. Add `--start` to start it. Use `--dry-run` to print the unit without root, `--config <dir>` to override the config directory, and `--force` to overwrite an existing unit.
+`ze install systemd` refuses to run unless the live store `<config-dir>/database/` exists, and refuses while a daemon owns it. It creates the `ze` user and group if missing, transfers the config directory, the store and its ownership lock, and `/usr/local/lib/ze` to `ze:ze`, writes `/etc/systemd/system/ze.service` (with `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`, `NoNewPrivileges`, `ReadWritePaths=/usr/local/lib/ze`, and `XDG_RUNTIME_DIR=/run/ze`, and with SIGHUP ignored until ze installs its own handler; see [Starting and stopping](starting-and-stopping#under-systemd)), runs `systemctl daemon-reload`, and enables the unit. `ExecReload` sends SIGHUP with the shell's builtin `kill` (`/bin/sh -c 'kill -HUP $MAINPID'`), so the unit needs no program beyond `/bin/sh` and ze. `TimeoutStopSec=90` and `KillMode=mixed` serve the stop drain: ze drains its routing protocols for up to 60 s, then tears down for up to 30 s, and `mixed` sends the stop SIGTERM to ze alone so it can drain its external plugins first. `ze doctor` inspects systemd's effective vendor unit and ordered drop-ins in one bounded `systemctl show` call (`doctor-service-query` on failure) and warns under `doctor-service-stop` when stop settings are weaker, `doctor-service-executable` when a unit executable is missing, `doctor-install-method` / `doctor-ze-home-not-writable` / `doctor-launcher-outdated` for layout and launcher health, and `doctor-update-package-managed` when `auto-apply` is enabled on a packaged host. Add `--start` to start it. Use `--dry-run` to print the unit without root, `--config <dir>` to override the config directory, and `--force` to overwrite an existing unit.
 
 Because the unit sets `XDG_RUNTIME_DIR=/run/ze`, the daemon socket is `/run/ze/ze.socket`. For local operator CLI access, configure `daemon { socket "/run/ze/ze.socket"; }` or export `XDG_RUNTIME_DIR=/run/ze`.
 

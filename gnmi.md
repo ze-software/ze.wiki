@@ -6,14 +6,18 @@ The server is gated by an environment variable (`ze.gnmi.enabled`), disabled by 
 
 ## Enabling gNMI
 
-Enable via environment variables or YANG config.
+Enable via environment variables or YANG config. When `auth-mode` is omitted, gNMI defaults to `auth-mode user` and authenticates each RPC against Ze's live AAA chain (local users, TACACS+, RADIUS) using `username` and `password` gRPC metadata.
+
+### Per-user AAA authentication (default `auth-mode user`)
 
 Environment variables:
 
 ```text
 ze.gnmi.enabled=true
 ze.gnmi.listen=0.0.0.0:9339
-ze.gnmi.token=your-secret-token
+ze.gnmi.auth-mode=user
+ze.gnmi.tls.cert=/path/to/cert.pem
+ze.gnmi.tls.key=/path/to/key.pem
 ```
 
 YANG config (under `environment`):
@@ -22,9 +26,61 @@ YANG config (under `environment`):
 environment {
     gnmi {
         enabled true;
-        token your-secret-token;
+        auth-mode user;
+        tls {
+            cert /path/to/cert.pem;
+            key /path/to/key.pem;
+        }
         server default {
             ip 0.0.0.0;
+            port 9339;
+        }
+    }
+}
+```
+
+### Shared-secret authentication (`auth-mode secret`)
+
+For automation that uses a single shared secret instead of named AAA accounts, set `auth-mode secret` and `secret` (no `token` alias exists):
+
+```text
+ze.gnmi.enabled=true
+ze.gnmi.listen=0.0.0.0:9339
+ze.gnmi.auth-mode=secret
+ze.gnmi.secret=your-shared-secret
+ze.gnmi.tls.cert=/path/to/cert.pem
+ze.gnmi.tls.key=/path/to/key.pem
+```
+
+```text
+environment {
+    gnmi {
+        enabled true;
+        auth-mode secret;
+        secret your-shared-secret;
+        tls {
+            cert /path/to/cert.pem;
+            key /path/to/key.pem;
+        }
+        server default {
+            ip 0.0.0.0;
+            port 9339;
+        }
+    }
+}
+```
+
+### Unauthenticated loopback read-only (`auth-mode none`)
+
+For local read-only tooling on loopback (`127.0.0.1` or `::1`), select `auth-mode none` explicitly:
+
+```text
+environment {
+    gnmi {
+        enabled true;
+        auth-mode none;
+        server local {
+            ip 127.0.0.1;
             port 9339;
         }
     }
@@ -43,7 +99,7 @@ environment {
 
 ### Sensitive values
 
-A leaf the YANG model marks `ze:sensitive` (a BGP MD5 password, a TACACS+ or RADIUS shared key, the gNMI token) never reaches a client in clear. Get, Subscribe ONCE and the STREAM notification that echoes a Set all carry it in its reversible `$9$` form, the form `ze config fmt` and the CLI write to the config file. The echo goes to every subscriber, so the key one client sent is never shown to another.
+A leaf the YANG model marks `ze:sensitive` (a BGP MD5 password, a TACACS+ or RADIUS shared key, the gNMI shared secret) never reaches a client in clear. Get, Subscribe ONCE and the STREAM notification that echoes a Set all carry it in its reversible `$9$` form, the form `ze config fmt` and the CLI write to the config file. The echo goes to every subscriber, so the key one client sent is never shown to another.
 
 Set accepts a sensitive value either in clear or in the `$9$` form a Get returned. A `$9$` value is decoded to the key the daemon uses, and the config keeps the `$9$` text exactly as written, so a value read with Get and sent back with Set leaves the config file unchanged.
 
@@ -57,17 +113,27 @@ A value the schema refuses (outside an enumeration, a range, a length or a forma
 
 Every call and every Subscribe stream runs behind a panic boundary. If a Ze defect is reached while one is served, only that call or stream ends, with status `Internal` and a message naming the `ze show crashes` command that finds its crash record. A Set that ends this way discards its uncommitted edits, so nothing it changed is applied. The listener and every other call keep running, and the panic is counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and `ze_gnmi_errors_total{code="Internal"}`.
 
-## Authentication
+## Authentication and authorization
 
-When `ze.gnmi.token` is set, every gNMI request must include a `Bearer` token in the `authorization` gRPC metadata header. The token is compared using constant-time comparison (SHA-256 hash with `subtle.ConstantTimeCompare`) to prevent timing attacks.
+gNMI supports three `auth-mode` values (`environment gnmi auth-mode` / `ze.gnmi.auth-mode`):
 
-When no token is configured, gNMI binds only to a literal loopback address (`127.0.0.1` or `::1`) and runs in read-only mode. `Capabilities`, `Get`, and `Subscribe` succeed, while `Set` returns `PermissionDenied`. At `ze start`, a non-loopback listener without a token is not started and is reported under `doctor-service-not-started` while the rest of Ze keeps running. `ze config validate` and offline `ze doctor` report `config-gnmi-invalid`.
+| Mode | Credentials | Identity and RBAC | Allowed listeners |
+|------|-------------|-------------------|-------------------|
+| `user` (default) | Single non-empty lowercase `username` and `password` gRPC metadata | Live AAA chain (`Service: "gnmi"`), enforcing `system authorization login-service` sets and the caller's authorization profile per RPC. | Any address with TLS; loopback may omit TLS. |
+| `secret` | `authorization: Bearer <secret>` gRPC metadata compared in constant time (SHA-256 + `subtle.ConstantTimeCompare`) against `environment gnmi secret` (`ze.gnmi.secret`) | Shared `api` identity (`ReadOnly=false`), checked against the shared authorizer. | Any address with TLS; loopback may omit TLS. |
+| `none` | None | Shared `api` identity (`ReadOnly=true`): `Capabilities`, `Get`, and `Subscribe` succeed; `Set` returns `PermissionDenied`. | Loopback only (`127.0.0.1` or `::1`). |
 
-Failed bearer token checks record `auth-fail` audit entries (without logging rejected token bytes), and committed `Set` calls record `config-commit` audit entries under the `gnmi` audit surface.
+`secret` must be non-empty when `auth-mode` is `secret`, and unset when `auth-mode` is `user` or `none`. Invalid combinations are refused by `ze config validate`, commit, and reload (`config-gnmi-invalid`), and leave gNMI down at `ze start` (`doctor-service-not-started`) while the rest of Ze runs.
+
+- **Per-RPC RBAC:** `Capabilities` answers any authenticated caller (and loopback `auth-mode none`). `Get` and `Subscribe` require `show config running`. `Set` checks `config edit`, `config set`, `config delete`, and `config commit` before opening a config session and returns `PermissionDenied` on refusal with running config unchanged.
+- **Audit trail:** Failed logins write `auth-fail` entries under surface `gnmi` (naming the attempted username in `user` mode and empty in `secret` mode, never logging password or secret bytes). Committed `Set` calls write `config-commit` under `gnmi` with the real authenticated username in `user` mode (or `api` in `secret` mode), never a hardcoded `"gnmi"` actor.
+- **STREAM revocation:** Open `Subscribe` STREAM connections for local users are re-checked continuously against live local users and `login-service` sets. Removing a user, rotating credentials/profiles, or excluding `gnmi` from its `login-service` set terminates the stream promptly with `Unauthenticated`.
+- **Refused-login rate limiting:** In `user` and `secret` modes, per-IP failures are capped at 10 per minute before invoking AAA; excess attempts return gRPC `ResourceExhausted` and increment `ze_gnmi_login_refused_total{reason="limit"}`.
+- **Reload behavior:** Changing `auth-mode`, `secret`, `tls cert`/`key`, or config-driven `enabled` on a running gNMI server is refused pre-apply and requires restarting `ze`. User, profile, and `login-service` edits apply live on reload.
 
 ## TLS
 
-TLS and a bearer token are required on every non-loopback gNMI listener. Loopback listeners (`127.0.0.1` or `::1`) can run without TLS. At `ze start`, a non-loopback listener missing TLS or a token stays down under `doctor-service-not-started` while the rest of Ze keeps running. `ze config validate` and offline `ze doctor` report `config-gnmi-invalid`. To enable TLS on the gNMI gRPC transport, set both cert and key.
+TLS is required on every non-loopback gNMI listener alongside an authenticating mode (`user` or `secret`). Loopback listeners (`127.0.0.1` or `::1`) can run without TLS. At `ze start`, a non-loopback listener missing TLS or authentication stays down under `doctor-service-not-started` while the rest of Ze keeps running. `ze config validate` and offline `ze doctor` report `config-gnmi-invalid`. gNMI TLS listeners enforce TLS 1.2 minimum and prefer `X25519MLKEM768`, P-384, P-521, X25519, and P-256 key-exchange groups. To enable TLS on the gNMI gRPC transport, set both cert and key.
 
 Environment variables:
 
@@ -107,7 +173,7 @@ Check gNMI server status from the SSH CLI:
 show gnmi
 ```
 
-This returns JSON with: enabled, listen address, token configured, TLS configured, and the active subscriber count.
+This returns JSON with: `enabled`, `listen-address`, `auth-mode`, `secret-set`, `tls-configured`, and `subscribers`.
 
 ## Prometheus metrics
 
@@ -116,19 +182,37 @@ This returns JSON with: enabled, listen address, token configured, TLS configure
 | `ze_gnmi_requests_total` | counter | rpc | Total gNMI RPC requests. |
 | `ze_gnmi_subscribe_active` | gauge | none | Active Subscribe STREAM connections. |
 | `ze_gnmi_errors_total` | counter | rpc, code | gNMI RPC errors by gRPC status code. |
+| `ze_gnmi_login_refused_total` | counter | reason | Total gNMI login attempts refused (`credential` or `limit`). |
+
+Login-service exclusions on gNMI are counted centrally in `ze_aaa_login_service_refused_total{service="gnmi"}`.
 
 ## Usage with gnmic
 
-Get the full config tree:
+### With `auth-mode user` (default)
+
+Get running config over TLS with username and password:
 
 ```bash
-gnmic -a 192.0.2.1:9339 --token your-secret-token get --path /
+gnmic -a 192.0.2.1:9339 --tls-ca /path/to/ca.pem -u alice -p your-password get --path /bgp/router-id
+```
+
+Commit a configuration change (requires read-write authorization; audited under `alice`):
+
+```bash
+gnmic -a 192.0.2.1:9339 --tls-ca /path/to/ca.pem -u alice -p your-password set --update-path /bgp/router-id --update-value 192.0.2.1
 ```
 
 Subscribe to config changes:
 
 ```bash
-gnmic -a 192.0.2.1:9339 --token your-secret-token subscribe --path / --mode stream
+gnmic -a 192.0.2.1:9339 --tls-ca /path/to/ca.pem -u alice -p your-password subscribe --path / --mode stream
+```
+
+### With `auth-mode secret`
+
+```bash
+gnmic -a 192.0.2.1:9339 --tls-ca /path/to/ca.pem --token your-shared-secret get --path /
+gnmic -a 192.0.2.1:9339 --tls-ca /path/to/ca.pem --token your-shared-secret subscribe --path / --mode stream
 ```
 
 ## Limitations

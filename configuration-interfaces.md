@@ -52,7 +52,7 @@ The `mac` container carries two independent leaves. `mac { address }` overrides 
 
 The name under `interface { ethernet <name> { } }` is a logical, human-readable handle you choose. It is not necessarily the OS interface name.
 
-By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the `iface` CLI ops (set MTU, add/remove address, admin up/down, bridge, mirror), the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device.
+By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the config apply path, the `iface` create/delete ops, the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device. Interface administrative state (`disable`), MTU, MAC address, and interface/IP address migration are declarative through configuration editing and `commit`; no `request interface` mutation command (`migrate`, `up`, `down`, `mtu`, `mac`) exists.
 
 No consumer resolves a kernel device on its own. A checks gate, `./le iface-resolution`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
 
@@ -213,7 +213,7 @@ Whether a device exists is read before it is created, from the link alone. A lin
 
 Before writing a link setting (bridge STP, MTU, MAC address, administrative state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up) or the keys and peers of an existing WireGuard device, Ze reads the device's current state and skips any setting that already matches. Skipped settings add no step to the apply journal, so an unprivileged Ze can apply a config over matching devices without requiring `CAP_NET_ADMIN` for no-op writes, and a failed commit does not undo settings it did not change.
 
-If a state read fails before apply, Ze still writes the configured value, logs a warning, and raises `doctor-iface-state-unread` on the report bus naming the device (or `<device> wireguard` for a WireGuard read), the backend error, and `ze show interface name <device> detail`. A later apply whose read succeeds clears the warning.
+If a state read fails before apply, Ze still writes the configured value, logs a warning, and raises `doctor-iface-state-unread` on the report bus naming the device (or `<device> wireguard` for a WireGuard read), the backend error, and `ze show interface | limit name <device> | extensive`. A later apply whose read succeeds clears the warning.
 
 The `interface` plugin also answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing the last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
 
@@ -406,7 +406,9 @@ The BGP reactor subscribes to the interface bus. When an address is added or rem
 
 ## Make-before-break migration
 
-When you move an address from one interface or unit to another, Ze runs a five-phase migration.
+Interface administrative state (`disable`), MTU, MAC address, and moving an IP address from one interface or unit to another are declarative through configuration editing and `commit`. There is no imperative `request interface` mutation command (`migrate`, `up`, `down`, `mtu`, `mac`) or `ze interface migrate` command.
+
+When a committed configuration moves an address from one interface or unit to another, Ze coordinates address installation make-before-break:
 
 1. Add the new address.
 2. Wait for DAD on the new address.
@@ -414,11 +416,7 @@ When you move an address from one interface or unit to another, Ze runs a five-p
 4. Update the local state.
 5. Remove the old address.
 
-Each phase has a rollback path, so a failure during migration does not leave the interface in a broken state. The CLI command is:
-
-```bash
-ze interface migrate --from uplink.0 --to new-uplink.0 --address 10.0.0.1/24 --timeout 30s
-```
+Each step is journaled with a rollback path so a failed commit restores the previous interface state.
 
 ## Tunnel interfaces
 
@@ -767,7 +765,7 @@ stays the total.
 
 ## Showing an interface
 
-`show interface <name>` renders a detail block keyed by the logical name. The resolver translates the logical name to its kernel device first, so the output reports the actual bound device and its hardware identity, including the permanent (factory) MAC the `mac { match }` selector binds against.
+`show interface | limit name <name> | extensive` renders a detail block keyed by the logical name. The resolver translates the logical name to its kernel device first, so the output reports the actual bound device and its hardware identity, including the permanent (factory) MAC the `mac { match }` selector binds against.
 
 ```text
 Name:       uplink
@@ -793,19 +791,15 @@ Addresses:
 
 | Command | Returns |
 |---|---|
-| `show interface` | Every interface, full detail. |
+| `show interface` | Every interface (summary; add `\| extensive` for full detail). |
 | `show interface brief` | One line per interface: name, state, IP, MTU. |
-| `show interface type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
+| `show interface \| limit type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
 | `show interface errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
 | `show interface rate [<name>]` | Per-second rates. |
-| `show interface name <name> detail` | One interface, full detail. |
-| `show interface name <name> counters` | One interface, counters. |
+| `show interface \| limit name <name> \| extensive` | One interface, full detail. |
+| `show interface counters \| limit name <name>` | One interface, counters. |
 
-Each of these has its own dispatcher entry. Earlier builds gave `brief`, `type`,
-`errors`, and `rate` the same entry as their parent, and the dispatcher matched the
-longest key first, so the parent key consumed the keyword: `show interface errors`
-answered with every interface as if each one had errors, `show interface brief`
-answered with full detail, and `show interface type <t>` answered with usage text.
+Operational display commands stop at their subject and narrow server-side through `| limit <key> <value>` (with optional `| extensive` for full detail). Retired spellings such as `show interface name <name> detail`, `show interface name <name> counters`, and `show interface type <type>` are refused.
 
 ## Interface scanning
 

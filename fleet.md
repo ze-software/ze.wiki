@@ -6,6 +6,8 @@ Fleet mode is Ze's answer to "I have 20 boxes and I want to manage their config 
 
 This is not the plugin transport layer. That layer also uses TLS and the `bus { hub { } }` block, for plugin RPCs. Fleet mode uses the same block, on a `server` entry of its own.
 
+**Fleet web interface (`ze_fleet_ui`).** The fleet web UI (`/fleet/`) is an opt-in build tag outside `feature-gates.txt`. It is omitted from default shipped `ze` builds and built by default only in the fleet manager launchers `./zem` and `./zem-demo` (with the sample estate), or when enabled explicitly with `-tags "... ze_web ze_fleet_ui"`.
+
 ```text
         Hub                                Managed clients
     ┌──────────────┐                    ┌─────────────┐
@@ -122,15 +124,13 @@ holds one trust anchor at a time:
 3. Re-provision any device that was offline during the switch with
    `ze init --managed --force --hub-ca <file>`.
 
-Start the hub with `ze start`. It also needs the root of its certificate
-authority later, in step 3. Print it now and save it to a file:
+Start the hub with `ze start`. A managed listener with no configured `certificate` uses this daemon's local CA (stored in the live store by default, or selected with `pki { local-ca { type location | blob; ... } }`). Print its public root certificate now and save it for step 3:
 
 ```bash
 ze show pki local-ca pem > hub-root.pem
 ```
 
-The hub makes this authority at its first start and keeps it. The root is
-public and holds no private key.
+The hub keeps its selected CA for the life of the daemon. The exported root is public and holds no private key. To preserve the same CA when moving a hub to another host, use `pki local-ca type location` pointing at a private `0700` directory with `ca-cert.pem` and `ca-key.pem`.
 
 ## 2. Write Each Client's Configuration
 
@@ -404,7 +404,7 @@ Inspect held divergences on the hub:
 
 ```bash
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze cli -c "show fleet divergence | limit name edge-01"
 ```
 
 Resolve a hold from the hub in one of two ways:
@@ -422,7 +422,7 @@ ze request fleet divergence name edge-01 revert version <device-version> hub-ver
 ```
 
 Both commands require a running hub, edit permission, and exact hash matches
-from `show fleet divergence name <client>`. If a client's configuration exceeds
+from `show fleet divergence | limit name <client>`. If a client's configuration exceeds
 the 1 MiB upload cap, export it on the client with
 `ze data cat file/active/<name>.conf > client-<name>.conf` and import it on the
 hub, or disable fleet mode on the client, roll back to the hub's version with
@@ -431,22 +431,25 @@ hub, or disable fleet mode on the client, roll back to the hub's version with
 ## Inspect the Fleet
 
 All hub fleet inspection commands work on every command surface (CLI, SSH, MCP,
-REST, gRPC, and web CLI) and scope results to devices the caller is authorized
-to read.
+REST, gRPC, and web CLI) and enforce post-pipe per-device RBAC against
+`show fleet device | limit name <device>` before applying pipe filters or
+counts. Restricted operators only see devices their authorization profile
+permits; querying an unauthorized device returns an empty result identical to an
+unknown device.
 
 ### Device Registry
 
-```
+```text
 show fleet devices
 show fleet devices | label site=lon
-show fleet device name edge-01
+show fleet device | limit name edge-01
 ```
 
 `show fleet devices` lists every declared device (plus any removed device with
 retained history), its connection state, configuration state (`in-sync`,
 `pending`, `rejected`, `diverged`, `never-fetched`), labels, hub and device
 versions, fetch timestamps, and remote address. Filter by declared label with
-`| label <key>=<value>`. `show fleet device name <name>` returns full session,
+`| label <key>=<value>`. `show fleet device | limit name <name>` returns full session,
 fetch, and acknowledgement details for one device.
 
 ### Inventory and Health
@@ -457,9 +460,9 @@ reports on connect and every 5 minutes (matching `/health`). The hub persists
 the latest accepted snapshots across disconnects and restarts without marking
 components down on disconnect.
 
-```
-show fleet device inventory name edge-01
-show fleet device health name edge-01
+```text
+show fleet device inventory | limit name edge-01
+show fleet device health | limit name edge-01
 show fleet health
 ```
 
@@ -540,16 +543,16 @@ bus {
 }
 ```
 
-Query open alarms and episode history with:
+Query open alarms and episode history with (page sizing uses `| first <N>`):
 
-```
+```text
 show fleet alarm
 show fleet alarm | hidden false
 show fleet alarm | hidden true
-show fleet alarm | severity critical | limit 100
+show fleet alarm | severity critical | first 100
 show fleet alarm | kind device-offline | device edge-01
-show fleet alarm history device edge-01
-show fleet alarm history device edge-01 | limit 50
+show fleet alarm history | limit name edge-01
+show fleet alarm history | limit name edge-01 | first 50
 ```
 
 ### Centralized Fleet Audit Log
@@ -579,9 +582,9 @@ are saved in its local bounded receipt outbox (`meta/managed/audit-receipts`,
 authenticated reconnect. Overflow evicts the oldest receipts and reports a
 `fleet.receipt.gap` event on reconnect.
 
-Query the hub audit log with:
+Query the hub audit log with (requires both `show fleet audit` and `show fleet device | limit name <device>` in the caller's authorization profile):
 
-```
+```text
 show fleet audit
 show fleet audit | device edge-01 | type config.fetch
 show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z

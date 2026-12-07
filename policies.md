@@ -1,8 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map. Policy is a composition of plugins, assembled by referencing named filters in a peer's `filter { import/export }` block and (for filters that need tuning) defining their instances under the top-level `policy { }` root. This is a deliberate design choice: plugins can be written in Go or in any external language, and the engine stays out of the policy business.
+Ze combines composable in-process `policy { statement }` blocks with plugin filters, assembled by referencing named filters in a peer's `filter { import/export }` block and defining named instances under the top-level `policy { }` root. Statement rules run in process with zero per-route allocation on single-outcome paths, while external or specialized plugins (RPKI, IRR, community scrubbing, private-AS removal, custom external filters) attach through the same chain model.
 
-This page covers what the current policy surface looks like, how the chain is built, and what the shipping plugins provide. The filter API itself, including `filter` block syntax, default-filter auto-population, and the `inactive:` / `deactivate` mechanism, is documented under [route filters](redistribution); this page is for operators picking policy, not authors writing it.
+This page covers what the current policy surface looks like, how the chain is built, live export policy reload and route-refresh behavior, and what the shipping plugins provide. The filter chain mechanics, default-filter auto-population, and the `inactive:` / `deactivate` mechanism are documented under [route filters](redistribution); this page is for operators picking policy, not authors writing plugins.
 
 ## Loop detection is on by default
 
@@ -83,49 +83,80 @@ The exact named filters (`community:scrub`, `community:mark-customer`, and so on
 
 If you only need to stop Ze from sending standard, large, or extended communities to a specific peer, use the [`session/community/send`](peers#community-filtering) leaf instead of a filter. That is a session-level knob, not a filter.
 
-## Policy plugins under the top-level `policy { }` root
+## Policy statements and filters under the top-level `policy { }` root
 
-Every filter instance is defined once under the top-level `policy { }` root, which BGP shares with the Loc-RIB import chains of IS-IS, OSPF, static and connected routes, with `redistribute` rules, and with policy routing's `policy route` list. One name belongs to one filter type only. A list such as `route` that is not marked as a filter type cannot be named in a chain. The protocol-neutral `match` filter type lives there too; see [Route policy](route-policy) for its conditions and the non-BGP attachments.
+Every policy object is defined once under the top-level `policy { }` root, which BGP shares with the Loc-RIB import chains of IS-IS, OSPF, static and connected routes, with `redistribute` rules, and with policy routing's `policy route` list. One name belongs to one type only. A list such as `route` that is not marked as a filter type cannot be named in a chain.
 
-Beyond loop detection, several filter and modifier plugins define their instances under the top-level `policy { }` root and are then referenced by name in a peer's filter chain. Each plugin registers a filter type; you create named instances of that type.
+Unified, in-process `policy { statement <name> { rule <name> { ... } } }` blocks replace the retired `policy { match }` and standalone `policy { modify }` constructs across BGP, Loc-RIB, IGP export, and `redistribute`. Each rule combines optional `when` conditions, optional `set`/`del`/`increment`/`decrement` edits, and a mandatory `action`:
 
-| Plugin | Filter type | Policy block | Decision |
+| Action | Meaning |
+|---|---|
+| `accept` | Apply the rule's edits and accept immediately across the chain. On BGP export, trailing `next-hop:auto`, RFC 4271 Section 5 egress rules, RFC 1997 well-known community suppression, RFC 9494 `llgr-egress` final judges, RFC 7999 BLACKHOLE agreement checks, and RFC 8893 post-policy RPKI validation still run after acceptance. |
+| `deny` | Drop the route immediately across the chain. |
+| `next` | Apply the rule's edits (making them visible to later rules in the same statement) and step to the next rule, walking into `default` after the last rule. |
+| `continue` | Apply the rule's edits, exit the statement past `default`, and advance to the next member in `filters [ ... ]`. |
+
+A statement's optional `default` (`continue` when omitted, or `accept` / `deny`) applies when no rule matched or when the last rule used `action next`. `ze config validate` and `ze doctor` warn under `doctor-policy-next-into-default-deny` when a statement's last rule uses `action next` with `default deny`. Each direction block ends with `final accept;` or `final deny;`.
+
+Match lists (`prefix-list`, `as-path-list`, `community-match`) are pure data with no per-entry `action`: reference them inside a `statement` rule's `when` block rather than placing them directly in `filters [ ... ]`. `prefix-list` entries are keyed by name and default to an exact prefix-length match when `ge` and `le` are omitted, and rules can also match prefixes inline with `when { prefix <cidr> { ge; le; } }`. See [Route policy](route-policy) for the full condition table and non-BGP attachments.
+
+When a single packed BGP UPDATE carries prefixes that hit statement rules producing distinct attribute edits, Ze splits the accepted prefixes by attribute delta (`Sets.Equal`) into separate rewritten UPDATEs while keeping single-outcome evaluation zero-allocation and passing explicit withdrawals once without judging them.
+
+Beyond `statement` and `loop-detection`, several plugins define named objects under `policy { }`:
+
+| Plugin | Type | Policy block | Role |
 |---|---|---|---|
-| `bgp-filter-modify` | `modify` | `modify <name> { match/set/increment/decrement/del }` | Modify (set/inc/dec attributes, community add/remove, MED removal). A definition with a `match` block modifies only the routes that meet the condition and passes the rest through unchanged. See [route attribute modifier](bgp-route-modify). |
+| `policy` (built-in) | `statement` | `statement <name> { rule <name> { when { ... }; set/del/increment/decrement { ... }; action accept\|deny\|next\|continue; } default continue\|accept\|deny; }` | Composable in-process match and attribute editing across BGP, Loc-RIB, IGP export, and `redistribute`. |
 | `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with peer-as; }` | Modify (omit `replace-with` to strip RFC 6996 private ASNs from AS_PATH; `peer-as` replaces them with the peer AS). |
-| `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N }` | Accept or reject based on AS_PATH hop count. |
-| `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <community> { type standard\|large\|extended; action accept\|reject } }` | Accept or reject on first matching entry; implicit reject if none match. |
+| `bgp-filter-prefix` | `prefix-list` | `prefix-list <name> { entry <id> { prefix <cidr>; ge N; le N; } }` | Pure-data prefix set referenced from `statement` `when { prefix-list <name>; }`. Exact match when `ge` and `le` are omitted. |
+| `bgp-filter-aspath` | `as-path-list` | `as-path-list <name> { entry <id> { pattern "<regex>"; } }` | Pure-data AS-path regex set referenced from `statement` `when { as-path <name>; }`. |
+| `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N; }` | AS_PATH hop-count range referenced from `statement` `when { as-path-length <name>; }`. |
+| `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <id> { community <val>; type standard\|large\|extended; } }` | Pure-data community set referenced from `statement` `when { community-match <name>; }`. |
 
-A small example combining a match filter with a modifier:
+A small example combining pure-data lists, composable statement rules, and private-AS removal:
 
 ```text
 policy {
-    as-path-length too-long { max 50; }
+    prefix-list customer-nets {
+        entry net-a { prefix 198.51.100.0/22; le 24; }
+    }
+    as-path-length reasonable-len { max 50; }
     remove-private-as scrub { }
-    modify set-pref { set { local-preference 150; } }
+    statement customer-in {
+        rule allow-and-prefer {
+            when {
+                prefix-list customer-nets;
+                as-path-length reasonable-len;
+            }
+            set { local-preference 150; }
+            action accept;
+        }
+        default deny;
+    }
 }
 
 bgp {
     peer upstream {
         filter {
-            import { filters [ too-long set-pref ]; final accept; }
+            import { filters [ customer-in ]; final deny; }
             export { filters [ scrub ]; final accept; }
         }
     }
 }
 ```
 
-For `community-match`, entry order is significant: the first entry whose community is present in the route decides the outcome, and a route matching no entry is rejected (implicit deny). Entries are evaluated in the order written, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter, rather than evaluated in a different order. The `type` leaf selects which attribute is checked (standard, large, or extended) and defaults to `standard`; the `action` leaf defaults to `accept`.
+### Conditioning edits without dropping the rest
 
-### Conditioning a modifier without dropping the rest
-
-A chain is a pipe in which a reject drops the route, so a `community-match` placed before a modifier expresses one thing: modify these and discard everything else. When the routes the modifier does not touch must keep flowing, put the condition on the modifier itself:
+Use a `statement` rule with `action continue;` (or `action next;` when later rules in the same statement should also run). Routes that do not match fall into `default continue` and pass through unchanged:
 
 ```text
 policy {
-    modify blackhole-to-discard {
-        match { community [ blackhole ]; }
-        set   { next-hop 192.0.2.1; }
+    statement blackhole-to-discard {
+        rule rewrite-nh {
+            when { community [ blackhole ]; }
+            set  { next-hop 192.0.2.1; }
+            action continue;
+        }
     }
 }
 
@@ -138,30 +169,32 @@ bgp {
 }
 ```
 
-A route carrying the community gets the rewrite. Every other route from that peer leaves the filter unchanged and keeps going down the chain. `65535:666` and `blackhole` select the same community. See [route attribute modifier](bgp-route-modify#match-block-condition).
+A route carrying `blackhole` (`65535:666`) gets the rewrite, and every other route from that peer leaves the statement unchanged and continues down the chain. On export, the RFC 7999 Section 3.1 BLACKHOLE agreement gate runs over the final egress communities Ze will transmit, withholding policy-added or egress-tagged `65535:666` routes from unagreed bilateral eBGP neighbors while delivering them to agreed eBGP peers, iBGP peers, and route-server clients.
 
 ### Referencing filters by name
 
 A chain entry can reference a policy instance in three forms:
 
-- **Plain name**: `[ scrub ]`. Plain names (no colon) are validated against the policy registry at commit time, so a typo is rejected up front.
-- **Type form**: `[ remove-private-as:scrub ]`.
+- **Plain name**: `[ customer-in scrub ]`. Plain names (no colon) are validated against the policy registry at commit time, so a typo is rejected up front.
+- **Type form**: `[ statement:customer-in remove-private-as:scrub ]`.
 - **Plugin form**: `[ bgp-filter-remove-private-as:scrub ]`.
 
-### Dry-running a policy with `show policy test`
+### Inspecting and dry-running policy
+
+`show policy list` lists configured policy objects. `show policy chain [import|export] | limit peer <selector>` shows a peer's effective chains and `final`.
 
 `show policy test` runs a peer's configured filter chain (or a single named filter) against a hex-encoded BGP UPDATE without forwarding the route, touching the RIB, populating cache, or mutating peer state:
 
 ```text
-show policy test peer upstream import update <HEX>
-show policy test peer upstream export update <HEX>
-show policy test peer upstream export route-kind local update <HEX>
-show policy test peer upstream export filter scrub update <HEX>
+show policy test import update <HEX> | limit peer upstream
+show policy test export update <HEX> | limit peer upstream
+show policy test export route-kind local update <HEX> | limit peer upstream
+show policy test export filter scrub update <HEX> | limit peer upstream
 ```
 
-`<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). The peer selector comes first, then the direction, then optional `route-kind learned|local` (export only, defaults to `learned`, refused on import), then optional `filter <NAME>`, then `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
+`<HEX>` is a full BGP UPDATE message including the 19-byte header (the `0x` prefix is optional). Narrow the peer with `| limit peer <selector>`. The direction (`import` or `export`) is required, followed by optional `route-kind learned|local` (export only, defaults to `learned`, refused on import), optional `filter <NAME>`, and `update <HEX>`. Add `source-asn4 false` to test with an ASN2 encoding context (default ASN4), which makes AS4_PATH (RFC 6793) the active path carrier.
 
-Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
+Output is structured JSON with `direction`, `peer`, `action` (accept/reject/modify/withdraw/undetermined), `trace` (per-filter and per-rule decisions, including split groups when prefixes in a packed UPDATE take different edits), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (wire-level ops such as `AS4_PATH suppressed` that the flat filter text cannot express).
 
 For an unresolved remote AS, `reason` tells you to wait for the session to
 establish and repeat `show policy test`. No filters execute, even with a
@@ -239,16 +272,19 @@ bgp {
 }
 ```
 
-2. **Conditional or explicit `policy { modify }` rules**, where `set { next-hop }` accepts `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address:
+2. **Conditional or explicit `policy { statement }` rules**, where `set { next-hop }` accepts `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address:
 
 ```text
 policy {
-    modify rtbh-v4 {
-        match {
-            community [ 65000:666 ];
-        }
-        set {
-            next-hop 192.0.2.66;
+    statement rtbh-v4 {
+        rule set-nh {
+            when {
+                community [ 65000:666 ];
+            }
+            set {
+                next-hop 192.0.2.66;
+            }
+            action continue;
         }
     }
 }
@@ -257,12 +293,12 @@ policy {
 Key rules:
 
 - **Auto-appended `next-hop:auto`:** Ze appends `next-hop:auto` at the tail of every export chain unless an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto` is already present. On ordinary eBGP it rewrites to the local session address (RFC 4271 Section 5.1.3). On iBGP and route-server clients it preserves the received next hop. Deactivating it with `inactive:next-hop:auto` is refused at config load. Use `next-hop:unchanged` to keep third-party next hops on eBGP.
-- **Import vs. export scope:** Explicit IPv4 and global IPv6 addresses work on both import and export chains. The modes `self`, `unchanged`, and `auto` (as built-in `next-hop:*` references or inside `policy { modify }`) are export-only and refused on import chains at config load.
+- **Import vs. export scope:** Explicit IPv4 and global IPv6 addresses work on both import and export chains. The modes `self`, `unchanged`, and `auto` (as built-in `next-hop:*` references or inside `policy { statement }`) are export-only and refused on import chains at config load.
 - **BGP-LS and BGP-LS VPN next hops:** BGP-LS (SAFI 71) carries native 4-octet, 16-octet, or 32-octet next hops, and BGP-LS VPN (SAFI 72) carries 12-octet, 24-octet, or 48-octet next hops with per-address zero Route Distinguishers (RFC 9552 Section 5.5).
 
 ## Import `as-path-prepend` guards
 
-Attaching an active import `policy { modify }` carrying `set { as-path-prepend }` is refused fail-closed at config load in two cases:
+Attaching an active import `policy { statement }` carrying `set { as-path-prepend }` is refused fail-closed at config load in two cases:
 
 - On any peer or dynamic group with effective `session { rs-client true; }` (RFC 7947 Section 2.2.2.1), because an import prepend alters AS_PATH before transparent route-server forwarding.
 - On any peer or group declaring `session { asn { local-options [ no-prepend ]; } }`, because `no-prepend` and import `as-path-prepend` contradict each other.
@@ -283,12 +319,19 @@ policy {
         indirect [ 174 3356 ];      # transit or origin, never the sending peer
         nth 2 { asn [ 64500 ]; }    # second collapsed position from us
     }
+    statement reject-transit {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
+    }
 }
 
 bgp {
     peer customer-a {
         filter {
-            import { filters [ NO-TRANSIT ]; final accept; }
+            import { filters [ reject-transit ]; final accept; }
         }
     }
 }
@@ -304,31 +347,42 @@ bgp {
 | `nth <n> { asn [ ... ]; }` | Position `n`, counted from us, with a run of identical ASNs (a prepend) counting once. |
 | `regex` | A pattern matched against the flat path, with no position. |
 
-A chain reaches the list as the bare name, as `reject-asn:NAME`, or as `bgp-filter-path-asn:NAME`. A chain naming a list Ze does not hold rejects every route of that peer. ASNs accept any RFC 5396 notation. `show bgp reject-asn` lists each list, its ASNs, and how many peers use it on import and export, and `show bgp reject-asn known transit-free` prints the curated set of well-known transit-free networks (BCP 194) as a config block to paste.
+Reference a `reject-asn` list from a `policy { statement }` rule's `when { reject-asn <name>; }` condition (or as `reject-asn:NAME` / `bgp-filter-path-asn:NAME`). ASNs accept any RFC 5396 notation. `show bgp reject-asn` lists each list, its ASNs, and how many peers use it on import and export (add `| limit name <name>` for one list), and `show bgp reject-asn known transit-free` prints the curated set of well-known transit-free networks (BCP 194) as a config block to paste.
 
 ## Prefix list and AS-path regex matching
 
-Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are both implemented as named, ordered filter lists under the top-level `policy { }` root, the same shape as `community-match` above. Each `entry` is evaluated in the order the operator wrote it, first match wins, and a list of two or more entries is refused at commit if that order cannot be delivered to the filter rather than evaluated in the wrong order.
+Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-prefix)) and AS-path regular expression matching ([`bgp-filter-aspath`](bgp-filter-aspath)) are pure-data lists under the top-level `policy { }` root with no per-entry `action`, referenced from `policy { statement }` `when` blocks. `prefix-list` entries are keyed by name (allowing multiple length ranges on the same base prefix) and default to an exact prefix-length match when `ge` and `le` are omitted. For a single prefix or length range, write `when { prefix <cidr> { ge; le; } }` directly inside a rule without a `prefix-list` wrapper.
+
+## Live export policy reload and route-refresh
+
+Committing or reloading a BGP export policy or egress filter-definition change (a filter chain, `statement` rule, built-in `next-hop:*` step, export `prefix-list`, `remove-private-as`, `family-filter`, `community` or `blackhole` rule, or `role` export rule) reconciles previously advertised routes on every affected established peer without restarting its BGP session:
+
+- Modified attributes are re-advertised, newly permitted routes are announced, newly rejected routes are withdrawn, and unchanged local routes are suppressed.
+- Unaffected peers stay silent, fail-closed filter errors preserve held advertisements, and rolled-back reloads send nothing.
+- On explicit route-server or route-reflector peers without `bgp-adj-rib-in`, configured local and FlowSpec routes still reconcile and Ze logs a warning naming the `bgp-adj-rib-in` configuration needed for received routes.
+- No-op config reloads compare compiled policies semantically and leave peer sessions and export watermarks untouched.
+
+For every advertised route, Ze retains its pre-policy export input beside its sent Adj-RIB-Out view. On ROUTE-REFRESH (RFC 2918 / RFC 7313) and whole-chain Graceful Restart / LLGR stale re-advertisement, Ze evaluates the current export policy chain once over that original pre-policy input rather than feeding already-exported attributes back into the chain, so non-idempotent edits such as `as-path-prepend` never double across refreshes. When current export policy denies a held route on a plain RFC 2918 refresh or whole-chain stale pass, Ze emits an ownership-fenced bare withdrawal and removes it from Adj-RIB-Out.
 
 ## The shape of a policy chain
 
 Every filter chain has the same shape:
 
-1. Default filters (auto-populated from `loop-detection` entries under the top-level `policy` root).
+1. Default filters (auto-populated from `loop-detection` entries under the top-level `policy` root and plugin-declared insertions).
 2. User filters from the `bgp { filter { } }` block.
 3. User filters from the `group { filter { } }` block.
 4. User filters from the `peer { filter { } }` block.
 
-The chains are cumulative. A peer inherits the BGP-level chain plus its group's chain plus its own. Each filter in the chain sees the previous filter's output, and each one can accept, reject, or modify. A reject short-circuits the chain.
+The chains are cumulative. A peer inherits the BGP-level chain plus its group's chain plus its own. Each `statement` rule executes `accept` (immediate chain accept, while post-policy RFC egress guards and trailing `next-hop:auto` still run), `deny` (immediate drop), `next` (next rule or `default`), or `continue` (next filter in `filters [ ... ]`). External plugin filters return accept (continue), reject (drop), or modify (continue with edits).
 
-Neither `accept` nor `modify` grants final acceptance. Each configured direction block lists its instances under `filters` and states `final accept;` or `final reject;`, even when it names no filter, and that decision applies after the chain completes. The most specific configured direction supplies the effective final decision; an absent direction inherits its parent's policy. With no configured policy at any level, operator policy stays absent: EBGP rejects at exhaustion (RFC 8212 Section 3), while IBGP accepts. Automatic and inactive references do not supply a policy.
+Each configured direction block lists its instances under `filters` and states `final accept;` or `final deny;`, even when it names no filter, and that decision applies when the chain completes without an immediate `accept` or `deny`. The most specific configured direction supplies the effective final decision; an absent direction inherits its parent's policy. With no configured policy at any level, operator policy stays absent: EBGP rejects at exhaustion (RFC 8212 Section 3), while IBGP accepts (except ordinary learned transit export, which requires explicit policy). Automatic and inactive references do not supply a policy.
 
 ```text
 bgp {
     peer upstream {
         filter {
-            import { filters [ rpki:validate too-long ]; final accept; }
-            export { final reject; }
+            import { filters [ rpki:validate customer-in ]; final deny; }
+            export { final deny; }
         }
     }
 }
@@ -368,9 +422,9 @@ The full table is on the [bgp page](bgp#attribute-rules-on-egress).
 
 The honest picture of what the shipping policy surface covers.
 
-**What works well today.** Loop detection (`loop-detection` filter type), RFC 9234 role enforcement (role plugin), RPKI origin validation (`bgp-rpki`), community tagging and stripping (`bgp-filter-community`), route attribute modification including set/increment/decrement, community add/remove, community-conditioned modification and MULTI_EXIT_DISC removal (`bgp-filter-modify`, see [route attribute modifier](bgp-route-modify)), export-chain next-hop policy (`next-hop:auto`, `next-hop:self`, `next-hop:unchanged`, and `policy { modify }`), private-AS removal (`bgp-filter-remove-private-as`), AS-path length filtering (`bgp-filter-aspath-length`), prefix-list filtering with `ge`/`le` (`bgp-filter-prefix`), AS-path regex filtering (`bgp-filter-aspath`), community matching (`bgp-filter-community-match`), `show policy test` dry-run, session-level AS override / community-send control / default-originate (under [`session`](peers#session-policy)), iBGP route reflection (`route-reflector-client` and `cluster-id`), and custom policy through external plugins.
+**What works well today.** Composable in-process `policy { statement }` rules with `when` conditions, `set`/`del`/`increment`/`decrement` edits, `accept`/`deny`/`next`/`continue` actions, and multi-prefix UPDATE splitting; live export policy reload re-advertisement without session restart and pre-policy ROUTE-REFRESH re-evaluation; loop detection (`loop-detection` filter type); RFC 9234 role enforcement (`bgp-role`); RPKI origin validation (`bgp-rpki`); IRR filtering (`bgp-filter-irr`); community tagging, scrubbing, and RFC 7999 BLACKHOLE agreement enforcement (`bgp-filter-community`); export-chain next-hop policy (`next-hop:auto`, `next-hop:self`, `next-hop:unchanged`, and `policy { statement }`); private-AS removal (`bgp-filter-remove-private-as`); pure-data match lists (`prefix-list` with `ge`/`le`, `as-path-list`, `as-path-length`, `community-match`, `reject-asn`); `show policy list`, `show policy chain`, and `show policy test` dry-run; session-level AS override / community-send control / default-originate (under [`session`](peers#session-policy)); iBGP route reflection (`route-reflector-client` and `cluster-id`); and custom policy through external plugins.
 
-**What does not.** A named-policy DSL in the style of a route-map or a filter language. If that is load-bearing for your deployment, Ze is the wrong answer today.
+**What does not.** Arbitrary imperative scripting inside the daemon (complex programmatic logic belongs in external plugins over the plugin RPC protocol).
 
 ## See also
 

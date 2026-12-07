@@ -68,7 +68,7 @@
 - [Containers (Future)](https://github.com/ze-software/ze/wiki/containers): Ze includes an in-progress OCI container runtime behind the ze_container build tag.
 - [BGP](https://github.com/ze-software/ze/wiki/configuration-bgp): The BGP subtree of the config.
 - [Peers](https://github.com/ze-software/ze/wiki/peers): A BGP peer in Ze is a named entry under bgp { peer <name> { } }.
-- [Policies](https://github.com/ze-software/ze/wiki/policies): Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map.
+- [Policies](https://github.com/ze-software/ze/wiki/policies): Ze combines composable in-process policy { statement } blocks with plugin filters, assembled by referencing named filters in a peer's filter { import/export } block and defining named instances und...
 - [Route Policy](https://github.com/ze-software/ze/wiki/route-policy): Ze holds one Loc-RIB for every route source.
 - [Community Filters](https://github.com/ze-software/ze/wiki/community-filters): Ze supports tagging and stripping BGP communities on ingress and egress through the bgp-filter-community plugin.
 - [Address Families](https://github.com/ze-software/ze/wiki/address-families): Address families in Ze fall into two groups.
@@ -96,8 +96,8 @@
 - [Logging](https://github.com/ze-software/ze/wiki/logging): Ze uses hierarchical, structured logging with runtime-configurable levels per subsystem.
 - [Operational Reports](https://github.com/ze-software/ze/wiki/operational-reports): Ze has a single bus for operator-visible issues, backed by two CLI commands: ze show warnings and ze show errors.
 - [Healthcheck](https://github.com/ze-software/ze/wiki/healthcheck): The Ze healthcheck monitors a service by running a shell command on a timer and controls BGP route announcement or withdrawal through a watchdog group.
-- [Self-Update](https://github.com/ze-software/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments.
-- [Zero-Touch Provisioning](https://github.com/ze-software/ze/wiki/ze-install): For an existing Linux distribution, use sudo ./ze install from a built checkout or preview: it installs the binary, initializes absent state and starts the systemd service.
+- [Self-Update](https://github.com/ze-software/ze/wiki/self-update): Ze can automatically download, verify, and install firmware updates on direct /usr/local Linux deployments.
+- [Zero-Touch Provisioning](https://github.com/ze-software/ze/wiki/ze-install): For an existing Linux distribution, install a .deb/.rpm package (which creates the locked ze:ze account, runs ze init --automatic, installs vendor completions, and starts ze.service) or use a versi...
 - [MRT Analysis](https://github.com/ze-software/ze/wiki/mrt-analysis): Ze provides both daemon-side MRT recording and a standalone analysis tool.
 - [Upgrade and Restart](https://github.com/ze-software/ze/wiki/upgrade-and-restart): This page explains how to reload configuration, replace the binary, and restart the daemon.
 
@@ -106,7 +106,7 @@
 - [Interfaces](https://github.com/ze-software/ze/wiki/interfaces): Ze exposes the same engine through several surfaces.
 - [CLI](https://github.com/ze-software/ze/wiki/cli): The CLI is a network OS shell, not a Unix wrapper.
 - [Web UI](https://github.com/ze-software/ze/wiki/web-ui): The web UI is the same engine as the CLI with a different surface.
-- [Looking Glass](https://github.com/ze-software/ze/wiki/looking-glass): The Looking Glass is the public, read-only side of Ze.
+- [Looking Glass](https://github.com/ze-software/ze/wiki/looking-glass): The Looking Glass is the read-only BGP view of Ze.
 - [MCP](https://github.com/ze-software/ze/wiki/mcp): The MCP server lets an assistant invoke Ze's daemon commands through the Model Context Protocol.
 - [REST API](https://github.com/ze-software/ze/wiki/rest-api): The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON.
 - [gRPC API](https://github.com/ze-software/ze/wiki/grpc-api): The gRPC API is the typed-RPC counterpart to the REST API.
@@ -170,7 +170,7 @@
 - [fib-vpp](https://github.com/ze-software/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [fib-p4](https://github.com/ze-software/ze/wiki/fib-p4): Experimental P4 dataplane backend.
 - [iface-dhcp](https://github.com/ze-software/ze/wiki/iface-dhcp): DHCP client for managed interfaces.
-- [iface-netlink](https://github.com/ze-software/ze/wiki/iface-netlink): Netlink backend for the iface component.
+- [iface-netlink](https://github.com/ze-software/ze/wiki/iface-netlink): Kernel backend for the iface component.
 - [iface-vpp](https://github.com/ze-software/ze/wiki/vpp): Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed.
 - [sysrib](https://github.com/ze-software/ze/wiki/sysrib): Cross-protocol RIB selector.
 - [host](https://github.com/ze-software/ze/wiki/host-inventory): The host inventory provides hardware detection, SMART health data for block devices, and a hardware tuning engine.

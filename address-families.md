@@ -58,7 +58,7 @@ The rest ship as `bgp-nlri-*` plugins. Run `show plugin list` to list the ones c
 
 That is 23 families in all, four built in and nineteen from plugins.
 
-The "Encode" and "Decode" columns are worth reading carefully. BGP-LS is decode-only apart from the note below: Ze parses received NLRIs but has no generic encoding for the family. MVPN encodes route types 5, 6 and 7 (from config and `update text`) and decodes all seven. RTC encodes memberships sent with `update text` and has no config route form. See [MVPN](bgp-nlri-mvpn) and [RTC](bgp-nlri-rtc).
+The "Encode" and "Decode" columns are worth reading carefully. BGP-LS is decode-only apart from the note below: Ze parses received NLRIs (emitting RFC 9552 Table 7 `"A"` for BGP-LS Node Flag Bits TLV 1024) but has no generic encoding for the family. MVPN encodes route types 5, 6 and 7 (from config and `update text`) and decodes all seven (formatting Leaf A-D type 4 `leaf-ad` without reading a Route Distinguisher per RFC 6514 Section 4.4). RTC encodes memberships sent with `update text` and has no config route form. RTC, VPLS, MUP, and FlowSpec hex decoders decode every NLRI packed in a section (including per-NLRI ADD-PATH Path Identifiers) and reject empty or malformed trailing octets. See [MVPN](bgp-nlri-mvpn) and [RTC](bgp-nlri-rtc).
 
 BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates `bgp-ls/bgp-ls` routes from Ze's own IS-IS, OSPF and [EPE](bgp-epe) state. There is still no generic text or API encoding for the family, and `bgp-ls/bgp-ls-vpn` is not originated. For `MP_REACH_NLRI` next hops, `bgp-ls/bgp-ls` (SAFI 71) carries native 4-octet IPv4, 16-octet IPv6, or 32-octet IPv6 global plus link-local addresses. `bgp-ls/bgp-ls-vpn` (SAFI 72) prefixes each address with an 8-octet zero Route Distinguisher, giving 12-octet, 24-octet, or 48-octet next hops (`[RD8][IPv6][RD8][link-local IPv6]`).
 
@@ -85,12 +85,12 @@ If the family is listed but the plugin is not loaded, Ze fails to start with an 
 
 ## Capability negotiation
 
-Ze advertises every enabled family in the Multiprotocol Extensions capability (RFC 4760) during OPEN. The session only negotiates the families both peers advertise. If the local side lists `ipv4/unicast` and `ipv6/unicast` and the peer lists only `ipv4/unicast`, only `ipv4/unicast` is active.
+Ze advertises every enabled family in the Multiprotocol Extensions capability (RFC 4760) during OPEN. A peer configured without an explicit `family` block advertises only families decoded by plugins attached to that peer, falling back to RFC 4271 implicit `ipv4/unicast` when no decode plugin is attached. The session only negotiates the families both peers advertise. If the local side lists `ipv4/unicast` and `ipv6/unicast` and the peer lists only `ipv4/unicast`, only `ipv4/unicast` is active.
 
-The `show bgp peer <name> capabilities` command shows the negotiated result after the session is up.
+The `show bgp peer | limit peer <name> | capabilities` command shows the negotiated result after the session is up.
 
 ```text
-ze# show bgp peer upstream capabilities
+ze# show bgp peer | limit peer upstream | capabilities
 capabilities {
     four-octet-asn       yes
     route-refresh        yes
@@ -176,6 +176,8 @@ capability {
 ```
 
 This is what you want when you need IPv4 forwarding over an IPv6-only peering session.
+
+Whenever a kernel address-table or neighbor-table change flips whether an IPv6 link-local next hop should be included on an established session (RFC 2545 Section 3, RFC 4659 Section 3.2.1.1), Ze re-advertises affected IPv6-capable candidate families (IPv6 unicast/multicast/labeled, RFC 8950 IPv4-with-IPv6, VPN-IPv6, SR-Policy, and BGP-LS/LS-VPN) in place on the surviving session without resetting it. See [BGP: Attribute rules on egress](bgp#attribute-rules-on-egress).
 
 ## See also
 

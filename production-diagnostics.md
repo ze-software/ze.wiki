@@ -116,8 +116,8 @@ Replaces `ss`. Shows TCP/UDP socket state.
 show dns lookup <hostname> type A
 show dns cache stats
 show dns cache list
-show dns cache record <hostname>
-clear dns cache
+show dns cache record | limit name <hostname>
+clear dns cache all
 ```
 
 Cache listing shows all entries with remaining TTL. Selective delete and full flush are available.
@@ -179,7 +179,7 @@ show system trace id <id>
 request system trace snapshot
 ```
 
-Ze runs Go's flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring. Automatic captures fire with a 30-second cooldown on recovered task panics, slow plugin deliveries, hung command handlers, and watchdog stalls. `show system trace id <id>` returns base64 trace bytes (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures on demand without waiting for the cooldown.
+When opted in with `environment { flight-recorder true; }` (`ze.flight-recorder=true`, default `false`), Ze runs Go's flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring. Automatic captures fire with a 30-second cooldown on recovered task panics, slow plugin deliveries, hung command handlers, and watchdog stalls. `show system trace id <id>` returns base64 trace bytes (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures on demand without waiting for the cooldown.
 
 ### Plugin runtime inspection
 
@@ -254,7 +254,7 @@ ze request support archive
 ze request support archive --module config,routes,log-ring,watchdog
 ```
 
-Runs 20 static collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Remote callers (SSH, MCP, REST, gRPC) receive an `archive-key` in the daemon store and retrieve the archive with `show data cat <key>`.
+Runs 20 static collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Remote callers (SSH, MCP, REST, gRPC) receive an `archive-key` in the daemon store and retrieve the archive with `show data cat | limit key <key>`.
 
 ### System metrics
 
@@ -263,6 +263,20 @@ show system cpu
 show system conntrack
 ```
 
+### Vendor-kernel automatic module loading
+
+On standard Linux distribution kernels (any kernel release not ending in `-ze`), Ze automatically loads missing kernel modules declared by configured features via the host's configured `modprobe` binary before the kernel-capability start gate checks them. On Ze's own `-ze` kernel, networking features are built in and Ze runs no external binaries.
+
+```bash
+sudo ze kernel module load
+sudo ze kernel module load | json
+ze doctor --json
+```
+
+- **Toggle automatic loading:** set `environment { daemon { load-kernel-modules false; } }` (or `ze.daemon.load-kernel-modules=false`) on hosts that manage modules externally.
+- **Packaged vs standalone units:** `.deb` and `.rpm` packages (root-owned `/usr/lib/ze`) run `ExecStartPre=+/usr/bin/ze kernel module load` and matching `ExecReload` so the long-lived daemon stays unprivileged without `CAP_SYS_MODULE`; standalone `/usr/local` installs omit the root pre-step and print exact `sudo modprobe -- <module>` remedies when a module is missing.
+- **Per-module readiness in `ze doctor`:** `doctor-kernel-module-status` reports kernel identity, distribution family, `modprobe` path, and per-module state (`loaded`, `built-in`, `loadable`, or `not-shipped`). Failures or host limits surface under `doctor-kernel-module-not-shipped`, `doctor-kernel-module-loader-missing`, `doctor-kernel-modules-disabled`, and `doctor-kernel-unrecognised-distribution`.
+
 ### A plugin stopped, or a reload was refused
 
 ```text
@@ -270,7 +284,7 @@ ze doctor
 ze request plugin restart <name>
 ```
 
-`doctor-plugin-stopped` names each configured plugin that is not running, with why and since when; `ze request plugin restart <name>` brings it back without restarting ze, and works on a running plugin too. A refused reload is reported as `doctor-config-reload-refused`, with the refusal's own fix or `ze show errors`. See [Plugin development](plugin-development#restarting-a-plugin).
+When a plugin exits with no successor while Ze runs, Ze retires its dead slot, commands, address families, pipe aliases, and answer shapes (so its commands answer unknown command rather than failing on a dead connection) and records `doctor-plugin-stopped` with the reason, exit status (including immediate pre-connect-back exits), and timestamp. If the stopped plugin owns per-peer BGP OPEN policy (such as `bgp-role`), Ze keeps its capability declarations injected and fails closed on incoming OPENs (Role Mismatch, NOTIFICATION 2/11), noting affected peers in `ze doctor` until the plugin runs again. Config reloads automatically restart configured down plugins in dependency order unless disabled by the respawn limit; `ze request plugin restart <name>` restarts any plugin (and lifts a respawn-limit disable) without restarting Ze. A refused reload is reported as `doctor-config-reload-refused`, with the refusal's own fix or `ze show errors`. See [Plugin development](plugin-development#restarting-a-plugin).
 
 ### Config accepted, feature does nothing
 
@@ -308,7 +322,8 @@ Ze captures a Go panic's stack trace, with the last 64 log entries before it, an
 | `doctor-gtsm-kernel-state` | A GTSM peer (`connection ttl`) whose host route with hop limit 255, or whose `ze_gtsm` nftables table, did not install. |
 | `doctor-redistribute-unknown-source`, `doctor-redistribute-unknown-destination` | A redistribution rule that loads but can produce nothing, because no component registers its source or no protocol consumes its destination. |
 | `doctor-crash-capture-unarmed`, `doctor-crash-capture-pstore` | Appliance kernel crash capture configured but not armed on this boot, or its record store unreadable. |
-| `doctor-plugin-stopped` and the other `doctor-plugin-*` codes | A configured plugin that is down, a command or subscription a plugin lost, events not delivered, a commit a plugin was never told about. Most are fixed by `ze request plugin restart <name>`. |
+| `doctor-plugin-stopped` and the other `doctor-plugin-*` codes | A configured plugin that is down (with retired slot/commands, exit status, and fail-closed OPEN-policy note when applicable), a command or subscription a plugin lost, events not delivered, a commit a plugin was never told about. Most are fixed by `ze request plugin restart <name>`. |
+| `doctor-kernel-module-status` and `doctor-kernel-module-*` | Vendor-kernel identity, distribution family, `modprobe` path, and per-module readiness (`loaded`, `built-in`, `loadable`, `not-shipped`), plus missing `modprobe`, `modules_disabled=1`, not-shipped modules, and unrecognized distributions. |
 | `doctor-config-reload-refused` | A reload ze refused; ze keeps the configuration it was running. |
 | `doctor-env-invalid-value` | An environment value ze could not parse or that was out of range, so ze used the default or clamped it. |
 | `doctor-mpls-ttl-propagate-off` | `net.mpls.ip_ttl_propagate` set to 0 outside ze, so pushed labels do not carry the IP TTL (RFC 3032). |

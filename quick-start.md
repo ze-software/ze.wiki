@@ -27,7 +27,7 @@ Linux provides both loopback addresses. On macOS, add the second address before 
 In the same shell, query the sessions and received routes. If a listener is still starting, inspect the logs and retry after it is ready:
 
 ```bash
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer list"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
 ```
@@ -175,9 +175,9 @@ Open another terminal. Keep `ZE_CONFIG_DIR` set there too, so the CLI reads the 
 
 ```bash
 bin/ze status                      # is the daemon alive?
-bin/ze cli -c "show bgp peer list"              # list configured peers
-bin/ze cli -c "show bgp peer test-peer detail"  # peer state and counters
-bin/ze cli -c "monitor event"                   # live event stream, Ctrl-C to exit
+bin/ze cli -c "show bgp peer"                                    # list configured peers
+bin/ze cli -c "show bgp peer | limit peer test-peer | extensive" # peer state and counters
+bin/ze cli -c "monitor event"                                    # live event stream, Ctrl-C to exit
 ```
 
 If the peer is in `IDLE` or `CONNECT` and stuck there, the other side is unreachable. That is expected for this example: `10.0.0.2` is almost certainly not live on your box.

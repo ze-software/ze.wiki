@@ -7,32 +7,32 @@ This is the day-2 operator's quick reference for the `ze show` family. The full 
 ## The most-used
 
 ```bash
-ze show bgp peer list                  # Brief peer list with state
-ze show bgp                            # The BGP peer table, plus router-id, uptime, and peer counts
-ze show bgp peer <name> detail         # Everything about one peer
-ze show bgp peer <name> capabilities   # Negotiated capabilities for one peer
-ze show bgp family ipv4 unicast        # Per-family BGP overview
-ze show bgp rib | received             # Received BGP routes (pipe-only filters)
-ze show bgp rib | advertised           # Advertised BGP routes (pipe-only filters)
-ze show interface brief                # One-line-per-interface summary
-ze show interface rate                 # Per-interface rate tracking
-ze show uptime                         # Daemon start time and running duration
-ze show bgp rpki status                # RTR sessions and VRP counts
-ze show health                         # Component health registry
-ze show warnings                       # Active operational warnings
-ze show errors                         # Recent error events
-ze show version                        # Version, build, plugin list
-ze show debug                          # Live debug module state
+ze show bgp peer                                            # Brief peer list with state
+ze show bgp                                                 # The BGP peer table, plus router-id, uptime, and peer counts
+ze cli -c "show bgp peer | limit peer <name> | extensive"   # Everything about one peer
+ze cli -c "show bgp peer | limit peer <name> | capabilities" # Negotiated capabilities for one peer
+ze show bgp family ipv4 unicast                             # Per-family BGP overview
+ze show bgp rib | received                                  # Received BGP routes (pipe-only filters)
+ze show bgp rib | advertised                                # Advertised BGP routes (pipe-only filters)
+ze show interface brief                                     # One-line-per-interface summary
+ze show interface rate                                      # Per-interface rate tracking
+ze show uptime                                              # Daemon start time and running duration
+ze show bgp rpki status                                     # RTR sessions and VRP counts
+ze show health                                              # Component health registry
+ze show warnings                                            # Active operational warnings
+ze show errors                                              # Recent error events
+ze show version                                             # Version, build, plugin list
+ze show debug                                               # Live debug module state
 ```
 
-Every one of these is verb-first. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`) are not in the command tree, and the dispatcher answers `unknown command` for each. `show bgp summary` itself was removed in 2026-08: it was a second spelling of `show bgp`, not a distinct command.
+Every one of these is verb-first. Operational display commands stop at their subject and narrow server-side through `| limit <key> <value>` (with Tab autocompletion for each command's registered YANG keys) plus optional view pipes such as `| extensive`, `| capabilities`, `| statistics`, or `| session-facts`. The bare spellings an older page or an older habit may suggest (`peer list`, `bgp summary`, `rpki status`, `rib routes`, `daemon status`), as well as retired display forms (`show bgp peer list`, `show bgp peer <sel> detail`, `show interface name <n> detail`), are not in the command tree and are refused. `show bgp summary` itself was removed in 2026-08: it was a second spelling of `show bgp`, not a distinct command.
 
-## show bgp peer list
+## show bgp peer
 
-Brief table for "is anything down right now".
+Brief table for "is anything down right now". Narrow server-side with `| limit peer <selector>`.
 
 ```text
-$ ze show bgp peer list
+$ ze show bgp peer
 NAME       REMOTE          AS       STATE
 upstream   10.0.0.1        65001    ESTABLISHED
 ixp        192.0.2.42      65010    ESTABLISHED
@@ -74,11 +74,11 @@ The summary and family views include expanded counters: `peers-in-family` (on fa
 
 `ze show uptime` reports when the daemon started and how long it has been running. Two fields: `start-time` (RFC 3339) and `uptime` (duration string). Useful after a graceful restart or reload to confirm the process came up when you expected.
 
-For per-peer uptime, use `show bgp peer list` or `show bgp`, which both show the per-session uptime in their tables.
+For per-peer uptime, use `show bgp peer` or `show bgp`, which both show the per-session uptime in their tables.
 
-## show bgp peer <name> detail
+## show bgp peer | limit peer <name> | extensive
 
-Everything Ze knows about one session, including capability negotiation, families, prefix counters, and timer state. Use it the moment a peer behaves oddly.
+Everything Ze knows about one session, including capability negotiation, families, prefix counters, and timer state. Omit `| limit peer <name>` (`show bgp peer | extensive`) to inspect every peer in full, or replace `| extensive` with `| capabilities`, `| statistics`, or `| session-facts` for a focused view. Use it the moment a peer behaves oddly.
 
 It reports `connect-retry-counter`, the RFC 4271 Section 8.1.1 session attribute counting how many times the peer has tried to establish a session. Only an operator start or stop resets it to zero, so a high value on an ESTABLISHED session says the session flapped to get there. The same value is exported as the `ze_bgp_connect_retry_counter` gauge.
 
@@ -109,19 +109,19 @@ ze show bgp adj-rib-in pre-policy
 
 ## show interface
 
-The `show interface` family reshaped: the name is now selected with `name <name>` before the keyword, and each keyword has its own handler. `show interface detail <name>` and `show interface counters <name>` were removed.
+Display narrowing on `show interface` flows through `| limit name <name>`, `| limit type <type>`, and `| extensive`. The retired positional spellings (`show interface detail <name>`, `show interface name <name> detail`, `show interface counters <name>`, `show interface name <name> counters`, and `show interface type <type>`) were removed.
 
 ```bash
-ze show interface                       # every interface, full detail
-ze show interface brief                 # one line each: name, state, IP, MTU
-ze show interface scan                  # discover and classify every OS interface
-ze show interface type ethernet         # only interfaces of that type
-ze show interface errors                # only interfaces with a non-zero error or drop counter
-ze show interface rate [<name>]         # per-second rx/tx rates
-ze show interface name eth0 detail      # full detail for one interface
-ze show interface name eth0 counters    # counters for one interface
-ze show interface pppoe-client          # each PPPoE client: state, session, addresses, DNS, delegated prefixes
-ze show interface delegated-prefix      # each LAN unit's DHCPv6 delegated-prefix entry and its state
+ze show interface                                           # every interface, summary
+ze show interface brief                                     # one line each: name, state, IP, MTU
+ze show interface scan                                      # discover and classify every OS interface
+ze cli -c "show interface | limit type ethernet"            # only interfaces of that type
+ze show interface errors                                    # only interfaces with a non-zero error or drop counter
+ze show interface rate [<name>]                             # per-second rx/tx rates
+ze cli -c "show interface | limit name eth0 | extensive"    # full detail for one interface
+ze cli -c "show interface counters | limit name eth0"       # counters for one interface
+ze show interface pppoe-client                              # each PPPoE client: state, session, addresses, DNS, delegated prefixes
+ze show interface delegated-prefix                          # each LAN unit's DHCPv6 delegated-prefix entry and its state
 ```
 
 Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other forms go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
@@ -168,9 +168,9 @@ The login banner reads from the same bus and surfaces the active warnings when y
 
 ## show l2tp config, sessions, pools, and subscribers
 
-`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions and `ze show l2tp session id <id>` selects one local session ID. Both session responses include `birth`, original bound `listener`, actual negotiated `mru` (the peer's receive MRU), and `auth-method`. Single-session reads (`show l2tp session id`, `show l2tp session history id`, `show l2tp session traffic id`, and `show l2tp observer id`) accept optional `tunnel-id`, `listener`, and `expected-id` qualifiers to disambiguate reused session IDs. `show l2tp observer all` summarizes active session event rings with `subscriber-id` and `tunnel-id`.
+`ze show l2tp config` reports effective configured `mru` and `authentication-allow`, with `shared-secret` redacted. `ze show l2tp sessions` lists sessions and `ze cli -c "show l2tp session | limit id <id>"` selects one local session ID. Both session responses include `birth`, original bound `listener`, actual negotiated `mru` (the peer's receive MRU), and `auth-method`. Single-session reads (`show l2tp session | limit id <id>`, `show l2tp session history | limit id <id>`, `show l2tp session traffic | limit id <id>`, and `show l2tp observer | limit id <id>`) accept optional `tunnel-id`, `listener`, and `expected-id` qualifiers before the pipe to disambiguate reused session IDs. `show l2tp observer all` summarizes active session event rings with `subscriber-id` and `tunnel-id`.
 
-`ze show l2tp pool` reports default and named IPv4 and IPv6 subscriber pool allocations. `ze show subscriber id <id> detail` prints per-family subscriber registry fields for one subscriber. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
+`ze show l2tp pool` reports default and named IPv4 and IPv6 subscriber pool allocations. `ze cli -c "show subscriber | limit id <id> | extensive"` prints per-family subscriber registry fields for one subscriber. See [L2TP](l2tp#ppp-negotiation) for request-versus-receive MRU and authentication-policy semantics.
 
 ## Diagnostics
 
@@ -238,6 +238,7 @@ ze show ospf route fast-reroute   # LFA / TI-LFA backups (computed and shown, no
 ze show isis neighbor             # IS-IS adjacencies (also: database, route, interface, hostname, spf-log)
 ze show isis database [detail]    # LSDB; every row carries own
 ze show vrrp                      # VRRP groups, with effective-priority and tracked-down
+ze cli -c "show vrrp interface | limit name <iface>"  # VRRP groups on one interface
 ze show vrrp statistics           # Per-group counters, including the owner, owner-conflict and address-list reasons
 ze show bgp adj-rib-in            # Routes each peer sent that passed the import chain
 ze show bgp adj-rib-in pre-policy # Original received routes before import policy (opt-in)
@@ -245,13 +246,14 @@ ze show bgp adj-rib-in status     # Adj-RIB-In summary
 ze show bgp healthcheck [<name>]  # Healthcheck probes: name, group, state (one probe in full)
 ze show bfd sessions              # BFD sessions
 ze show bfd session address <peer>  # One BFD session
+ze cli -c "show bfd profile | limit name <name>"      # One BFD profile
 ze show bgp update-delay          # Startup update-delay hold state
-ze show bgp reject-asn [name <name>]   # reject-asn lists
+ze show bgp reject-asn            # Every reject-asn list (narrow with | limit name <name>)
 ze show bgp reject-asn known transit-free
 ze show rsvp-te fast-reroute      # RSVP-TE FRR protection state (PLR, bypass LSPs)
 ze show policy routes             # Policy-based routing rules (PBR)
-ze show policy test peer <peer> ...  # Dry-run a policy against routes, no apply
-ze show policy chain peer <peer> [import|export]  # Effective filters and final per direction
+ze cli -c "show policy test export update <HEX> | limit peer <peer>"  # Dry-run a policy against routes, no apply
+ze cli -c "show policy chain [import|export] | limit peer <peer>"     # Effective filters and final per direction
 ze show rib candidates [prefix <prefix>]  # Every Loc-RIB path offered, selected, standing by or hidden
 ```
 
@@ -270,9 +272,9 @@ ze show audit                     # Local audit log (action/actor/surface/time f
 ze show aaa accounting            # TACACS+ accounting queue drops
 ze tacacs show [<config>]         # Probe configured TACACS+ server reachability
 ze show pki certificates          # Certificate store
-ze show pki certificate name <name> pem                # Export a certificate as PEM
-ze show pki certificate name <name> bundle pem confirm # Export certificate + private key (RBAC edit + confirm)
-ze show pki certificate name <name> fingerprint
+ze cli -c "show pki certificate pem | limit name <name>"                # Export a certificate as PEM
+ze cli -c "show pki certificate bundle pem confirm | limit name <name>" # Export certificate + private key (RBAC edit + confirm)
+ze cli -c "show pki certificate fingerprint | limit name <name>"
 ze show pki local-ca pem          # The local CA certificate for hub and plugin TLS
 ze show firewall domain-group [<name>]  # DNS-sourced firewall address groups
 ze show system ntp                # NTP synchronization state, from the running NTP process
@@ -303,20 +305,20 @@ ze show resolve rir <asn>         # Which Regional Internet Registry holds an AS
 Hub and managed-device fleet inspection commands (Experimental, not supported in the first release):
 
 ```bash
-ze show fleet status                      # Managed flag, hub declaration, baseline/active hashes, chain state
-ze show fleet devices [| label <k>=<v>]   # Declared and remembered managed devices on a hub
-ze show fleet device name <name>          # Connection, config, fetch, and acknowledgement history
-ze show fleet device inventory name <name> # Latest reported hardware and software inventory
-ze show fleet device health name <name>   # Latest reported per-component health
-ze show fleet health                      # Aggregated healthy, degraded, down, and unreported counts
-ze show fleet divergence list             # Managed clients whose held config the hub keeps
-ze show fleet divergence name <client>    # Diff between hub-served config and held client config
-ze show fleet sample latest               # Latest metric observations across authorized devices
-ze show fleet sample series               # Dual-resolution metric history series
-ze show fleet sample storage              # Metric history budgets, retention, and byte usage
-ze show fleet alarm                       # Open hub-derived fleet alarms with hidden-behind causes
-ze show fleet alarm history device <name> # Retained alarm openings and clearings for one device
-ze show fleet audit                       # Centralized hub fleet audit log entries
+ze show fleet status                                    # Managed flag, hub declaration, baseline/active hashes, chain state
+ze show fleet devices [| label <k>=<v>]                 # Declared and remembered managed devices on a hub
+ze cli -c "show fleet device | limit name <name>"       # Connection, config, fetch, and acknowledgement history
+ze cli -c "show fleet device inventory | limit name <name>" # Latest reported hardware and software inventory
+ze cli -c "show fleet device health | limit name <name>"    # Latest reported per-component health
+ze show fleet health                                    # Aggregated healthy, degraded, down, and unreported counts
+ze show fleet divergence list                           # Managed clients whose held config the hub keeps
+ze cli -c "show fleet divergence | limit name <client>" # Diff between hub-served config and held client config
+ze show fleet sample latest                             # Latest metric observations across authorized devices
+ze show fleet sample series                             # Dual-resolution metric history series
+ze show fleet sample storage                            # Metric history budgets, retention, and byte usage
+ze cli -c "show fleet alarm [| first <N>]"              # Open hub-derived fleet alarms with hidden-behind causes
+ze cli -c "show fleet alarm history | limit name <name> [| first <N>]" # Retained alarm openings and clearings for one device
+ze show fleet audit                                     # Centralized hub fleet audit log entries
 ```
 
 To give a coding agent the bundled `ze` skill, see [Use Ze with an AI agent](ai-agent).
@@ -328,7 +330,7 @@ To give a coding agent the bundled `ze` skill, see [Use Ze with an AI agent](ai-
 ```bash
 ze show vpn ipsec status                  # Engine status
 ze show vpn ipsec sa                      # Active IKE and Child SA detail
-ze show vpn ipsec peer name <name>        # One peer, full detail
+ze cli -c "show vpn ipsec peer | limit name <name>" # One peer, full detail
 ze show vpn ipsec dataplane sa [spi <spi>]  # Kernel SAD read back
 ze show vpn ipsec dataplane policy        # Kernel SPD read back
 ze show vpn ipsec dataplane drift         # Child SAs the kernel does not hold
@@ -337,7 +339,7 @@ ze clear vpn ipsec sa peer <name>         # Terminate one peer's SAs
 ze monitor vpn ipsec
 ```
 
-`show vpn ipsec sa` and `show vpn ipsec peer name <name>` report `bytes-in`, `packets-in`, `bytes-out`, `packets-out`, and `counters-known` inside `child-sa`, plus `peer-window-size`. A counter is null, never zero, when the SAD could not be read, so a null says "unknown" and a zero says "no traffic".
+`show vpn ipsec sa` and `show vpn ipsec peer | limit name <name>` report `bytes-in`, `packets-in`, `bytes-out`, `packets-out`, and `counters-known` inside `child-sa`, plus `peer-window-size`. A counter is null, never zero, when the SAD could not be read, so a null says "unknown" and a zero says "no traffic".
 
 The three `dataplane` commands read the kernel rather than the engine's own belief about what it installed. `dataplane sa` refuses SPI 0, which RFC 4303 Section 2.1 reserves. `dataplane sa` rows also carry `df-bit`, `dscp-map` and `icmp-error-check`, read back from the kernel's state flags, with `options-known` false when the backend could not read them; `dataplane policy` rows carry `icmp-error-return`. See [IPsec](ipsec). `dataplane drift` exits non-zero when it finds a Child SA the engine counts as installed whose SPI the kernel SAD does not hold, so a script can test it. A rekey window holds two SPIs and is not drift.
 
@@ -409,8 +411,10 @@ The shell understands a set of pipe operators borrowed from network OS shells. T
 | `\| origin` | Annotate IPs with ASN names (Team Cymru). |
 | `\| resolve` | Annotate IPs with reverse DNS hostnames. |
 | `\| save <path>` | Write the answer to a file (0600) and pass it through. |
+| `\| limit <key> <value>` | Narrow a display command server-side by a registered YANG key (press Tab after `\| limit ` to complete keys). |
+| `\| extensive` | Full server-side detail on commands that support it (`show bgp peer`, `show interface`, `show subscriber`). `show bgp peer` also accepts `\| capabilities`, `\| statistics`, and `\| session-facts`. |
 
-A command declares whether its answer is one document or rows; the CLI refuses an operator that declaration cannot support before the command runs. `ze help command "<path>" --json` lists exactly the operators a command supports.
+A command declares whether its answer is one document or rows; the CLI refuses an operator that declaration cannot support before the command runs. `show command help <path>` and `ze help command "<path>" --json` list the exact operators, registered `limit` keys, and any declared operational failures (`message`, optional `why`, `fix`) for a command.
 
 ## See also
 

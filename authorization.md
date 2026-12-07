@@ -46,7 +46,7 @@ This gives `operator` full read access but no configuration rights, and gives `a
 | `profile/edit/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
 | `profile/edit/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
 | `system/authorization/login-service <name>` | list | -- | Named login-service set restricting which login doors an account can enter. |
-| `login-service/service` | leaf-list | -- | Registered login doors admitted by this set (`ssh`, `web`, `rest`, `grpc`, `mcp`). |
+| `login-service/service` | leaf-list | -- | Registered login doors admitted by this set (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `looking-glass`, `mcp`). |
 
 ## YANG structure
 
@@ -143,7 +143,7 @@ Each entry has:
 | Field | Purpose |
 |---|---|
 | `action` | `allow` or `deny` -- what happens when this entry matches. |
-| `match` | A command path prefix (e.g. `bgp peer`) or a regex pattern. |
+| `match` | A command path prefix (e.g. `show bgp peer`) or a regex pattern. |
 | `regex` | When `true`, `match` is treated as a regular expression instead of a literal prefix. |
 
 Prefix matching is the simple case: if the command the user types starts with the `match` string, the entry applies. Regex matching (`regex true`) gives full control, including wildcards and alternation.
@@ -298,18 +298,18 @@ system {
 }
 ```
 
-Each login surface registers its name at startup: `ssh` (SSH and `ze cli`), `web` (login form, HTTP Basic Auth, and session cookies), `rest` (per-user credentials), `grpc` (per-user credentials), and `mcp` (named `bearer-list` and `oauth` principals matching a local user). Compiling out a surface removes its name from config validation and editor completion.
+Each login surface registers its name at startup: `ssh` (SSH and `ze cli`), `web` (login form, HTTP Basic Auth, and session cookies), `rest` (per-user credentials), `grpc` (per-user credentials), `gnmi` (`auth-mode user`), `looking-glass` (`auth-mode user`), and `mcp` (named `secret-list` and `oauth` principals matching a local user). Compiling out a surface removes its name from config validation and editor completion.
 
 - **Leafref enforcement:** `login-service` on `system authentication user`, `system authentication tacacs-profile <N>`, and `system authentication radius` is a YANG leafref with `require-instance true`. Undefined sets and unregistered service names are refused at commit and `ze config validate`.
 - **Default and empty sets:** Omitting `login-service` admits the account on every door. Referencing a set with an empty `service` list denies every checked door.
 - **Refusal behavior:** A refused door returns terminal `ErrAuthRejected` with the surface's normal wrong-credential response and never falls through to local accounts. Each refusal records an audit failure, logs the account and service, and increments `ze_aaa_login_service_refused_total{service}`.
 - **Doctor check:** `ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door.
-- **Live reload:** Editing a `login-service` set or changing an account's reference applies on reload without a restart. Open SSH sessions, gRPC streams, and web SSE streams survive until they close. Web `ze-session` cookies and subsequent MCP POST requests are refused immediately.
+- **Live reload:** Editing a `login-service` set or changing an account's reference applies on reload without a restart. Open SSH sessions, gRPC streams, and web SSE streams survive until they close. Web `ze-session` cookies, looking-glass `ze-lg-session` cookies, open gNMI `Subscribe` STREAM subscriptions, open looking-glass `/lg/events` SSE streams, and subsequent MCP POST requests are revoked or refused promptly.
 - **Recovery account:** The stored recovery account stays exempt from `login-service` checks while no configured user shares its name. If a configured user uses the recovery username, Ze treats it as an ordinary account and enforces its `login-service` set. The appliance serial console stays open for recovery.
 
 ## Explicit-grant commands (PKI private-key export)
 
-Sensitive commands that expose secret material register `RequireExplicitAuthz` and `NotReadOnly`. Today `show pki certificate name <name> bundle pem confirm` uses this gate to export a device certificate together with its PKCS#8 private key.
+Sensitive commands that expose secret material register `RequireExplicitAuthz` and `NotReadOnly`. Today `show pki certificate bundle pem confirm | limit name <name>` uses this gate to export a device certificate together with its PKCS#8 private key.
 
 An explicit-grant command always defaults to deny. It refuses unconfigured RBAC, `default-action allow` (including the built-in `admin` profile), `read-only`, the recovery account, unauthenticated or shared API callers, broad prefixes (`show`, `show pki`), and wildcard regular expressions (`.*`).
 
@@ -326,7 +326,7 @@ system {
                 default-action deny;
                 entry 10 {
                     action allow;
-                    match "show pki certificate name bundle pem";
+                    match "show pki certificate bundle pem";
                 }
             }
         }
@@ -338,7 +338,7 @@ system {
                 default-action deny;
                 entry 10 {
                     action allow;
-                    match "show pki certificate name dev-1 bundle pem";
+                    match "show pki certificate bundle pem confirm | limit name dev-1";
                 }
             }
         }
@@ -346,17 +346,29 @@ system {
 }
 ```
 
-Every allowed export and every refused attempt writes a redacted `pki-private-key-export` audit entry (`success`, `denied`, or `error`) with zero private-key bytes. CLI session transcripts redact private-key PEM blocks. Certificate-only `show pki certificate name <name> pem` requires neither an explicit grant nor `confirm`.
+Every allowed export and every refused attempt writes a redacted `pki-private-key-export` audit entry (`success`, `denied`, or `error`) with zero private-key bytes. CLI session transcripts redact private-key PEM blocks. Certificate-only `show pki certificate pem | limit name <name>` and `show pki local-ca pem` export only public certificates and require neither an explicit grant nor `confirm`.
+
+## Local CA and cryptographic defaults
+
+Ze issues certificates for its internal plugin bus and managed listeners from a local CA. By default it keeps the root pair in its live store, or you can point `pki { local-ca { ... } }` at a private `0700` directory (`type location`, holding `ca-cert.pem` and `ca-key.pem`) or an inline PEM pair (`type blob`). Export the active issuer's public certificate with `show pki local-ca pem`.
+
+Across PKI, SSH, and TLS, newly generated material defaults to ECDSA P-384 and post-quantum-preferred key exchange while keeping existing stored keys loadable:
+
+| Surface | Default / supported algorithms |
+|---|---|
+| PKI and self-signed HTTPS | Newly generated local CA roots, issued leaves, and self-signed HTTPS certificates use ECDSA P-384 (existing stored P-256 material continues to load unchanged). The PKI store also supports ML-DSA-44, ML-DSA-65, and ML-DSA-87 certificates and keys. |
+| SSH | Fresh installs generate an ECDSA P-384 host key (`ssh_host_ecdsa_key`; existing `ssh_host_ed25519_key` files still load unchanged). User public keys accept `ssh-mldsa-44`, `ssh-mldsa-65`, and `ssh-mldsa-87` alongside ECDSA and Ed25519. Server negotiation prefers `mlkem768x25519-sha256` first, orders P-384/P-521 ahead of 256-bit KEX, and drops SHA-1 KEX and `ssh-rsa`. |
+| TLS listeners | Management and bus TLS listeners enforce TLS 1.2 minimum and prefer `X25519MLKEM768`, P-384, P-521, X25519, and P-256 in that order. |
 
 ## Web and API enforcement
 
-Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. They are enforced on every deployment, including an SSH-only appliance whose config has no `bgp {}` block: such a box still evaluates each command against the profiles it defines rather than allowing everything. A command a profile denies is refused with `command restricted by access control`. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, and the API.
+Authorization profiles apply to command dispatch and to web config mutation, not just to the SSH/CLI editor. They are enforced on every deployment, including an SSH-only appliance whose config has no `bgp {}` block: such a box still evaluates each command against the profiles it defines rather than allowing everything. A command a profile denies is refused with `command restricted by access control`. The web config editor checks the user's profile before `set`, `add`, `delete`, `rename`, `commit`, and `discard`. A read-only user can still open `/show/` pages, but those mutations are denied before the draft changes. Terminal-mode web config commands use the same checks. Configured users authenticate against the same user list across SSH, the web UI, gNMI (`auth-mode user`), the looking glass (`auth-mode user`), and the REST/gRPC API.
 
-REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access.
+REST and gRPC callers without a configured token or per-user authenticator run as the built-in `api` identity in read-only mode. Reads work; write commands and config sessions return 403. Configure a token or per-user credentials when API clients need write access. In `auth-mode user`, gNMI authorizes `Get` and `Subscribe` against `show config running` and `Set` against `config edit`, `config set`, `config delete`, and `config commit`; loopback `auth-mode none` stays read-only. In `auth-mode user`, the looking glass checks every dispatched command against the caller's profile and returns HTTP 403 when denied (except `resolve cymru asn-name`, which degrades to bare AS numbers).
 
 The built-in `read-only` profile denies every `edit` command, and the `edit` section judges every command whose verb is not a read verb, whether or not it touches config. Under that profile the store maintenance commands `delete data key`, `update data key`, `update data config` and `request data repair` are therefore refused before their handler runs, while `show data check` is allowed.
 
-Every surface reads the user list of the running config. Removing a user and reloading revokes that user on the web password, on the web session cookie the browser still holds, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. A web session records which backend authenticated it, so a session a RADIUS or TACACS+ backend granted is not revoked by the local list. A connection that is already open outlives the removal until it closes; removal governs new connections.
+Every surface reads the user list of the running config. Removing a user and reloading revokes that user on the web password, on web and looking-glass session cookies, on open gNMI `Subscribe` STREAM and looking-glass `/lg/events` SSE streams, on the SSH password, on the SSH public key, and on `Bearer <user>:<pass>` over REST and gRPC. A web session records which backend authenticated it, so a session a RADIUS or TACACS+ backend granted is not revoked by the local list. An already-open SSH connection outlives the removal until it closes; removal governs new connections.
 
 ### Web pages that a command grants
 

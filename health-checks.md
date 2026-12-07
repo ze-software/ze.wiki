@@ -15,7 +15,7 @@ ze doctor --json kernel-capabilities
 
 With no argument, `ze doctor` checks the active config in the store. `config <file>` names a config file to check instead, and `config -` reads it from stdin. The file is always the value of the `config` keyword: a bare path such as `ze doctor router.conf` is refused with an error that names `ze doctor config <file>`.
 
-`ze doctor kernel-capabilities` asks a different question: it probes every kernel feature Ze enrolls, whatever the configuration uses, prints one row per feature (subsystem, `CONFIG_` symbol, state, reason) and exits 0 only when every row is `present`. It is how a host is checked before it runs Ze's Docker labs.
+`ze doctor kernel-capabilities` asks a different question: it probes every kernel feature Ze enrolls, whatever the configuration uses, prints one row per feature (subsystem, `CONFIG_` symbol, state, reason) and exits 0 only when every row is `present`. It is how a host is checked before it runs Ze's Docker labs. On standard Linux distribution kernels (releases not ending in `-ze`), `ze doctor` also inspects per-module readiness (`loaded`, `built-in`, `loadable`, or `not-shipped`) for configured features, kernel identity, distribution family, and `modprobe` path; load missing modules explicitly with `sudo ze kernel module load` (`| json`, `| yaml`, `| table`) or disable automatic loading with `environment { daemon { load-kernel-modules false; } }` (`ze.daemon.load-kernel-modules=false`).
 
 `ze doctor` is platform-aware: it detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities (read-only root, /perm writability, systemd availability, gokrazy update socket, reboot, persistent storage), then runs coherence checks for that platform. It is also config-driven: it reads the config to verify the runtime dependencies it declares, including BGP MD5 support, the VPP API socket path, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, random-seed persistence, and (on Linux) machine-id presence.
 
@@ -59,7 +59,8 @@ The warning never makes a box not ready on its own.
 | `doctor-config-missing` | Config file resolution. |
 | `doctor-config-parse` | The config parses, then passes the same load validation the daemon applies at startup. A syntax error or a load refusal is reported here, and no post-config check runs after it. |
 | `doctor-config-reference` | Dangling policy/filter references, reported before load validation can refuse the config. |
-| `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair. |
+| `doctor-tls-*` | TLS cert existence, expiry, validity, and (`doctor-tls-invalid`) a stored certificate and key that do not load as a matching pair or an incomplete/unsafe `pki local-ca` pair. |
+| `doctor-pki-ca-root-missing` / `status` / `legacy` / `recovery` | Selected `pki local-ca` readiness: absent eligible root pair, unverified remote host readiness, legacy loose CA files under `<cwd>/meta/ca`, or downgrade recovery blocked because the trust anchor would change. |
 | `doctor-plugin-missing` | Plugin binary on PATH. |
 | `doctor-plugin-shell-missing` | The shell an external plugin is started with. Ze runs the `run` string as `/bin/sh -c <run>`, so a host with no shell, such as a gokrazy image, starts none of them. |
 | `doctor-plugin-setup-failed` | A plugin's setup step recorded a failure: an error when it stops ze starting, a warning when the plugin runs degraded. |
@@ -88,8 +89,14 @@ The warning never makes a box not ready on its own.
 | `doctor-mpls-ttl-propagate-off` / `doctor-mpls-ttl-propagate-unknown` | The kernel FIB pushes MPLS labels and `net.mpls.ip_ttl_propagate` is 0 (error: RFC 3032 Section 2.4.3 needs the IP TTL copied; fix `sysctl -w net.mpls.ip_ttl_propagate=1`), or it could not be read or holds an unexpected value (warning). |
 | `doctor-gnmi-tls-material` | gNMI is set to start and its TLS settings name material it cannot serve: one file of the pair only, an unreadable file, a pair that does not load, or an expired or near-expiry certificate. gNMI then refuses to start rather than serve in clear text, and the daemon logs the refusal under the same code. |
 | `doctor-ddos-detect-blind` / `doctor-ddos-flowspec-orphan-announcement` | The DDoS detector sees no traffic, or a FlowSpec rule may still be at the peers with no responder to withdraw it. See [DDoS Mitigation](ddos). |
-| `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary, and every `ExecReload` program exists and is executable. |
+| `doctor-service-executable` | Installed systemd unit `ExecStartPre`, `ExecStart`, and `ExecReload` programs exist and are executable. |
+| `doctor-service-query` | Failed bounded `systemctl show` query while inspecting the effective vendor unit and drop-ins. |
 | `doctor-service-stop` | The stop settings systemd applies to `ze.service` (drop-ins included) give ze its whole stop: a timeout of at least 90 s (60 s drain plus 30 s teardown) and `KillMode=mixed`. |
+| `doctor-install-method` / `doctor-install-method-unknown` | Reports the detected install method (`deb`, `rpm`, `homebrew`, or `direct`), or fails closed when `<prefix>/share/ze/install-method` is unreadable or unknown. |
+| `doctor-ze-home-not-writable` / `doctor-launcher-outdated` | Direct `/usr/local` installs: checks `<prefix>/lib/ze` writability for unattended self-update and warns when `<prefix>/bin/ze` lags behind the running release's launcher. |
+| `doctor-update-package-managed` | Warning: `system { update-check { auto-apply true; } }` is set on a package-managed host where `apt`/`dnf`/`brew` owns upgrades. |
+| `doctor-update-no-trusted-key` / `doctor-update-signature-invalid` | Missing trusted update signing keys or a failed `ecdsa-sha2-nistp384`/`ssh-mldsa-87` SSHSIG manifest signature. |
+| `doctor-archive-invalid` / `doctor-archive-redirected` | Invalid `system archive` entry (for example URL userinfo or remote plain `http://`) or an HTTP(S) archive destination answering a 3xx redirect. |
 | `doctor-listener-set-unknown` | The listen addresses cannot be derived because the YANG schema built into ze failed to load, so no listener was checked. An error: the binary is incomplete. |
 | `doctor-service-user` / `doctor-service-group` | User/group referenced by the installed `ze.service` exists. |
 | `doctor-ssh-hostkey-missing` | SSH host key. |
@@ -106,6 +113,11 @@ The warning never makes a box not ready on its own.
 | `doctor-vrrp-config-invalid` | A VRRP cross-leaf rule is broken, such as `accept-mode` with `version 2`, or `track` on the address-owner group. |
 | `doctor-vpp-version` | VPP version compatibility (Linux, post-release). |
 | `doctor-module-missing` | Kernel modules (Linux). |
+| `doctor-kernel-module-status` | Informational vendor-kernel readiness summary: kernel identity, distribution family, `modprobe` path, and per-module state (`loaded`, `built-in`, `loadable`) for configured features. Fix: `sudo ze kernel module load`. |
+| `doctor-kernel-module-not-shipped` | A required vendor-kernel module is `not-shipped` or `modprobe` failed/timed out. |
+| `doctor-kernel-module-loader-missing` | The `modprobe` binary in `/proc/sys/kernel/modprobe` is missing or not executable. |
+| `doctor-kernel-modules-disabled` | `/proc/sys/kernel/modules_disabled` is `1`, blocking runtime module loads until reboot. |
+| `doctor-kernel-unrecognised-distribution` | Warning: `/etc/os-release` did not match Debian, Ubuntu, RHEL, Fedora, Arch, or Alpine; Ze still attempts `modprobe` with family-neutral remedies. |
 | `doctor-platform-detect` | Platform detection failure. |
 | `doctor-platform-unknown` | Unrecognized runtime platform. |
 | `doctor-platform-perm` | Gokrazy /perm not writable. |
@@ -121,7 +133,7 @@ These run only inside the daemon (`show doctor`, or `ze doctor` when a daemon an
 
 | Code | What it checks |
 |------|----------------|
-| `doctor-plugin-stopped` | Each configured plugin that is not running, with why (failure policy after an exit, respawn limit, failed restart, failed startup handshake), the exit status and since when. Fix: `ze request plugin restart <name>`. |
+| `doctor-plugin-stopped` | Each configured plugin that is not running, with why (failure policy after an exit, respawn limit, failed restart, failed startup handshake or immediate pre-connect-back exit), the exit status, since when, and whether peers wait fail-closed on its OPEN-policy check. Ended generations with no successor retire their dead slot and registrations while keeping this record. Fix: `ze request plugin restart <name>`. |
 | `doctor-plugin-command-not-registered` | A command or deprecated alias a plugin declared was refused because another plugin, or a builtin, owns the name. |
 | `doctor-plugin-subscription-dropped` | A plugin's event subscriptions were dropped (unknown namespace, no default namespace, ready parameters that did not parse). |
 | `doctor-plugin-delivery-disagreement` | A participant's `bus` delivery filter and the messages a plugin declared do not meet, so the event is never delivered. |
@@ -187,7 +199,7 @@ ze request support archive --json
 | `--reason` | Record a reason in the archive manifest. |
 | `--json` | Emit a JSON manifest. |
 
-Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` to disk and report `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat <key>`.
+Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` to disk and report `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat | limit key <key>`.
 
 ## Runtime: `show health`
 
@@ -253,7 +265,7 @@ show warnings source bgp
 | `firewall-stale-table` | firewall | warning | `ze_*` table in kernel not in config. |
 | `firewall-drift` | firewall | warning | Chain count mismatch vs config, or a `ze_*` table the kernel lost. |
 | `doctor-plugin-crashed` | plugin | error | Plugin process exited unexpectedly, carries the exit status and the failure policy applied, and clears every warning the plugin raised itself. |
-| `doctor-plugin-stopped` | plugin | warning | A configured plugin is down on any path. Fix: `ze request plugin restart <name>`. Cleared when the plugin runs again or leaves the config. |
+| `doctor-plugin-stopped` | plugin | warning | A configured plugin is down on any path; ended generations with no successor retire their dead slot and registrations while keeping per-peer OPEN-policy checks fail-closed and reporting affected peers. Fix: `ze request plugin restart <name>`. Cleared when the plugin runs again or leaves the config. |
 | `doctor-plugin-stderr-relay-stopped` | plugin | error | The relay copying a plugin's stderr into Ze's log stopped while the plugin runs. Fix: `ze request plugin restart <name>`. |
 | `doctor-plugin-restart-overlap` | plugin | error | A plugin was restarted before Ze finished stopping its previous process (2 s for a forked plugin, 1 s in the daemon). The message says what was left, and the fix shows it (`ze show system goroutines full`, or `ze show log recent component plugin.relay`). |
 | `doctor-plugin-stop-unfinished` | plugin | error | An external plugin stopped at boot did not finish stopping within its 2-second bound. |

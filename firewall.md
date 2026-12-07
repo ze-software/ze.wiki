@@ -349,7 +349,7 @@ Set elements support optional per-element timeouts for dynamic blocklists. A tim
 
 `system conntrack module <helper>` publishes `ze_conntrack_helpers` (family `inet`) or `ze_conntrack_helpers_ip` (family `ip`, for helpers the kernel registers for IPv4 only), with one `ct helper` object per kernel helper and transport, and `prerouting` and `output` chains at priority -5 that assign it by destination port. The assignment runs before your own chains at priority 0; a chain of yours below -5 sees the connection before the helper is attached.
 
-GTSM (BGP `ttl` security) owns a `ze_gtsm` table with two kinds of term per peer: `dangerous-<peer>-listen` drops TCP from the peer to the listen port below the peer's TTL or hop-limit floor, so a spoofed SYN never costs a SYN-ACK, and `dangerous-<peer>-type<N>-quoted-<side>` (IPv4 only) drops an ICMP error that quotes the peer's BGP session and arrives below the floor (RFC 5082 Section 6.1). A GTSM dynamic group gets one listen term per range. A session source inside a wider GTSM range on the same port gets a `claimed-<source>-listen` accept term, so the range never judges it by the range's floor. Every term carries a counter, so `show firewall ruleset gtsm` shows how many below-floor SYNs each term dropped. The table goes with the last GTSM peer.
+GTSM (BGP `ttl` security) owns a `ze_gtsm` table with two kinds of term per peer: `dangerous-<peer>-listen` drops TCP from the peer to the listen port below the peer's TTL or hop-limit floor, so a spoofed SYN never costs a SYN-ACK, and `dangerous-<peer>-type<N>-quoted-<side>` (IPv4 only) drops an ICMP error that quotes the peer's BGP session and arrives below the floor (RFC 5082 Section 6.1). A GTSM dynamic group gets one listen term per range. A session source inside a wider GTSM range on the same port gets a `claimed-<source>-listen` accept term, so the range never judges it by the range's floor. Every term carries a counter, so `show firewall ruleset | limit name gtsm` shows how many below-floor SYNs each term dropped. The table goes with the last GTSM peer.
 
 ## Control-plane protection (CoPP)
 
@@ -511,7 +511,7 @@ A plugin that does need a peer's messages is attached with `attach process <name
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset <name>` | Display the live ruleset and per-term packet and byte counters for a table (`kernel` backend). |
+| `show firewall ruleset \| limit name <name>` | Display the live ruleset and per-term packet and byte counters for a table (`kernel` backend). |
 | `show firewall group [<name>]` | List applied named sets or show the elements of one set (`kernel` backend). |
 | `show firewall trace table <name> ...` | Trace a synthetic packet read-only against applied rules (`kernel` and `vpp` backends). |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend). |
@@ -519,7 +519,7 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
 | `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
 | `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
-| `show firewall irr prefix <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
+| `show firewall irr prefix \| limit name <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
 | `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
 | `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
 | `update irr all` | Fetch every referenced list again now. |

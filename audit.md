@@ -4,19 +4,19 @@ Ze keeps a local structured audit log for operator actions that change state or 
 
 ## What is recorded
 
-The audit trail covers config commit, discard, download and upload, daemon reload, PKI private-key export, and failed authentication across SSH, web, REST, gRPC, gNMI, MCP, CLI, and system surfaces.
+The audit trail covers config commit, discard, download and upload, daemon reload, PKI private-key export, and failed authentication across SSH, web, REST, gRPC, gNMI, looking glass, MCP, CLI, and system surfaces.
 
 | Action | Surfaces |
 |--------|----------|
-| `config-commit` | SSH/CLI config editor, web config editor (including web terminal `commit confirmed` and CLI bar `commit now`), REST config sessions, gRPC config sessions, gNMI Set |
+| `config-commit` | SSH/CLI config editor, web config editor (including web terminal `commit confirmed` and CLI bar `commit now`), REST config sessions, gRPC config sessions, gNMI Set (audited under the authenticated username in `auth-mode user`, or `api` in `auth-mode secret`, never a hardcoded `"gnmi"` actor) |
 | `config-discard` | SSH/CLI config editor, web config editor (the Discard button, the web terminal and the CLI bar, `discard <path>` included), REST config sessions, gRPC config sessions. A `rollback` in the SSH editor or the web terminal also writes one |
 | `config-download` | web `GET /config/download` |
 | `config-upload` | web `POST /config/upload`, once the uploaded config is applied |
 | `daemon-reload` | SIGHUP, and `request reload` through the daemon on any surface |
 | `data-key-change` | `delete data key` and `update data key` through the daemon on any surface, which `ze data rm` and `ze data write` also send while ze runs |
 | `data-config-import` | `update data config` through the daemon on any surface, which `ze data import` also sends while ze runs. The detail holds the name and the placeholder in place of the content |
-| `pki-private-key-export` | `show pki certificate name <name> bundle pem confirm` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
-| `auth-fail` | SSH, web, REST, gRPC, gNMI, MCP |
+| `pki-private-key-export` | `show pki certificate bundle pem confirm \| limit name <name>` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes. Public-only `show pki certificate pem \| limit name <name>` and `show pki local-ca pem` do not trigger this action |
+| `auth-fail` | SSH, web, REST, gRPC, gNMI (`gnmi`), looking glass (`looking-glass`), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log |
 
 Each entry carries `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. The `detail` field carries the config diff for commit and discard records when Ze has one.
 
@@ -65,7 +65,7 @@ Time filters use RFC 3339 timestamps.
 
 ## Fleet audit trail (Experimental)
 
-Fleet management is experimental and post-release. A Ze hub keeps a centralized, append-only fleet audit log in its live ZeFS store recording device connections, configuration delivery, divergence decisions, and offline fleet disable/enable receipts. Inspect it with `show fleet audit` on the hub. See [Fleet](fleet) for retention settings, per-device authorization, and doctor codes.
+Fleet management is experimental and post-release. A Ze hub keeps a centralized, append-only fleet audit log in its live ZeFS store recording device connections, configuration delivery, divergence decisions, and offline fleet disable/enable receipts. Inspect it with `show fleet audit` on the hub; per-device authorization checks `show fleet device | limit name <device>` before applying pipe filters or counts. See [Fleet](fleet) for retention settings, per-device authorization, and doctor codes.
 
 ## See also
 

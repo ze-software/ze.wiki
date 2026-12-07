@@ -132,7 +132,7 @@ A PAP password travels only hidden, so PAP proxy authentication is sent only whe
 
 While the call is placed, the LAC keeps the subscriber's link served (LCP Echo answered, retransmitted Responses dropped). Once the L2TP session is ready it bridges the subscriber's PPP channel to the session and the LNS continues PPP. A matched realm whose call fails is refused with a CHAP Failure or PAP Authenticate-Nak naming the realm, then an LCP Terminate-Request; it is never authenticated locally. An MS-CHAPv2 subscriber of a matched realm is refused the same way, because RFC 2661 defines no Proxy Authen Type for MS-CHAPv2. After the bridge, a subscriber PADT ends the L2TP session with CDN Result Code 1, and an L2TP session the LNS ends sends the subscriber a PADT. Subscribers of one remote share one tunnel.
 
-`ze config validate`, commit and startup refuse a binding whose remote is not declared, an empty realm, a realm holding `@` or whitespace, a realm longer than 253 octets, and two bindings differing only in case. `show l2tp session id <id>` on the LAC adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`, `proxy-auth-sent` and, when proxy authentication was not sent, `proxy-auth-reason` (`no-shared-secret`, `no-authentication`, `proxy-data-too-large`).
+`ze config validate`, commit and startup refuse a binding whose remote is not declared, an empty realm, a realm holding `@` or whitespace, a realm longer than 253 octets, and two bindings differing only in case. `show l2tp session | limit id <id>` on the LAC adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`, `proxy-auth-sent` and, when proxy authentication was not sent, `proxy-auth-reason` (`no-shared-secret`, `no-authentication`, `proxy-data-too-large`).
 
 The topology scenarios `access-wholesale` (Ze LAC to Ze LNS), `l2tp-lac-realm-relay-accel-ppp` (accel-ppp LNS that renegotiates, plus an unbound realm refused locally) and `l2tp-lac-realm-relay-xl2tpd` prove the realm path.
 
@@ -176,7 +176,7 @@ PPP negotiation proceeds through these phases:
 1. **LCP** (RFC 1661): MRU, authentication method, magic number, echo keepalive. LCP proxy (RFC 2661 Section 4.4.5) is supported. If a peer Code-Rejects `Echo-Request`, Ze stops sending echo probes so the session is not torn down for unanswered probes and relies on tunnel liveness instead.
 2. **Authentication**: PAP (RFC 1334), CHAP-MD5 (RFC 1994), or MS-CHAPv2 (RFC 2759). Dispatched to the registered auth handler. An unanswered CHAP or MS-CHAPv2 Challenge is followed by a new one, with a new Identifier and Value, every 3 seconds (RFC 1994 Section 4.1); after 10 unanswered Challenges, or the auth timeout, the session ends. Only the newest Challenge is answerable.
 3. **IPCP** (RFC 1332): IPv4 address assignment + DNS options (RFC 1877). A DNS option the pool holds no server for is Configure-Rejected, so IPCP still opens.
-4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled. `show subscriber id <id> detail` prints the negotiated `ipv6-interface-id`.
+4. **IPv6CP** (RFC 5072): interface identifier negotiation. Runs in parallel with IPCP when both NCPs are enabled. `show subscriber | limit id <id> | extensive` prints the negotiated `ipv6-interface-id`.
 
 IPCP and IPv6CP have independent lifetimes (RFC 1661 Section 3.7). A peer `Protocol-Reject`, a per-NCP Terminate-Request, or reaching `max-configure` unanswered ends only that NCP while the other family and the PPP link stay up. When one family closes on a live session, only that family's routes are withdrawn. The session comes up once at least one NCP is open, and a link with no open NCP is held for `l2tp ncp timeout` (default 30 seconds): expiry before session-up ends with NAS Error, and expiry after session-up sends an LCP Terminate-Request and ends with Idle Timeout.
 
@@ -197,7 +197,7 @@ Proxy LCP (RFC 2661 Section 4.4.5) is the LAC's record of the LCP it already neg
 | `accept` (default) | When all three AVPs parse, the proxied method is in the allow-list and the proxied MRU fits `mru`, LCP opens on the LAC's values. Partial, malformed or out-of-policy proxy data is renegotiated |
 | `renegotiate` | The AVPs are ignored. Ze sends its own Configure-Request; the subscriber renegotiates (RFC 1661 Section 4.3) |
 
-Under both values Ze then authenticates the subscriber itself, with a fresh CHAP Challenge or by waiting for a PAP Authenticate-Request; it never authenticates from the Proxy Authen AVPs. A proxied PAP session waits 6 seconds for the peer's Authenticate-Request, then renegotiates LCP if none comes. `show l2tp session id <id>` reports the outcome in `proxy-lcp`: `accepted`, `renegotiated`, `none` (no proxy LCP in the ICCN), or null before LCP first opens. The leaf is global to the LNS.
+Under both values Ze then authenticates the subscriber itself, with a fresh CHAP Challenge or by waiting for a PAP Authenticate-Request; it never authenticates from the Proxy Authen AVPs. A proxied PAP session waits 6 seconds for the peer's Authenticate-Request, then renegotiates LCP if none comes. `show l2tp session | limit id <id>` reports the outcome in `proxy-lcp`: `accepted`, `renegotiated`, `none` (no proxy LCP in the ICCN), or null before LCP first opens. The leaf is global to the LNS.
 
 Proxy LCP admission checks the allowed authentication method and the local receive MRU in the LAC's Last-Sent Configure-Request (absent MRU means 1500). The peer receive MRU from Last-Received is separate. A proxy result outside local policy triggers fresh LCP negotiation instead of bypassing policy. A larger peer receive MRU can remain admitted, while Ze's installed transmit MTU still respects the session cap.
 
@@ -423,17 +423,17 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 |---------|--------|
 | `show l2tp` | Aggregate counters: tunnel count, session count, listener count. |
 | `show l2tp tunnels` | Array of tunnel summaries. |
-| `show l2tp tunnel <id>` | One tunnel's detail (AVPs, capabilities, session list). |
+| `show l2tp tunnel \| limit id <id>` | One tunnel's detail (AVPs, capabilities, session list). |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
-| `show l2tp session id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's detail (PPP state, assigned IP, speeds, negotiated MRU, `mtu`, `auth-method`, `birth`, and `listener`). |
-| `show l2tp session history id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's state transition history. |
-| `show l2tp session traffic [id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]]` | Raw traffic counters for one captured session or the current session inventory. |
-| `show l2tp observer id <id> [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>]` | One captured session's observer event history. |
+| `show l2tp session [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's detail (PPP state, assigned IP, speeds, negotiated MRU, `mtu`, `auth-method`, `birth`, and `listener`). |
+| `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's state transition history. |
+| `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | Raw traffic counters for one captured session (omit `\| limit id <id>` for the current session inventory). |
+| `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's observer event history. |
 | `show l2tp statistics` | Protocol counters. |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
 
-`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session id <id>` report actual negotiated `mru` (the peer's receive MRU), installed `mtu`, and `auth-method`, not configured preferences. Both `mru` and `auth-method` are JSON `null` until known, and negotiated no-auth is `"none"`.
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session | limit id <id>` report actual negotiated `mru` (the peer's receive MRU), installed `mtu`, and `auth-method`, not configured preferences. Both `mru` and `auth-method` are JSON `null` until known, and negotiated no-auth is `"none"`.
 
 Session reads and clears use birth-based immutable session identity. When a bare session ID matches more than one live session across tunnels or listeners, Ze refuses the command and lists the qualified commands using `tunnel-id`, `listener`, and `expected-id <birth>`. Passing `expected-id <birth>` ensures an ended session is never confused with a later session reusing the same numeric ID.
 
@@ -463,14 +463,18 @@ redistribute {
     destination bgp {
         import l2tp {
             filters [ redistribute-bgp-l2tp ];
-            final accept;
+            final deny;
         }
     }
 }
 
 policy {
-    match redistribute-bgp-l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
+    statement redistribute-bgp-l2tp {
+        rule allow-unicast {
+            when { family [ ipv4/unicast ipv6/unicast ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 ```

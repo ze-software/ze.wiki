@@ -112,7 +112,7 @@ An alert on `ze_pppoe_client_ipv6cp_opened == 1 and ze_iface_delegated_prefixes_
 
 `ze_bgp_connect_retry_counter` is RFC 4271 Section 8.1.1 mandatory session attribute 2: the number of times this peer has tried to establish a session. The FSM raises it by one on each teardown that Section 8.2.2 gives an increment clause. Two events set it back to zero, and only these two: the operator starts the peer, and the operator stops it. A reconnect does not.
 
-It is a **gauge, not a counter**, because those operator resets make the value go down, and a Prometheus counter that goes down reads as a counter reset to `rate()`. Use the value directly. The same number is on `show bgp peer <address> detail` as `connect-retry-counter`.
+It is a **gauge, not a counter**, because those operator resets make the value go down, and a Prometheus counter that goes down reads as a counter reset to `rate()`. Use the value directly. The same number is on `show bgp peer | limit peer <address> | extensive` as `connect-retry-counter`.
 
 ### Selected BGP RIB and SysRIB view
 
@@ -313,7 +313,7 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 | Crash capture | `show crashes` for enriched panic reports (build/runtime metadata, ring-buffer context). |
 | SMART disk health | `show storage smart` for per-device health, temperature, and self-test schedule. |
 | Host resource trends | `show host trend` for built-in resource growth and exhaustion tracking (experimental). |
-| PKI certificates | `show pki certificate <name> pem` / `bundle pem` / `fingerprint` for export and inspection. |
+| PKI certificates | `show pki certificate pem \| limit name <name>` / `bundle pem confirm \| limit name <name>` / `fingerprint \| limit name <name>` for export and inspection. |
 | Structured log query | Slog ring buffer query for recent structured log entries. |
 | Readiness | `ze doctor` / `show doctor`: every known problem, each with a `fix:` line naming the command that clears it. See [Health Checks](health-checks). |
 | Component health | `show health` and `/health` endpoint with per-component status (bgp, fib, firewall, iface, plugins, vpp, ipsec, pki, l2tp). |

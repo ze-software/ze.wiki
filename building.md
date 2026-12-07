@@ -23,7 +23,7 @@ sudo ./ze install
 
 ## The shortest path
 
-The [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) lists distribution prerequisites, native installation, and the separate manual bootstrap path. Ordinary Linux installation is `sudo ./ze install`; `sudo ze uninstall` retains configuration by default. See [Install](install) for lifecycle choices.
+The [Ubuntu build and installation guide](https://github.com/ze-software/ze/blob/main/docs/guide/ubuntu-build-install.md) lists distribution prerequisites, native installation, and the separate manual bootstrap path. Ordinary direct Linux installation uses versioned `/usr/local/lib/ze/<release>/ze` directories behind `/usr/local/bin/ze` (`sudo ze install`, `sudo ze install release <tarball>`); removal uses `sudo ze uninstall version <release>` or `sudo ze uninstall all` (bare `ze uninstall` is refused). See [Install](install) for the `.deb`, `.rpm`, and `/usr/local` lifecycle.
 
 `./le` builds itself on first use, and every native test action builds the binaries it needs into the calling session's own directory. There is no shared `bin/ze` to build first.
 
@@ -79,20 +79,24 @@ Additional tags layer features on top:
 | `ze_appliance` | Appliance management commands. |
 | `ze_setup` | Build tooling and setup commands. |
 | `ze_stripped` | Minimal build with reduced feature set. |
+| `ze_fleet_ui` | Opt-in fleet web interface (`/fleet/`, requires `ze_web`). Stays outside `feature-gates.txt`: omitted from default shipped `ze` builds (distro, appliance, Docker, `go install`, `./ze`) and built by default only in `./zem` and `./zem-demo`. |
+| `ze_fleet_ui_sample` | Opt-in sample estate source for `./zem-demo` (requires `ze_web` and `ze_fleet_ui`). Never linked into shipped `ze`. |
 | `maprib` | Swaps the BART trie RIB for a Go map (benchmarking). |
 
 ```bash
 ZE_TAGS=maprib ./le test unit bgp         # every le-driven build and test carries the extra tag
 go build -tags 'ze_core maprib' ./cmd/ze   # or name it directly
+./zem                                      # fleet manager with ze_fleet_ui enabled
+./zem-demo                                 # fleet manager with ze_fleet_ui and sample estate
 ```
 
 ## Feature gates
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: `internal/le/gotoolchain` for every native build and test, the functional-test build tags, the plugin-import generator, the tier check, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json`, the quickstart `go install` line, and the CodeQL workflow. Adding a gate is a one-line edit to that file plus `./le repo update`. Every native build carries every default-on feature; `ze-stripped` is built with `ze_core ze_ssh` alone and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: `internal/le/gotoolchain` for every native build and test, the functional-test build tags, the plugin-import generator, the tier check, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json`, the quickstart `go install` line, and the CodeQL workflow. Adding a gate is a one-line edit to that file plus `./le repo update`. Every native build carries every default-on feature (except opt-in tags like `ze_fleet_ui`, which stay outside `feature-gates.txt`); `ze-stripped` is built with `ze_core ze_ssh` alone and drops the rest; a bare `go build -tags ze_core` drops all of them.
 
-Thirty-five subsystems gate today. MRT is no longer one of them: it is linked into every build.
+Thirty-six subsystems gate today. MRT is no longer a separate tag: it compiles with `ze_bgp`.
 
 **Management and API surfaces**
 
@@ -148,6 +152,7 @@ Thirty-five subsystems gate today. MRT is no longer one of them: it is linked in
 | `ze_trafficusage` | Per-host traffic accounting. |
 | `ze_anomaly` | Traffic anomaly detection and shaping response. |
 | `ze_ddos` | DDoS detection and mitigation responders. |
+| `ze_container` | OCI container runtime plugin. |
 
 Build a hardened, minimal daemon or add specific features on top:
 
@@ -281,6 +286,16 @@ docker tag '<image-id-from-manifest>' ze-local:preview
 ```
 
 Then follow [Docker](docker) for the deployment image, or [netlab](netlab) for the lab image.
+
+## Release builds (`./le build release`)
+
+`./le build release` produces deterministic release artifacts for `linux/amd64`, `linux/arm64`, `darwin/amd64`, and `darwin/arm64`:
+
+- Versioned release tarballs packing `<prefix>/lib/ze/<release>/ze` behind the `<prefix>/bin/ze` POSIX launcher
+- `.deb` and GPG-signed `.rpm` packages (installing under `/usr` with locked `ze:ze`, `ze init --automatic`, `sysusers.d`, `tmpfiles.d`, vendor bash/zsh/fish completions, and RPM `50-ze.preset` + `%license`)
+- Pure-Go SPDX 2.3 binary SBOMs (`ze_<version>_linux_<arch>.spdx.json`), `release-manifest.json`, `SHA256SUMS`, `checksums.txt` / `checksums.txt.asc`, per-target signed update statements, Homebrew `ze.rb`, and `CHANGELOG.md`
+
+No prebuilt public packages are published yet until the first release is cut; operators can build their own packages from source with `./le build release`.
 
 ## Build-time code generation
 

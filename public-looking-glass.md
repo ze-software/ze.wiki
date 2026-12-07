@@ -2,7 +2,7 @@
 
 Stand up a public Looking Glass for your AS. The goal is that your peers, your customers, and the general public can query your route table, see your peer state, and read your AS path topology graph, without logging in and without being able to mutate anything.
 
-The Looking Glass is a separate HTTP server inside Ze. It runs on its own port, open by default, and exposes both an htmx web UI and a Birdwatcher-compatible JSON API that Alice-LG can consume.
+The Looking Glass is a separate HTTP server inside Ze. Enabling it requires an explicit `auth-mode` (`open`, `secret`, or `user`; there is no default). This blueprint configures `auth-mode open` to expose both an htmx web UI and a Birdwatcher-compatible JSON API that Alice-LG can consume.
 
 ## Configuration
 
@@ -15,6 +15,7 @@ system {
 environment {
     looking-glass {
         enabled     true;
+        auth-mode   open;
         certificate lg-cert;
         server main {
             ip   0.0.0.0;
@@ -29,9 +30,9 @@ That is the whole configuration surface. The Looking Glass reads from the same B
 
 `tls true` inside `server main` is the default, so the line above is written for clarity rather than for effect. Set `tls false` inside a `server` block when a reverse proxy terminates TLS for you.
 
-Set `certificate <name>` to serve a `pki { certificate <name> }` entry (leaf and intermediates) directly from Ze, with live rotation on reload and fail-closed behavior if the named entry is unusable. Without a `certificate` leaf, Ze generates an ECDSA P-256 self-signed certificate in its live store (`ze init`). Without a `certificate` leaf or a live store, a `server` block with explicit `tls true` stays down (`doctor-lg-tls-unservable`), while one with `tls` unset serves plain HTTP and warns (`doctor-lg-plain-http`). For a public deployment, configure a real certificate in `pki` or terminate TLS in front of Ze with a reverse proxy (nginx, Caddy, haproxy) that proxies `/lg/` and `/api/looking-glass/`.
+Set `certificate <name>` to serve a `pki { certificate <name> }` entry (leaf and intermediates) directly from Ze, with live rotation on reload and fail-closed behavior if the named entry is unusable. Without a `certificate` leaf, Ze generates an ECDSA P-384 self-signed certificate in its live store (`ze init`). Without a `certificate` leaf or a live store, a `server` block with explicit `tls true` stays down (`doctor-lg-tls-unservable`), while one with `tls` unset in `auth-mode open` serves plain HTTP and warns (`doctor-lg-plain-http`). For a public deployment, configure a real certificate in `pki` or terminate TLS in front of Ze with a reverse proxy (nginx, Caddy, haproxy) that proxies `/lg/` and `/api/looking-glass/`.
 
-If you want the Looking Glass gated after all, add `token <secret>` to the block. Every `/api/` and `/lg/` route then needs `Authorization: Bearer <secret>`, and a request without it gets `401`. Leave it unset for a genuinely public deployment, which is what this page describes.
+If you want the Looking Glass gated instead of public, choose `auth-mode secret` with `secret <secret>` (`Authorization: Bearer <secret>`), or `auth-mode user` for per-user AAA login (`/lg/login` session cookie or HTTP Basic Auth with per-command RBAC). Non-loopback endpoints in `secret` or `user` mode require TLS. Leave `auth-mode open` for a genuinely public deployment, which is what this page describes.
 
 ## Exposing it
 
@@ -125,7 +126,7 @@ A few things are worth not publishing.
 
 **ASN name decorator.** The Team Cymru decorator queries DNS on every peer. If your DNS resolver is slow or the cache is cold, page loads are slow. Tune `environment { dns { cache-size cache-ttl } }` if this hurts.
 
-**Rate limiting.** The Looking Glass does not rate-limit itself. A reverse proxy with `limit_req` or similar is the right place to protect it against abuse. Prefix lookups are relatively cheap; AS path graph rendering is more expensive.
+**Rate limiting.** The RFC 8522 endpoint rate-limits at 60 requests per minute per client IP (and refused logins in `secret`/`user` modes are rate-limited at 10 per minute), while `/lg/` and `/api/looking-glass/` in `open` mode do not rate-limit general queries. A reverse proxy with `limit_req` or similar is the right place to protect those routes against abuse. Prefix lookups are relatively cheap; AS path graph rendering is more expensive.
 
 ## See also
 

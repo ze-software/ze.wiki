@@ -127,10 +127,10 @@ The sequence is deterministic.
 2. **Peer goes down.** The `bgp-gr` plugin sends `retain-routes` to the RIB, for the families it retains. A session that ended by a NOTIFICATION, sent or received, retains nothing (RFC 4724 Section 4: "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message"). Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session Ze ended with a Cease (Out of Resources) because its plugins could not take its UPDATEs retains nothing either. A negotiated family with neither a GR period nor an enabled LLGR period is removed and withdrawn at once.
 3. **RIB marks routes as stale.** Routes stay in forwarding but are tagged.
 4. **Restart timer starts.** Countdown from `restart-time` seconds.
-5. **Peer reconnects.** A new session is established, fresh routes are received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart capability at all, are purged at once (RFC 4724 Section 4.2).
+5. **Peer reconnects.** A new session is established, fresh routes are received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart capability at all, are purged at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, `bgp-gr` also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately.
 6. **Fresh routes replace stale ones.** Each new route implicitly clears the stale flag on its prefix.
 7. **End-of-RIB received.** The GR plugin sends `purge-stale` to the RIB.
-8. **Any remaining stale routes are removed.** These are prefixes that existed before the restart but did not come back.
+8. **Any remaining stale routes are removed.** These are prefixes that existed before the restart but did not come back. Once the final retained family completes End-of-RIB, `bgp-gr` dispatches `release-routes` across the retained original connections so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately.
 
 Without LLGR, Ze releases the peer's retained routes when the received `restart-time` expires. Expiry runs only after the session-down retention and stale marking finish, and that processing time counts toward the restart deadline. A zero Restart Time therefore releases routes before the DOWN handler returns, rather than leaving an observable retention window.
 
@@ -180,7 +180,7 @@ The LLST expiry uses the time in the remote peer's received OPEN, not the per-fa
 4. **LLST timer expires.** Stale routes for that family are purged.
 5. **Peer reconnects during LLGR.** Standard RFC 4724 procedures apply. Families with F-bit 0 or missing from the new OPEN are purged. A family whose LLGR period has begun must also pass the new LLGR capability: if that capability clears the family's F bit, omits the family, or is absent, the family's stale routes are purged at once, whatever the GR capability says (RFC 9494 Section 4.2). A family still in its conventional GR period is judged by the GR capability alone.
 
-The NO_LLGR decision uses the imported route, so a `modify` import policy that adds `65535:7` also excludes that route from LLGR retention. A fresh UPDATE replaces the locally decorated attributes as well as clearing the stale level: the LLGR_STALE community Ze attached during retention goes away with it. End-of-RIB and expiry withdraw only the stale received paths they remove, keyed by the received ADD-PATH identifier (zero included).
+The NO_LLGR decision uses the imported route, so a `statement` import policy that adds `65535:7` also excludes that route from LLGR retention. A fresh UPDATE replaces the locally decorated attributes as well as clearing the stale level: the LLGR_STALE community Ze attached during retention goes away with it. End-of-RIB and expiry withdraw only the stale received paths they remove, keyed by the received ADD-PATH identifier (zero included).
 
 ### Received LLGR_STALE routes
 
@@ -245,10 +245,33 @@ Omit `short-lived` (or set `short-lived { restart-time 0; }`) while configuring 
 | `LLGR_STALE` | `0xFFFF0006` | Attached to stale routes during the LLGR period. |
 | `NO_LLGR` | `0xFFFF0007` | Routes with this community are deleted on LLGR entry. |
 
+## Daemon drain before stop (`drain-on-shutdown`)
+
+Graceful Restart preserves traffic across a planned `restart` or `reboot`. For a planned `stop` (`SIGTERM`, `SIGINT`, `request shutdown`, `request halt`, or `ze signal stop`), Ze runs an opt-in daemon-wide routing drain phase between fencing configuration reloads and tearing down listeners and plugins, bounded by a 60-second ceiling counted from stop start.
+
+Opt in per protocol with one uniform leaf (all default to `0` so unconfigured stops stay fast; commit verification refuses values above `60` seconds):
+
+```text
+bgp {
+    drain-on-shutdown 15;
+}
+ospf {
+    drain-on-shutdown 15;
+}
+isis {
+    drain-on-shutdown 15;
+}
+```
+
+- **BGP (RFC 8326):** Re-advertises covered eBGP, originated, and eBGP-to-iBGP routes with `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP peers) while keeping route-reflected paths and learned routes to route-server clients untagged and honoring per-peer `send-community` suppression, waits the configured seconds while `show bgp` and active SSH sessions stay responsive, and then sends Cease 6/2. On `request restart`, `request reboot`, or `ze signal restart`/`reboot`, BGP answers immediately without tagging or Cease so RFC 4724 Graceful Restart proceeds undisturbed.
+- **OSPF and OSPFv3 (RFC 6987, RFC 3623/5187):** Replaces the removed `ospf max-metric router-lsa on-shutdown` setting. Advertises `MaxLinkMetric` (`0xffff`) on Router-LSAs and raises stub/Router-referencing prefixes to `0xffff` and injected externals to `0xfffffe` (type 2) or `0x7fffff` (type 1) on stop; on `restart` or `reboot` with the restarter role enabled, originates planned Graceful Restart Grace-LSAs (reason 1 for restart, reason 2 for reboot) and waits for neighbour acknowledgements.
+- **IS-IS (RFC 3787):** Sets the overload bit in LSP 0 and raises advertised IP reachability metrics to `0x7f000000` (wide) and `63` (narrow) on both `stop` and `restart`.
+- **Signals and systemd:** A second `SIGINT`/`SIGTERM` skips the drain during the config fence or aborts it cleanly into teardown, and a third forces exit. External plugins run in their own process group, `ze install systemd` writes `TimeoutStopSec=90` and `KillMode=mixed`, and `ze doctor` flags misconfigured units under `doctor-service-stop`.
+
 ## Verifying the capability is negotiated
 
 ```text
-ze# show bgp peer upstream capabilities
+ze# show bgp peer | limit peer upstream | capabilities
 ```
 
 `ze cli -c "show bgp rib | received"` shows routes with the stale flag when applicable.

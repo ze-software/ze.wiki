@@ -96,7 +96,7 @@ Receiver listeners change atomically. Startup installs every requested listener 
 | Command | Description |
 |---------|-------------|
 | `ze show bmp sessions` | Active BMP receiver sessions (router address, sysName, uptime). |
-| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status), OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp \| peer <key>` takes. |
+| `ze show bmp peers` | Monitored BGP peers (AS, BGP ID, up/down status), OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp \| limit peer <key>` takes. |
 | `ze show bmp collectors` | Sender collector connection status. |
 | `ze show bmp rib` | Show all BMP-monitored routes. |
 
@@ -138,11 +138,13 @@ Setting `loc-rib true` on the sender streams the router's own best paths (post b
 
 #### Every connection is a fresh session, and the dump always closes
 
-A BMP session carries no state across TCP connections, so a collector that connects, or reconnects after a drop, is told everything again: Initiation, a Peer Up for every established BGP peer, then (with `loc-rib true`) the Loc-RIB Peer Up, a full fresh table dump, and an End-of-RIB marker for every family the dump owes. The families are IPv4 unicast and IPv6 unicast.
+A BMP session carries no state across TCP connections, so a collector that connects, or reconnects after a drop, is told everything again in RFC 7854 Section 5 order: Initiation, a Peer Up for every established BGP peer (with its Adj-RIB snapshot and per-family End-of-RIB), and then (with `loc-rib true`) the Loc-RIB Peer Up, every dumped Loc-RIB Route Monitoring message bound strictly to the requesting collector connection, and only then the IPv4 unicast and IPv6 unicast End-of-RIB markers once `bgp-rib` signals `bgp-rib/replay-complete` after the final batch.
 
 A family the dump carried no route for still gets its marker, so a table with IPv6 populated and IPv4 empty closes both, and a wholly empty Loc-RIB closes both as well. RFC 4724 section 4 requires the marker "including the case when there is no update to send" for an address family, and RFC 7854 section 5 imports that definition for the BMP dump. Without it a collector cannot tell an empty table from a dump still in flight.
 
-Each dump carries a correlation token that the RIB echoes back on every batch it produces, and dumps are serialized, so two collectors that reconnect together each get a complete dump of their own. Ze closes a family only for a batch whose token matches. A replay another subsystem asks for still fans out to every collector as Route Monitoring, because those routes are real, but it closes no family.
+Each Loc-RIB dump carries a correlation token (`replay-id`) bound to the requesting collector connection, and that token survives JSON encoding alongside `replay` so forked `bgp-rib` chunks stay scoped to the requesting collector and precede the End-of-RIB markers. `bgp-rib` serializes replay emission against concurrent incremental withdrawals so a withdrawn route is never revived on a collector, and withholds completion if any batch fails to emit. A replay another subsystem asks for still fans out to every collector as Route Monitoring, because those routes are real, but it closes no family.
+
+If `bgp-rib` stops answering for 30 seconds without sending a batch or `bgp-rib/replay-complete`, Ze logs a warning and resets the waiting collector session without sending End-of-RIB or Termination so its reconnect requests a fresh dump.
 
 Reconnection is not immediate: after a connection ends Ze waits out its reconnect interval before redialing, so a flapping collector cannot drive a dump loop.
 

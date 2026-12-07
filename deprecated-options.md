@@ -58,7 +58,14 @@ Every command starts with its verb. The bare spellings that once worked without 
 | `daemon quit` | `request halt` |
 | `daemon shutdown` | `request shutdown` |
 | `bgp summary`, `show bgp summary`, `bgp health`, `bgp monitor` | `show bgp` (or `show bgp \| summary`), `show bgp health`, `monitor bgp` |
-| `show bgp rib received count` (bare RIB scope, filter, or reducer arguments) | `show bgp rib \| received \| count` (all RIB scope, filter, and reducer keywords are pipe operations only; argument form is refused with the pipe form as fix) |
+| `show bgp peer list` | `show bgp peer` |
+| `show bgp peer <sel> detail`, `capabilities`, `statistics` | `show bgp peer \| limit peer <sel> \| extensive` (or `\| capabilities`, `\| statistics`, `\| session-facts`) |
+| `show bgp peer <sel> history` / `show bgp peer <sel> rib` | `show bgp peer history \| limit peer <sel>` / `show bgp peer rib \| limit peer <sel>` |
+| `show bgp rib received count`, `show bgp rib \| peer <sel>` | `show bgp rib \| received \| count`, `show bgp rib \| limit peer <sel>` (all RIB scope, filter, and reducer keywords are pipe operations only; argument form is refused with the pipe form as fix) |
+| `show policy chain peer <sel>` / `show policy test peer <sel>` | `show policy chain [import\|export] \| limit peer <sel>` / `show policy test ... \| limit peer <sel>` |
+| `show interface name <n> detail`, `show interface name <n> counters`, `show interface type <t>` | `show interface \| limit name <n> \| extensive`, `show interface counters \| limit name <n>`, `show interface \| limit type <t>` |
+| `request interface migrate\|up\|down\|mtu\|mac` (and `ze interface migrate`) | Removed with no replacement. Interface admin state, MTU, MAC address, and migration are declarative through configuration editing and `commit`. |
+| `show fleet alarm \| limit <N>` / `show fleet alarm history device <n> \| limit <N>` | `show fleet alarm \| first <N>` / `show fleet alarm history \| limit name <n> \| first <N>` |
 | `system memory`, `system platform`, `system sockets tcp`, `system profile heap`, `system goroutines summary`, `system file-descriptors summary`, `system update` | the same words after `show` |
 | `interface rate`, `capture interface`, `runtime memory` | `show interface rate`, `show capture interface`, `show runtime memory` |
 
@@ -68,13 +75,14 @@ Every command starts with its verb. The bare spellings that once worked without 
 
 ## `show interface` subcommand keywords
 
-`show interface` is a local, in-process handler registered at two words, and its own argument is an interface NAME. Every keyword below it goes to the daemon: `brief`, `scan`, `type <type>`, `errors`, `rate`, and the two `name <name> ...` forms. Only the bare `ze show interface` and `ze show interface <name>` are answered in-process. Before this rule existed, all seven reached the local handler and were read as interface names, so `ze show interface brief` looked for an interface called `brief`.
+`show interface` is a local, in-process handler registered at two words, and its own argument is an interface NAME. Every subcommand below it goes to the daemon: `brief`, `scan`, `counters`, `errors`, `rate`, `pppoe-client`, and `delegated-prefix`. Only the bare `ze show interface` and `ze show interface <name>` are answered in-process. Before this rule existed, subcommands reached the local handler and were read as interface names, so `ze show interface brief` looked for an interface called `brief`.
 
-The detail and counters forms take the name after a `name` keyword:
+Display narrowing and detail selection move through the pipe layer (`| limit name <name>`, `| limit type <type>`, and `| extensive`):
 
 ```bash
-ze show interface name eth0 detail
-ze show interface name eth0 counters
+ze cli -c "show interface | limit name eth0 | extensive"
+ze cli -c "show interface counters | limit name eth0"
+ze cli -c "show interface | limit type ethernet"
 ```
 
 ## Commands

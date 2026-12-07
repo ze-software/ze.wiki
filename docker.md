@@ -68,7 +68,7 @@ The deployment image's entrypoint is `/ze`. Compose uses bare `start` to read th
 ```bash
 docker compose -f docker/compose.yaml logs ze
 docker compose -f docker/compose.yaml exec ze /ze status
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 ```
 
@@ -76,7 +76,7 @@ Compose publishes BGP on host port `179` and management SSH on loopback port `22
 
 ```bash
 docker compose -f docker/compose.yaml up -d --force-recreate
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 docker compose -f docker/compose.yaml down
 ```
 

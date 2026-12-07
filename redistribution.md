@@ -38,7 +38,7 @@ bgp {
 Two things happen in this config:
 
 1. The top-level `policy` root defines **filter instances**. Here, `loop-detection no-self-as` is an instance of the built-in `loop-detection` filter type with a tuning leaf. External plugin filters like `rpki:validate` or `community:scrub` do not need a `policy` entry, because the plugin itself declares them at startup.
-2. The `filter { import/export }` blocks **reference** filter instances by name under `filters`, and the chains are cumulative from global to group to peer. Each direction block also states `final accept;` or `final reject;`, the decision that applies after its chain completes.
+2. The `filter { import/export }` blocks **reference** filter instances by name under `filters`, and the chains are cumulative from global to group to peer. Each direction block also states `final accept;` or `final deny;`, the decision that applies after its chain completes.
 
 The effective import chain for `customer-a` is `no-self-as -> rpki:validate -> community:scrub`. The effective export chain is `aspath:prepend -> community:mark-customer-a`.
 
@@ -66,9 +66,9 @@ Configures the BGP loop-detection that runs on every received UPDATE. Loop detec
 
 Checks performed on every received UPDATE:
 
-1. **AS loop** — local ASN in AS_PATH (all sessions, RFC 4271 Section 9).
-2. **Originator-ID loop** — `ORIGINATOR_ID == local Router ID` (iBGP only, RFC 4456 Section 8).
-3. **Cluster-list loop** — local Router ID (or `cluster-id`) in CLUSTER_LIST (iBGP only, RFC 4456 Section 8).
+1. **AS loop** -- local ASN in AS_PATH (all sessions, RFC 4271 Section 9).
+2. **Originator-ID loop** -- `ORIGINATOR_ID == local Router ID` (iBGP only, RFC 4456 Section 8).
+3. **Cluster-list loop** -- local Router ID (or `cluster-id`) in CLUSTER_LIST (iBGP only, RFC 4456 Section 8).
 
 When any check fires, the UPDATE is rejected. The AS-loop threshold is tunable via `allow-own-as`.
 
@@ -111,7 +111,7 @@ deactivate bgp peer special filter import filters no-self-as
 activate   bgp peer special filter import filters no-self-as
 ```
 
-Both forms leave every other peer's chain untouched. For `loop-detection` specifically, deactivation also suppresses the in-process loop check for that peer — not just the filter-chain reference.
+Both forms leave every other peer's chain untouched. For `loop-detection` specifically, deactivation also suppresses the in-process loop check for that peer -- not just the filter-chain reference.
 
 ## Chain order
 
@@ -143,7 +143,16 @@ insert filter import filters new-filter last
 
 ## Filter responses
 
-Every filter call returns one of three responses.
+For in-process `policy { statement }` rules:
+
+| Action | Meaning |
+|---|---|
+| `accept` | Apply edits and accept immediately across the chain (post-policy RFC egress guards and trailing `next-hop:auto` still run). |
+| `deny` | Drop the UPDATE immediately and stop the chain. |
+| `next` | Apply edits and advance to the next rule in the same statement (or `default` after the last rule). |
+| `continue` | Apply edits, exit the statement past `default`, and advance to the next filter in `filters [ ... ]`. |
+
+For external `<plugin>:<filter>` members over `filter-update` RPC:
 
 | Response | Meaning |
 |---|---|
@@ -151,9 +160,9 @@ Every filter call returns one of three responses.
 | `reject` | Drop the UPDATE. The chain short-circuits: no subsequent filter runs. |
 | `modify` | Apply attribute changes (only the changed fields) and continue to the next filter. |
 
-Neither `accept` nor `modify` grants final acceptance. After the chain completes, `final accept;` permits the route and `final reject;` drops it. A raw payload rewrite stops later filters, but the final decision still applies.
+When every active member continues without an immediate `accept` or `deny`, `final accept;` permits the route and `final deny;` drops it. A raw payload rewrite stops later filters, but the final decision still applies.
 
-On `modify`, the filter returns only the changed fields. The engine uses wire-level dirty tracking to re-encode only the touched attributes into the wire bytes. When a filter returns `accept` with no changes, nothing is re-encoded.
+On `modify` (or a `statement` rule's edits), only the changed fields are written. The engine uses wire-level dirty tracking to re-encode only the touched attributes into the wire bytes. When no change occurs, nothing is re-encoded.
 
 ## Failure handling
 
@@ -203,10 +212,16 @@ bgp {
 External plugin filter references (`<plugin>:<filter>` like `rpki:validate` or `community:scrub`) carry over unchanged. What changes is:
 
 - **Block name.** `redistribution { ... }` becomes `filter { ... }`.
-- **Direction blocks.** Each direction lists its references under `filters` and states `final accept;` or `final reject;`.
+- **Direction blocks.** Each direction lists its references under `filters` and states `final accept;` or `final deny;`.
 - **Instance root.** Filter instances moved from `bgp { policy { } }` to the top-level `policy { }` root, shared with every other protocol.
 - **Loop-detection naming.** The old hardcoded default filter names (`rfc:no-self-as`, `rfc:bogon-check`) are gone. Loop detection is now surfaced as the `loop-detection` filter type under the top-level `policy` root; you get the same behaviour by default without writing any config, and you tune it by adding a `loop-detection <name> { ... }` entry.
 - **Mandatory / default / user categories collapsed.** There are now only *default* filters (auto-populated from `loop-detection` entries) and *user* filters (explicit in `filter { import/export }`).
+
+## Route redistribution into BGP
+
+Protocol-to-protocol redistribution lives under the separate top-level `redistribute { destination <protocol> { import <source> { ... } } }` root (see [bgp-redistribute](bgp-redistribute)). Import rules filter or edit routes with `policy { statement }` chains ending in `final accept;` or `final deny;`.
+
+BGP redistribution origin admission accepts `ipv4/multicast` and `ipv6/multicast` alongside `ipv4/unicast` and `ipv6/unicast`. Multicast prefixes are delivered in `MP_REACH_NLRI` with per-session next hops, and unicast and multicast records for the same prefix stay separate across announcements and withdrawals.
 
 ## Writing your own filter
 
@@ -215,7 +230,7 @@ Writing a filter plugin is the same as writing any Ze plugin, except that the pl
 ## See also
 
 - [Policies](policies) for the operator-facing view of what filters ship today.
-- [Route policy](route-policy) for the shared `policy` root, the `match` filter type and Loc-RIB import chains.
+- [Route policy](route-policy) for the shared `policy` root, composable `statement` rules, and Loc-RIB import chains.
 - [bgp-redistribute](bgp-redistribute) for moving routes between protocols with `redistribute`.
 - [BGP Role](configuration-bgp-role) for RFC 9234 role enforcement.
 - [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.

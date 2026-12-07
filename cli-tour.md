@@ -7,9 +7,10 @@ The Ze CLI is a network-OS shell, not a Unix CLI bolted on top of a daemon. You 
 Ze does not have a separate management daemon. Every CLI access goes through the SSH server built into the Ze process. Once `ze start` is running, you have three ways to talk to it.
 
 ```bash
-ze cli                                   # Interactive shell
-ze cli -c "show bgp peer list"           # One-shot command
-ze show bgp peer upstream detail         # Read-only query, safe in scripts
+ze cli                                                      # Interactive shell
+ze cli -c "show bgp peer"                                   # One-shot command
+ze cli -c "show bgp peer | limit peer upstream | extensive" # Narrowed peer detail
+ze show bgp                                                 # Read-only query, safe in scripts
 ```
 
 The interactive shell (`ze cli`) is what you use day to day. `ze show` is the read-only path you put in monitoring scripts and dashboards because it cannot mutate state.
@@ -22,12 +23,12 @@ Drop into the shell, list your peers, and look at one in detail.
 
 ```text
 $ ze cli
-ze# show bgp peer list
+ze# show bgp peer
 NAME       REMOTE          AS       STATE
 upstream   10.0.0.1        65001    ESTABLISHED
 ixp        192.0.2.42      65010    ESTABLISHED
 
-ze# show bgp peer upstream detail
+ze# show bgp peer | limit peer upstream | extensive
 peer upstream {
     connection { remote { ip 10.0.0.1; } }
     session    { asn { remote 65001; } }
@@ -73,10 +74,10 @@ The shell has a small set of pipe operators borrowed from network OS shells, not
 ```text
 ze# show bgp | json
 ze# show bgp | summary
-ze# show bgp peer list | match upstream
+ze# show bgp peer | match upstream
 ze# show log recent | match "error|warn"
-ze# show bgp peer list | count
-ze# show bgp rib | received | peer upstream | count
+ze# show bgp peer | count
+ze# show bgp rib | received | limit peer upstream | count
 ze# show system triage
 ```
 

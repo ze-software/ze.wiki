@@ -76,7 +76,7 @@ info: RIB plugin injected (required for GR, route-refresh, and a process's route
 process:inject-routes:/opt/scripts/inject.py
 ```
 
-When a capability word does not carry over, it converts the rest of the neighbor and names the word on stderr.
+Documented-difference settings (`multi-session` and `operational`, including neighbor-level `operational` blocks) emit a warning pointing to `docs/exabgp/exabgp-differences.md` while converting the rest. Any other untranslated ExaBGP setting is refused by the migration consumption ledger with its ExaBGP path, reason, and fix.
 
 This is the whole of `ze.conf`, as the migrator prints it:
 
@@ -92,6 +92,10 @@ bus {
         external {
             run "ze exabgp plugin --family ipv4/unicast --encoder json --form receive-parsed /opt/scripts/inject.py";
         }
+        rib {
+            to disable;
+            from enable;
+        }
         receive {
             from [ /bgp/group/default/peer/peer-1 /bgp/group/default/peer/peer-2 ];
             allow [ bgp:update ];
@@ -103,6 +107,18 @@ bus {
         }
         send {
             to [ /bgp/group/default/peer/peer-1 /bgp/group/default/peer/peer-2 ];
+        }
+    }
+    participant /bgp/group/default/peer/peer-1 {
+        rib {
+            to disable;
+            from enable;
+        }
+    }
+    participant /bgp/group/default/peer/peer-2 {
+        rib {
+            to disable;
+            from enable;
         }
     }
 }
@@ -199,7 +215,8 @@ bgp {
 
 What changed:
 
-- The ExaBGP process moved to an external bus endpoint under `bus { endpoint inject-routes { external { run "ze exabgp plugin ..."; } } }`. The wrapper `run` line carries the derived virtual session capabilities (`--family ipv4/unicast`), `--encoder json`, and `--form receive-parsed`. Each neighbor that bound the process was compiled into the endpoint's `receive` and `send` bus filters, so the script receives only incoming `bgp:update` events from `peer-1` and `peer-2` and can send commands only to those two peers.
+- The ExaBGP process moved to an external bus endpoint under `bus { endpoint inject-routes { external { run "ze exabgp plugin ..."; } } }`. The wrapper `run` line carries explicit `--family ipv4/unicast` (required by `ze exabgp plugin`), `--encoder json`, and `--form receive-parsed`. Each neighbor that bound the process was compiled into the endpoint's `receive` and `send` bus filters, so the script receives only incoming `bgp:update` events from `peer-1` and `peer-2` and can send commands (and inspect neighbors via `show neighbor` / `peer show`) only for those two peers.
+- Both the migrated script endpoint and each converted peer's central `bus { participant }` entry carry `rib { to disable; from enable; }` so migrated script routes go directly to peers without RIB election or cross-peer re-advertisement, preserving ExaBGP grouping, attribute-bearing withdrawals, and `on-exit keep|withdraw` behavior.
 - The migrator added two internal bus endpoints: `bgp-rib` and `bgp-watchdog` (which serves `announce watchdog` and `withdraw watchdog` commands). Neither requires a per-peer attachment block.
 - Every peer sits in `group default` and is named `peer-1`, `peer-2`, in the order of the `neighbor` blocks. The address and the AS numbers moved under `connection { remote { ip ... } }` and `session { asn { ... } }`.
 - `router-id` sits under each peer's `session`.
@@ -226,11 +243,11 @@ ze start ze.conf
 Watch the peers come up:
 
 ```bash
-ze show bgp peer list
+ze show bgp peer
 ze monitor bgp
 ```
 
-If both peers are ESTABLISHED, the session side is working. `ze show bgp peer peer-1 detail` gives the negotiated capabilities, the timers and the message counters of one peer.
+If both peers are `established`, the session side is working. `ze show bgp peer | limit peer peer-1 | extensive` gives the negotiated capabilities, the timers and the message counters of one peer.
 
 Watch the events Ze produces for a peer:
 
@@ -243,7 +260,7 @@ This is Ze's own event stream, before the wrapper translates it. The script read
 If the script writes route commands to stdout, check that they reached the peer:
 
 ```bash
-ze show bgp peer peer-1 rib | sent
+ze show bgp peer rib | limit peer peer-1 | sent
 ```
 
 ## Known divergences
@@ -273,11 +290,11 @@ The nice property of Ze's model is that you can do this porting one script at a 
 Before you call the migration done:
 
 1. `ze config validate ze.conf` passes.
-2. Every peer reaches ESTABLISHED.
-3. The route counts under `ze monitor bgp`, and the routes under `ze show bgp peer <name> rib | received`, match what you saw under ExaBGP.
+2. Every peer reaches `established`.
+3. The route counts under `ze monitor bgp`, and the routes under `ze show bgp peer rib | limit peer <name> | received`, match what you saw under ExaBGP.
 4. The existing script's expected behaviour (route announcements, withdrawals, event reactions) still works through the wrapper.
 5. `ze show warnings` is clean.
-6. `ze show bgp peer <name> detail` shows the capabilities and timers you expect for every peer.
+6. `ze show bgp peer | limit peer <name> | extensive` shows the capabilities and timers you expect for every peer.
 
 If all six are true, you are running on Ze.
 
@@ -289,7 +306,7 @@ If all six are true, you are running on Ze.
 
 **Scripts that parse ExaBGP syntax.** A script that reads the ExaBGP config file directly (to discover neighbours, for example) will not find a matching file after migration. Either migrate the file-reading logic to talk to Ze's introspection surface (`ze schema`, `ze env list`) or leave the old file in place as a read-only reference.
 
-**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer <name> detail` with what ExaBGP negotiated.
+**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer | limit peer <name> | extensive` with what ExaBGP negotiated.
 
 ## See also
 

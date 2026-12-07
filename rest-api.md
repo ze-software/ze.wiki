@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON. It is a dedicated server that you enable explicitly, separate from the interactive [Web UI](web-ui). REST and [gRPC](grpc-api) share one engine, so they produce identical results and support the same commands — pick the transport your client prefers.
+The REST API is Ze's programmatic HTTP surface for running commands and editing configuration from anywhere that can speak JSON. It is a dedicated server that you enable explicitly, separate from the interactive [Web UI](web-ui). REST and [gRPC](grpc-api) share one engine, so they produce identical results and support the same commands -- pick the transport your client prefers.
 
 ## Enabling the server
 
@@ -70,7 +70,7 @@ Do not run with no auth on anything reachable from the network.
 
 ## Command execution
 
-The core endpoints are uniform — any command exposed by the dispatcher (BGP, RIB, config, plugins, ops) is reachable through them.
+The core endpoints are uniform -- any command exposed by the dispatcher (BGP, RIB, config, plugins, ops) is reachable through them.
 
 | Method | Path | Description |
 |---|---|---|
@@ -133,7 +133,7 @@ Most of these map to the generic `execute` endpoint internally, and the data the
 | Method | Path | Maps to |
 |---|---|---|
 | `GET` | `/api/v1/peers` | `show bgp` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp peer {name} detail` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name} \| extensive` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
 | `POST` | `/api/v1/peers/{name}/refresh` | Use `/api/v1/execute` with `request peer {name} refresh {family}` |
 | `GET` | `/api/v1/rib/{family}` | `show bgp rib \| family {family}` |

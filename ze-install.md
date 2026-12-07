@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-For an existing Linux distribution, use `sudo ./ze install` from a built checkout or preview: it installs the binary, initializes absent state and starts the systemd service. Ordinary `sudo ze uninstall` retains state. See [Install](install) for that lifecycle.
+For an existing Linux distribution, install a `.deb`/`.rpm` package (which creates the locked `ze:ze` account, runs `ze init --automatic`, installs vendor completions, and starts `ze.service`) or use a versioned `/usr/local/lib/ze/<release>/ze` install behind `/usr/local/bin/ze` with `sudo ze install` and `sudo ze install release <tarball>`. Removal uses `sudo ze uninstall version <release>` or `sudo ze uninstall all` (bare `ze uninstall` is refused). See [Install](install) for that lifecycle.
 
 This page covers appliance installation. ISO media installs a provisioned image onto a selected disk; PXE uses the build-host driver's `install remote` provisioning server. Build that driver with `./le build host-driver` and use `./ze-host`, rather than the ordinary on-device daemon.
 

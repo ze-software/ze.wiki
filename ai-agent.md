@@ -39,7 +39,7 @@ Codex does not run a new or changed hook until you trust it: open Codex, run `/h
 
 ## What to ask the agent first
 
-Ask the agent to use the `ze` skill, for example "use the ze skill and check my configuration". The agent reads the guide built into your binary with `ze show skill ze` (or `ze show skill ze --full` locally, and `show skill ze full` over daemon surfaces such as SSH, MCP, REST, or gRPC). `ze show skills` lists the other bundled guides, and the agent loads one with `ze show skill <name>`. Because the guides ship inside the binary, they match the code you run.
+Ask the agent to use the `ze` skill, for example "use the ze skill and check my configuration". The agent reads the guide built into your binary with `ze cli -c "show skill | limit name ze"` (add `full` before the pipe for the full guide: `show skill full | limit name ze`, which works the same over daemon surfaces such as SSH, MCP, REST, or gRPC). `ze show skills` lists the other bundled guides, and the agent loads one with `ze cli -c "show skill | limit name <name>"`. Because the guides ship inside the binary, they match the code you run.
 
 ## Live runtime triage playbook
 
@@ -69,7 +69,7 @@ From that snapshot, the `ze-diagnostics` skill routes the agent to targeted foll
 | Malformed BGP frames or panic reproducers | `show system bad-packets \| protocol bgp` |
 | Portable live diagnostic snapshot | `request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history` |
 
-Over daemon surfaces, `request support archive` saves the archive to the daemon store and returns an `archive-key` to read with `show data cat <key>`. Over MCP, agents pass pipe stages in the structured `pipe` array rather than inside argument strings.
+Over daemon surfaces, `request support archive` saves the archive to the daemon store and returns an `archive-key` to read with `show data cat | limit key <key>`. Over MCP, agents pass pipe stages in the structured `pipe` array rather than inside argument strings.
 
 ## What it changed
 
@@ -88,7 +88,7 @@ At each session start the hook adds a few lines like these to the agent's contex
 ze dev (built unknown)
 daemon: not answering at 127.0.0.1:2222 (dial tcp 127.0.0.1:2222: connect: connection refused)
 config directory: /etc/ze
-guide: the ze skill, read it with ze show skill ze
+guide: the ze skill, read it with ze cli -c "show skill | limit name ze"
 ```
 
 It waits at most one second for the daemon and never fails the session. Without `ze` on the harness's path it prints nothing.
@@ -111,7 +111,7 @@ Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and eve
 
 ## An agent on another machine
 
-When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), send the same commands over that connection, for example `create agent skill` through `ze_execute`. The router reads and writes nothing: it answers, per harness, the path relative to your home directory and the skill to write there on the agent's machine. That skill tells the agent to ask the router for `show skill ze` over the connection it already uses. No hook comes with it, as the hook needs a local `ze`.
+When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), send the same commands over that connection, for example `create agent skill` through `ze_execute`. The router reads and writes nothing: it answers, per harness, the path relative to your home directory and the skill to write there on the agent's machine. That skill tells the agent to ask the router for `show skill | limit name ze` over the connection it already uses. No hook comes with it, as the hook needs a local `ze`.
 
 ## See also
 

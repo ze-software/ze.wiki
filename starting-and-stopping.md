@@ -8,7 +8,7 @@ Running Ze is the same as running any other Unix daemon with one small twist: SS
 ze init
 ```
 
-`ze init` is interactive. It prompts for a username, a password, an SSH host, an SSH port, and a name (instance name). Defaults are `127.0.0.1:2222`. The store is a `database/` directory in the configuration folder, created with bcrypt-hashed credentials; the ED25519 host key is auto-generated on first daemon start. Every key is written into a private staging directory before the directory is published, so an interrupted `ze init` never leaves partial credentials behind. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
+`ze init` is interactive. It prompts for a username, a password, an SSH host, an SSH port, and a name (instance name). Defaults are `127.0.0.1:2222`. The store is a `database/` directory in the configuration folder, created with bcrypt-hashed credentials; an ECDSA P-384 SSH host key (`ssh_host_ecdsa_key`) is auto-generated on first daemon start (existing `ssh_host_ed25519_key` files continue to load unchanged). Every key is written into a private staging directory before the directory is published, so an interrupted `ze init` never leaves partial credentials behind. You only run it once per install. Running it a second time fails with `error: database already exists`, which is deliberate.
 
 Older releases kept the store in a single `database.zefs` file. The daemon refuses one found where the live store belongs, and the error names the way out: `ze init --from database.zefs` imports it into a new `database/` directory. See [Backup and restore](backup-and-restore).
 
@@ -23,6 +23,7 @@ ze init --force
 
 | `ze init` flag | Effect |
 |---|---|
+| `--automatic` | Non-interactive bootstrap used by `.deb`/`.rpm` packages: creates a loopback-only `127.0.0.1:2222` store with a 32-byte CSPRNG `admin` credential stored hashed only. |
 | `--confirm` | Ask about each discovered interface (showing kind, name, MAC address, bridge or bond membership, and alias) and write only those confirmed with `yes`/`y` (`no`/`n` skips). Refused with `--seed`, `--managed`, and `--from`. |
 | `--managed` | Create a managed fleet client store (Experimental). It also asks for the hub address and this client's secret. See [Fleet](fleet). |
 | `--hub-ca <file>` | With `--managed`: the hub's root, one PEM certificate. The client checks its hub against it. |
@@ -59,6 +60,14 @@ The useful flags are all listed in the [command reference](command-reference). T
 | `--chaos-seed <N>` | Deterministic chaos testing. `0` disables with zero overhead. |
 | `--web <port>`, `--mcp <port>` | Start the web UI and the MCP server on specific ports. |
 
+### Privilege drop and Linux capabilities (`ze.user`)
+
+When `ze start <file>` or `ze -` runs as root on Linux with `ze.user` configured (via `ZE_USER` or `environment { daemon { user ...; } }`), Ze drops root privileges early -- before crashlog initialization, store open or creation, external plugin forks, engine startup, and PID file creation. The configuration database, lock file, crash directory, PID file, and all forked external plugins run under the configured user.
+
+During the drop, Ze retains the retainable subset of four Linux daemon capabilities (`CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, and `CAP_BPF`) across every OS thread in `CapEff`, `CapPrm`, `CapInh`, and `CapAmb` (so forked plugins inherit them) and sheds all other root capabilities. On a restricted root host holding only a subset (for example `CAP_NET_ADMIN` alone), Ze keeps that subset and starts cleanly. If locked Linux securebits or capability verification prevent keeping held daemon capabilities, `ze` refuses startup before switching UID with an operator error naming the affected capabilities and remedy.
+
+On bare `ze start` as root without `ZE_USER`, Ze refuses to switch users under an already-open root-owned database and prints ownership guidance. An unwritable PID directory fails startup with guidance to use a daemon-writable path such as `/run/ze/ze.pid`.
+
 ## Stopping
 
 ```bash
@@ -74,13 +83,19 @@ Both commands exit non-zero on failure. `1` means the daemon is not running. `2`
 
 ### Three-phase stop drain and `ze start` exit codes
 
-Every stop runs three ordered phases:
+Every stop runs three ordered phases, bounded by a 60-second drain ceiling counted from stop start:
 
 | Phase | What happens | Next `Ctrl+C` or `SIGTERM` |
 |---|---|---|
 | 1. Config fence | Lets an in-flight config transaction finish before tearing down plugins. | Skips the drain phase. |
-| 2. Drain | Asks drain-registered plugins in parallel to drain routing protocols, bounded at 60 seconds. | Aborts the drain and starts teardown. |
-| 3. Teardown | Stops plugins, listeners, and BGP sessions, then closes the store. | Forces immediate exit with status `1`. |
+| 2. Drain | Runs opt-in routing protocol drains in parallel (up to 60 s ceiling) while active SSH PTY sessions stay responsive. | Aborts the drain and starts teardown. |
+| 3. Teardown | Stops plugins (in their own process group), listeners, and BGP sessions, then closes the store. | Forces immediate exit with status `1`. |
+
+Operators opt in per protocol with one uniform leaf (all defaulting to `0` so unconfigured stops stay fast; commit verification refuses values above `60` seconds):
+
+- `bgp drain-on-shutdown <seconds>`: re-advertises covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP peers) before Cease 6/2; stays silent on `restart` and `reboot` so RFC 4724 Graceful Restart proceeds undisturbed.
+- `ospf drain-on-shutdown <seconds>` (replacing the removed `ospf max-metric router-lsa on-shutdown`): advertises RFC 6987 `MaxLinkMetric` (`0xffff`) and raised stub/external metrics on stop; on `restart`/`reboot` with the restarter role enabled, originates RFC 3623/5187 Grace-LSAs and waits for acknowledgements.
+- `isis drain-on-shutdown <seconds>`: sets the RFC 3787 overload bit in LSP 0 and raises IP reachability metrics (`0x7f000000` wide, `63` narrow) on both `stop` and `restart`.
 
 `ze start` exits with one of three status codes:
 
@@ -121,7 +136,7 @@ A reload moves the web server, the looking glass, the MCP server, the REST and g
 | Address already in use | The bind fails, the reload fails, and the service keeps every listener it had. |
 | One service fails after another moved | The services that moved go back to their old addresses, and the whole reload fails. |
 | One service takes an address another gives up | Those two move last, with the log line `sequenced listener migration (brief gap expected)`. |
-| A web, MCP, REST or gRPC server with no authentication | The reload is refused if it would move that server to a non-loopback address. The looking glass is public, so this does not apply to it. |
+| A web, MCP, REST, gRPC, gNMI, or authenticating looking-glass server | The reload is refused if it would move an unprotected listener off loopback, or if it tries to change `auth-mode`/`secret` on a running looking glass or `auth-mode`/`secret`/TLS/`enabled` on a running gNMI server (which require a restart). Only a looking glass in `auth-mode open` serves unauthenticated off loopback. |
 
 Other SSH settings are read when the server is built, so a reload moves only its listeners.
 
@@ -184,12 +199,15 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
 # Add those capabilities only when the configured feature requires them.
 NoNewPrivileges=true
 ProtectSystem=true
+ReadWritePaths=/usr/local/lib/ze
 ProtectHome=true
 RuntimeDirectory=ze
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+For `.deb` and `.rpm` packages, `/usr/lib/systemd/system/ze.service` runs `/usr/bin/ze`, omits `ReadWritePaths=` (because `/usr/lib/ze` is root-owned), and adds `ExecStartPre=+/usr/bin/ze kernel module load` and matching `ExecReload` so required kernel modules load on vendor kernels while the long-lived daemon stays unprivileged. Standalone `/usr/local` units omit that root pre-step because `/usr/local/lib/ze` is `ze`-writable for self-update.
 
 The `sh -c 'trap "" HUP; exec ...'` wrapper is there because systemd has no directive that starts a process with a signal ignored, and a SIGHUP in the first moments after exec would otherwise kill ze (see above). If you write your own unit, keep the wrapper, or never send SIGHUP before ze is ready.
 
@@ -214,7 +232,7 @@ ze status                         # Liveness, 0 = running, 1 = not
 `ze status` dials the SSH port without completing the handshake. It is cheap enough to run from a systemd watchdog or a load-balancer TCP probe. For a deeper check, go through the CLI.
 
 ```bash
-ze cli -c "show bgp peer list"    # Brief peer list
+ze cli -c "show bgp peer"         # Brief peer list
 ze cli -c "show bgp"              # Per-peer state and uptime
 ```
 

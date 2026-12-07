@@ -80,7 +80,7 @@ netlab runs an IGP on internal links only, so the eBGP peer sits on its own link
 
 ```bash
 netlab connect r1
-ze cli -c "show bgp peer list"
+ze cli -c "show bgp peer"
 ```
 
 The CLI inside the node uses the [lab login](#the-lab-login) that `ze.yml` puts in the container environment. On r1, expect the iBGP session to r2 and the eBGP session to r3.

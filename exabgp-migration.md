@@ -25,7 +25,9 @@ One automatic change is worth knowing about. The converter adds `prefix { maximu
 
 ## What the converter writes for you
 
-A neighbor that sends the Software Version capability gets `software-version { encoding legacy; }`, because ExaBGP (and FRR) expect the older length-prefixed framing. Each ExaBGP `process` block becomes an ordinary external bus endpoint under `bus { endpoint <name> { external { run "ze exabgp plugin [options] <cmd> [args...]"; } } }`. There is no `exabgp` config root and no per-peer `attach process` block. Instead, the endpoint's `bus` filter (`send { to [...]; }`, `receive { from [...]; allow [...]; }`, and per-message `receive { message <name> { ... } }`) carries its neighbor and event scope, and the wrapper's `run` line carries derived virtual session options (`--family`, `--route-refresh`, `--add-path`, `--encoder`, and `--form`). Internal plugins required by the migrated config (`bgp-rib` and `bgp-watchdog`) are declared under `bus { endpoint <name> { internal <name>; } }`.
+A neighbor that sends the Software Version capability gets `software-version { encoding legacy; }`, because ExaBGP (and FRR) expect the older length-prefixed framing. Each ExaBGP `process` block becomes an ordinary external bus endpoint under `bus { endpoint <name> { external { run "ze exabgp plugin --family <afi>/<safi> [options] <cmd> [args...]"; } } }`. There is no `exabgp` config root and no per-peer `attach process` block. Instead, the endpoint's `bus` filter (`send { to [...]; }`, `receive { from [...]; allow [...]; }`, and per-message `receive { message <name> { ... } }`) carries its neighbor and event scope, and the wrapper's `run` line always carries explicit `--family` flags for every effective neighbor family alongside `--route-refresh`, `--add-path`, `--encoder`, `--form`, and `--api-endpoint` where applicable. Internal plugins required by the migrated config (`bgp-rib` and `bgp-watchdog`) are declared under `bus { endpoint <name> { internal <name>; } }`.
+
+To preserve ExaBGP's direct per-neighbor route behavior (grouped multi-NLRI batches, attribute-bearing non-unicast withdrawals, repeat announcements, and exit-kept routes) without RIB election or cross-peer re-advertisement, `ze exabgp migrate` writes `rib { to disable; from enable; }` on each migrated script endpoint and on a central `bus { participant /bgp/group/<group>/peer/<name> { rib { to disable; from enable; } } }` entry for every converted peer. Both `to` and `from` default to `enable` when omitted. Peers with `rib { from disable; }` receive nothing from `bgp-rib` or `bgp-adj-rib-in` and have their route refreshes answered directly by the BGP engine from their configured and standing direct routes; direct routes and RIB-selected routes arbitrate shared outbound slots cleanly. Reloads refuse a live `rib to` flip on a running endpoint and re-establish peers whose `rib` settings change.
 
 A static route with `watchdog <name>` becomes `update { watchdog { name <name>; } }`, and one that also says `withdraw` gets `withdraw true`, so it starts withdrawn until the script sends `announce watchdog <name>`, as in ExaBGP.
 
@@ -48,7 +50,11 @@ A few more values are rewritten rather than copied:
 | `add-path { ipv4 unicast limit N; }` | `limit { receive N; }` on the add-path family: ExaBGP's limit is the PATHS-LIMIT receive request its OPEN advertises, and it has no send-side limit. A family named without a limit gets no `limit`. |
 | A FlowSpec `traffic-class` above 63 (ExaBGP 4.2 and 5.0 accept up to 0xFFFF) | Its six least significant bits as the DSCP, which is how RFC 8955 Section 4.2.2.11 reads the field and how ExaBGP 6.0 decodes it. Ze refuses a DSCP above 63. |
 
-When a capability word does not carry over, the converter converts the rest of the neighbor and names the word on stderr, one warning per peer. `multi-session` and `operational` are dropped this way: Ze supports neither BGP multi-session nor the OPERATIONAL message.
+When a documented-difference feature appears (`capability { multi-session; }`, `capability { operational; }`, or a neighbor-level `operational { ... }` block), the converter emits a warning pointing to `docs/exabgp/exabgp-differences.md` and converts the rest of the neighbor: Ze supports neither BGP multi-session nor the OPERATIONAL message.
+
+Any other ExaBGP configuration node that `ze exabgp migrate` does not translate is **refused** rather than dropped silently. A runtime consumption ledger tracks every consumed node in the parsed input tree and fails with the untranslated ExaBGP path, why it was not translated, and how to fix it.
+
+Inherited template `capability`, `family`, and `nexthop` blocks merge keyword by keyword with the neighbor winning on conflict (matching ExaBGP 6.0), and nameless VPLS blocks and repeated FlowSpec route names migrate without loss.
 
 The neighbor qualifiers (`neighbor <ip> local-as <asn> peer-as <asn> announce ...`), which pick one of several sessions to the same address, are read by the bridge and ignored, apart from `family-allowed`. Ze does not support BGP multi-session, so an address names one session and the command goes to it.
 
@@ -70,7 +76,7 @@ Removing a refused line migrates the peer with Ze's behaviour, which the refusal
 
 | ExaBGP | What the converter writes |
 |---|---|
-| `on-exit keep` or `on-exit withdraw` in a process block | `external { on-exit keep; }` for `on-exit keep` and for a process held to API version 4 with no `on-exit` leaf. `on-exit withdraw` is Ze's default and writes nothing, because the engine withdraws an exited endpoint's originated routes by default. |
+| `on-exit keep` or `on-exit withdraw` in a process block | `external { on-exit keep; }` or `external { on-exit withdraw; }` is copied as written. When `on-exit` is omitted, Ze defaults to `withdraw` (or `keep` when `respawn false` is set, and API 4 scripts state `keep` at run time). |
 | `shutdown true` on a neighbor | The peer `shutdown {}` container, so the peer stays held down. `request peer <selector> enable` releases it. |
 | No `hold-time` | `timer { receive-hold-time 180 }`, the hold time ExaBGP offers by default. Ze's own default is 90. |
 | `graceful-restart;` or `graceful-restart 0;` | `graceful-restart <hold time>`, capped at 4095, which is the Restart Time ExaBGP advertises. Ze's own default is 120. |
@@ -142,9 +148,9 @@ bgp {
 }
 ```
 
-`ze exabgp plugin <command>` also runs one script standalone on stdin and stdout for hand testing, outside a daemon config.
+`ze exabgp plugin --family <afi>/<safi> <command>` also runs one script standalone on stdin and stdout for hand testing, outside a daemon config. At least one `--family` flag is required: `ze exabgp plugin` refuses to start when `--family` is omitted rather than silently defaulting to `ipv4/unicast`.
 
-In `ze_bgp` builds, live `ze exabgp plugin` endpoints automatically negotiate `base64` wire event transport (`bgp plugin format base64`) whenever the script receives UPDATEs. BGP UPDATEs travel as positional space-delimited `upd` lines carrying the base64 wire body directly, while lower-frequency session events (`state`, `negotiated`, `open`, `notification`, `keepalive`, `refresh`) stay JSON. Non-`ze_bgp` builds and standalone mode continue using JSON/full format.
+In `ze_bgp` builds, live `ze exabgp plugin` endpoints automatically negotiate `base64` wire event transport (`bgp plugin format base64`) whenever the script receives UPDATEs. BGP UPDATEs travel as positional space-delimited `upd` lines carrying the base64 wire body directly, while lower-frequency session events (`state`, `negotiated`, `open`, `notification`, `keepalive`, `refresh`) stay JSON. Non-`ze_bgp` builds and standalone mode continue using JSON/full format. Unencodable subscribed events log a once-per-type warning under `doctor-exabgp-unencodable-event`.
 
 ### Several processes, text output, endpoint names, and per-peer filters
 
@@ -156,7 +162,11 @@ Every endpoint name must satisfy `^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$`. Valid names 
 bus {
     endpoint public {
         external {
-            run "ze exabgp plugin ./run/public.py";
+            run "ze exabgp plugin --family ipv4/unicast ./run/public.py";
+        }
+        rib {
+            to disable;
+            from enable;
         }
         receive {
             from [ /bgp/group/default/peer/peer-1 ];
@@ -168,9 +178,13 @@ bus {
     }
     endpoint private {
         external {
-            run "ze exabgp plugin ./run/private.py";
+            run "ze exabgp plugin --family ipv4/unicast ./run/private.py";
             respawn false;
             on-exit keep;
+        }
+        rib {
+            to disable;
+            from enable;
         }
         receive {
             from [ none ];
@@ -184,33 +198,36 @@ bus {
 
 | Setting | Effect |
 |---|---|
+| `--family <afi>/<safi>` (required, repeatable) | Declares the address families the wrapper negotiates and translates; omitting `--family` is refused at startup. |
 | `--encoder json` (or omitted for text) | Selects JSON output or ExaBGP's line format (`neighbor 127.0.0.1 receive update announced ...`). |
+| `rib { to enable\|disable; from enable\|disable; }` | Controls whether routes flow to or from `bgp-rib` (both default to `enable`). `to disable` delivers script routes directly to peers without RIB election; `from disable` on a peer isolates it from `bgp-rib` and `bgp-adj-rib-in`. |
 | `receive` omitted | The endpoint receives events from all matching peers. |
 | `receive { from [...]; allow [...]; message ... }` | Restricts which peers, bus message types (`bgp:update`, `bgp:state`, `bgp:open`, `bgp:negotiated`, `bgp:fsm`, `bgp:signal`, and so on), and directions reach the script. |
 | `receive { from [ none ]; }` | Delivers no events to the script. |
-| `send { to [...]; }` | Restricts which peers the script can send route commands to. |
+| `send { to [...]; }` | Restricts which peers the script can send route commands to (and scopes `status`, `show neighbor`, and `peer show`). |
 | `external { respawn false; }` | Keeps a script stopped after it exits. By default, Ze's process manager restarts it (up to 5 restarts in 60 seconds and 20 per daemon lifetime). |
-| `external { on-exit keep; }` | Retains routes originated by the endpoint when it exits. By default (`withdraw`), the engine withdraws the exited endpoint's routes. |
+| `external { on-exit keep\|withdraw; }` | Sets whether routes originated by the endpoint stay advertised (`keep`) or are withdrawn (`withdraw`) on exit. Defaults to `withdraw` (or `keep` when `respawn false` is set and `on-exit` is omitted). |
 
 Each script gets its own `done` for every command it writes, and `disable-ack` silences that script alone. A line with no `neighbor <ip>` in front of it goes to every peer in the endpoint's `send` scope.
 
 ### Commands the bridge answers
 
-Route commands (`announce`, `withdraw`) are translated and acknowledged only after the route is flushed to the wire. They may name their peers in the API 4 form, `neighbor <ip> announce ...`, or the API 6 form, `peer <selector> announce ...`. An announce carrying an attribute Ze cannot encode is refused by name rather than sent without it; `atomic-aggregate`, `aggregator`, `originator-id`, `cluster-list` and `aigp` are carried.
+Route commands (`announce`, `withdraw`) are translated and acknowledged only after the route is flushed to the wire. They may name their peers in the API 4 form, `neighbor <ip> announce ...`, or the API 6 form, `peer <selector> announce ...`. An announce carrying an attribute Ze cannot encode is refused by name rather than sent without it; `atomic-aggregate`, `aggregator`, `originator-id`, `cluster-list` and `aigp` are carried. Migrated ExaBGP scripts running through a verified `ze exabgp plugin` endpoint can also originate `AS_SET` segments (`as-path ( ... )`, `as-path [ ... ] ( ... )`) under the RFC 9774 Section 3 operator transition exemption via a daemon-side process grant, while Ze's own CLI, API, config, relayed routes, and arbitrary external plugins remain refused naming RFC 9774 Section 3.
 
-An `announce eor` becomes `update text nlri eor` or `mp <family> eor`. One that arrives during Ze's initial sync is held in the peer's forward queue and written after the routes already queued, never dropped, and with `manual-eor true` it is the only marker that peer receives, as in ExaBGP. One difference remains: Ze sends one automatic marker per family per session, and a requested one that reaches the family first takes its place, where ExaBGP would send both. The peer reads the same thing either way.
+An `announce eor` becomes `update text nlri eor` or `mp <family> eor`. One that arrives during Ze's initial sync is held in the peer's forward queue and written after the routes already queued, never dropped, and with `manual-eor true` it is the only marker that peer receives, as in ExaBGP. Explicit `announce eor` also sends a marker after initial sync.
 
 These other commands are answered, each in its API 4 spelling and, where ExaBGP 6.0 has one, its API 6 spelling:
 
 | API 4 | API 6 | What Ze does |
 |---|---|---|
+| `show neighbor [<ip>] [summary\|extensive\|configuration] [json]` | `peer [<selector>] show [summary\|extensive\|configuration]` | Inspects peers admitted by the endpoint's bus grant (`send { to [ ... ]; }`). API 4 uses the ExaBGP 5.0.15 profile; API 6 returns the ExaBGP 6.0 JSON array (including `DISABLED` vs `IDLE`, message and validated prefix counts, and authorized configured-only static peers). `configuration` omits authentication secrets. Standalone stdin/stdout mode refuses it with the bus-endpoint fix. |
 | `clear adj-rib in`, `clear adj-rib out`, `flush adj-rib out` | `rib clear in`, `rib clear out`, `rib flush out` | `clear bgp rib in`, `clear bgp rib advertised`, `clear bgp rib out` for the script's peers |
 | `announce watchdog <name>`, `withdraw watchdog <name>` | | `request bgp watchdog announce <name>`, `request bgp watchdog withdraw <name>` |
 | `neighbor <ip> teardown [<code>] [<subcode>] [<text>]` | `peer <ip> teardown ...` | `request peer <ip> notify <code> <subcode> hex <data>`, with the Data field ExaBGP would send, octet for octet. No number is Cease, Administrative Shutdown. |
 | `neighbor <ip> disable [<text>]`, `neighbor <ip> enable` | `peer <ip> disable ...`, `peer <ip> enable` | `request peer <ip> disable [<text>]`, `request peer <ip> enable` |
-| `create neighbor ...`, `delete neighbor ...` | `peer create ...`, `peer delete ...` | A peer that lives in the running daemon only, as in ExaBGP |
+| `create neighbor ...`, `delete neighbor ...` | `peer create ...`, `peer delete ...` | A peer that lives in the running daemon only, as in ExaBGP; grants send access to the creating endpoint and any endpoints named via `--api-endpoint` |
 | `shutdown` | `daemon shutdown` | `request shutdown` |
-| `status` | `daemon status` | Answered by the wrapper endpoint, reporting its own PID and uptime. `ze exabgp plugin` run standalone refuses it, because it cannot read the peers' states |
+| `status` | `daemon status` | Answered by the wrapper endpoint, reporting its own PID, uptime, and authorized peers (scoped by `send { to [ ... ]; }`). `ze exabgp plugin` run standalone refuses it |
 | `ping [text]` | `session ping` | Answered by the bridge |
 | `enable-ack`, `disable-ack`, `silence-ack` | `session ack enable`, `session ack disable`, `session ack silence` | Answered by the bridge, for that script only |
 | `api version [<value>]` | | Answered by the bridge |

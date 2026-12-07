@@ -73,7 +73,7 @@ The Loc-RIB import chains of `isis`, `ospf`, `static`, `connected` and `rib` use
 
 ## Command surface ownership
 
-Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show bgp peer list`, `request peer <sel> teardown`, `clear dns cache all`) is consistent across the 47 components, 71 system plugins, and 31 BGP plugins.
+Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show bgp peer`, `request peer <sel> teardown`, `clear dns cache all`) is consistent across the 47 components, 71 system plugins, and 31 BGP plugins.
 
 For the architectural details, see [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md).
 

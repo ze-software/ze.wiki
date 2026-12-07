@@ -16,7 +16,7 @@ ze signal reload                 # Re-parse the on-disk config and apply
 
 If a commit forces a session reset (you changed a capability the peer cannot renegotiate, you changed the peer's local IP, you tightened authentication), Ze tells you what is going to bounce before it bounces it. You can dry-run with `ze config diff` against the running tree.
 
-Some bus declarations require a full daemon restart rather than a live reload. Adding or removing an external `bus { endpoint ... }`, or changing its `run`, `encoding`, `respawn`, `timeout`, `on-exit`, or `delivery-queue-max`, is refused at reload under `doctor-config-reload-refused` with fix `restart ze`.
+Some declarations require a full daemon restart rather than a live reload. Adding or removing an external `bus { endpoint ... }`, changing its `run`, `encoding`, `respawn`, `timeout`, `on-exit`, or `delivery-queue-max`, or changing a running looking glass's `auth-mode`/`secret` or a running gNMI server's `auth-mode`/`secret`/TLS/`enabled` state is refused pre-apply with a restart remedy. Every reload (with or without a config difference) also automatically restarts configured down plugins not removed by the candidate in dependency order before verifying and applying changes (respawn-limit-disabled plugins still require `ze request plugin restart <name>`).
 
 ### Restarting a single plugin
 
@@ -89,17 +89,23 @@ The removed `bgp-persist` plugin is not a configuration option or an alias for `
 
 ```bash
 ze signal restart                # Stop with GR marker (writes the marker file)
-# replace /usr/local/bin/ze
+# install the new release under /usr/local/lib/ze/<release>/ (or upgrade the package)
 ze start                         # Load config and rebuild routes as peers reconnect
 ```
 
-`ze signal stop` is the no-marker variant: it tears down with NOTIFICATION Cease and does not arm the GR side. Use it when you want a clean shutdown rather than a restart.
+`ze signal stop` is the no-marker variant: it tears down with NOTIFICATION Cease and does not arm the GR side. Use it when you want a clean shutdown rather than a restart. When starting `ze start <file>` as root with `ze.user` configured (`ZE_USER` or `environment { daemon { user ...; } }`), Ze drops root privileges early before store open and external plugin forks while retaining Linux capabilities (`CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`) across all threads and forked plugins; see [Starting and stopping](starting-and-stopping#privilege-drop-and-linux-capabilities-zeuser).
 
 ## Stopping and the stop drain
 
-Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`, `request shutdown`, `request halt`, and a plugin failure under the `fatal` policy. Ze first lets a config commit already running finish, then runs the stop drain: each plugin that declared a drain budget is asked, in parallel, to make Ze unattractive to its neighbours before the sessions close. The wait ends at the latest 60 s after the stop began. Only then does teardown start, and BGP sends Cease (Administrative Shutdown) to every peer. With no drain-registered plugin the stop is as fast as before.
+Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`, `request shutdown`, `request halt`, and a plugin failure under the `fatal` policy. Ze first lets a config commit already running finish, then runs the opt-in stop drain bounded by a 60-second ceiling counted from stop start while active SSH PTY sessions stay responsive. Only then does teardown start, and BGP sends Cease (Administrative Shutdown) to every peer. With all `drain-on-shutdown` leaves left at their default `0`, the stop is as fast as before.
 
-`ze signal restart`, `request restart`, `ze signal reboot`, and `request reboot` drain with kind `restart`: BGP sessions are dropped without a Cease so peers keep the routes for graceful restart. Any IGP wait during that drain runs while BGP peers hold the routes as stale, so the BGP restart time must exceed the drain plus teardown and start. After clean teardown, `ze signal restart`, `request restart`, and an accepted live full store restore exit with status `75`: the generated systemd unit sets `SuccessExitStatus=75` and `RestartForceExitStatus=75` so systemd restarts Ze automatically without counting it as a failure (foreground runs exit `75` and must be started again by the caller). `ze signal quit` dumps the goroutines to stderr, then stops like `ze signal stop`.
+Operators opt in per protocol with one uniform leaf (values above `60` seconds are refused at commit):
+
+- `bgp drain-on-shutdown <seconds>`: re-advertises covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP peers, keeping route-reflected paths and route-server learned routes untagged) before Cease 6/2; stays silent on `request restart`, `ze signal restart`, `request reboot`, and `ze signal reboot` so RFC 4724 Graceful Restart proceeds undisturbed.
+- `ospf drain-on-shutdown <seconds>` (replacing the removed `ospf max-metric router-lsa on-shutdown`): advertises RFC 6987 `MaxLinkMetric` (`0xffff`) on Router-LSAs and raises stub (`0xffff`) and Ze-injected external (`0xfffffe` type 2, `0x7fffff` type 1) metrics; on `restart` or `reboot` with the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 restart, reason 2 reboot) and waits for neighbour acknowledgements.
+- `isis drain-on-shutdown <seconds>`: sets the RFC 3787 overload bit in LSP 0 and raises IP reachability metrics (`0x7f000000` wide, `63` narrow) on both `stop` and `restart`.
+
+`systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and run the stop drain; use `ze signal restart` or `request restart` when you want BGP graceful restart without draining. Any IGP wait during a restart drain runs while BGP peers hold routes as stale, so BGP's graceful-restart `restart-time` must exceed the drain plus teardown and start. After clean teardown, `ze signal restart`, `request restart`, and an accepted live full store restore exit with status `75`: the generated systemd unit sets `SuccessExitStatus=75` and `RestartForceExitStatus=75` so systemd restarts Ze automatically without counting it as a failure (foreground runs exit `75` and must be started again by the caller). `ze signal quit` dumps the goroutines to stderr, then stops like `ze signal stop`.
 
 Each phase prints what the next Ctrl+C or SIGTERM does:
 
@@ -109,20 +115,20 @@ Each phase prints what the next Ctrl+C or SIGTERM does:
 | Drain | `Draining routing protocols for up to N s (Ctrl+C again to stop now)...` | aborts the drain, teardown goes on |
 | Teardown | `Shutting down (Ctrl+C again to force)...` | forces exit 1 |
 
-Once the drain has begun the stop is final: a plugin that exits is not restarted. Under systemd, the unit `ze install systemd` writes sets `TimeoutStopSec=90` and `KillMode=mixed` so the drain and teardown fit before SIGKILL (see [Install](install)).
+Once a stop signal arrives, crash-triggered and operator plugin respawns are refused immediately, and once the drain begins new reloads are refused. External plugins run in their own process group, and under systemd `ze install systemd` writes `TimeoutStopSec=90` and `KillMode=mixed` so the drain and teardown fit before SIGKILL (`ze doctor` flags weaker units under `doctor-service-stop`; see [Install](install)).
 
 ## A practical upgrade
 
 If you are doing a real upgrade in front of customers, the order is this.
 
-1. Confirm GR is negotiated on the peers you care about (`ze show bgp peer <name> capabilities`).
+1. Confirm GR is negotiated on the peers you care about (`ze cli -c "show bgp peer | limit peer <name> | capabilities"`).
 2. Take a backup of the store while the daemon runs: `request data backup path /var/backups/pre-upgrade.zefs`.
 3. `ze signal restart` to stop with the GR marker armed.
-4. Replace the binary.
-5. `ze start`, watching `ze cli -c "monitor bgp"` from a second window for sessions to come back.
+4. Install the new release (`sudo ze install release <tarball>` on direct `/usr/local` installs, or `apt`/`dnf` upgrade on `.deb`/`.rpm` hosts).
+5. Start Ze (or `sudo systemctl start ze.service`), watching `ze cli -c "monitor bgp"` from a second window for sessions to come back.
 6. Confirm prefix counts have returned to baseline before walking away.
 
-On a native installation made with `ze install`, step 4 is the new build's `sudo ./ze install` with the same prefix: it stops `ze.service`, replaces the binary atomically, puts the previous one back if a step fails, and starts the service again. [Install](install#upgrading) gives the refusals and the checks after it. On an appliance, push the new image instead ([Appliance](appliance#updating)).
+On a direct `/usr/local` installation, `sudo ze install release <tarball>` unpacks the signed release beside earlier versions under `/usr/local/lib/ze/<release>/` without touching the running binary; restarting the service executes the new latest release through `/usr/local/bin/ze`, and rolling back stops the service, removes the bad version with `sudo ze uninstall version <release>`, and starts it again ([Install](install#upgrading)). On a packaged host, use `apt` or `dnf`; on an appliance, push the new signed image ([Appliance](appliance#updating)).
 
 ## See also
 

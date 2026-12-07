@@ -11,48 +11,38 @@ Every filter instance is defined once, under the top-level `policy {}` root.
 Each filter type is a list there, and an entry of that list is a named
 instance. A chain names instances. One name belongs to one filter type only.
 
-Four filter types can run at a Loc-RIB attachment today:
+Two filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:
 
 | Filter type | What it does to a route |
 |-------------|-------------------------|
-| `match` | Tests the route against the conditions the instance names. With `action accept`, the default, a route that meets every condition passes on and any other is rejected. With `action reject`, a route that meets them is rejected and any other passes on |
-| `modify` | A route that meets its `match` block gets the values its `set` block names. At a Loc-RIB attachment, `set` takes `distance` and `tag`. The route always passes on |
-| `prefix-list` | The first entry that matches decides: `accept` passes the route on, `reject` stops the chain. A route that matches no entry is rejected |
+| `statement` | Ordered `rule <name>` entries with optional `when` conditions, optional `set` edits (`distance`, `tag`, `metric`, `metric-type` depending on attachment), mandatory `action` (`accept`, `deny`, `next`, `continue`), and optional `default` (`continue` by default, or `accept`/`deny`). `accept` and `deny` end the chain immediately; `next` steps to the next rule (or `default` after the last rule); `continue` exits the statement past `default` to the next filter in the chain |
 | `family-filter` | `action remove` rejects a route of the instance's family and passes every other route on. `action tear-down` closes a BGP session, so it is refused at a Loc-RIB attachment |
 
-`match` belongs to the policy component and is in every build. The other three
-come from BGP plugins, so a build without the `ze_bgp` tag refuses a Loc-RIB
-chain that names one of them. Their Loc-RIB evaluators are linked into the
-daemon and run inside the policy plugin, so a Loc-RIB chain needs no BGP
-plugin process and no `bgp { }` block: a config with only `policy` and an
-IS-IS, OSPF, static or connected import chain starts without BGP. The BGP
-filter plugins themselves load only when the config holds a `bgp { }` block.
+`statement` belongs to the policy component and is in every build, so a build without the `ze_bgp` tag still supports full Loc-RIB, IGP export, and redistribution statements (including inline `when { prefix <cidr> { ge; le; } }`, `family`, `protocol`, `next-hop`, `interface`, `metric`, `tag`, `level`, `route-type`, and `set` for `distance`, `tag`, `metric`, and `metric-type`). Pure-data match lists (`prefix-list`, `as-path-list`, `community-match`) carry no `action` and are referenced inside a statement's `when` block rather than placed directly in `filters [ ... ]`. Their evaluators and conditions link into the daemon and run inside the policy plugin, so a Loc-RIB chain needs no BGP plugin process and no `bgp { }` block: a config with only `policy` and an IS-IS, OSPF, static or connected import chain starts without BGP. The BGP filter plugins themselves load only when the config holds a `bgp { }` block.
 
-### The `match` conditions
+### Composable `statement` rules and `when` conditions
 
-A `match` instance names one or more conditions. A route must meet every
-condition it names, and a condition with several values is met by any one of
-them. A route that does not carry the field a condition reads never meets it:
-an untagged route fails `tag [ 0 ]`.
+A `statement` holds ordered `rule <name>` entries evaluated top to bottom, and an optional `default` (`continue` when omitted, or `accept` / `deny`). Within one rule:
 
-Each condition is registered by the package that owns what it reads, and
-`match` itself names none: the policy component registers the conditions over
-the fields every route carries, the prefix filter registers `prefix-list`, and
-the community match filter registers `community`, and the reject-asn filter
-registers `reject-asn`. A build without the `ze_bgp`
-tag therefore has no `prefix-list` or `community` condition, as it has no list
-for either to name. A condition is a pure function of the route
-and the instance's config: it runs inside the chain, never in a plugin
-process. The AS-path filters register `as-path` and `as-path-length`, which
-only a BGP chain judges: a Loc-RIB route carries no AS path, so a match naming
-either there is refused.
+- `when` names one or more conditions. Every named condition must hold; within one condition, multiple values or entries are alternatives. An omitted `when` block matches every route.
+- `set` applies route edits (`distance` 0..255 on Loc-RIB import, `tag` uint32, `metric` 0..16777215 on IGP export and redistribution, `metric-type` `type-1`/`type-2` on OSPF export). Later rules in the same statement (after `action next`) and later statements in the chain (after `action continue`) see any `tag` or `metric` already written.
+- `action` is mandatory on every rule:
+  - `accept`: applies edits and accepts the route immediately across the whole chain, bypassing remaining statements and `final`.
+  - `deny`: drops the route immediately across the whole chain.
+  - `next`: applies edits and advances to the next rule in the same statement (or into `default` on the last rule).
+  - `continue`: applies edits, exits the statement past `default`, and moves to the next filter in `filters [ ... ]`.
+
+An unmatched rule advances to the next rule, or to `default` after the last rule. If a statement has `default deny` and its final rule uses `action next`, both `ze doctor` and `ze config validate` warn under `doctor-policy-next-into-default-deny` with the command to switch that rule to `action continue` or `action accept`.
+
+Each condition is registered by the package that owns what it reads, and `statement` itself names none: the policy component registers inline `prefix` and the conditions over the fields every route carries, `filter_prefix` registers `prefix-list`, `filter_community_match` registers `community-match`, `filter_path_asn` registers `reject-asn`, the AS-path filters register `as-path` and `as-path-length`, and BGP registers inline `community`, `large-community`, and `extended-community`. A condition is a pure function of the route and the instance's config: it runs inside the chain with zero per-route allocation, never in a plugin process.
 
 | Condition | Met when |
 |-----------|----------|
-| `prefix-list <name>` | The named `prefix-list` instance accepts the prefix. The editor completes the configured prefix-lists, and a commit naming any other is refused |
+| `prefix <cidr> { ge; le; }` | Inline prefix match (available in every build without a `prefix-list` wrapper). Matches when the route's prefix lies inside `<cidr>` and its length falls in `[ge, le]`. When neither `ge` nor `le` is set, matches the exact prefix length only; `ge` alone matches `ge..32` (IPv4) or `ge..128` (IPv6); `le` alone matches `len..le` |
+| `prefix-list <name>` | The route's prefix matches any named entry in the pure-data `prefix-list` instance (exact-match default when neither `ge` nor `le` is set). The editor completes the configured prefix-lists, and a commit naming any other is refused |
 | `reject-asn <name>` | The named `reject-asn` instance rejects the route on neither arm: no listed ASN at a listed position of its AS path, and no pattern matching the whole path. The sender is known on import only. A BGP chain only. The editor completes the configured lists, and a commit naming any other is refused |
-| `community <name>` | The named `community-match` instance accepts the route: its first entry whose standard, large or extended community the route carries decides, and a route no entry matches fails. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
-| `as-path <name>` | The named `as-path-list` instance accepts the UPDATE's AS path, read as its space-separated decimal ASNs. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
+| `community-match <name>` | The route carries any standard, large, or extended community listed in the pure-data `community-match` instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
+| `as-path <name>` | The UPDATE's AS path, read as its space-separated decimal ASNs, matches any regex entry in the pure-data `as-path-list` instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
 | `as-path-length <name>` | The UPDATE's AS path hop count, every ASN of the path, lies within the named `as-path-length` instance's `min` and `max`. Only a BGP chain judges it. The editor completes the configured instances, and a commit naming any other is refused |
 | `family [ ... ]` | The route's address family is listed, such as `ipv4/unicast` |
 | `protocol [ ... ]` | The route's source is listed: a registered source such as `static`, or `ebgp` or `ibgp` for a BGP path |
@@ -69,29 +59,32 @@ The check compares provider ASNs from the config and any `role transit-asns`
 set. Unlike the required OTC members, this member can be disabled.
 See [BGP Role](configuration-bgp-role).
 
-This hides every static route tagged 4242 and keeps the others:
+This hides every route tagged 4242, sets administrative distance 90 on routes tagged 100, and keeps the others:
 
-```
+```text
 policy {
-    match NO-4242 {
-        action reject;
-        tag [ 4242 ];
+    statement RIB-IMPORT {
+        rule drop-4242 {
+            when { tag [ 4242 ]; }
+            action deny;
+        }
+        rule prefer-100 {
+            when { tag [ 100 ]; }
+            set { distance 90; }
+            action accept;
+        }
+        default continue;
     }
 }
 rib {
     filter {
         import {
-            filters [ NO-4242 ];
+            filters [ RIB-IMPORT ];
             final accept;
         }
     }
 }
 ```
-
-`modify` takes the source conditions in its `match` block: `protocol`, `tag`,
-`level` and `route-type`. A `modify` with `match { tag [ 100 ]; }` and
-`set { distance 90; }` on `ospf filter import` ranks OSPF routes tagged 100 at
-distance 90 and leaves the others at the OSPF distance.
 
 ### The fields each attachment carries
 
@@ -112,8 +105,8 @@ is refused rather than matching nothing.
 | `bgp filter import`, `bgp filter export` (bgp, group and peer) | prefix, withdrawn, family, protocol, next-hop, origin-as, community, large-community, extended-community, as-path, local-preference, origin, aigp, med, atomic-aggregate, aggregator, originator-id, cluster-list | as-path, local-preference, community, large-community, extended-community, med, origin, next-hop, aigp |
 
 BGP names a route's metric `med` and carries no `metric` field, so each fact
-has one name. A `match` instance with a `metric` condition is refused on a BGP
-chain, and the refusal names `med` as the BGP field; the same instance still
+has one name. A `statement` rule with a `metric` condition is refused on a BGP
+chain, and the refusal names `med` as the BGP field; the same statement still
 loads at every other attachment that carries `metric`.
 
 IS-IS routes carry no tag, because Ze does not implement the IS-IS
@@ -201,38 +194,40 @@ route as the peer sent it, before your community strip or tag changes it.
 
 ## How a chain decides
 
-A chain is an ordered `filters` list and a mandatory `final`. Each filter
-either rejects the route, which stops the chain, or passes it on to the next
-filter. A filter's accept means "continue", not "install". After the last
-filter, `final accept` accepts the route and `final reject` rejects it. So
-`final` decides what survives the chain.
+A chain is an ordered `filters` list and a mandatory `final`. Each filter in a chain returns one of three verdicts:
 
-This example installs 10.0.0.0/24 from IS-IS and hides 10.1.0.0/24:
+- `Accept` (a statement rule's `action accept` or `default accept`): applies accumulated edits and accepts the route immediately across the chain, bypassing remaining filters and `final`.
+- `Deny` (a statement rule's `action deny`, `default deny`, or a rejecting filter): stops the chain immediately and rejects the route.
+- `Continue` (a statement rule's `action continue`, `default continue`, or a passing non-terminal filter): applies accumulated edits to the route view the next filter reads and advances to the next member in `filters [ ... ]`.
 
-```
+After the last filter continues, `final` decides (`final accept` accepts with the accumulated edits; `final deny` rejects).
+
+This example installs `10.0.0.0/24` from IS-IS and hides `10.1.0.0/24` using a pure-data `prefix-list` and a `statement` with `final deny`:
+
+```text
 policy {
     prefix-list ISIS-IN {
-        entry 10.0.0.0/24 { action accept; }
+        entry allowed { prefix 10.0.0.0/24; }
     }
-    match ISIS-IN-PREFIXES {
-        prefix-list ISIS-IN;
+    statement ISIS-IN-PREFIXES {
+        rule allow-listed {
+            when { prefix-list ISIS-IN; }
+            action accept;
+        }
+        default continue;
     }
 }
 isis {
     filter {
         import {
             filters [ ISIS-IN-PREFIXES ];
-            final accept;
+            final deny;
         }
     }
 }
 ```
 
-10.0.0.0/24 matches the entry, so the prefix-list accepts it, the match
-passes it on, and `final accept` accepts it. 10.1.0.0/24 matches no entry, so
-the prefix-list does not accept it and the match rejects it. With
-`final reject` instead, the chain would reject both prefixes, because every
-route that passes the filters then meets the reject.
+`10.0.0.0/24` matches `ISIS-IN`, so `allow-listed` takes `action accept` and installs the route immediately (bypassing `final deny`). `10.1.0.0/24` misses `allow-listed`, walks into `default continue`, and hits `final deny`. For a single prefix or range, write `when { prefix 10.0.0.0/24; }` directly inside the rule with no `prefix-list` wrapper.
 
 ## What a rejected route becomes
 
@@ -294,7 +289,7 @@ daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 
 ## Decision lines on a BGP chain
 
-A `match` on a BGP peer chain writes, for each UPDATE it judges, the line its
+A `statement` on a BGP peer chain writes, for each UPDATE it judges, the line its
 condition's filter writes, on the same logger and at the same level. Turn a
 logger on with its `ze.log.<subsystem>` variable, for example
 `ze.log.bgp.filter.prefix=info`. `show policy test` writes none of them,
@@ -305,8 +300,10 @@ because it refuses no route.
 | `prefix-list` | `bgp.filter.prefix` | Info `prefix-list accept`, `reject` or `modify`, with `filter=<list>`, `peer`, `nlri` (the judged prefixes), and `accepted` and `rejected` counts for a modify |
 | `as-path` | `bgp.filter.aspath` | Info `as-path-list accept`, `reject` or `modify`, with `filter=<list>`, `peer`, `as-path` |
 | `as-path-length` | `bgp.filter.aspath-length` | Info `as-path-length reject` only, with `filter=<instance>`, `peer`, `length`, `max`, `min` (-1 for a bound not set) |
-| `community` | `bgp.filter.community.match` | Info `community-match accept`, `reject` or `modify`, with `filter=<list>`, `peer` |
+| `community-match` | `bgp.filter.community.match` | Info `community-match accept`, `reject` or `modify`, with `filter=<list>`, `peer` |
 | `reject-asn` | `bgp.filter.path.asn` | Info `reject-asn reject` with `filter=<list>`, `direction`, `peer`, then `asn` and `position` (and `index` for nth), or `pattern`, then `as-path`; Debug `reject-asn accept` with `as-path` |
+
+A statement writes one line per UPDATE however the chain judges it (and withdrawals pass through unjudged: no line counts or lists them, and no statement drops them). An inline `when { prefix <cidr> { ... } }` condition writes no line: only a named list writes its list's line.
 
 ## What Ze refuses
 
@@ -315,23 +312,23 @@ message names the chain and the fix:
 
 | Refused | Why |
 |---------|-----|
-| An `import` with no `final` | Every import chain needs `final accept` or `final reject`, even with no filters |
+| An `import` with no `final` | Every import chain needs `final accept` or `final deny`, even with no filters |
 | A `<plugin>:<filter>` reference | The Loc-RIB gate runs in the engine and never calls a plugin process. Name an instance from the `policy` root instead |
-| A name that is not a filter instance | The name must be an entry of a filter type list under `policy` |
+| A name that is not a filter instance | The name must be an entry of a filter type list under `policy` (`statement` or `family-filter` on Loc-RIB/IGP/redistribute chains; pure-data `prefix-list`, `as-path-list`, and `community-match` are referenced inside `statement` `when` blocks rather than placed directly in `filters [ ... ]`) |
 | A filter that reads a field the routes do not carry | For example, a community match on IS-IS routes |
 | A filter type with no Loc-RIB route evaluator | The message lists the filter types that have one |
 | A `family-filter` with `action tear-down` | A Loc-RIB route has no session to close |
-| A `match` condition on a BGP peer chain that reads a field BGP routes do not carry | A `match` runs at a BGP chain over the conditions BGP can judge, `prefix-list`, `community`, `as-path`, `as-path-length` and `reject-asn` today; one that reads `tag`, `metric` or `level` is refused naming the field. A `modify` that sets `distance` or `tag` on a BGP chain is refused the same way |
+| A `statement` rule on a BGP peer chain that reads or sets a non-BGP field | A `statement` runs at a BGP chain over BGP-carried conditions (`prefix`, `prefix-list`, `community`, `large-community`, `extended-community`, `community-match`, `as-path`, `as-path-list`, `as-path-length`, `reject-asn`, `rpki-validation-state`, `next-hop`, `family`, `protocol`) and BGP-settable fields; one that reads `tag`, `metric`, or `level` or sets `distance`, `tag`, `metric`, or `metric-type` is refused naming the field |
 
 Tab on `filters` offers the filter references this chain accepts, and only
 those: every entry of a filter type list under `policy` whose fields fit the
-attachment (so `isis filter import filters [ ` offers a `prefix-list` and not a
-`community-match`), plus built-in export references (`next-hop:self`,
+attachment (so `isis filter import filters [ ` offers a `statement` reading
+prefixes and not one reading `community-match`), plus built-in export references (`next-hop:self`,
 `next-hop:unchanged`, and `next-hop:auto` on BGP export only; BGP import refuses
-them at commit). A `policy route` entry is
+them at commit). A `policy route` entry or pure-data match list is
 never offered. Commit asks the same question of every name, member by member,
 with the refusals in the table above, so a name the editor did not offer still
-commits when the attachment accepts it: a qualified `prefix-list:NAME`, or an
+commits when the attachment accepts it: a qualified `statement:NAME`, or an
 external plugin's `<plugin>:<filter>` on a BGP chain. A redistribute import chain is
 checked the same way, through the path its plugin registers
 (`policy.MustRegisterRouteChainPath`).

@@ -173,7 +173,7 @@ bfd {
 | `hold-down` | 0 ms | How long BFD must stay Up before BGP may establish. Zero establishes on the first Up. A non-zero value damps a flapping link. |
 | `hold-time` | 30 s (1..65535) | Maximum wait for BFD after the peer's OPEN, used only when the negotiated BGP hold time is zero. On expiry Ze sends Cease subcode 10 (BFD Down) and returns to Idle. |
 
-Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer list` and `show bgp peer detail` carry a `bfd-sub-state` field. With `timer { delay-open 5; }` on the same peer, an early remote OPEN still makes Ze send its OPEN but not its KEEPALIVE while BFD is pending; the sub-state shows `CONNECT-DELAYOPEN-BFD-UP-PENDING` or `ACTIVE-DELAYOPEN-BFD-UP-PENDING`, and the same bounds apply.
+Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer` and `show bgp peer | limit peer <name> | extensive` carry a `bfd-sub-state` field. With `timer { delay-open 5; }` on the same peer, an early remote OPEN still makes Ze send its OPEN but not its KEEPALIVE while BFD is pending; the sub-state shows `CONNECT-DELAYOPEN-BFD-UP-PENDING` or `ACTIVE-DELAYOPEN-BFD-UP-PENDING`, and the same bounds apply.
 
 Set the BGP hold time long enough to cover the hold-down (draft Section 10), and authenticate BFD (Section 12): anything that stops BFD coming Up now stops BGP too.
 
@@ -256,7 +256,7 @@ Release BGP peers last: a non-strict peer reconnects by itself and can rejoin th
 |---------|-------------|
 | `show bfd sessions` | All sessions with state, timers, packet counts. |
 | `show bfd session address <peer>` | Single session detail with transition history. |
-| `show bfd profile` | Resolved profiles. |
+| `show bfd profile` | Resolved profiles (add `\| limit name <name>` for one profile). |
 
 ## Prometheus metrics
 

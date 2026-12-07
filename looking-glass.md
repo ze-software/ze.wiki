@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The Looking Glass is the public, read-only side of Ze. It runs as a separate HTTP server on its own port, open by default, designed for IXPs and operators who want to expose their peer state and route table to the world without giving anyone access to the rest of the daemon. It serves HTTPS unless you turn TLS off, and an optional bearer token gates every route when you set one.
+The Looking Glass is the read-only BGP view of Ze. It runs as a separate HTTP server on its own port in one of three explicit authentication modes: `open` (public), `secret` (shared secret), or `user` (per-user AAA with RBAC). It serves HTTPS unless you turn TLS off where permitted, and lets IXPs and operators expose peer state and route tables without giving access to the read-write control plane.
 
 ![Looking Glass peers](images/looking-glass-peers.png)
 
@@ -8,10 +8,13 @@ It serves an HTMX web UI under `/lg/`, a Birdwatcher-compatible JSON API under `
 
 ## Configuration
 
+Enabling the looking glass requires an explicit `auth-mode` (`open`, `secret`, or `user`; there is no default):
+
 ```text
 environment {
     looking-glass {
-        enabled true;
+        enabled     true;
+        auth-mode   open;
         certificate lg-cert;
         server main {
             ip   0.0.0.0;
@@ -31,23 +34,26 @@ environment {
 | Setting | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Enable the looking glass server. |
+| `auth-mode` | *(required when enabled)* | `open` (public read-only), `secret` (`Authorization: Bearer <secret>`), or `user` (AAA login form + `ze-lg-session` cookie or HTTP Basic Auth). Omitting it is refused by `ze config validate`, commit, and reload (`config-lg-invalid`) and leaves the looking glass down at `ze start` (`doctor-service-not-started`). |
 | `server <name> { ip }` | `0.0.0.0` | Listen address. Set to `127.0.0.1` for local-only. |
 | `server <name> { port }` | `8443` | Listen port. Must differ from the web UI port. |
-| `server <name> { tls }` | `true` | Serve HTTPS on this endpoint. Set `false` to serve plain HTTP on it, for example on port 80 or behind a TLS-terminating proxy. |
-| `certificate` | (empty) | Name of a `pki { certificate <name> }` entry served on every HTTPS endpoint. Empty selects a self-signed certificate in the live store. |
-| `token` | (empty) | Bearer token. When set, every `/api/` and `/lg/` route needs `Authorization: Bearer <token>`. Empty leaves the Looking Glass open. |
+| `server <name> { tls }` | `true` | Serve HTTPS on this endpoint. Set `false` for plain HTTP where permitted (`open` mode, or loopback endpoints in `secret`/`user` modes). Non-loopback endpoints in `secret` or `user` mode require TLS. |
+| `certificate` | (empty) | Name of a `pki { certificate <name> }` entry served on every HTTPS endpoint. Empty selects a self-signed ECDSA P-384 certificate in the live store. |
+| `secret` | (empty) | Shared secret checked on `/api/`, `/lg/`, and `/.well-known/looking-glass/` when `auth-mode` is `secret`. Must be non-empty in `secret` mode and unset in `open` or `user` mode. |
 | `next-hop-range <prefix> { name }` | (none) | Operator name for a next-hop address range, shown beside matching next hops in tables and graphs. |
 
-When the `looking-glass` block is absent, the server does not start and no resources are consumed. Environment overrides exist for ad-hoc starts: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.token=<token>`, and `ze.looking-glass.certificate=<name>`. No environment variable selects HTTP or HTTPS. Write `tls` inside each `server` entry.
+When the `looking-glass` block is absent, the server does not start and no resources are consumed. Environment overrides exist for ad-hoc starts: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.auth-mode=open|secret|user`, `ze.looking-glass.secret=<secret>`, and `ze.looking-glass.certificate=<name>`. No environment variable selects HTTP or HTTPS. Write `tls` inside each `server` entry.
 
 ### HTTP, HTTPS, and Certificates
 
-Each `server` entry chooses HTTPS (`tls true`, the default) or plain HTTP (`tls false`), so one looking glass can serve both at once. Changing `tls` on an entry, adding an entry, or removing one applies on reload without restarting Ze. An endpoint that stays keeps its socket, so open connections finish on their original protocol and new connections use the updated one.
+Each `server` entry chooses HTTPS (`tls true`, the default) or plain HTTP (`tls false`). In `auth-mode open`, one looking glass can serve HTTP and HTTPS at the same time (including `/.well-known/looking-glass/`). In `auth-mode secret` or `auth-mode user`, every non-loopback endpoint requires TLS: both explicit `tls false` and storeless HTTP fallback are refused off loopback (`config-lg-invalid` on validate/reload; unsafe endpoints stay down at `ze start` while loopback endpoints still serve). Loopback plaintext (`127.0.0.1`, `::1`) remains permitted in all modes.
+
+Changing `tls` on an entry, adding an entry, or removing one applies on reload without restarting Ze while `auth-mode` and `secret` stay unchanged. Changing `auth-mode` or `secret` on a running looking glass is refused pre-apply and requires restarting `ze`.
 
 Set `certificate <name>` to serve a `pki { certificate <name> }` entry (leaf and intermediates) instead of a self-signed certificate. A named certificate comes from the `pki {}` container and needs no `database/` store.
 
-- **Fail closed.** When a configured `certificate` cannot be presented, Ze never falls back to a self-signed certificate. At start, an undefined `environment looking-glass certificate` causes `ze start` to drop the `looking-glass` block in memory without rewriting the stored file, reporting `doctor-service-not-started`. Missing private key material or an unresolved `ze.looking-glass.certificate` leaves HTTPS endpoints down while `tls false` endpoints continue serving, reported under `doctor-lg-tls-unservable` and `doctor-tls-reference`. Reloads with an unusable certificate are refused whole.
-- **No store and default TLS.** Without a named `certificate` or a live store, an entry with `tls` unset falls back to plain HTTP and warns (`doctor-lg-plain-http`). An entry with explicit `tls true` stays down (`doctor-lg-tls-unservable`). An unparseable `ze.looking-glass.listen` leaves the looking glass off (`doctor-lg-listen-unreadable`).
+- **Fail closed.** When a configured `certificate` cannot be presented, Ze never falls back to a self-signed certificate. At start, an undefined `environment looking-glass certificate` causes `ze start` to drop the `looking-glass` block in memory without rewriting the stored file, reporting `doctor-service-not-started`. Missing private key material or an unresolved `ze.looking-glass.certificate` leaves HTTPS endpoints down while permitted `tls false` endpoints continue serving, reported under `doctor-lg-tls-unservable` and `doctor-tls-reference`. Reloads with an unusable certificate are refused whole.
+- **No store and default TLS.** Without a named `certificate` or a live store, an entry with `tls` unset falls back to plain HTTP in `auth-mode open` and warns (`doctor-lg-plain-http`); off loopback in `secret` or `user` mode, storeless HTTP fallback is refused (`config-lg-invalid`). An entry with explicit `tls true` stays down (`doctor-lg-tls-unservable`). An unparseable `ze.looking-glass.listen` leaves the looking glass off (`doctor-lg-listen-unreadable`).
 - **Live rotation.** Renewing material under the same `pki certificate` name and reloading presents the new chain on the next TLS handshake without rebinding the socket.
 
 ### Next-hop range names
@@ -57,9 +63,16 @@ Define up to 256 `next-hop-range <prefix> { name <name>; }` entries to label nex
 - **Longest-prefix match.** When multiple nested ranges contain a next hop, the longest prefix wins.
 - **Validation and reload.** Duplicate canonical ranges and IPv4-mapped IPv6 prefixes are refused at commit. Names allow 1 to 64 characters from `A-Z a-z 0-9 . _ -` starting with a letter or digit. Reload replaces the list live without rebinding the listener. Invalid ranges at startup start the looking glass without range names and report `doctor-service-not-started`.
 
-### The optional bearer token
+### Authentication modes
 
-A Looking Glass is normally public and read-only, so `token` is off by default. Set it and the check wraps the whole mux, so it gates every route. Ze compares the token constant-time over SHA-256 digests. A request with no token, a wrong token, or an `Authorization` header that is not `Bearer <token>` gets `401` and a `WWW-Authenticate: Bearer` header. The scheme match is case-insensitive per RFC 7235. The token itself stays case-sensitive.
+- **`auth-mode open`**: Public read-only access with no login. Requests run under the shared read-only `api` identity.
+- **`auth-mode secret`**: Requires `Authorization: Bearer <secret>` matching `environment looking-glass secret` (`ze.looking-glass.secret`), compared in constant time over SHA-256 digests. Missing or invalid credentials return HTTP `401` with `WWW-Authenticate: Bearer realm="looking glass"`.
+- **`auth-mode user`**: Authenticates named accounts against Ze's live AAA chain (local users, TACACS+, RADIUS) with `Service: "looking-glass"` and enforces `system authorization login-service` sets:
+  - **Browser login (`/lg/*`)**: Unauthenticated visits redirect (`303 See Other`, or `HX-Redirect` for HTMX) to `/lg/login?return_to=<sanitized>`. `POST /lg/login` issues an `HttpOnly`, `SameSite=Strict` `ze-lg-session` cookie (`Secure` on HTTPS); `POST /lg/logout` clears it.
+  - **API and Basic Auth**: `/api/looking-glass/*`, `/.well-known/looking-glass/*`, and `/lg/*` accept either a valid `ze-lg-session` cookie or per-request HTTP Basic Auth. Missing or wrong credentials answer HTTP `401` with `WWW-Authenticate: Basic realm="looking glass"`.
+  - **Per-command RBAC**: Every dispatched command is checked against the caller's authorization profile; denied commands return HTTP `403`. If `resolve cymru asn-name` is denied, the looking glass degrades cleanly to bare AS numbers.
+  - **SSE revocation (`/lg/events`)**: Open streams for local users are re-checked continuously and close promptly when a user is removed, rotated, or excluded from `login-service`.
+- **Refused-login rate limiting and audit**: In `secret` and `user` modes, failures write `auth-fail` audit entries under surface `looking-glass` (never logging secrets) and increment `ze_lg_login_refused_total`. After 10 failures per minute from one client IP, excess attempts return HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store`.
 
 ## The web UI
 
@@ -167,7 +180,7 @@ Each protocol's id is the session's configured name, or its address when it has 
 
 An endpoint whose command fails answers 502, or 503 when the engine answered nothing usable, with a JSON `error` carrying the same three-line format as the web pages (command and failure kind, reason, and `fix:`). It never answers 200 with an empty result.
 
-Point Alice-LG at this API and you have a turn-key looking glass with no extra software in the path.
+Point Alice-LG at this API when running in `auth-mode open`:
 
 ```yaml
 sources:
@@ -176,6 +189,8 @@ sources:
     birdwatcher:
       api: "https://ze-host:8443/api/looking-glass"
 ```
+
+Alice-LG does not send `Authorization: Bearer` headers, so `auth-mode secret` is not supported with Alice-LG; in `auth-mode user`, HTTP Basic credentials must be placed in the `api` URL.
 
 ## RFC 8522 Looking Glass Command Set API
 
@@ -188,30 +203,30 @@ The looking glass implements the [RFC 8522](https://www.rfc-editor.org/info/rfc8
 | `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route <cidr>` or `show route lookup <ip>`. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
-| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer <addr> detail`). |
+| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit peer <addr> \| extensive`). |
 | `GET /.well-known/looking-glass/v1/routers` | Mandatory | Lists the router available on this looking glass. |
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |
 
-Per RFC 8522 Section 6, `/.well-known/looking-glass/` requires HTTPS. Plain HTTP requests on `tls false` endpoints receive HTTP `400` with a JSend error envelope, while `/api/looking-glass/` and `/lg/` still answer there. Requests are rate-limited per client IP at 60 requests per minute (HTTP `429` when exceeded). Supported query parameters are `protocol`, `router`, `routerindex`, `random`, `vrf`, `runtime` (seconds, default 30, `0` disables), and `format` (`text/plain` or `application/json`).
+By default every looking-glass entry serves `/.well-known/looking-glass/` over HTTPS (`tls` defaults to `true`). In `auth-mode open`, an entry with `tls false` (or storeless HTTP fallback) also serves `/.well-known/looking-glass/` over plain HTTP; in `secret` and `user` modes, non-loopback endpoints require TLS. Requests are rate-limited per client IP at 60 requests per minute, answering JSend HTTP `400` on rate limits and non-canonical well-known paths. Supported query parameters are `protocol`, `router`, `routerindex`, `random`, `vrf`, `runtime` (seconds, default 30, `0` disables), and `format` (`text/plain` or `application/json`).
 
 ## BMP monitoring routes
 
 When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
 
-BMP routes are kept separate from real BGP routes. `ze show bgp rib` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes, and `ze show bgp rib protocol bmp peer <key>` shows one monitored peer's routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+BMP routes are kept separate from real BGP routes. `ze show bgp rib` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes, and `ze cli -c "show bgp rib protocol bmp | limit peer <key>"` shows one monitored peer's routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
 
 The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
 
 ## Security
 
-The looking glass is intended to be public. It is read-only, and open unless you set `token`, and the implementation acts like it.
+The looking glass is always read-only and requires an explicit `auth-mode` (`open`, `secret`, or `user`). Non-loopback endpoints in `secret` and `user` modes require TLS, refused logins are audited and rate-limited (10 failures/min per IP with HTTP `429`, `Retry-After`, and `Cache-Control: no-store`), and `auth-mode user` enforces per-command RBAC and live `/lg/events` SSE revocation.
 
-Input validation uses character allowlists and length limits on every query parameter. The server emits the usual restrictive headers (`Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`). HTML is rendered through templ, which escapes every interpolated value; the two SVG graph builders escape their labels themselves. The SSE connection limit is 100 concurrent clients. There are no direct RIB or plugin imports: all data is fetched through the command dispatcher, the same one the CLI uses.
+Input validation uses character allowlists and length limits on every query parameter. The server emits restrictive headers (`Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`). HTML is rendered through templ, which escapes every interpolated value; the two SVG graph builders escape their labels themselves. The SSE connection limit is 100 concurrent clients. There are no direct RIB or plugin imports: all data is fetched through the command dispatcher, the same one the CLI uses.
 
 `default-src 'self'` is what a browser applies to script here, because no `script-src` sits beside it. No page carries an inline handler or an inline script block, and a test refuses one in any `.templ` source of the package. That check was added after a shipped failure: the route table's graph-mode buttons carried an `onclick`, so the pressed button never gained its active class in any browser.
 
-An HTTPS endpoint uses TLS 1.2 minimum. The looking glass reads its own `certificate` leaf against the same PKI store the web UI uses, and serves a self-signed certificate when that leaf is unset.
+An HTTPS endpoint uses TLS 1.2 minimum with `X25519MLKEM768`, P-384, P-521, X25519, and P-256 curve preferences. The looking glass reads its own `certificate` leaf against the same PKI store the web UI uses, and serves a self-signed ECDSA P-384 certificate when that leaf is unset.
 
 ## See also
 

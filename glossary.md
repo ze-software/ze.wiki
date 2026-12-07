@@ -38,7 +38,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Community.** An opaque tag attached to a route. Standard communities are 32 bits, large communities (RFC 8092) are 96, extended communities are 64. Ze handles all three.
 
-**ConnectRetryCounter.** RFC 4271 Section 8.1.1 mandatory session attribute 2: how many times a peer has tried to establish a session. Reset to zero only by an operator start or stop. Shown as `connect-retry-counter` in `show bgp peer <name> detail` and exported as the `ze_bgp_connect_retry_counter` gauge.
+**ConnectRetryCounter.** RFC 4271 Section 8.1.1 mandatory session attribute 2: how many times a peer has tried to establish a session. Reset to zero only by an operator start or stop. Shown as `connect-retry-counter` in `show bgp peer | limit peer <name> | extensive` and exported as the `ze_bgp_connect_retry_counter` gauge.
 
 **Control community.** A community a route-server client uses to steer its own routes (`0:<asn>`, `<rs-asn>:<asn>`, `<rs-asn>:0`). Ze removes every one before forwarding. See [bgp-rs](bgp-rs#control-communities).
 
@@ -272,6 +272,8 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **ContextID.** An identifier for a peer's negotiated encoding context: ASN4, ADD-PATH, Extended Message, Extended Next Hop, iBGP vs eBGP, ASN values. Two peers with the same ContextID can receive the same cached wire bytes unchanged.
 
+**Declared command failures.** Optional structured operational failure modes declared by a built-in command or plugin (including external plugins at Stage 1), each with `message`, optional `why`, and `fix`. Published from that single declaration in `show command help`, `ze <verb> ... --help`, `ze help command --json`, `ze help command --verbose`, and the generated command catalog.
+
 **DirectBridge.** The in-process plugin transport. Internal plugins bypass the IPC layer entirely and call through a direct bridge.
 
 **Dormant block.** An `environment { <service> { } }` block with no `enabled true`. It starts no listener, but it still supplies the token, TLS material, certificate, and listen address of a service that an environment variable or a flag started. `insecure` is the one setting a dormant block does not supply.
@@ -314,7 +316,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Pipe alias.** A name typed after `|` that stands for a fixed operator chain, resolved at registration. Two ship in-tree, both on `show bgp`: `summary` and `peers`. A plugin can declare an alias for its own command.
 
-**Pipe operator.** One word in the chain after `|` that renders or filters a command's answer. The catalog holds 17: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `log`, `save <path>`, `match <text>`, `count`, `first <n>`, `last <n>`, `display <field>...`, `fill [name]`, `resolve` and `origin`. A row operator (`match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`) acts on rows and refuses when the answer holds none. `match` keeps the rows it matches.
+**Pipe operator.** One word in the chain after `|` that renders or filters a command's answer. The generic catalog holds 17: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `no-more`, `log`, `save <path>`, `match <text>`, `count`, `first <n>`, `last <n>`, `display <field>...`, `fill [name]`, `resolve` and `origin`. A row operator (`match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`) acts on rows and refuses when the answer holds none. `match` keeps the rows it matches. Operational display commands also declare command-owned server-side pipes, notably keyed narrowing (`| limit <key> <value>`, with Tab completion of registered YANG keys) and view pipes (`| extensive`, plus `| capabilities`, `| statistics`, and `| session-facts` on `show bgp peer`).
 
 **PluginManager.** Owns plugin lifecycle: spawning, handshake, event dispatch, command routing.
 
@@ -346,7 +348,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **WireUpdate.** A lazily-parsed BGP UPDATE. Holds a byte slice into the TCP read buffer plus a `ContextID`. Never decoded into intermediate structs on the receive path.
 
-**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show peer list`, `request peer teardown`, `clear dns cache all`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state; `send` puts operator-supplied bytes on the wire, as in `send bgp <selector> unicast ...`), and the words after it are the YANG path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
+**Verb-first grammar.** Ze's CLI command grammar where the verb comes before the noun: `show bgp peer`, `request peer <sel> teardown`, `clear dns cache all`. Every command starts with a verb from one registered set (`show`, `monitor` and `resolve` read; `set` and `delete` mutate the config tree; `clear`, `request`, `commit`, `update`, `cache`, `create` and `debug` act on runtime state; `send` puts operator-supplied bytes on the wire, as in `send bgp <selector> unicast ...`), and the words after it are the YANG path. Display commands stop at their subject and narrow server-side through `| limit <key> <value>`, while action commands keep mandatory positional selectors in the path. Bare forms such as `daemon reload` or `bgp summary` are not in the command tree.
 
 **ze pipe.** The offline pipe command. It applies the pipe operators to stdin without a running daemon.
 
@@ -388,7 +390,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **Linux Control Plane (LCP) pair.** A VPP feature that shadows a VPP interface into a Linux TAP so kernel networking, such as the BGP listener, can bind to a VPP-owned NIC. Distinct from PPP's Link Control Protocol.
 
-**Traffic-feature.** A neutral facts layer computed from traffic that both the DDoS and anomaly subsystems consume. Surfaced via `show traffic-feature`.
+**Traffic-feature.** A neutral facts layer computed from traffic that both the DDoS and anomaly subsystems consume. Surfaced via `show traffic feature`.
 
 **Candidate path.** A path a protocol offered to the Loc-RIB, whether selected, standing by, or hidden by an import chain. `show rib candidates [prefix <prefix>]` lists them and names, on a hidden path, the chain that hid it (`hidden-by`, `chain`).
 
@@ -424,7 +426,7 @@ Terms and acronyms that appear throughout the Ze documentation. Split into BGP t
 
 **`$9$` secret.** The reversible form passwords are stored in. Every display path masks it; `ze secret decode` and `ze secret encode` convert by hand.
 
-**Alarm cause hiding (fleet).** Hub alarm correlation (Experimental / post-release) that marks secondary alarms with `hidden-behind` cause IDs when a root-cause alarm such as `Device offline` explains them. Inspected with `show fleet alarm` and `show fleet alarm history device <name>`.
+**Alarm cause hiding (fleet).** Hub alarm correlation (Experimental / post-release) that marks secondary alarms with `hidden-behind` cause IDs when a root-cause alarm such as `Device offline` explains them. Inspected with `show fleet alarm` and `show fleet alarm history | limit name <name>`.
 
 **Config hash chain (fleet).** Per-device SHA-1 configuration hash chain (Experimental / post-release) tracked in `meta/managed/chain-state` to verify agreement between a managed device and its hub and decide between diff delivery and full replay. Reported by `show fleet status`.
 
