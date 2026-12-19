@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (294)
+- [show](#show) (288)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -74,7 +74,6 @@ Every piped command lists its accepted operators by availability qualifier (`alw
 | `clear dns cache record` | daemon | Evict DNS cache entries for one record name, or one name and type when a type is provided. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit, miss, eviction, and expiry counters without removing cached entries. |
 | `clear dns resolver cache all` | daemon | Empty every LAN DNS resolver cache. |
-| `clear firewall domain-group` | daemon | Remove the addresses Ze cached for a domain group. |
 | `clear interface counters all` | daemon | Zero the Rx/Tx counters for every managed interface. |
 | `clear interface name counters` | daemon | Zero the Rx/Tx counters for one interface. |
 | `clear irr as-set` | daemon | Remove the stored IRR dataset of an AS-SET. |
@@ -94,6 +93,7 @@ Every piped command lists its accepted operators by availability qualifier (`alw
 | `clear ospf process all` | daemon | Full OSPF reset: tear down every adjacency and re-run SPF. |
 | `clear peeringdb cache all` | daemon | Remove every cached PeeringDB answer. |
 | `clear peeringdb cache asn` | daemon | Remove the cached PeeringDB answers of one AS number. |
+| `clear policy address-group` | daemon | Clear stored members of a sourced policy address group. |
 | `clear vpn ipsec sa all` | daemon | Tear down every IKE Security Association. |
 | `clear vpn ipsec sa peer` | daemon | Tear down one peer's IKE Security Associations. |
 | `clear vrrp statistics all` | daemon | Reset every VRRP virtual router's counters to zero. |
@@ -201,24 +201,24 @@ Answer shape: `map`
 | Error | Why | Fix |
 |-------|-----|-----|
 | The owner-excluded route replay has an invalid scope | Supply one nonzero original owner and an optional registered address family | `ze clear bgp rib out-excluding-owner owner <nonzero-owner> [family <afi/safi>]` |
-| The owner-excluded route replay could not complete: context deadline exceeded | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no captured control metadata | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no observed address | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no matching original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no captured UP receipt | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a retained sent route has no immutable attribute snapshot | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: an ordinary destination has no deciding refresh worker | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: the captured ordinary destination has ended | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: the captured ordinary destination has another owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
+| The owner-excluded route replay could not complete: context deadline exceeded | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no captured control metadata | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no observed address | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no matching original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no captured UP receipt | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a retained sent route has no immutable attribute snapshot | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: an ordinary destination has no deciding refresh worker | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: the captured ordinary destination has ended | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: the captured ordinary destination has another owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected dispatcher failed fatally | The dispatcher stopped deciding output for every destination, so no refresh can settle and the bracket was left open with no EoRR. | `ze request plugin restart <configured-name>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh dispatcher has stopped | The deciding dispatcher stopped before queueing the family refresh, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh family was not registered for this captured Session | The requested family was not negotiated in the destination's OPEN, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh marker writer is unavailable | The deciding dispatcher has no marker writer bound, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh owner differs from the captured Session | An active or queued refresh on the destination carries a different owner, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): ordinary destination did not queue or settle before the deadline | The command deadline expired before every ordinary destination family was queued and settled, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
-| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured ordinary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp \| limit peer <peer> \| extensive` |
-| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured auxiliary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp \| limit peer <peer> \| extensive` |
+| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured ordinary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit peer <peer>` |
+| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured auxiliary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit peer <peer>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): auxiliary BoRR, bound replay, or EoRR request failed | A BoRR, bound replay, or EoRR request failed or expired, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): overtaken row did not settle before the command deadline | A captured sent row stayed overtaken when the 30 s budget ended, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destinations (\<family\>) | Two or more live destinations failed with brackets left open without EoRR; repeat the owner-excluded replay as typed. | `ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]` |
@@ -324,24 +324,6 @@ name goes upstream. The counters are kept.
 
 Mode: daemon | Wire: `ze-dnsresolver:clear-dns-resolver-cache`
 Usage: `clear dns resolver cache all`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `clear firewall domain-group`
-
-Drops the group's addresses from memory and from the persisted
-cache, then re-applies the firewall tables. Config that still
-names the group fails to verify until it is resolved again with
-'update firewall domain-group \<name\>'.
-
-Mode: daemon | Wire: `ze-firewall:clear-domain-group`
-Usage: `clear firewall domain-group <name>`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Domain group name | A group from the firewall configuration. The cache entries of that group's names are purged, and a name no group carries is an error. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -620,6 +602,25 @@ Usage: `clear peeringdb cache asn <as-number>`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `clear policy address-group`
+
+Cancels any in-flight fetch, writes a durable clear
+tombstone that pauses automatic polling, removes the
+stored dataset and DNS answers, notifies consumers,
+and waits for firewall enforcement withdrawal. Polling
+resumes only on an explicit 'update policy address-group \<name\>'.
+
+Mode: daemon | Wire: `ze-addressgroup:clear`
+Usage: `clear policy address-group <name>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Sourced policy address-group name. | Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
 ### `clear vpn ipsec sa all`
 
 Every IKE SA and its Child SAs are terminated, and the answer
@@ -716,7 +717,7 @@ Column orders: `peer`, `remote-as`, `message`
 | `router-id` | `string` |  |  | BGP Identifier for this session, overriding the router's | The value is a dotted quad and it MUST NOT be 0.0.0.0. Ze sends it as the BGP Identifier in the OPEN for this session. Absent, the session uses the router's own. |
 | `receive-hold-time` | `uint` |  |  | Hold time in seconds (RFC 4271) | The value is 0 to 65535 seconds and Ze puts it in the Hold Time field of its OPEN. The two peers then hold the lower of the two proposals. Absent, the value is 90. |
 | `send-hold-time` | `uint` |  |  | Send hold time in seconds, 0 for automatic (RFC 9687) | The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480 and twice the receive hold time. |
-| `connect-retry` | `uint` |  |  | ConnectRetry interval in seconds | The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone. A disconnected dynamic peer is removed after this delay when no connection comes back. A static peer reconnects on its own backoff, which this value does not change. Absent, the value is 120. |
+| `connect-retry` | `uint` |  |  | ConnectRetry interval in seconds | The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone. A disconnected dynamic peer is removed after this delay when no connection comes back and Graceful Restart retains none of its routes. A static peer reconnects on its own backoff, which this value does not change. Absent, the value is 120. |
 | `connect` | `enum` |  | `true`, `false` | Dial the peer, default true | The value is true or false and nothing else. With false, the session comes up only when the peer opens the TCP connection and 'accept' lets it in. |
 | `accept` | `enum` |  | `true`, `false` | Accept a connection from the peer, default true | The value is true or false and nothing else. With false, the session comes up only when 'connect' lets Ze dial the peer. |
 | `family` | `string` |  |  | Address families to negotiate, comma separated | Each name is an AFI/SAFI pair such as ipv4/unicast, and a name Ze does not know is refused. Ze negotiates each family in the OPEN. Absent, the session uses the configured default families. |
@@ -752,13 +753,13 @@ Answer shape: `doc`
 The interface must already exist.
 
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
-Usage: `create interface address <name> <prefix>`
+Usage: `create interface <name> address <prefix>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the address. This form creates no interface, so the name must be present in the kernel before the command runs. |
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
 | `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/24. Ze passes the string to the kernel backend. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -888,13 +889,13 @@ Usage: `create interface dummy name <name> unit <vid>`
 The parent interface must already exist.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
-Usage: `create interface unit <name> <vid>`
+Usage: `create interface <name> unit <vid>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Parent interface name | The parent interface. This form creates no interface, so the name must be present in the kernel before the command runs. |
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
 | `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -1575,7 +1576,7 @@ Usage: `plugin session ready`
 | `request cache retain` | daemon | Prevent eviction of a cached message. |
 | `request class-of-service cleanup` | daemon | Retry failed cleanup with the original access owners. |
 | `request commit` | daemon | Group route changes into named atomic commits. |
-| `request config archive` | daemon | Save a snapshot of the current running configuration. |
+| `request config archive` | daemon | Copy the daemon's configuration to a named archive block. |
 | `request config artifact activate` | daemon | Activate an artifact configuration path. |
 | `request config artifact bytes begin` | daemon | Begin a private binary source transfer. |
 | `request config artifact deactivate` | daemon | Deactivate an artifact configuration path. |
@@ -2297,8 +2298,6 @@ Answer shape: `doc`
 Actions: start (begin a commit), end (finalize), eor (signal end of
 RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
 (show all commits). Grammar: request commit \<action\> \[\<name\>\] \[route \<prefix\>\].
-The older order request commit \<name\> \<action\> is still accepted, and its answer
-carries a deprecated key naming the current spelling.
 
 Mode: daemon | Wire: `ze-bgp:commit`
 Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>] [route <route>]`
@@ -2315,11 +2314,19 @@ Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>]
 
 ### `request config archive`
 
-Captures the config into the store for later rollback or comparison. Optional
-name labels the snapshot; defaults to a timestamp.
+Ze reads the configuration the daemon runs from and writes one copy to the
+location of the named archive block, whatever trigger that block has. The
+answer names the location, with no credentials in it. A name that matches no
+block under system archive is refused with the names that exist.
 
 Mode: daemon | Wire: `ze-config:archive-trigger`
-Usage: `request config archive`
+Usage: `request config archive <name>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Archive block name | The archive block under system archive whose location receives the copy. It does not label the copy: the block's filename format names the file. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4158,16 +4165,15 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show audit` | read-only | Show who did what and when on this box. |
 | `show bfd` | read-only | Show BFD session state and timer configuration. |
 | `show bfd profile` | read-only | Show BFD timer profiles with effective values. |
-| `show bgp` | read-only | BGP peers, sessions, RIB, and protocol tools. |
+| `show bgp` | read-only | BGP data, peers, sessions, RIB, and protocol tools. |
 | `show bgp decode` | read-only, offline | Decode a hex-encoded BGP message into readable JSON. |
 | `show bgp encode` | read-only, offline | Turn a route announcement into wire-format hex. |
 | `show bgp healthcheck` | read-only | Show healthcheck probe status. |
 | `show bgp irr` | read-only | Show IRR filter status and prefix lists. |
 | `show bgp irr check` | read-only | Check if a prefix is accepted by the IRR filter. |
+| `show bgp peer` | read-only | Show the BGP peers and their sessions. |
 | `show bgp reject-asn` | read-only | Show reject-asn lists. |
 | `show bgp reject-asn known transit-free` | read-only | Print the curated transit-free ASNs as a config block. |
-| `show bgp rib` | read-only | Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB. |
-| `show bgp rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show bgp rpki` | read-only | Show RPKI validation counters, actions and RTR cache servers. |
 | `show bgp rs` | read-only | Show route server status and peer states. |
 | `show bgp update-delay` | read-only | Show the startup convergence hold and what it waits for. |
@@ -4241,7 +4247,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show dns lookup` | read-only | Look up a DNS name from the router. |
 | `show dns resolver` | read-only | LAN DNS resolver status, cache and counters. |
 | `show doctor` | read-only | Check if this box is ready to run Ze. |
-| `show ecmp-groups` | read-only | Show each prefix with equal-cost paths. |
 | `show env get` | read-only, offline | Show one environment variable in detail. |
 | `show env list` | read-only, offline | List all Ze environment variables with their current values. |
 | `show env registered` | read-only, offline | List every registered environment variable with metadata. |
@@ -4256,7 +4261,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show fib kernel` | read-only | Show the routes this backend programmed into the Linux forwarding table. |
 | `show fib p4` | read-only | Show the routes the P4 backend installed. |
 | `show fib vpp` | read-only | Show the routes this backend programmed into the VPP forwarding table. |
-| `show firewall domain-group` | read-only | Show what each configured domain group's DNS names resolve to. |
 | `show firewall group` | read-only | Show members of a firewall address/port group. |
 | `show firewall irr` | read-only | Show the IRR lists the firewall enforces. |
 | `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for configured references. |
@@ -4294,7 +4298,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show isis hostname` | read-only | Show the IS-IS dynamic-hostname mapping (RFC 5301). |
 | `show isis interface` | read-only | Show IS-IS-enabled circuits. |
 | `show isis neighbor` | read-only | Show IS-IS adjacencies. |
-| `show isis route` | read-only | Show IS-IS-computed routes. |
 | `show isis spf-log` | read-only | Show recent IS-IS SPF runs. |
 | `show l2tp` | read-only | L2TP tunnel, session, and subscriber state. |
 | `show l2tp config` | read-only | Show the resolved L2TP configuration. |
@@ -4322,7 +4325,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
-| `show nexthop-table` | read-only | Show each tracked next hop and how it resolves. |
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |
@@ -4337,13 +4339,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ospf ipv6 instance` | read-only | Enumerate the active OSPFv3 address-family instances (RFC 5838 section 2). |
 | `show ospf ipv6 interface` | read-only | Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status. |
 | `show ospf ipv6 neighbor` | read-only | Show the OSPFv3 (IPv6) neighbors. |
-| `show ospf ipv6 route` | read-only | Show the OSPFv3-computed routes of every address family (RFC 5838). |
 | `show ospf ipv6 segment-routing` | read-only | Show OSPFv3 (IPv6) Segment Routing state (RFC 8666). |
 | `show ospf ipv6 spf` | read-only | Show the OSPFv3 (IPv6) per-area SPF run history. |
 | `show ospf ldp-sync` | read-only | Show OSPF LDP-IGP synchronization state (RFC 5443, RFC 6138). |
 | `show ospf neighbor` | read-only | Show OSPF neighbors. |
-| `show ospf route` | read-only | Show OSPF-computed routes. |
-| `show ospf route fast-reroute` | read-only | Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286). |
 | `show ospf segment-routing` | read-only | Show OSPFv2 (IPv4) Segment Routing state (RFC 8665). |
 | `show ospf spf` | read-only | Show recent OSPF SPF runs. |
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392). |
@@ -4359,6 +4358,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show plugin declarations` | read-only, offline | Show what each plugin declares about its command surface. |
 | `show plugin declarations config` | read-only, offline | Read the plugin blocks of a config file as well. |
 | `show plugin list` | read-only, offline | List the plugins compiled into this binary. |
+| `show policy address-group` | read-only | Show sourced policy address-group status, members, and history. |
 | `show policy chain` | read-only | Show the effective filter chain for peers. |
 | `show policy list` | read-only | List all available filter types and named instances. |
 | `show policy routes` | read-only | Show policy-based routing rules. |
@@ -4368,10 +4368,12 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show pppoe session` | read-only | List PPPoE sessions, or show one (narrow with \| limit id \<id\>). |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
-| `show rib` | read-only | Show each route the system RIB holds. |
-| `show rib candidates` | read-only | Show every path each protocol offered the Loc-RIB. |
+| `show rib` | read-only | Show every path each protocol offered the Loc-RIB. |
+| `show rib nexthop` | read-only | Show each tracked next hop and how it resolves. |
+| `show rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
+| `show routing rule` | read-only | Show active standalone fwmark routing rules. |
 | `show rr` | read-only | Route reflector status and client peers. |
 | `show rr peers` | read-only | Show route reflector client peers. |
 | `show rsvp-te fast-reroute` | read-only | Show RSVP-TE Fast Reroute (RFC 4090) protection state. |
@@ -4388,7 +4390,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show secret encode` | read-only, offline | Encode a supplied private value in the reversible $9$ form. |
 | `show skill` | read-only, offline | Fetch one bundled agent skill narrowed with \| limit name \<name\>. |
 | `show skills` | read-only, offline | List the agent skills this binary carries. |
-| `show static` | read-only | Show static routes defined in the configuration. |
 | `show status` | read-only | Show process status, uptime, and resource usage. |
 | `show storage smart` | read-only | Show disk health via SMART data. |
 | `show subscriber` | read-only | Show subscriber sessions (narrow with \| limit id \<id\>, full detail with \| extensive). |
@@ -4566,8 +4567,8 @@ Column orders: `address`, `mac-address`, `device`, `family`, `state`
 
 ### `show as112`
 
-Enabled, address-family, hostname/facility/location, allow-from count,
-served zone count, and the current SOA serial.
+Enabled, address-family, hostname/facility/location, allow-from and
+deny-from counts, source refusal counts, served zone count, and the current SOA serial.
 
 Mode: read-only | Wire: `ze-as112:show-as112`
 Usage: `show as112`
@@ -4635,40 +4636,32 @@ Command-specific:
 
 ### `show bgp`
 
-Lists the BGP speaker aggregates and every configured peer as a JSON array of
-peer rows holding address and configured peer name beside nested timers,
-messages, capabilities, statistics, and last-notification branches.
-Pipe to '\| limit peer \<selector\>' or '\| limit family \<afi/safi\>' to narrow on
-the server; '\| status' for speaker health rollups; '\| summary' for compact peer
-rows; '\| peers' for the peer array alone; '\| capabilities', '\| statistics',
-'\| history', or '\| session-facts' (or '\| get \<branch\>') for per-peer views; and
-'\| depth \<n\>' or '\| recursive' to expand lazy history and session-facts branches.
+Answers the whole BGP data: the router id, the local AS, the peer counts over
+every configured peer (administratively down peers counted apart), the RIB
+figures, and every configured peer's row under peers, each holding address and
+the configured name under name. It takes no peer word: a word typed after it
+names one of its subjects ('show bgp peer' for the peer rows, and the RIB, the
+startup hold and the BGP protocol tools) or one of its two views. Pipe to
+'\| summary' for the BGP summary, the router figures above a compact table of
+every configured peer, or '\| status' for the health check; '\| depth \<n\>' or
+'\| recursive' expand the lazy history and session-facts branches.
 
 Mode: read-only | Wire: `ze-bgp:overview`
 Usage: `show bgp`
 Answer shape: `tab`
 Address fields: `address`, `local-ip`
-Column orders: `address`, `peer`, `remote-as`, `peer-type`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `administrative-down`, `family-negotiated`, `up-down`, `established-at`, `bgp-version`, `local-as`, `router-id`, `uptime`, `hostname`, `domain`, `description`, `group`, `state-changed`, `last-error`, `messages-received`, `messages-sent`, `session-messages-received`, `session-messages-sent`, `incoming-queue-updates`, `outgoing-queue-work-items`, `outgoing-buffer-bytes`, `accepted-prefixes`, `sent-prefixes`, `routes-received`, `routes-accepted`, `routes-sent`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `connections-established`, `connections-dropped`, `flap-count`, `connect-retry-counter`, `connect`, `accept`, `timers`, `messages`, `capabilities`, `statistics`; `router-id`, `local-as`, `uptime`, `peers-configured`, `peers-established`, `peers-not-established`, `family`, `peers-in-family`, `table-version`, `rib-entries`, `rib-record-bytes`, `peer-record-bytes`, `peer-outgoing-buffer-bytes`, `peers`; `address`, `peer`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `negotiation-complete`, `negotiated`; `address`, `peer`, `remote-as`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `uptime`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `rate-updates-received`, `rate-updates-sent`, `rate-keepalives-received`, `rate-keepalives-sent`
+Column orders: `router-id`, `local-as`, `uptime`, `table-version`, `rib-entries`, `peers-configured`, `peers-established`, `peers-not-established`, `peers-down`, `peers-admin-down`, `healthy`, `count`, `rib-record-bytes`, `peer-record-bytes`, `peer-outgoing-buffer-bytes`, `peers`; `address`, `name`, `remote-as`, `peer-type`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `administrative-down`, `up-down`, `established-at`, `bgp-version`, `local-as`, `router-id`, `uptime`, `hostname`, `domain`, `description`, `group`, `state-changed`, `last-error`, `messages-received`, `messages-sent`, `session-messages-received`, `session-messages-sent`, `incoming-queue-updates`, `outgoing-queue-work-items`, `outgoing-buffer-bytes`, `accepted-prefixes`, `sent-prefixes`, `routes-received`, `routes-accepted`, `routes-sent`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `connections-established`, `connections-dropped`, `flap-count`, `connect-retry-counter`, `connect`, `accept`, `timers`, `messages`, `capabilities`, `statistics`; `address`, `name`, `remote-as`, `bgp-version`, `state`, `peer-state`, `state-reason`, `up-down`, `established-at`, `messages-received`, `messages-sent`, `incoming-queue-updates`, `outgoing-queue-work-items`, `outgoing-buffer-bytes`, `accepted-prefixes`, `sent-prefixes`, `routes-received`, `routes-accepted`, `routes-sent`, `administrative-down`, `flap-count`, `last-error`, `description`; `address`, `name`, `remote-as`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `administrative-down`, `up-down`, `description`, `last-error`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-Named chains:
-- `peers` -- The peer rows, without the aggregate fields (`select peers`)
-
 Command-specific:
-- `status` -- Show BGP speaker health rollups and non-established peer count
-- `summary` -- Router statistics and a compact per-peer session table
-- `get` `<value>` -- Extract a nested branch or lazy peer view and re-root it
+- `status` -- BGP health: every configured peer, administratively down peers counted apart
+- `summary` -- The BGP summary: router figures above a compact table of every configured peer
+- `get` `<value>` -- Extract a nested branch and re-root it
 - `depth` `<value>` -- Expand nested structures and lazy peer branches up to depth N
 - `recursive` -- Expand all nested structures including lazy peer history and session facts
-- `capabilities` -- Show negotiated capabilities per peer
-- `extensive` -- Include full peer detail
-- `history` -- Show FSM state transitions across matched peers
-- `limit` `<peer|family>` `<value>` -- Narrow peers by selector or address family
-- `session-facts` -- Project per-session peer inspection facts in deterministic order
-- `statistics` -- Show per-peer update statistics with rates
 
-**Subcommands:** `decode`, `encode`, `healthcheck`, `irr`, `reject-asn`, `rib`, `rpki`, `rs`, `update-delay`
+**Subcommands:** `decode`, `encode`, `healthcheck`, `irr`, `peer`, `reject-asn`, `rpki`, `rs`, `update-delay`
 
 ### `show bgp decode`
 
@@ -4744,17 +4737,19 @@ Command-specific:
 
 ### `show bgp irr`
 
-Lists each enrolled ASN with the AS-SET it is filtered by, the prefix
-counts of the stored copy the filter enforces, which copy that is (server,
-generation, checked-at, refreshed-at), and whether it could be read. Use
-\| prefixes or \| get prefixes with \| limit peer or \| limit asn to materialize
-resolved prefix lists. The irr plugin fetches and stores the copies; show irr
-answers when each is due.
+Shows which AS-SET filters each BGP session. Sessions with the same AS
+number, filter, AS-SET and way of choosing it share one row, which names them
+under peers. A member of a listen range is listed once the filter follows it. Each
+row says how the AS-SET was chosen (selected-by), whether its prefix list is
+loaded, how many prefixes it holds, and which stored copy it is (server,
+generation, checked-at, refreshed-at). Use \| prefixes or \| get prefixes with
+\| limit peer or \| limit asn to show the prefixes. The irr plugin fetches and
+stores the lists; show irr answers when each is due.
 
 Mode: read-only | Wire: `ze-bgp:show-irr-status`
 Usage: `show bgp irr`
 Answer shape: `tab`
-Column orders: `asn`, `as-set`, `status`, `error`, `ipv4-count`, `ipv6-count`, `server`, `generation`, `checked-at`, `refreshed-at`, `peers`
+Column orders: `asn`, `filter`, `as-set`, `selected-by`, `status`, `reason`, `error`, `ipv4-count`, `ipv6-count`, `server`, `generation`, `checked-at`, `refreshed-at`, `peers`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4770,7 +4765,7 @@ Command-specific:
 - `limit` `<asn|peer>` `<value>` -- Narrow IRR entries or prefix lists by ASN or peer
 
 **Examples:**
-- `show bgp irr` -- Show IRR filter enforcement status for all enrolled ASNs
+- `show bgp irr` -- Show which AS-SET filters each BGP session
 - `show bgp irr | status` -- Show IRR filter health rollups and entries
 - `show bgp irr | summary` -- Show concise IRR filter counts
 - `show bgp irr | prefixes | limit peer 192.0.2.1` -- Show resolved IRR prefixes for one peer
@@ -4780,25 +4775,64 @@ Command-specific:
 
 ### `show bgp irr check`
 
-Reports whether the
-prefix would be accepted or rejected, and which entry matches.
+Answers whether the IRR filters of one peer accept
+a prefix, with the filter and AS-SET that decided, the entry that matches, and
+the reason for a refusal. When several IRR filters apply to the peer, all of them
+must accept the prefix. Type the peer, then the prefix.
 
 Mode: read-only | Wire: `ze-bgp:show-irr-check`
 Usage: `show bgp irr check <peer> <prefix>`
 Answer shape: `doc`
-Column orders: `prefix`, `asn`, `accepted`, `matched-entry`
+Column orders: `prefix`, `asn`, `filter`, `as-set`, `selected-by`, `accepted`, `reason`, `matched-entry`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `peer` | `string` | yes |  | Peer address. | The address of an IRR-filtered peer, spelled as the configuration spells it. The prefix is evaluated against the list of the ASN that peer is enrolled under. An address no enrolled ASN carries is refused. |
+| `peer` | `string` | yes |  | Peer name or address. | The name or address of one peer: a configured peer, or a member of a listen range the filter follows. The prefix is judged by that session's own IRR filters, never by those of another session with the same AS number. A peer with no IRR filter and no AS-SET is refused. |
 | `prefix` | `string` | yes |  | Prefix to check (CIDR). | An IPv4 or IPv6 prefix in CIDR form, which Ze parses before the check. The answer echoes it and reports accepted true or false, with the entry that matched when one did. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Examples:**
-- `show bgp irr check peer 192.0.2.1 prefix 198.51.100.0/24` -- Check whether a peer's IRR filter accepts a prefix
+- `show bgp irr check 192.0.2.1 198.51.100.0/24` -- Check whether a peer's IRR filter accepts a prefix
+
+### `show bgp peer`
+
+Lists the BGP peers as rows, a JSON array, one row for every configured peer,
+each holding address and the configured name under name beside the session
+state, counters and nested timers, messages, capabilities, statistics, and
+last-notification branches; a configured peer with no running session is a row
+in state idle with the reason it is not running. One word typed after the
+command selects peers: 'show bgp peer edge1' runs as
+'show bgp peer \| limit peer edge1'. Pipe to '\| limit peer \<selector\>' or
+'\| limit family \<afi/safi\>' to narrow on the server; '\| select', '\| where' and
+the other row operators act on the rows; '\| capabilities' is short for
+'\| select name address state capabilities' and '\| statistics' for
+'\| select name address remote-as state up-down statistics'; '\| history' and
+'\| session-facts' work out the FSM transitions and the session facts of the
+selected peers; '\| depth \<n\>' or '\| recursive' expand the lazy history and
+session-facts branches.
+
+Mode: read-only | Wire: `ze-bgp:peers`
+Usage: `show bgp peer`
+Answer shape: `tab`
+Address fields: `address`, `local-ip`
+Column orders: `address`, `name`, `remote-as`, `peer-type`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `administrative-down`, `family-negotiated`, `up-down`, `established-at`, `bgp-version`, `local-as`, `router-id`, `uptime`, `hostname`, `domain`, `description`, `group`, `state-changed`, `last-error`, `messages-received`, `messages-sent`, `session-messages-received`, `session-messages-sent`, `incoming-queue-updates`, `outgoing-queue-work-items`, `outgoing-buffer-bytes`, `accepted-prefixes`, `sent-prefixes`, `routes-received`, `routes-accepted`, `routes-sent`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `connections-established`, `connections-dropped`, `flap-count`, `connect-retry-counter`, `connect`, `accept`, `timers`, `messages`, `capabilities`, `statistics`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Named chains:
+- `capabilities` -- Each peer's negotiated capabilities: select name address state capabilities (`select name address state capabilities`)
+- `statistics` -- Each peer's message statistics and rates: select name address remote-as state up-down statistics (`select name address remote-as state up-down statistics`)
+
+Command-specific:
+- `get` `<value>` -- Extract a nested branch or lazy peer view and re-root it
+- `depth` `<value>` -- Expand nested structures and lazy peer branches up to depth N
+- `recursive` -- Expand all nested structures including lazy peer history and session facts
+- `history` -- Show FSM state transitions across matched peers
+- `limit` `<peer|family>` `<value>` -- Narrow peers by selector or address family
+- `session-facts` -- Project per-session peer inspection facts in deterministic order
 
 ### `show bgp reject-asn`
 
@@ -4836,90 +4870,12 @@ Column orders: `curated`, `sources`, `networks`, `block`; `asn`, `name`, `contes
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show bgp rib`
-
-Inspect BGP RIB, best-path, status, and Adj-RIB-In views through pipe
-operations: \| received, \| sent (or \| advertised), \| best (with \| reason),
-\| adj-rib-in, \| pre-policy, \| status, \| summary; server-side narrowing via
-\| limit \<key\> \<value\> (peer, asn, family, prefix, exact, covering,
-longest-match, path, regexp, community, community-list, as-path-list,
-protocol); one word after the command is an address (\| limit longest-match),
-a prefix (\| limit exact) or the start of one (\| limit prefix); lazy provenance
-via \| recursive or \| depth 2 on exact, covering and longest-match lookups; and \| count, \| first,
-\| last, \| match, \| histogram, \| graph, or \| totals.
-
-Mode: read-only | Wire: `ze-bgp:rib-routes`
-Usage: `show bgp rib`
-Answer shape: `tab`
-Address fields: `address`, `peer`, `best-peer`, `next-hop`
-Column orders: `address`, `peer`, `direction`, `family`, `prefix`, `path-id`, `next-hop`, `as-path`, `origin`, `local-preference`, `med`, `community`, `attributes`; `family`, `prefix`, `best-peer`, `multipath-peers`, `attributes`; `running`, `peers`, `routes-in`, `routes-out`, `stale-routes`, `route-counts`, `route-counts-by-owner`, `gr-state`
-**Task support:** required
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `status` -- Show RIB or Adj-RIB-In status, peer counts, and graceful restart state
-- `summary` -- Show compact RIB totals without dumping routes
-- `depth` `<value>` -- Expand nested structures and route provenance up to depth N
-- `recursive` -- Expand all nested structures including route provenance
-- `match` `<value>` -- Cross-field structured match
-- `count` -- Count matching routes without serializing rows
-- `first` `<value>` -- Take first N routes
-- `last` `<value>` -- Take last N routes
-- `adj-rib-in` -- Show raw Adj-RIB-In routes from bgp-adj-rib-in
-- `advertised` -- Select advertised routes
-- `best` -- Show the winning best path for each prefix
-- `candidates` -- Select accepted and locally originated route candidates
-- `cidr-only` -- Select IPv4 unicast routes with non-classful masks
-- `graph` -- Render AS-path topology graph
-- `histogram` -- Count routes by family and prefix length
-- `limit` `<peer|asn|family|prefix|exact|covering|longest-match|path|regexp|community|community-list|as-path-list|protocol>` `<value>` -- Narrow routes by peer, peer AS, family, prefix, exact, covering, longest match, path, regexp, community, policy list, or protocol
-- `pre-policy` -- Show pre-import routes retained by bgp-adj-rib-in
-- `reason` -- Explain best-path selection (RFC 4271 Section 9.1.2)
-- `received` -- Select received routes
-- `sent` -- Select advertised routes, another spelling of advertised
-- `sent-received` -- Select received and advertised routes, the default
-- `totals` -- Count distinct destinations and individual matching paths
-
-**Examples:**
-- `show bgp rib | best | limit family ipv4/unicast | reason` -- Explain best-path selection for IPv4 unicast routes
-- `show bgp rib | limit peer edge1 | limit prefix 192.0.2.0/24` -- Show routes for one peer matching a prefix
-- `show bgp rib | limit exact 192.0.2.0/24 | recursive` -- Show route provenance, advertisements, and best-path detail for one prefix
-- `show bgp rib | status` -- Show RIB peer counts, route totals, and graceful restart state
-- `show bgp rib | adj-rib-in | limit peer edge1` -- Show raw Adj-RIB-In routes for one peer
-
-**Subcommands:** `rpf`
-
-### `show bgp rib rpf`
-
-Performs a longest-prefix-match and returns the best-path entry.
-Use this to verify RPF checks would pass for a given source.
-
-Mode: read-only | Wire: `ze-bgp:rib-rpf`
-Usage: `show bgp rib rpf family <family> address <address>`
-Answer shape: `doc`
-Address fields: `source`, `next-hop`
-Column orders: `source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `family` | `string` | yes |  | Address family, such as ipv4/unicast | Address family to look up, such as ipv4/unicast or ipv6/unicast. |
-| `address` | `union` | yes |  | Source IP address | Source IP address to check against the Loc-RIB. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Examples:**
-- `show bgp rib rpf family ipv4/unicast address 192.0.2.1` -- Run a reverse-path forwarding lookup in the Loc-RIB
-
 ### `show bgp rpki`
 
 Shows the RPKI validation counters, the effective origin and ASPA actions,
 the RTR cache server sessions and the ROA and ASPA counts. One word typed after the
 command is the prefix it narrows to, run as \| limit prefix \<prefix\>, or one of its views
-such as \| status, \| summary, \| cache, \| roas or \| aspas; a retired spelling is refused
-with its pipe form, and any other word is refused.
+such as \| status, \| summary, \| cache, \| roas or \| aspas; any other word is refused.
 
 Mode: read-only | Wire: `ze-bgp:show-rpki`
 Usage: `show bgp rpki`
@@ -4961,7 +4917,7 @@ Mode: read-only | Wire: `ze-bgp:show-rs`
 Usage: `show bgp rs`
 Answer shape: `tab`
 Address fields: `address`
-Column orders: `peer`, `address`, `remote`, `up`
+Column orders: `name`, `address`, `remote`, `up`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4997,8 +4953,9 @@ Column orders: `configured`, `holding`, `released`, `reason`, `expected-peers`, 
 BMP is an outbound feed to a collector, so a session here is Ze reporting to a
 station and never a routing peer. Without a pipe, lists the receiver sessions, the peers
 they report and the collectors this router feeds, beside their totals. Select one branch
-with '\| sessions', '\| peers', '\| collectors' or '\| rib' (the BMP-monitored routes), or a
-view with '\| status' (whether every collector is connected) or '\| summary'.
+with '\| sessions', '\| peers', '\| collectors' or '\| rib' (the BMP-monitored routes, also
+queried with 'show rib bmp'), or a view with '\| status' (whether every collector is
+connected) or '\| summary'.
 
 Mode: read-only | Wire: `ze-bgp:show-bmp`
 Usage: `show bmp`
@@ -5023,7 +4980,7 @@ Command-specific:
 - `show bmp` -- Show BMP sessions, monitored peers and collectors
 - `show bmp | status` -- Show whether every BMP collector is connected
 - `show bmp | peers` -- Show the peers BMP sessions report
-- `show bmp | rib` -- Show the routes BMP sessions report
+- `show bmp | rib` -- Show the routes BMP sessions report (same answer as show rib bmp)
 
 ### `show cache`
 
@@ -5171,7 +5128,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Command path | The command path, as system command list prints it: every word after help, or after the keyword path, joined by one space. No word in it is read as a keyword. A path in neither the builtin table nor the plugin registry fails with unknown command. |
+| `path` | `string` | yes |  | Command path | The command path, as system command list prints it: every word after help, or after the keyword path, joined by one space. No word in it is read as a keyword. A path that is a strict prefix of visible commands answers every visible command below it. Any other path in neither the builtin table nor the plugin registry fails with unknown command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5348,9 +5305,6 @@ Answer shape: `blob`
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `implied` -- Include registered defaults and implied configuration beside written config
 
 ### `show config artifact transfer read`
 
@@ -5861,9 +5815,6 @@ Answer shape: `blob`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-Command-specific:
-- `implied` -- Include registered defaults and implied configuration beside written config
-
 ### `show config supplied validation`
 
 Check supplied configuration with the existing full validation producer.
@@ -6213,7 +6164,7 @@ Answer shape: `doc`
 
 ### `show dns resolver`
 
-Enabled, mode, listeners, allow-from count, upstreams, limits, the
+Enabled, mode, listeners, allow-from and deny-from counts, upstreams, limits, the
 answer and negative cache entry counts, cache hits, misses and hit rate, the queries
 refused (by reason), rate-limited and dropped, and the upstream exchanges by result.
 
@@ -6231,7 +6182,7 @@ or fail with a reason. ze doctor runs the same checks with no daemon, before
 first start or after changing the platform setup.
 
 Mode: read-only | Wire: `ze-doctor:show-doctor`
-Usage: `show doctor [config <config>] [kernel-capabilities]`
+Usage: `show doctor [config <config>] [kernel-capabilities] [subsystem <name> ...]`
 Answer shape: `doc`
 Column orders: `ready`, `schema-version`, `diagnostics`; `severity`, `code`, `message`, `fix`
 
@@ -6244,18 +6195,7 @@ Column orders: `ready`, `schema-version`, `diagnostics`; `severity`, `code`, `me
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show ecmp-groups`
-
-Lists each prefix the system RIB holds equal-cost paths for, whether or not Ze
-programs them. The command takes no argument: a word typed after it is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-ecmp-groups`
-Usage: `show ecmp-groups`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `paths`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Subcommands:** `subsystem`
 
 ### `show env get`
 
@@ -6469,24 +6409,6 @@ Address fields: `prefix`, `next-hop`
 Column orders: `prefix`, `next-hop`, `table-id`, `mpls`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show firewall domain-group`
-
-Lists each group with its names, the addresses Ze is enforcing for
-them, when each name last resolved, and what the last answer said.
-Read this before a commit to confirm a group has data. Narrow to one
-group with '\| limit name \<group\>'.
-
-Mode: read-only | Wire: `ze-firewall:show-domain-group-status`
-Usage: `show firewall domain-group`
-Answer shape: `tab`
-Address fields: `addresses`
-Column orders: `name`, `ipv4-count`, `ipv6-count`, `ttl-floor-seconds`, `ipv4-set`, `ipv6-set`, `names`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `limit` `name` `<value>` -- Narrow domain groups by configured group name
 
 ### `show firewall group`
 
@@ -7037,7 +6959,7 @@ Column orders: `as-set`, `server`, `status`, `ipv4-count`, `ipv6-count`, `refres
 Returns an IS-IS speaker overview (System ID, level, NETs, metric style,
 overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use \| status
 or \| summary for focused views, or the subcommands for neighbors, database,
-routes, interfaces, hostnames, and SPF history.
+interfaces, hostnames, and SPF history.
 
 Mode: read-only | Wire: `ze-isis:show-isis`
 Usage: `show isis`
@@ -7055,7 +6977,7 @@ Command-specific:
 - `show isis | status` -- Show IS-IS operational health
 - `show isis | summary` -- Show compact IS-IS totals
 
-**Subcommands:** `database`, `hostname`, `interface`, `neighbor`, `route`, `spf-log`
+**Subcommands:** `database`, `hostname`, `interface`, `neighbor`, `spf-log`
 
 ### `show isis database`
 
@@ -7149,32 +7071,6 @@ Command-specific:
 - `show isis neighbor` -- Show all IS-IS neighbor adjacencies
 - `show isis neighbor | status` -- Show neighbor health rollups and rows
 - `show isis neighbor | summary` -- Show neighbor counts
-
-### `show isis route`
-
-Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
-level, up/down bit, and next-hops (address and outgoing interface), wrapped in a routes
-array. Narrow by address family with \| limit family ipv4 or \| limit family ipv6; one word
-typed after the command is that family (show isis route ipv6).
-
-Mode: read-only | Wire: `ze-isis:show-route`
-Usage: `show isis route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `level`, `metric`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `status` -- Show IS-IS route rollups and rows
-- `summary` -- Show compact IS-IS route counts by family and level
-- `limit` `family` `<value>` -- Narrow IS-IS routes by address family (ipv4 or ipv6)
-
-**Examples:**
-- `show isis route` -- Show all IPv4 and IPv6 IS-IS routes
-- `show isis route | limit family ipv4` -- Show IPv4 IS-IS routes
-- `show isis route | limit family ipv6` -- Show IPv6 IS-IS routes
-- `show isis route | summary` -- Show IS-IS route counts by family and level
 
 ### `show isis spf-log`
 
@@ -7637,19 +7533,6 @@ Column orders: `address`, `mac-address`, `device`, `family`, `state`
 Command-specific:
 - `limit` `family` `<value>` -- Narrow neighbors by address family (ipv4, ipv6, any, all)
 
-### `show nexthop-table`
-
-Lists each next hop the resolver tracks and the direct next hop it resolves to.
-The command takes no argument: a word typed after it is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-nexthop-table`
-Usage: `show nexthop-table`
-Answer shape: `tab`
-Address fields: `next-hop`, `direct-nh`, `dependents`
-Column orders: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show ospf`
 
 Returns the router-id, the areas, the ABR and ASBR status, and the
@@ -7666,7 +7549,7 @@ Command-specific:
 - `status` -- Show OSPFv2 health, role, and neighbor rollups
 - `summary` -- Show compact OSPFv2 process summary counts
 
-**Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `route`, `segment-routing`, `spf`, `te-database`, `virtual-links`
+**Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `segment-routing`, `spf`, `te-database`, `virtual-links`
 
 ### `show ospf border-routers`
 
@@ -7778,7 +7661,7 @@ Command-specific:
 - `status` -- Show OSPFv3 running address families and neighbor totals
 - `summary` -- Show compact OSPFv3 instance and neighbor counts
 
-**Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `route`, `segment-routing`, `spf`
+**Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `segment-routing`, `spf`
 
 ### `show ospf ipv6 database`
 
@@ -7883,24 +7766,6 @@ Command-specific:
 - `recursive` -- Expand full OSPF details recursively
 - `limit` `<address-family|router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface or address family
 
-### `show ospf ipv6 route`
-
-Lists each prefix an OSPFv3 SPF run computed, with its path type, cost,
-next-hops and area. Each row names the address-family and instance-id of the
-engine that computed it, so an IPv4-unicast instance's routes sit beside the
-IPv6-unicast ones. Narrow with \| limit address-family \<af\>.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-route`
-Usage: `show ospf ipv6 route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `address-family`, `instance-id`, `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
-
 ### `show ospf ipv6 segment-routing`
 
 The configured SRGB/SRLB label ranges, the advertised SR-Algorithm,
@@ -7968,35 +7833,6 @@ Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
 - `limit` `<router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface
-
-### `show ospf route`
-
-Lists each prefix with its path type (intra/inter/external-1/2), cost,
-next-hops, and area.
-
-Mode: read-only | Wire: `ze-ospf:show-route`
-Usage: `show ospf route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `fast-reroute`
-
-### `show ospf route fast-reroute`
-
-Lists each prefix's primary next-hops with their pre-computed loop-free
-backup, protection class (node/link/downstream), and TI-LFA repair label
-stack. Unprotected primaries are shown as unprotected.
-
-Mode: read-only | Wire: `ze-ospf:show-route-fast-reroute`
-Usage: `show ospf route fast-reroute`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`, `backup`
-Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf segment-routing`
 
@@ -8255,6 +8091,26 @@ Column orders: `name`, `description`, `outcome`, `families`, `rfcs`, `capabiliti
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show policy address-group`
+
+Lists each configured URL- or DNS-sourced policy
+address group with its source, IPv4 and IPv6 member
+counts, fetch and validation times, last outcome,
+next scheduled attempt, stale timestamp, skipped line
+diagnostics, members, and bounded change history.
+Narrow to one group with a group name or '\| limit name \<group\>'.
+
+Mode: read-only | Wire: `ze-addressgroup:show`
+Usage: `show policy address-group`
+Answer shape: `tab`
+Address fields: `ipv4`, `ipv6`, `addresses`
+Column orders: `name`, `source`, `members-ipv4`, `members-ipv6`, `fetched-at`, `validated-at`, `last-outcome`, `next-attempt`, `stale-since`, `unparsed-lines`, `first-bad-line`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Narrow sourced policy address groups by group name
+
 ### `show policy chain`
 
 Shows the effective import and export filter chains after group inheritance
@@ -8415,38 +8271,102 @@ Answer shape: `doc`
 
 ### `show rib`
 
-Lists each route the system RIB holds, with its family, next hop, protocol and
-equal-cost paths. The command takes no argument: a word typed after it is refused.
+Lists every path a protocol offered the Loc-RIB, one row per path and per
+equal-cost next hop: the selected paths and their equal-cost members, the paths standing by
+and the paths an import chain hid, each marked selected or hidden, a hidden path with the
+chain that hid it. \| best keeps the selected rows, \| hidden the hidden ones and \| ecmp the
+selected rows of equal-cost groups. One word typed after the command is an address (the
+longest match), a prefix, the start of a prefix or a registered protocol, run as the
+\| limit key that takes it; any other word is refused. The words rpf and nexthop are the
+child commands below.
 
 Mode: read-only | Wire: `ze-sysrib:show-rib`
 Usage: `show rib`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `next-hop`, `protocol`, `priority`, `family`, `route-type`, `ecmp-paths`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `candidates`
-
-### `show rib candidates`
-
-Lists, per prefix, every path a protocol offered the Loc-RIB: the selected
-path, the paths standing by and the paths an import chain hid. Each path shows its source, next hop, distance and
-metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path
-the chain that hid it: source (the protocol's own filter import) or central (rib filter
-import). One word typed after the command is the prefix it narrows to, run as \| limit
-prefix \<prefix\>; any other word is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-rib-candidates`
-Usage: `show rib candidates`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `paths`
+Column orders: `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`, `distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason`, `ecmp-paths`
+**Task support:** required
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `prefix` `<value>` -- Narrow the candidate paths to one prefix
+- `best` -- Show the selected rows: the path the RIB selected for each prefix and its equal-cost members
+- `ecmp` -- Show the selected rows of the prefixes that forward over equal-cost paths
+- `hidden` -- Show the paths an import chain hid, with the chain that hid each
+- `histogram` -- Count the prefixes by prefix length for each family
+- `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table
+- `totals` -- Count the rows, prefixes and selected rows by protocol and family
+
+Protocol-specific:
+- `limit` `<peer|asn|path|regexp|community|community-list|as-path-list|origin|rpki|stale>` `<value>` (protocol `bgp`) -- Keys the protocol bgp adds to \| limit
+- `received` (protocol `bgp`) -- Select received routes, the default
+- `advertised` (protocol `bgp`) -- Select advertised routes
+- `sent-received` (protocol `bgp`) -- Select received and advertised routes
+- `candidates` (protocol `bgp`) -- Select accepted and locally originated route candidates
+- `reason` (protocol `bgp`) -- Explain best-path selection (RFC 4271 Section 9.1.2)
+- `adj-rib-in` (protocol `bgp`) -- Show raw Adj-RIB-In routes from bgp-adj-rib-in
+- `pre-policy` (protocol `bgp`) -- Show pre-import routes retained by bgp-adj-rib-in
+- `status` (protocol `bgp`) -- Show RIB or Adj-RIB-In status, peer counts, and graceful restart state
+- `summary` (protocol `bgp`) -- Show compact RIB totals without dumping routes
+- `count` (protocol `bgp`) -- Count matching routes without serializing rows
+- `first` `<value>` (protocol `bgp`) -- Take first N routes
+- `last` `<value>` (protocol `bgp`) -- Take last N routes
+- `match` `<value>` (protocol `bgp`) -- Cross-field structured match
+- `depth` `<value>` (protocol `bgp`) -- Expand nested structures and route provenance up to depth N
+- `recursive` (protocol `bgp`) -- Expand all nested structures including route provenance
+- `cidr-only` (protocol `bgp`) -- Select IPv4 unicast routes with non-classful masks
+- `graph` (protocol `bgp`) -- Render AS-path topology graph
+- `limit` `<peer|asn|path|regexp|community>` `<value>` (protocol `bmp`) -- Keys the protocol bmp adds to \| limit
+- `status` (protocol `bmp`) -- Show BMP RIB status and route counts
+- `summary` (protocol `bmp`) -- Show compact BMP RIB totals without dumping routes
+- `count` (protocol `bmp`) -- Count matching BMP routes without serializing rows
+- `graph` (protocol `bmp`) -- Render AS-path topology graph
+- `fast-reroute` (protocol `ospf`) -- Show each OSPF primary next hop with the LFA or TI-LFA backup SPF computed for it (RFC 5286)
+- `skipped` (protocol `static`) -- Show the static routes the plugin could not program, each with the reason
+
+**Subcommands:** `nexthop`, `rpf`
+
+### `show rib nexthop`
+
+Lists each next hop the resolver tracks, under next-hops: whether it
+resolves, the directly connected next hop it resolves to, the IGP metric of the way there
+and the prefixes that depend on it. The command takes no argument and none of the \| limit
+keys or views of show rib: a word typed after it is refused.
+
+Mode: read-only | Wire: `ze-sysrib:show-rib-nexthop`
+Usage: `show rib nexthop`
+Answer shape: `tab`
+Address fields: `next-hop`, `direct-next-hop`, `dependents`
+Column orders: `next-hop`, `resolved`, `direct-next-hop`, `igp-metric`, `dependents`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show rib rpf`
+
+Finds the selected Loc-RIB route a reverse-path forwarding check of the
+address uses: the most specific prefix of the family with a selectable path covering the
+address, with its next hop, distance and metric, or found false when no route covers it.
+The family is an IPv4 or IPv6 unicast or multicast family. The system RIB answers from its
+own view of the Loc-RIB, internal or forked. The command takes none of the \| limit keys or
+views of show rib.
+
+Mode: read-only | Wire: `ze-sysrib:show-rib-rpf`
+Usage: `show rib rpf family <family> address <address>`
+Answer shape: `doc`
+Address fields: `source`, `matched-prefix`, `next-hop`
+Column orders: `source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `family` | `string` | yes |  | Address family, such as ipv4/unicast | Address family to look up, such as ipv4/unicast or ipv6/unicast. |
+| `address` | `union` | yes |  | Source IP address | Source IP address to check against the Loc-RIB. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+**Examples:**
+- `show rib rpf family ipv4/unicast address 192.0.2.1` -- Find the selected Loc-RIB route a reverse-path forwarding check of the address uses
 
 ### `show route`
 
@@ -8457,8 +8377,8 @@ and cap the number of routes with '\| first \<n\>'.
 Mode: read-only | Wire: `ze-iface:show-route`
 Usage: `show route`
 Answer shape: `tab`
-Address fields: `destination`, `nexthop`
-Column orders: `destination`, `nexthop`, `device`, `protocol`, `metric`, `family`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8486,6 +8406,31 @@ Column orders: `destination`, `prefix`, `next-hop`, `interface`, `protocol`, `me
 | `ip` | `string` | yes |  | Destination IP address to look up | One IPv4 or IPv6 address without a prefix length. The kernel answers with the route it selects for a packet to that address. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show routing rule`
+
+Lists active standalone fwmark policy routing rules managed by Ze
+(show routing rule), sorted by address family, priority, and rule
+name. Each row shows the rule name, priority, family, hexadecimal
+mark and mark-mask, optional input-interface, target routing table
+name, and kernel table-id. Narrow results with '\| limit name \<name\>',
+'\| limit family \<ipv4\|ipv6\>', or '\| limit table \<table-name\>'.
+
+Mode: read-only | Wire: `ze-routingtable:show-routing-rule`
+Usage: `show routing rule`
+Answer shape: `tab`
+Column orders: `name`, `priority`, `family`, `mark`, `mark-mask`, `input-interface`, `table`, `table-id`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `<name|family|table>` `<value>` -- Narrow routing rules by name, family, or target routing table
+
+**Examples:**
+- `show routing rule` -- Show all active standalone routing rules
+- `show routing rule | limit name tproxy-v4` -- Show a single routing rule by name
+- `show routing rule | limit family ipv4` -- Show IPv4 routing rules only
+- `show routing rule | limit table tproxy` -- Show routing rules targeting table tproxy
 
 ### `show rr`
 
@@ -8714,18 +8659,6 @@ Column orders: `name`, `description`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show static`
-
-Lists each static route with its prefix, next-hop, and interface.
-
-Mode: read-only | Wire: `ze-static:show-static`
-Usage: `show static`
-Answer shape: `tab`
-Address fields: `prefix`, `address`
-Column orders: `prefix`, `action`, `next-hops`, `table`, `metric`, `tag`, `skipped`, `skip-reason`, `description`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show status`
 
 The answer carries the uptime, the peer count and the daemon start time. This
@@ -8771,8 +8704,8 @@ Command-specific:
 ### `show sysctl`
 
 Lists every active sysctl key with its value, the source that set it and
-whether it persists. The command takes no argument: the retired key and profile words are
-refused with their pipe form, and any other word typed after it is refused.
+whether it persists. The command takes no argument: a word typed after it that names
+neither of its keys and profiles commands is refused as a word the command does not take.
 
 Mode: read-only | Wire: `ze-sysctl:show-sysctl`
 Usage: `show sysctl`
@@ -9602,7 +9535,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Command name | The full command name, as command list prints it: every word after help, or after the keyword name, joined by one space. No word in it is read as a keyword. A name in neither registry fails with unknown command. |
+| `name` | `string` | yes |  | Command name | The full command name, as command list prints it: every word after help, or after the keyword name, joined by one space. No word in it is read as a keyword. A name that is a strict prefix of visible commands answers every visible command below it. Any other name in neither registry fails with unknown command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9714,11 +9647,11 @@ This command runs offline.
 | `update container image rollback name` | daemon | Return the named container to its previous image and its writes. |
 | `update data config` | daemon | Import one config into the daemon's store as a new version. |
 | `update data key` | daemon | Write one runtime-state key into the daemon's store. |
-| `update firewall domain-group` | daemon | Resolve a domain group's DNS names now and program its set. |
 | `update fleet divergence name adopt` | daemon, offline | Make the configuration a client holds the hub's configuration for it. |
 | `update irr all` | daemon | Fetch every referenced IRR dataset now. |
 | `update irr as-set` | daemon | Fetch the IRR dataset of an AS-SET now. |
 | `update irr asn` | daemon | Fetch the IRR dataset of an AS number now. |
+| `update policy address-group` | daemon | Fetch or resolve a sourced policy address group now. |
 | `update resolve rir` | daemon | Refresh the RIR delegation table from the five registry delegation files. |
 | `update serve` | daemon, offline | Show the update server's status, or start, stop and pause it. |
 | `update serve pause` | daemon | Toggle the update server's pause. |
@@ -9857,24 +9790,6 @@ Usage: `update data key <key> content <content>`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `update firewall domain-group`
-
-Asks for each name in the group at once rather than waiting for
-its TTL. A name that fails to resolve keeps the addresses Ze
-already had for it, and only a name that answers NXDOMAIN empties
-its own contribution.
-
-Mode: daemon | Wire: `ze-firewall:update-domain-group`
-Usage: `update firewall domain-group <name>`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Domain group name | A group from the firewall configuration. Every name in that group is resolved, and a name no group carries is an error that lists the groups present. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `update fleet divergence name adopt`
 
 Makes the configuration the client holds this hub's configuration
@@ -9934,6 +9849,24 @@ Usage: `update irr asn <asn>`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value: 0 to 4294967295 in plain decimal, 0.0 to 65535.65535 in asdot. A spelling that parses to no AS number is refused. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `update policy address-group`
+
+Fetches a URL-sourced policy address group or resolves
+every name in a DNS-sourced group immediately, stores
+the updated dataset, notifies consumers, and resumes
+scheduled polling if the group was previously cleared.
+
+Mode: daemon | Wire: `ze-addressgroup:update`
+Usage: `update policy address-group <name>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Sourced policy address-group name. | Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -10067,7 +10000,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*547 commands total.*
+*541 commands total.*
 
 ## Hidden commands
 
@@ -10089,7 +10022,7 @@ Owner: `bgp-adj-rib-in`
 | request bgp adj-rib-in replay routes: invalid max-msg-id \<max-msg-id\> (expected a non-negative integer) | The upper message ID cut must parse as an unsigned 64-bit integer. | `ze request bgp adj-rib-in replay routes <peer> <cursor> <max-msg-id> [family <afi/safi>]` |
 | request bgp adj-rib-in replay routes: invalid family replay cursor \<cursor\> (expected 0 or \<msg-id\>:\<store-sequence\>) | A family-scoped replay cursor must be 0 or two nonzero unsigned integers separated by a colon. | `ze request bgp adj-rib-in replay routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
 | request bgp adj-rib-in replay routes: unknown family \<afi/safi\> | The requested address family is not registered. | `ze request bgp adj-rib-in replay routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
-| request bgp adj-rib-in replay routes: eligible \<afi/safi\> route from source \<source\> has no receive message ID | Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one. | `ze show bgp rib \| adj-rib-in \| status` |
+| request bgp adj-rib-in replay routes: eligible \<afi/safi\> route from source \<source\> has no receive message ID | Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one. | `ze show rib bgp \| adj-rib-in \| status` |
 | adj-rib-in replay source progress requires cursor zero | The source-progress projection reads committed source progress rather than resuming a route cursor. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | decode adj-rib-in replay sources: invalid JSON payload | The source-progress payload must be a JSON array of ReplaySource objects. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | adj-rib-in replay source progress batch exceeds its limit | One source-progress request may inspect at most ReplaySourceBatchMax sources at once. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
@@ -10099,7 +10032,7 @@ Owner: `bgp-adj-rib-in`
 | adj-rib-in replay source progress requires a received UPDATE ID | Each source-progress entry must carry a nonzero received message ID. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | adj-rib-in replay source progress: receive store was removed | The Adj-RIB-In store was removed and can no longer report committed source progress. | `ze show doctor` |
 | adj-rib-in replay source progress: receive store entered terminal state | The Adj-RIB-In store stopped or failed terminally and can no longer report committed source progress. | `ze request restart` |
-| adj-rib-in replay source progress names a different original address | The source-progress request named a different IP address than the live session recorded for that original peer owner. | `ze show bgp rib \| adj-rib-in \| status` |
+| adj-rib-in replay source progress names a different original address | The source-progress request named a different IP address than the live session recorded for that original peer owner. | `ze show rib bgp \| adj-rib-in \| status` |
 
 ### `request bgp rib refeed-local`
 
@@ -10121,16 +10054,16 @@ Owner: `bgp-rib`
 | request bgp rib refeed-local: destination session must be nonzero | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refeed-local: expected keyword "family" before address family | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refeed-local: unknown address family \<afi/safi\> | The requested address family is not registered. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
-| the captured destination session is no longer current | Direct-row refeed must preserve the destination's live captured owner and session. | `ze show bgp rib \| status` |
+| the captured destination session is no longer current | Direct-row refeed must preserve the destination's live captured owner and session. | `ze show rib bgp \| status` |
 | direct-row refeed has no bound update-route sender | The RIB process cannot issue bound rebuild requests without an engine RPC sender. | `ze request plugin restart <configured-name>` |
-| direct-row refeed did not complete before the deadline: \<cause\> | The command deadline expired before every direct row was rebuilt. | `ze show bgp rib \| status` |
-| the captured destination session has ended | The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp \| limit peer <peer> \| extensive` |
-| direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row's stored sent message receipt. | `ze show bgp rib \| status` |
-| the captured destination session has ended: \<cause\> | The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp \| limit peer <peer> \| extensive` |
-| direct-row refeed request failed: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport. | `ze show bgp rib \| status` |
-| direct-row refeed received no bound update-route output | The bound rebuild for \<prefix\> returned no writer output. | `ze show bgp rib \| status` |
-| direct-row refeed failed for \<prefix\>: \<failure\> | The engine refused the bound rebuild for this direct row. | `ze show bgp rib \| status` |
-| direct row \<prefix\> was not rebuilt: \<warnings\> | The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current. | `ze show bgp rib \| status` |
+| direct-row refeed did not complete before the deadline: \<cause\> | The command deadline expired before every direct row was rebuilt. | `ze show rib bgp \| status` |
+| the captured destination session has ended | The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit peer <peer>` |
+| direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row's stored sent message receipt. | `ze show rib bgp \| status` |
+| the captured destination session has ended: \<cause\> | The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit peer <peer>` |
+| direct-row refeed request failed: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport. | `ze show rib bgp \| status` |
+| direct-row refeed received no bound update-route output | The bound rebuild for \<prefix\> returned no writer output. | `ze show rib bgp \| status` |
+| direct-row refeed failed for \<prefix\>: \<failure\> | The engine refused the bound rebuild for this direct row. | `ze show rib bgp \| status` |
+| direct row \<prefix\> was not rebuilt: \<warnings\> | The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current. | `ze show rib bgp \| status` |
 
 ### `request bgp rib refresh-selected`
 
@@ -10153,14 +10086,14 @@ Owner: `bgp-rib`
 | request bgp rib refresh-selected: expected keyword "family" before address family | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refresh-selected: unknown address family \<afi/safi\> | The requested address family is not registered. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | an ordinary destination has no deciding refresh worker | Selected family refresh requires an active deciding refresh dispatcher. | `ze request plugin restart <configured-name>` |
-| the captured ordinary destination session is no longer current | Selected refresh must preserve the destination's live captured owner and session. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh dispatcher has stopped; reconnect the deciding process | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh names no admitted destination Session; use its current ordinary UP receipt | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from its captured destination; preserve the original Peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected output to \<peer\> Session \<destination-session\> was refused because the engine retired that Session (\<cause\>); its routes leave with the Session's DOWN and its successor Session sends its own initial sync, so repeat the operation once the peer is established again | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh family was not registered for this captured Session; use a family from its OPEN | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from the active captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from the queued captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
+| the captured ordinary destination session is no longer current | Selected refresh must preserve the destination's live captured owner and session. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh dispatcher has stopped; reconnect the deciding process | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh names no admitted destination Session; use its current ordinary UP receipt | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from its captured destination; preserve the original Peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected output to \<peer\> Session \<destination-session\> was refused because the engine retired that Session (\<cause\>); its routes leave with the Session's DOWN and its successor Session sends its own initial sync, so repeat the operation once the peer is established again | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh family was not registered for this captured Session; use a family from its OPEN | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from the active captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from the queued captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
 | the selected refresh dispatcher failed fatally: \<cause\> | The dispatcher stopped deciding output for every destination, so no refresh can settle. | `ze request plugin restart <configured-name>` |
-| selected family refresh did not settle: \<cause\> | The destination refresh did not finish before the command deadline or its captured session ended. | `ze show bgp rib \| status` |
+| selected family refresh did not settle: \<cause\> | The destination refresh did not finish before the command deadline or its captured session ended. | `ze show rib bgp \| status` |
