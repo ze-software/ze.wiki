@@ -8189,7 +8189,7 @@ The policy-routes plugin depends on the firewall plugin. Both must be available 
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`from`) and actions (`then`); the backend lowers them to kernel expressions.
+Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`when`) and actions (`then`); the backend lowers them to kernel expressions.
 
 ## Backend
 
@@ -8231,7 +8231,7 @@ firewall {
             priority 0;
             policy drop;
             term allow-ssh {
-                from {
+                when {
                     destination-port 22;
                     protocol tcp;
                 }
@@ -8240,7 +8240,7 @@ firewall {
                 }
             }
             term allow-established {
-                from {
+                when {
                     connection-state established,related;
                 }
                 then {
@@ -8264,7 +8264,7 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 
 `ip` and `ip6` tables need no guard: a config referencing one of those families is already split by family before it reaches the backend.
 
-A table of family `arp` sees the ARP header where the other families see the IP header, so a match that reads the IP header or the transport header behind it is refused there at verify: `source-address`, `destination-address`, `source-port`, `destination-port`, `protocol`, `connection-state`, `connection-mark`, `tcp-flags`, a named-set match, and the IRR and domain-group leaves. The error names the leaf and says "family arp carries no IP header"; move the term to a table of family `ip`, `ip6` or `inet`. `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
+A table of family `arp` sees the ARP header where the other families see the IP header, so a match that reads the IP header or the transport header behind it is refused there at verify: `source-address`, `destination-address`, `source-port`, `destination-port`, `protocol`, `connection-state`, `connection-mark`, `tcp-flags`, a policy-group set match, and the IRR leaves. The error names the leaf and says "family arp carries no IP header"; move the term to a table of family `ip`, `ip6` or `inet`. `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
 
 ### Reserved table names
 
@@ -8286,28 +8286,31 @@ firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner 
 
 | Config key | Match | Example |
 |---|---|---|
-| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
-| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
-| `source-port` | Port or range | `source-port 1024-65535;` |
-| `destination-port` | Port, range, or list | `destination-port 80,443;` |
+| `source-address` | IP prefixes, hosts, `@address-group`, or `none` (leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ @noc 192.0.2.1 ];` |
+| `destination-address` | IP prefixes, hosts, `@address-group`, or `none` (leaf-list) | `destination-address 192.168.1.0/24;` or `destination-address @servers;` |
+| `source-port` | Port, range, comma-list, or `@port-group` | `source-port 1024-65535;` or `source-port @ephemeral;` |
+| `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol | `protocol tcp;` |
-| `input-interface` | Interface name | `input-interface eth0;` |
-| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `input-interface` | Interface name, prefix wildcard, or `@interface-group` | `input-interface eth0;` or `input-interface @lan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type | `icmpv6-type nd-neighbor-solicit;` |
 | `connection-state` | Conntrack states | `connection-state established,related;` |
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
 | `dscp` | DSCP value | `dscp ef;` |
-| `tcp-flags` | TCP header flags | `tcp-flags syn;` or `tcp-flags syn,ack;` |
-| `source-address @set` | Named set lookup | `source-address @blocked;` |
-| `destination-local` | Destination is an address held by this router (no value) | `destination-local;` |
-| `source-domain-group` | Source against a DNS-sourced group | `source-domain-group cdn;` |
-| `destination-domain-group` | Destination against a DNS-sourced group | `destination-domain-group cdn;` |
+| `tcp-flags` | TCP header flags (`<flags>`, `<flags>/<mask>`, `none/<mask>`) | `tcp-flags syn/syn,rst;` or `tcp-flags none/syn,rst;` |
+| `destination-local` | Destination is an address held by this router (no value, `kernel` only) | `destination-local;` |
+| `fib` | Route-type lookup (`lookup source-address\|destination-address; type [ ... ]; invert ...;`, `kernel` only) | `fib { lookup source-address; type [ local ]; }` |
+| `socket-transparent` | Existing local `IP_TRANSPARENT` socket (no value, `kernel` only) | `socket-transparent;` |
 
-`tcp-flags` accepts a comma-separated list of `fin`, `syn`, `rst`, `psh`, `ack`, and `urg`. On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before checking the flags so terms without `protocol tcp;` still match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to TCP ACL flag masks. Valid in `ip`, `ip6`, and `inet` tables, and refused in `arp` tables.
+`tcp-flags` accepts `<flags>`, `<flags>/<mask>`, or `none/<mask>` using `fin`, `syn`, `rst`, `psh`, `ack`, and `urg`. On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before checking the flags so terms without `protocol tcp;` still match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to TCP ACL flag masks. Valid in `ip`, `ip6`, and `inet` tables, and refused in `arp` tables.
 
-`destination-local` matches packets addressed to any address currently held on one of the router's interfaces (including dynamically learned DHCP addresses) without matching forwarded transit traffic. The `kernel` backend lowers it to `fib daddr type local`. Valid only in `ip` and `ip6` tables (refused in `inet`, `arp`, `bridge`, `netdev`, and on the `vpp` backend). For dual-stack port publishing, write one term in an `ip` table and one in an `ip6` table.
+`destination-local` matches packets addressed to any address currently held on one of the router's interfaces (including dynamically learned DHCP addresses) without matching forwarded transit traffic. The `kernel` backend lowers it to `fib daddr type local`. Valid in `ip`, `ip6`, and `inet` tables (`CONFIG_NFT_FIB_INET` in `inet`; refused in `arp`, `bridge`, `netdev`, and on the `vpp` backend).
+
+`fib` matches kernel route address types via `fib { lookup source-address|destination-address; type [ ... ]; invert true|false; }` in `ip`, `ip6`, and `inet` tables (`kernel` backend only). `local`, `unicast`, `broadcast`, `multicast`, and `anycast` work across `ip`, `ip6`, and `inet`; `blackhole`, `unreachable`, and `prohibit` are IPv6-only.
+
+`socket-transparent` matches packets belonging to an existing local `IP_TRANSPARENT` socket on `prerouting`, `input`, and `output` chains (including regular chains reached via `jump` or `goto`; `kernel` backend only, `CONFIG_NFT_SOCKET`).
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
@@ -8331,6 +8334,8 @@ A PPPoE client is matched by its configured name: the session device of `pppoe-c
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
 | `masquerade` | Masquerade | `masquerade;` or `masquerade { port-range "1024-65535"; }` or `masquerade { random; }` |
 | `redirect` | Redirect to port | `redirect { to 8080; }` |
+| `tproxy` | Transparent proxy interception (`prerouting` filter chains, TCP/UDP, `kernel` only) | `tproxy { to-port 12345; }` |
+| `add-to-group` | Insert packet source or destination IP into a `dynamic` policy address-group (`kernel` only) | `add-to-group { group @scanners; field source; }` |
 | `notrack` | Disable conntrack | `notrack;` |
 | `flow-offload` | Hardware offload | `flow-offload { flowtable ft0; }` |
 | `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
@@ -8362,7 +8367,7 @@ firewall {
             priority 0;
             policy accept;
             term clamp {
-                from {
+                when {
                     output-interface "pppoe*";
                     protocol tcp;
                 }
@@ -8395,7 +8400,7 @@ VPP works behind the `ze_vpp` build tag, but is post-release and not supported i
 
 - **Filter and rate-limit rules:** Supports `source-address`, `destination-address`, `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop`, one port range per term, `connection-state established,related` (`new` and `invalid` refused), and `mark-set` / `limit-rate` within classify limits (IPv4 addresses, exact ports, not combined in one term).
 - **NAT44-ED:** IPv4 only. `snat` and `masquerade` refuse `source-address` matches (VPP NAT44 applies to the whole inside interface). `dnat` requires both `protocol` and `destination-port` matches.
-- **Refused on VPP:** `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings.
+- **Refused on VPP:** `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `tproxy`, `socket-transparent`, `destination-local`, `fib`, `dynamic` address groups, `external` address groups, `add-to-group`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings.
 
 See [Features by Data Plane](dataplane-features) for the full compatibility matrix.
 
@@ -8432,46 +8437,65 @@ and is not reported as a timeout.
 The `result` label is what separates a healthy-but-slow apply from one that gave
 up: a 10 second success and a 10 second timeout land in the same latency bucket.
 
-## Named sets
+## Policy groups, dynamic sets, and external sets
 
-```text
+Named sets are defined under `policy { }` (not inside `firewall table { }`) and referenced as `@<name>` from firewall `when` blocks. `firewall` lowers each referenced group into a table-local kernel set automatically:
+
+| Policy group | Kernel set name | nftables type and flags |
+|---|---|---|
+| `policy address-group <name>` (IPv4) | `pg4_<name>` | `ipv4_addr`, `flags interval` (unless `external` sets `interval false`) |
+| `policy address-group <name>` (IPv6) | `pg6_<name>` | `ipv6_addr`, `flags interval` (unless `external` sets `interval false`) |
+| `policy port-group <name>` | `pgp_<name>` | `inet_service`, `flags interval` when any entry is a range |
+| `policy interface-group <name>` | `pgi_<name>` | `ifname` (exact names, no `*` wildcard) |
+
+When a generated set name would exceed 255 bytes, Ze falls back to a SHA-256 `pgh_` name. Each `policy address-group` carries at most one membership source (`cidr`, `dns`, `url`, `country`, `dynamic`, or `external`). Bare hosts normalize to `/32` or `/128`, CIDR prefixes with host bits set are refused with the canonical network as the fix, explicit `none` matches nobody, and empty groups serve as placeholders beside other members.
+
+Inside a `when` block, `source-address` and `destination-address` are ANDed, and dual-stack groups split automatically into IPv4 and IPv6 rules in `family inet`. When distinct `(source, destination)` combinations must not cross-match, write separate `term` blocks for each combination.
+
+```ze
+policy {
+    address-group intercept-clients {
+        cidr [ 192.0.2.0/24 2001:db8:1::/48 ];
+    }
+    address-group intercept-targets {
+        cidr [ 198.51.100.0/24 2001:db8:2::/48 ];
+    }
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+}
 firewall {
     backend kernel;
-    table wan {
+    table intercept {
         family inet;
-        set blocked {
-            type ipv4;
-            flags-timeout;
-            element 10.0.0.1 {}
-            element 10.0.0.2 {
-                timeout 3600;
-            }
-        }
-        set trusted-nets {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/24 {}
-            element 198.51.100.1 {}
-        }
-        chain input {
+        chain prerouting {
             type filter;
-            hook input;
-            priority 0;
-            policy drop;
-            term allow-trusted {
-                from {
-                    source-address @trusted-nets;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term bypass-ext {
+                when {
+                    destination-address @bypass-targets;
                 }
                 then {
                     accept;
                 }
             }
-            term block-list {
-                from {
-                    source-address @blocked;
+            term intercept-tcp {
+                when {
+                    protocol tcp;
+                    destination-port 80;
+                    source-address @intercept-clients;
+                    destination-address @intercept-targets;
                 }
                 then {
-                    drop;
+                    tproxy { to-port 12345; }
+                    mark-set { value 1; }
+                    accept;
                 }
             }
         }
@@ -8479,60 +8503,29 @@ firewall {
 }
 ```
 
-`flags-interval` enables CIDR prefix ranges and bare host addresses in `ipv4` and `ipv6` sets. The `kernel` backend expands each element into numerically sorted half-open intervals in nftables. When a set combines `flags-interval` and `flags-timeout`, Ze attaches each per-element timeout to the interval start element.
+### Sourced address groups (`url`, `dns`, `country`)
 
-`ze config validate`, commit, reload, and daemon startup enforce strict set validation rules before apply:
+The `address-group` plugin owns live `url`, `dns`, and `country` sources (replacing the retired `firewall domain-group`), persists stored datasets across restarts, and notifies the firewall without requiring a commit. `show`, `update`, and `clear policy address-group` manage those datasets.
 
-- **Contradictory flags:** `flags-constant` cannot combine with `flags-dynamic` or `flags-timeout`.
-- **Element timeout without `flags-timeout`:** Any element with a non-zero `timeout` requires `flags-timeout;` on the enclosing set.
-- **CIDR prefix without `flags-interval`:** A CIDR prefix element on an `ipv4` or `ipv6` set requires `flags-interval;`.
-- **Canonical prefixes:** A CIDR prefix with host bits set (for example `192.0.2.5/24`) is refused with its canonical network (`192.0.2.0/24`).
-- **Address family and zones:** Every element in an `ipv4` or `ipv6` set must match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6 address.
-- **Non-overlapping intervals:** Overlapping prefixes or host addresses inside a `flags-interval` set are refused. Adjacent non-overlapping intervals (such as `192.0.2.0/25` and `192.0.2.128/25`) are accepted.
+### Packet-learned sets (`dynamic`)
 
-If a startup configuration contains an invalid set, `ze start` exits 1 naming the set, element, and fix (`ze doctor` reports it under `config-plugin-verify`).
+On the Linux `kernel` firewall backend, `dynamic` address groups are populated from packet headers by `then { add-to-group { group @<name>; field source|destination; } }`. Each `dynamic` group belongs to at most one firewall table, refuses `invert yes` (because `NFT_LOOKUP_F_INV` matches every packet on an empty set), survives unrelated reloads in place, and reports live occupancy and remaining `expires` through `show firewall group` and `show firewall ruleset`.
 
-A rule's `counter` counts the packets its term matched. Earlier builds placed the counter ahead of the term's matches, so per-term counters reported every packet the chain saw.
+### Externally populated sets (`external`)
 
-## Domain groups
+An external daemon or control-plane feed can populate a Ze-owned nftables set directly over netlink by declaring `external` on a `policy address-group` (`pg4_<name>` / `pg6_<name>`, `kernel` backend only):
 
-A `domain-group` is an address set filled from DNS. Ze resolves the A and AAAA records of each name, programs the addresses into two nftables sets (`domain_v4_<name>` and `domain_v6_<name>`), and resolves each name again when its own answer expires. A set is rewritten only when the addresses changed.
-
-```text
-firewall {
-    domain-group cdn {
-        domain-names [ cdn.example.com static.example.net ];
-        ttl-floor 60;
-    }
-    table wan {
-        chain forward {
-            term allow-cdn {
-                from { destination-domain-group cdn; }
-                then { accept; }
-            }
-        }
-    }
-}
-```
-
-| Leaf | Default | Meaning |
+| Leaf | Type | Description |
 |---|---|---|
-| `domain-names` | none | The DNS names whose addresses are the members. At most 64 addresses are taken from one name and one family, with a warning for the rest. |
-| `ttl-floor` | 60 seconds | The shortest wait before a name is resolved again, whatever its TTL. A TTL of 0 also waits the floor. |
+| `external family` | `ipv4` or `ipv6` (mandatory) | Single address family for the kernel set |
+| `external interval` | boolean (default `true`) | Enables `flags interval` (CIDR prefix elements) when `true`, or exact host matching when `false` |
+| `external size` | uint32 (optional) | Optional maximum element count enforced by the kernel |
+| `external timeout` | uint32, seconds (optional) | Optional default element expiry timeout in seconds |
 
-Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
-
-Each stored answer also keeps when it expires: the time it arrived plus its TTL, never less than `ttl-floor` and never more than a day. A restart asks again only for the names whose stored answer has expired, and asks for each of the others when its own expiry comes, so a reboot enforces the same addresses it enforced before. Every answer renews the stored expiry, including one that confirms the same addresses, so a name at the 60-second floor writes its entry up to 1,440 times a day per family. A name stored by a Ze that predates the expiry is asked for once at start.
-
-`ze doctor` reports `doctor-firewall-domain-group-unreadable-data` when a stored answer of a referenced group cannot be read (its addresses are missing from the set until the next answer rewrites it), and `doctor-firewall-domain-group-unsaved-answer` when an answer could not be written to the store: the name goes on enforcing the addresses it held before, and a restart does not have the newer answer. Fix the store error the finding names, then run `update firewall domain-group <name>`; the next write that succeeds clears the finding. Only the running daemon reports the unsaved answer, because only the plugin's process knows the write failed.
-
-| Command | Purpose |
-|---|---|
-| `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
-| `update firewall domain-group <name>` | Resolve the group's names now and program its sets |
-| `clear firewall domain-group <name>` | Remove the addresses Ze cached for a group |
-
-Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
+- **Single-table scoping:** Each `external` group may be referenced by at most one firewall table.
+- **`invert yes` and consumer limits:** Ze refuses `invert yes` on `external` groups at commit. Service ACLs (`allow-from`/`deny-from`), BGP prefix lists, policy routes, `add-to-group`, and `firewall backend vpp` refuse `external` groups.
+- **In-place reload and rollback preservation:** Unrelated firewall reloads and restore rollbacks update the table in place (`FlushChain`), preserving surviving `external` sets and their live elements. Incompatible pre-existing out-of-band kernel sets are refused instead of wiped.
+- **Live inspection and drift:** `show firewall group`, `show firewall group | limit name <name>`, and `show firewall ruleset` query the live kernel set (`readLiveSetFromKernel`), reporting `external`, `kernel-set`, `interval`, `count`, and live address elements without triggering firewall drift.
 
 ## Tables other features install
 
@@ -8621,7 +8614,7 @@ firewall {
             priority 0;
             policy drop;
             term from-cloudflare {
-                from {
+                when {
                     source-asn 13335;
                 }
                 then {
@@ -8705,9 +8698,9 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall trace table <name> ...` | Trace a synthetic packet read-only against applied rules (`kernel` and `vpp` backends). |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend). |
 | `show firewall irr` | The IRR list the firewall enforces for each reference, including `oversized` for a list too large to program. |
-| `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
-| `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
-| `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
+| `show policy address-group [<name>]` | Inspect policy address groups and stored `url`/`dns`/`country` membership. |
+| `update policy address-group <name>` | Refresh a sourced policy address group immediately. |
+| `clear policy address-group <name>` | Clear stored members of a sourced policy address group. |
 | `show firewall irr prefix \| limit name <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
 | `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
 | `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
@@ -10161,7 +10154,8 @@ The config engine walks the written configuration before applying schema default
 
 In addition to YANG `ze:backend` gates, the VPP verifiers enforce per-rule and per-qdisc compatibility limits before apply:
 
-- **Firewall on VPP:** Filter chains translate to VPP ACL rules and NAT chains translate to VPP NAT44-ED. VPP refuses `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings. SNAT and masquerade refuse source-address matches on VPP, and DNAT requires both `protocol` and `destination-port`. See [Firewall](firewall) for the complete table.
+- **Firewall on VPP:** Filter chains translate to VPP ACL rules and NAT chains translate to VPP NAT44-ED. VPP refuses `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `tproxy`, `socket-transparent`, `destination-local`, `fib`, `dynamic` address groups, `external` address groups (`/policy/address-group/external`), `add-to-group`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings. SNAT and masquerade refuse source-address matches on VPP, and DNAT requires both `protocol` and `destination-port`. See [Firewall](firewall) for the complete table.
+- **Policy-routing local routes:** `/routing/table/static/route/local` (`RTN_LOCAL` routes used with TPROXY mark routing rules) is `kernel`-only and refused under `interface backend vpp`.
 - **Traffic control on VPP:** Supports `htb` and `tbf` qdiscs with `dscp` and `protocol` filters. Root qdisc `rate` (`traffic/control/interface/qdisc/rate`), `mark` filters, and other qdiscs are refused on VPP. See [Traffic Control](traffic-control) for the full matrix.
 
 ## See also
@@ -28558,7 +28552,7 @@ The interop scenarios `pppoe-ipv6cp-ze-client` and `pppoe-ipv6cp-rejected-ze-cli
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`from`) and actions (`then`); the backend lowers them to kernel expressions.
+Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG section. The abstract data model describes matches (`when`) and actions (`then`); the backend lowers them to kernel expressions.
 
 ## Backend
 
@@ -28600,7 +28594,7 @@ firewall {
             priority 0;
             policy drop;
             term allow-ssh {
-                from {
+                when {
                     destination-port 22;
                     protocol tcp;
                 }
@@ -28609,7 +28603,7 @@ firewall {
                 }
             }
             term allow-established {
-                from {
+                when {
                     connection-state established,related;
                 }
                 then {
@@ -28633,7 +28627,7 @@ An `inet` table sees both IPv4 and IPv6 traffic in the same chain, and a few low
 
 `ip` and `ip6` tables need no guard: a config referencing one of those families is already split by family before it reaches the backend.
 
-A table of family `arp` sees the ARP header where the other families see the IP header, so a match that reads the IP header or the transport header behind it is refused there at verify: `source-address`, `destination-address`, `source-port`, `destination-port`, `protocol`, `connection-state`, `connection-mark`, `tcp-flags`, a named-set match, and the IRR and domain-group leaves. The error names the leaf and says "family arp carries no IP header"; move the term to a table of family `ip`, `ip6` or `inet`. `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
+A table of family `arp` sees the ARP header where the other families see the IP header, so a match that reads the IP header or the transport header behind it is refused there at verify: `source-address`, `destination-address`, `source-port`, `destination-port`, `protocol`, `connection-state`, `connection-mark`, `tcp-flags`, a policy-group set match, and the IRR leaves. The error names the leaf and says "family arp carries no IP header"; move the term to a table of family `ip`, `ip6` or `inet`. `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
 
 ### Reserved table names
 
@@ -28655,28 +28649,31 @@ firewall table "iface_rpf": its kernel name "ze_iface_rpf" is reserved by owner 
 
 | Config key | Match | Example |
 |---|---|---|
-| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
-| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
-| `source-port` | Port or range | `source-port 1024-65535;` |
-| `destination-port` | Port, range, or list | `destination-port 80,443;` |
+| `source-address` | IP prefixes, hosts, `@address-group`, or `none` (leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ @noc 192.0.2.1 ];` |
+| `destination-address` | IP prefixes, hosts, `@address-group`, or `none` (leaf-list) | `destination-address 192.168.1.0/24;` or `destination-address @servers;` |
+| `source-port` | Port, range, comma-list, or `@port-group` | `source-port 1024-65535;` or `source-port @ephemeral;` |
+| `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol | `protocol tcp;` |
-| `input-interface` | Interface name | `input-interface eth0;` |
-| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `input-interface` | Interface name, prefix wildcard, or `@interface-group` | `input-interface eth0;` or `input-interface @lan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type | `icmpv6-type nd-neighbor-solicit;` |
 | `connection-state` | Conntrack states | `connection-state established,related;` |
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
 | `dscp` | DSCP value | `dscp ef;` |
-| `tcp-flags` | TCP header flags | `tcp-flags syn;` or `tcp-flags syn,ack;` |
-| `source-address @set` | Named set lookup | `source-address @blocked;` |
-| `destination-local` | Destination is an address held by this router (no value) | `destination-local;` |
-| `source-domain-group` | Source against a DNS-sourced group | `source-domain-group cdn;` |
-| `destination-domain-group` | Destination against a DNS-sourced group | `destination-domain-group cdn;` |
+| `tcp-flags` | TCP header flags (`<flags>`, `<flags>/<mask>`, `none/<mask>`) | `tcp-flags syn/syn,rst;` or `tcp-flags none/syn,rst;` |
+| `destination-local` | Destination is an address held by this router (no value, `kernel` only) | `destination-local;` |
+| `fib` | Route-type lookup (`lookup source-address\|destination-address; type [ ... ]; invert ...;`, `kernel` only) | `fib { lookup source-address; type [ local ]; }` |
+| `socket-transparent` | Existing local `IP_TRANSPARENT` socket (no value, `kernel` only) | `socket-transparent;` |
 
-`tcp-flags` accepts a comma-separated list of `fin`, `syn`, `rst`, `psh`, `ack`, and `urg`. On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before checking the flags so terms without `protocol tcp;` still match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to TCP ACL flag masks. Valid in `ip`, `ip6`, and `inet` tables, and refused in `arp` tables.
+`tcp-flags` accepts `<flags>`, `<flags>/<mask>`, or `none/<mask>` using `fin`, `syn`, `rst`, `psh`, `ack`, and `urg`. On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before checking the flags so terms without `protocol tcp;` still match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to TCP ACL flag masks. Valid in `ip`, `ip6`, and `inet` tables, and refused in `arp` tables.
 
-`destination-local` matches packets addressed to any address currently held on one of the router's interfaces (including dynamically learned DHCP addresses) without matching forwarded transit traffic. The `kernel` backend lowers it to `fib daddr type local`. Valid only in `ip` and `ip6` tables (refused in `inet`, `arp`, `bridge`, `netdev`, and on the `vpp` backend). For dual-stack port publishing, write one term in an `ip` table and one in an `ip6` table.
+`destination-local` matches packets addressed to any address currently held on one of the router's interfaces (including dynamically learned DHCP addresses) without matching forwarded transit traffic. The `kernel` backend lowers it to `fib daddr type local`. Valid in `ip`, `ip6`, and `inet` tables (`CONFIG_NFT_FIB_INET` in `inet`; refused in `arp`, `bridge`, `netdev`, and on the `vpp` backend).
+
+`fib` matches kernel route address types via `fib { lookup source-address|destination-address; type [ ... ]; invert true|false; }` in `ip`, `ip6`, and `inet` tables (`kernel` backend only). `local`, `unicast`, `broadcast`, `multicast`, and `anycast` work across `ip`, `ip6`, and `inet`; `blackhole`, `unreachable`, and `prohibit` are IPv6-only.
+
+`socket-transparent` matches packets belonging to an existing local `IP_TRANSPARENT` socket on `prerouting`, `input`, and `output` chains (including regular chains reached via `jump` or `goto`; `kernel` backend only, `CONFIG_NFT_SOCKET`).
 
 A trailing `*` on an interface name produces a prefix match (`"l2tp*"` matches l2tp0, l2tp1, etc.).
 
@@ -28700,6 +28697,8 @@ A PPPoE client is matched by its configured name: the session device of `pppoe-c
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
 | `masquerade` | Masquerade | `masquerade;` or `masquerade { port-range "1024-65535"; }` or `masquerade { random; }` |
 | `redirect` | Redirect to port | `redirect { to 8080; }` |
+| `tproxy` | Transparent proxy interception (`prerouting` filter chains, TCP/UDP, `kernel` only) | `tproxy { to-port 12345; }` |
+| `add-to-group` | Insert packet source or destination IP into a `dynamic` policy address-group (`kernel` only) | `add-to-group { group @scanners; field source; }` |
 | `notrack` | Disable conntrack | `notrack;` |
 | `flow-offload` | Hardware offload | `flow-offload { flowtable ft0; }` |
 | `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
@@ -28731,7 +28730,7 @@ firewall {
             priority 0;
             policy accept;
             term clamp {
-                from {
+                when {
                     output-interface "pppoe*";
                     protocol tcp;
                 }
@@ -28764,7 +28763,7 @@ VPP works behind the `ze_vpp` build tag, but is post-release and not supported i
 
 - **Filter and rate-limit rules:** Supports `source-address`, `destination-address`, `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop`, one port range per term, `connection-state established,related` (`new` and `invalid` refused), and `mark-set` / `limit-rate` within classify limits (IPv4 addresses, exact ports, not combined in one term).
 - **NAT44-ED:** IPv4 only. `snat` and `masquerade` refuse `source-address` matches (VPP NAT44 applies to the whole inside interface). `dnat` requires both `protocol` and `destination-port` matches.
-- **Refused on VPP:** `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings.
+- **Refused on VPP:** `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `tproxy`, `socket-transparent`, `destination-local`, `fib`, `dynamic` address groups, `external` address groups, `add-to-group`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings.
 
 See [Features by Data Plane](dataplane-features) for the full compatibility matrix.
 
@@ -28801,46 +28800,65 @@ and is not reported as a timeout.
 The `result` label is what separates a healthy-but-slow apply from one that gave
 up: a 10 second success and a 10 second timeout land in the same latency bucket.
 
-## Named sets
+## Policy groups, dynamic sets, and external sets
 
-```text
+Named sets are defined under `policy { }` (not inside `firewall table { }`) and referenced as `@<name>` from firewall `when` blocks. `firewall` lowers each referenced group into a table-local kernel set automatically:
+
+| Policy group | Kernel set name | nftables type and flags |
+|---|---|---|
+| `policy address-group <name>` (IPv4) | `pg4_<name>` | `ipv4_addr`, `flags interval` (unless `external` sets `interval false`) |
+| `policy address-group <name>` (IPv6) | `pg6_<name>` | `ipv6_addr`, `flags interval` (unless `external` sets `interval false`) |
+| `policy port-group <name>` | `pgp_<name>` | `inet_service`, `flags interval` when any entry is a range |
+| `policy interface-group <name>` | `pgi_<name>` | `ifname` (exact names, no `*` wildcard) |
+
+When a generated set name would exceed 255 bytes, Ze falls back to a SHA-256 `pgh_` name. Each `policy address-group` carries at most one membership source (`cidr`, `dns`, `url`, `country`, `dynamic`, or `external`). Bare hosts normalize to `/32` or `/128`, CIDR prefixes with host bits set are refused with the canonical network as the fix, explicit `none` matches nobody, and empty groups serve as placeholders beside other members.
+
+Inside a `when` block, `source-address` and `destination-address` are ANDed, and dual-stack groups split automatically into IPv4 and IPv6 rules in `family inet`. When distinct `(source, destination)` combinations must not cross-match, write separate `term` blocks for each combination.
+
+```ze
+policy {
+    address-group intercept-clients {
+        cidr [ 192.0.2.0/24 2001:db8:1::/48 ];
+    }
+    address-group intercept-targets {
+        cidr [ 198.51.100.0/24 2001:db8:2::/48 ];
+    }
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+}
 firewall {
     backend kernel;
-    table wan {
+    table intercept {
         family inet;
-        set blocked {
-            type ipv4;
-            flags-timeout;
-            element 10.0.0.1 {}
-            element 10.0.0.2 {
-                timeout 3600;
-            }
-        }
-        set trusted-nets {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/24 {}
-            element 198.51.100.1 {}
-        }
-        chain input {
+        chain prerouting {
             type filter;
-            hook input;
-            priority 0;
-            policy drop;
-            term allow-trusted {
-                from {
-                    source-address @trusted-nets;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term bypass-ext {
+                when {
+                    destination-address @bypass-targets;
                 }
                 then {
                     accept;
                 }
             }
-            term block-list {
-                from {
-                    source-address @blocked;
+            term intercept-tcp {
+                when {
+                    protocol tcp;
+                    destination-port 80;
+                    source-address @intercept-clients;
+                    destination-address @intercept-targets;
                 }
                 then {
-                    drop;
+                    tproxy { to-port 12345; }
+                    mark-set { value 1; }
+                    accept;
                 }
             }
         }
@@ -28848,60 +28866,29 @@ firewall {
 }
 ```
 
-`flags-interval` enables CIDR prefix ranges and bare host addresses in `ipv4` and `ipv6` sets. The `kernel` backend expands each element into numerically sorted half-open intervals in nftables. When a set combines `flags-interval` and `flags-timeout`, Ze attaches each per-element timeout to the interval start element.
+### Sourced address groups (`url`, `dns`, `country`)
 
-`ze config validate`, commit, reload, and daemon startup enforce strict set validation rules before apply:
+The `address-group` plugin owns live `url`, `dns`, and `country` sources (replacing the retired `firewall domain-group`), persists stored datasets across restarts, and notifies the firewall without requiring a commit. `show`, `update`, and `clear policy address-group` manage those datasets.
 
-- **Contradictory flags:** `flags-constant` cannot combine with `flags-dynamic` or `flags-timeout`.
-- **Element timeout without `flags-timeout`:** Any element with a non-zero `timeout` requires `flags-timeout;` on the enclosing set.
-- **CIDR prefix without `flags-interval`:** A CIDR prefix element on an `ipv4` or `ipv6` set requires `flags-interval;`.
-- **Canonical prefixes:** A CIDR prefix with host bits set (for example `192.0.2.5/24`) is refused with its canonical network (`192.0.2.0/24`).
-- **Address family and zones:** Every element in an `ipv4` or `ipv6` set must match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6 address.
-- **Non-overlapping intervals:** Overlapping prefixes or host addresses inside a `flags-interval` set are refused. Adjacent non-overlapping intervals (such as `192.0.2.0/25` and `192.0.2.128/25`) are accepted.
+### Packet-learned sets (`dynamic`)
 
-If a startup configuration contains an invalid set, `ze start` exits 1 naming the set, element, and fix (`ze doctor` reports it under `config-plugin-verify`).
+On the Linux `kernel` firewall backend, `dynamic` address groups are populated from packet headers by `then { add-to-group { group @<name>; field source|destination; } }`. Each `dynamic` group belongs to at most one firewall table, refuses `invert yes` (because `NFT_LOOKUP_F_INV` matches every packet on an empty set), survives unrelated reloads in place, and reports live occupancy and remaining `expires` through `show firewall group` and `show firewall ruleset`.
 
-A rule's `counter` counts the packets its term matched. Earlier builds placed the counter ahead of the term's matches, so per-term counters reported every packet the chain saw.
+### Externally populated sets (`external`)
 
-## Domain groups
+An external daemon or control-plane feed can populate a Ze-owned nftables set directly over netlink by declaring `external` on a `policy address-group` (`pg4_<name>` / `pg6_<name>`, `kernel` backend only):
 
-A `domain-group` is an address set filled from DNS. Ze resolves the A and AAAA records of each name, programs the addresses into two nftables sets (`domain_v4_<name>` and `domain_v6_<name>`), and resolves each name again when its own answer expires. A set is rewritten only when the addresses changed.
-
-```text
-firewall {
-    domain-group cdn {
-        domain-names [ cdn.example.com static.example.net ];
-        ttl-floor 60;
-    }
-    table wan {
-        chain forward {
-            term allow-cdn {
-                from { destination-domain-group cdn; }
-                then { accept; }
-            }
-        }
-    }
-}
-```
-
-| Leaf | Default | Meaning |
+| Leaf | Type | Description |
 |---|---|---|
-| `domain-names` | none | The DNS names whose addresses are the members. At most 64 addresses are taken from one name and one family, with a warning for the rest. |
-| `ttl-floor` | 60 seconds | The shortest wait before a name is resolved again, whatever its TTL. A TTL of 0 also waits the floor. |
+| `external family` | `ipv4` or `ipv6` (mandatory) | Single address family for the kernel set |
+| `external interval` | boolean (default `true`) | Enables `flags interval` (CIDR prefix elements) when `true`, or exact host matching when `false` |
+| `external size` | uint32 (optional) | Optional maximum element count enforced by the kernel |
+| `external timeout` | uint32, seconds (optional) | Optional default element expiry timeout in seconds |
 
-Each name and family keeps its own schedule, so one short TTL does not pull the others. A commit that names a group Ze has never resolved is refused: run `update firewall domain-group <name>` first. A permit rule keyed on a DNS name trusts whoever controls that name.
-
-Each stored answer also keeps when it expires: the time it arrived plus its TTL, never less than `ttl-floor` and never more than a day. A restart asks again only for the names whose stored answer has expired, and asks for each of the others when its own expiry comes, so a reboot enforces the same addresses it enforced before. Every answer renews the stored expiry, including one that confirms the same addresses, so a name at the 60-second floor writes its entry up to 1,440 times a day per family. A name stored by a Ze that predates the expiry is asked for once at start.
-
-`ze doctor` reports `doctor-firewall-domain-group-unreadable-data` when a stored answer of a referenced group cannot be read (its addresses are missing from the set until the next answer rewrites it), and `doctor-firewall-domain-group-unsaved-answer` when an answer could not be written to the store: the name goes on enforcing the addresses it held before, and a restart does not have the newer answer. Fix the store error the finding names, then run `update firewall domain-group <name>`; the next write that succeeds clears the finding. Only the running daemon reports the unsaved answer, because only the plugin's process knows the write failed.
-
-| Command | Purpose |
-|---|---|
-| `show firewall domain-group [<name>]` | What each group's names resolve to, and why a cache entry is missing |
-| `update firewall domain-group <name>` | Resolve the group's names now and program its sets |
-| `clear firewall domain-group <name>` | Remove the addresses Ze cached for a group |
-
-Set elements support optional per-element timeouts for dynamic blocklists. A timeout on any element marks the whole set as timeout-capable, which is what makes the kernel accept the per-element value. Earlier builds populated the element timeout but not the set flag, and nftables silently dropped every one, so elements never expired. If you are relying on timeouts to age out a blocklist, this is the fix that made them take effect.
+- **Single-table scoping:** Each `external` group may be referenced by at most one firewall table.
+- **`invert yes` and consumer limits:** Ze refuses `invert yes` on `external` groups at commit. Service ACLs (`allow-from`/`deny-from`), BGP prefix lists, policy routes, `add-to-group`, and `firewall backend vpp` refuse `external` groups.
+- **In-place reload and rollback preservation:** Unrelated firewall reloads and restore rollbacks update the table in place (`FlushChain`), preserving surviving `external` sets and their live elements. Incompatible pre-existing out-of-band kernel sets are refused instead of wiped.
+- **Live inspection and drift:** `show firewall group`, `show firewall group | limit name <name>`, and `show firewall ruleset` query the live kernel set (`readLiveSetFromKernel`), reporting `external`, `kernel-set`, `interval`, `count`, and live address elements without triggering firewall drift.
 
 ## Tables other features install
 
@@ -28990,7 +28977,7 @@ firewall {
             priority 0;
             policy drop;
             term from-cloudflare {
-                from {
+                when {
                     source-asn 13335;
                 }
                 then {
@@ -29074,9 +29061,9 @@ A plugin that does need a peer's messages is attached with `attach process <name
 | `show firewall trace table <name> ...` | Trace a synthetic packet read-only against applied rules (`kernel` and `vpp` backends). |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend). |
 | `show firewall irr` | The IRR list the firewall enforces for each reference, including `oversized` for a list too large to program. |
-| `show firewall domain-group [<name>]` | Addresses each domain group resolved to. |
-| `update firewall domain-group <name>` | Resolve a domain group now and program its sets. |
-| `clear firewall domain-group <name>` | Drop a domain group's cached addresses. |
+| `show policy address-group [<name>]` | Inspect policy address groups and stored `url`/`dns`/`country` membership. |
+| `update policy address-group <name>` | Refresh a sourced policy address group immediately. |
+| `clear policy address-group <name>` | Clear stored members of a sourced policy address group. |
 | `show firewall irr prefix \| limit name <asn-or-as-set>` | List the prefixes enforced for an ASN or AS-SET. |
 | `update irr asn <asn>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin). |
 | `update irr as-set <as-set>` | Fetch and store the IRR prefix list of an AS-SET. |
