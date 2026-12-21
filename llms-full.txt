@@ -9897,7 +9897,7 @@ Full reference:
 | `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
-| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
+| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`; `tap_plugin.so` is required in VPP v26.06 with `plugin default { disable }`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
 | `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace or path separator, and stay under 256 characters. VPP resolves this literally as `/var/run/netns/<name>`. Setting `host` or `root` does **not** reach the host namespace and triggers `doctor-vpp-lcp-netns`. Two remedies work today: leave `vpp.lcp.netns` empty (clears `default netns` so TAPs stay in VPP's own namespace where Ze runs), or run Ze inside the configured namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty value. |
@@ -30618,7 +30618,7 @@ Full reference:
 | `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
-| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
+| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`; `tap_plugin.so` is required in VPP v26.06 with `plugin default { disable }`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
 | `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace or path separator, and stay under 256 characters. VPP resolves this literally as `/var/run/netns/<name>`. Setting `host` or `root` does **not** reach the host namespace and triggers `doctor-vpp-lcp-netns`. Two remedies work today: leave `vpp.lcp.netns` empty (clears `default netns` so TAPs stay in VPP's own namespace where Ze runs), or run Ze inside the configured namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty value. |
@@ -31071,7 +31071,7 @@ Full reference:
 | `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
-| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
+| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`; `tap_plugin.so` is required in VPP v26.06 with `plugin default { disable }`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
 | `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace or path separator, and stay under 256 characters. VPP resolves this literally as `/var/run/netns/<name>`. Setting `host` or `root` does **not** reach the host namespace and triggers `doctor-vpp-lcp-netns`. Two remedies work today: leave `vpp.lcp.netns` empty (clears `default netns` so TAPs stay in VPP's own namespace where Ze runs), or run Ze inside the configured namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty value. |
@@ -31601,7 +31601,7 @@ Full reference:
 | `vpp.memory.buffers` | uint32 | 128000 | `buffers-per-numa`, beside a fixed `default data-size 2048`. 128k is proven for a full DFZ at 10G; packet data needs about 250 MiB per NUMA node plus metadata. |
 | `vpp.dpdk.interface[pci].name` | string | required | Short interface name (e.g. xe0). |
 | `vpp.stats.poll-interval` | uint16 | 30 | Seconds between stats reads. |
-| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`linux_cp` / `linux_nl`). |
+| `vpp.lcp.enabled` | boolean | true | Linux Control Plane plugin (`tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`; `tap_plugin.so` is required in VPP v26.06 with `plugin default { disable }`). |
 | `vpp.lcp.sync` | boolean | true | Mirror VPP link/MTU/IP changes into the Linux TAPs. |
 | `vpp.lcp.auto-subint` | boolean | true | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
 | `vpp.lcp.netns` | string | dataplane | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace or path separator, and stay under 256 characters. VPP resolves this literally as `/var/run/netns/<name>`. Setting `host` or `root` does **not** reach the host namespace and triggers `doctor-vpp-lcp-netns`. Two remedies work today: leave `vpp.lcp.netns` empty (clears `default netns` so TAPs stay in VPP's own namespace where Ze runs), or run Ze inside the configured namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty value. |
