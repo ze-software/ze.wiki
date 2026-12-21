@@ -832,7 +832,7 @@ Starts DHCP (with PXE extensions), TFTP, and HTTP image servers. See [Zero-Touch
 
 ## AI assistant commands (runtime)
 
-These two need an interactive `ze cli` SSH session, a router built with the `ze_ai` tag, and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
+These two need an interactive `ze cli` SSH session and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
 
 ```bash
 request ai prompt <text>         # One prompt; every word after "prompt" is part of it

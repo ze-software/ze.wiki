@@ -115,7 +115,7 @@ When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), s
 
 ## An assistant inside your own ze cli session
 
-This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. It is opt-in: the `ze` on the router must be built with the `ze_ai` tag, and your laptop needs a profile in `~/.config/ze/ai.conf`.
+This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. Standard builds include it, and it does nothing until your laptop has a profile in `~/.config/ze/ai.conf`. A custom build can leave it out by dropping the `ze_ai` tag.
 
 ```text
 request ai prompt explain why BGP peer 198.51.100.1 is not established

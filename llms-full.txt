@@ -2322,7 +2322,7 @@ When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), s
 
 ## An assistant inside your own ze cli session
 
-This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. It is opt-in: the `ze` on the router must be built with the `ze_ai` tag, and your laptop needs a profile in `~/.config/ze/ai.conf`.
+This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. Standard builds include it, and it does nothing until your laptop has a profile in `~/.config/ze/ai.conf`. A custom build can leave it out by dropping the `ze_ai` tag.
 
 ```text
 request ai prompt explain why BGP peer 198.51.100.1 is not established
@@ -38172,7 +38172,7 @@ Starts DHCP (with PXE extensions), TFTP, and HTTP image servers. See [Zero-Touch
 
 ## AI assistant commands (runtime)
 
-These two need an interactive `ze cli` SSH session, a router built with the `ze_ai` tag, and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
+These two need an interactive `ze cli` SSH session and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
 
 ```bash
 request ai prompt <text>         # One prompt; every word after "prompt" is part of it
@@ -38924,7 +38924,7 @@ Every feature declared under [`features/`](https://github.com/ze-software/ze/tre
 
 | Feature | Status | What it is |
 |---|---|---|
-| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants, plus an opt-in (`ze_ai` build) assistant inside a `ze cli` session (`request ai prompt`, `request ai chat`) that keeps API keys on your laptop. |
+| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants, plus an assistant inside a `ze cli` session (`request ai prompt`, `request ai chat`) that keeps API keys on your laptop. |
 | [API Commands](https://github.com/ze-software/ze/blob/main/docs/features/api-commands.md) | Experimental | Peer management, route updates, RIB operations, event subscription. |
 | [Appliance Host Name](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) | Experimental | On the appliance build, Ze sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host` at start and on every reload that changes it, so each appliance carries its own name rather than the image's build-time `ze`. |
 | Archive Pruning | Supported | `commit-revisions` (0 to 1000, default 0) caps the config archive files kept at each `file://` archive location, pruning the oldest after each archive write; 0 keeps every file, and an HTTP archive is never pruned. |
