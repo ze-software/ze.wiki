@@ -113,6 +113,19 @@ Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and eve
 
 When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), send the same commands over that connection, for example `create agent skill` through `ze_execute`. The router reads and writes nothing: it answers, per harness, the path relative to your home directory and the skill to write there on the agent's machine. That skill tells the agent to ask the router for `show skill | limit name ze` over the connection it already uses. No hook comes with it, as the hook needs a local `ze`.
 
+## An assistant inside your own ze cli session
+
+This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. It is opt-in: the `ze` on the router must be built with the `ze_ai` tag, and your laptop needs a profile in `~/.config/ze/ai.conf`.
+
+```text
+request ai prompt explain why BGP peer 198.51.100.1 is not established
+request ai chat
+```
+
+`request ai prompt <text>` runs one prompt. Every word after `prompt` is part of it. `request ai chat` opens a conversation that remembers earlier turns until you close it.
+
+The assistant reads with `show` commands, asks you `[y/N]` before it runs an action, and stages configuration changes for you to review. It never commits them. The read-only profile is refused both commands. The [guide in the repository](https://github.com/ze-software/ze/blob/main/docs/guide/ssh-ai-assistant.md) covers the profile file, the providers and the security model.
+
 ## See also
 
 - [MCP](mcp) to connect an agent to a running daemon.

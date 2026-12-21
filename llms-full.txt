@@ -2320,6 +2320,19 @@ Delete removes only what Ze wrote: a `SKILL.md` without Ze's marker line and eve
 
 When the agent reaches a router over [MCP](mcp) (or REST, gRPC, SSH, the web), send the same commands over that connection, for example `create agent skill` through `ze_execute`. The router reads and writes nothing: it answers, per harness, the path relative to your home directory and the skill to write there on the agent's machine. That skill tells the agent to ask the router for `show skill | limit name ze` over the connection it already uses. No hook comes with it, as the hook needs a local `ze`.
 
+## An assistant inside your own ze cli session
+
+This is the other direction: the model answers inside an interactive `ze cli` session, and your laptop reaches it. The router holds no API key and needs no internet access, because Ze opens a channel back through the SSH session you already have, and `ze cli` makes the call. It is opt-in: the `ze` on the router must be built with the `ze_ai` tag, and your laptop needs a profile in `~/.config/ze/ai.conf`.
+
+```text
+request ai prompt explain why BGP peer 198.51.100.1 is not established
+request ai chat
+```
+
+`request ai prompt <text>` runs one prompt. Every word after `prompt` is part of it. `request ai chat` opens a conversation that remembers earlier turns until you close it.
+
+The assistant reads with `show` commands, asks you `[y/N]` before it runs an action, and stages configuration changes for you to review. It never commits them. The read-only profile is refused both commands. The [guide in the repository](https://github.com/ze-software/ze/blob/main/docs/guide/ssh-ai-assistant.md) covers the profile file, the providers and the security model.
+
 ## See also
 
 - [MCP](mcp) to connect an agent to a running daemon.
@@ -38157,6 +38170,15 @@ ze install serve \
 
 Starts DHCP (with PXE extensions), TFTP, and HTTP image servers. See [Zero-Touch Provisioning](ze-install).
 
+## AI assistant commands (runtime)
+
+These two need an interactive `ze cli` SSH session, a router built with the `ze_ai` tag, and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
+
+```bash
+request ai prompt <text>         # One prompt; every word after "prompt" is part of it
+request ai chat                  # A conversation that remembers earlier turns
+```
+
 ## Diagnostics and monitoring commands (runtime)
 
 These commands run inside the CLI shell or via `ze cli -c "..."`.
@@ -38902,7 +38924,7 @@ Every feature declared under [`features/`](https://github.com/ze-software/ze/tre
 
 | Feature | Status | What it is |
 |---|---|---|
-| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants. |
+| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants, plus an opt-in (`ze_ai` build) assistant inside a `ze cli` session (`request ai prompt`, `request ai chat`) that keeps API keys on your laptop. |
 | [API Commands](https://github.com/ze-software/ze/blob/main/docs/features/api-commands.md) | Experimental | Peer management, route updates, RIB operations, event subscription. |
 | [Appliance Host Name](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) | Experimental | On the appliance build, Ze sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host` at start and on every reload that changes it, so each appliance carries its own name rather than the image's build-time `ze`. |
 | Archive Pruning | Supported | `commit-revisions` (0 to 1000, default 0) caps the config archive files kept at each `file://` archive location, pruning the oldest after each archive write; 0 keeps every file, and an HTTP archive is never pruned. |

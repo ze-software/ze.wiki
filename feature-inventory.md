@@ -628,7 +628,7 @@ Every feature declared under [`features/`](https://github.com/ze-software/ze/tre
 
 | Feature | Status | What it is |
 |---|---|---|
-| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants. |
+| [AI-First Design](https://github.com/ze-software/ze/blob/main/docs/features/ai-first.md) | Experimental | Self-describing CLI-as-API with MCP transport for AI assistants, plus an opt-in (`ze_ai` build) assistant inside a `ze cli` session (`request ai prompt`, `request ai chat`) that keeps API keys on your laptop. |
 | [API Commands](https://github.com/ze-software/ze/blob/main/docs/features/api-commands.md) | Experimental | Peer management, route updates, RIB operations, event subscription. |
 | [Appliance Host Name](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) | Experimental | On the appliance build, Ze sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host` at start and on every reload that changes it, so each appliance carries its own name rather than the image's build-time `ze`. |
 | Archive Pruning | Supported | `commit-revisions` (0 to 1000, default 0) caps the config archive files kept at each `file://` archive location, pruning the oldest after each archive write; 0 keeps every file, and an HTTP archive is never pruned. |

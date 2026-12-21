@@ -830,6 +830,15 @@ ze install serve \
 
 Starts DHCP (with PXE extensions), TFTP, and HTTP image servers. See [Zero-Touch Provisioning](ze-install).
 
+## AI assistant commands (runtime)
+
+These two need an interactive `ze cli` SSH session, a router built with the `ze_ai` tag, and a profile in `~/.config/ze/ai.conf` on your laptop. See [AI agent](ai-agent).
+
+```bash
+request ai prompt <text>         # One prompt; every word after "prompt" is part of it
+request ai chat                  # A conversation that remembers earlier turns
+```
+
 ## Diagnostics and monitoring commands (runtime)
 
 These commands run inside the CLI shell or via `ze cli -c "..."`.
