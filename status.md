@@ -262,6 +262,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | Feature | Status |
 |---------|--------|
 | Ethernet, veth, bridge, dummy, loopback | Working. Netlink backend on Linux. Declarative-only interface management (all `request interface` mutation commands -- `migrate`, `up`, `down`, `mtu`, `mac` -- are removed; changes go through config editing and `commit`); narrow views with `show interface \| limit name <name> [\| extensive]`. |
+| Bond / LACP interfaces | Working. `interface bond <name>` with `802.3ad` LACP (active/passive, fast/slow) and static modes (`active-backup`, `balance-xor`, `broadcast`, `balance-rr`). Linux `kernel` backend uses netlink + raw rtnetlink (`CONFIG_BONDING=y` in runtime kernel, proven in QEMU on `7.3.0-ze`); post-release `vpp` backend uses `BondEthernet` + `lacp_plugin.so` (proven on VPP v26.06). |
 | WireGuard interfaces | Working. Config parsing, wgctrl backend, reconciliation, reload. |
 | Tunnel interfaces (GRE, GRETAP, IP6GRE, IP6GRETAP, IPIP, IPIP6, SIT, IP6TNL, VXLAN) | Working. All nine kinds via netlink; the image build fails if any of the seven kernel symbols answers `=m`. An unspecified `remote` is refused at config verify. |
 | Interface address replay | Working. A late consumer's `interface/address-replay-request` replays current addresses; an unattributable early address is reported as `doctor-iface-address-unattributed`. |
@@ -271,7 +272,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | IPv6 default routes (RA) | Working. Router Advertisement default route management. |
 | IPv6 Router Advertisement sender | Working. Per-unit `router-advertisement` container (RFC 4861), prefixes, M/O flags, RDNSS (RFC 8106). Linux and netlink only. Proven under QEMU with a wire capture. |
 | Interface route ownership | Working. Routes stamped `proto 253` (`ze-iface`); a delete matches on protocol, so a lease expiry no longer removes an operator static route. |
-| VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
+| VPP interface backend | Working (post-release). GoVPP-backed lifecycle, addressing, bridge, bonds/LACP, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
 | VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in, Priority 0 at teardown (RFC 9568 Section 6.4.3). keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. Interface tracking works (interface only), with `effective-priority` in `show vrrp` and `show vrrp interface \| limit name <name>`. `accept-mode` is enforced. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |

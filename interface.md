@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-OS network interface monitoring and management. Discovers interfaces, manages units, addresses, bridges, VLANs, and sysctl settings, and publishes interface and address events to the bus.
+OS network interface monitoring and management. Discovers interfaces, manages units, addresses, bridges, bonds/LACP, VLANs, and sysctl settings, and publishes interface and address events to the bus.
 
 ## Category
 
@@ -30,7 +30,7 @@ interface {
 }
 ```
 
-The YANG schema supports ethernet, dummy, veth, bridge, and loopback interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
+The YANG schema supports ethernet, dummy, veth, bridge, bond, and loopback interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
 
 ## Behaviour
 
@@ -47,7 +47,7 @@ An address the kernel announces before its link (an interface created and addres
 
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface/rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
 
-Each apply reads current link and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
+Each apply reads current link, bond, and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
 
 The plugin answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
 

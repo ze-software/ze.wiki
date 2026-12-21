@@ -116,6 +116,7 @@ ze show interface                                           # every interface, s
 ze show interface brief                                     # one line each: name, state, IP, MTU
 ze show interface scan                                      # discover and classify every OS interface
 ze cli -c "show interface | limit type ethernet"            # only interfaces of that type
+ze cli -c "show interface | limit type bond"                # only bond/LACP interfaces
 ze show interface errors                                    # only interfaces with a non-zero error or drop counter
 ze show interface rate [<name>]                             # per-second rx/tx rates
 ze cli -c "show interface | limit name eth0 | extensive"    # full detail for one interface
@@ -123,6 +124,8 @@ ze cli -c "show interface counters | limit name eth0"       # counters for one i
 ze show interface pppoe-client                              # each PPPoE client: state, session, addresses, DNS, delegated prefixes
 ze show interface delegated-prefix                          # each LAN unit's DHCPv6 delegated-prefix entry and its state
 ```
+
+For bond interfaces, `show interface` includes a `bond` block with mode, hash policy, aggregator ID, and per-member LACP actor/partner IDs, keys, and state flags (optional LACPDU packet counters are omitted on kernel).
 
 Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other forms go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
 

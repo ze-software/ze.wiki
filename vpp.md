@@ -59,6 +59,7 @@ Full reference:
 | `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
 | `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+| `vpp.plugins.lacp` | boolean | false | Load `lacp_plugin.so` so the VPP interface backend can program `802.3ad` LACP bonds (static bond modes do not need it). `verifyLACPPluginTree` and `ze doctor` (`doctor-vpp-lacp`) refuse an `802.3ad` bond under `backend vpp` with this off. |
 
 When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
@@ -147,6 +148,7 @@ Alongside plain interfaces (create, delete, address, admin state, MTU, bridge po
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **Bonds and LACP:** supports `interface bond <name>` in modes `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, and `balance-rr`, hash policies `layer2`, `layer2+3`, and `layer3+4`, and `lacp rate`/`mode` via `BondEthernet` and `lacp_plugin.so` (`vpp { plugins { lacp true; } }` for `802.3ad` only). Kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. LCP TAP pairing works on bonds and is refused on enslaved physical members; member role guards block incompatible bridge/mirror/LCP attachments. On clean managed VPP stops (`vpp.external` false), `OnDrain` detaches `802.3ad` members and waits ~200 ms so slow-rate (90 s) partners stop forwarding promptly. Proven against real VPP v26.06 by `TestVPPBondLACPDeployment`.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -204,6 +206,7 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
 | `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
@@ -231,7 +234,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
-| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 

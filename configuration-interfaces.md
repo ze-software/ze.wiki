@@ -39,6 +39,7 @@ interface {
 | `ethernet` | Yes | Physical Ethernet interface. |
 | `veth` | Yes | Virtual Ethernet pair. |
 | `bridge` | Yes | Bridge interface. STP optional. |
+| `bond` | No | Link aggregation (`802.3ad` LACP or static modes). Both `kernel` and post-release `vpp`. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
 | `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
@@ -308,6 +309,58 @@ interface {
 ```
 
 Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name. A bridge with exactly one member enslaves it correctly; an earlier release silently enslaved nothing, with no error, when `member` held a single entry.
+
+## Bonding and LACP
+
+Aggregate ethernet ports under `interface bond <name>` with IEEE 802.3ad LACP or static modes. Both the Linux `kernel` backend (proven on `7.3.0-ze` in QEMU) and the post-release `vpp` backend (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06) support `interface bond`.
+
+```text
+interface {
+    bond bond0 {
+        mode 802.3ad;
+        hash-policy layer3+4;
+        min-links 2;
+        lacp {
+            rate fast;
+            mode active;
+        }
+        member [ eth1 eth2 ];
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/30 ];
+            }
+        }
+    }
+    ethernet eth1 {
+    }
+    ethernet eth2 {
+    }
+}
+```
+
+| Leaf | Values / Range | Default | Backend | Notes |
+|---|---|---|---|---|
+| `mode` | `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr` | `802.3ad` | `kernel`, `vpp` | `lacp` applies only to `802.3ad`; `primary`/`primary-reselect` apply only to `active-backup`; `hash-policy` applies only to `802.3ad` or `balance-xor`. |
+| `hash-policy` | `layer2`, `layer2+3`, `layer3+4`, `encap2+3`, `encap3+4`, `vlan+srcmac` | `layer2+3` | `kernel` (all 6), `vpp` (`layer2`, `layer2+3`, `layer3+4`) | VPP refuses `encap2+3`, `encap3+4`, and `vlan+srcmac` at verify. |
+| `member` | bracket list of declared ethernet names | none | `kernel`, `vpp` | Must be unique across all bonds and bridges. |
+| `lacp rate` | `slow`, `fast` | `slow` | `kernel`, `vpp` | `slow` sends every 30 s (90 s timeout); `fast` sends every 1 s (3 s timeout). |
+| `lacp mode` | `active`, `passive` | `active` | `kernel`, `vpp` | Uses `IFLA_BOND_AD_LACP_ACTIVE` on Linux; refused under exact-or-reject if the host kernel rejects it. |
+| `lacp system-priority` | `1..65535` | `65535` | `kernel` | Maps to `IFLA_BOND_AD_ACTOR_SYS_PRIO`. |
+| `lacp select` | `stable`, `bandwidth`, `count` | `stable` | `kernel` | Maps to `IFLA_BOND_AD_SELECT`. |
+| `min-links` | `0..65535` | `0` | `kernel` | Bond stays carrier-down below N active (collecting/distributing in `802.3ad`) members, including when a partner stays carrier-up without LACP sync. Must not exceed `len(member)` when members are listed. |
+| `primary` | declared member name | none | `kernel` | Must appear in this bond's `member` list (`active-backup` only). |
+| `primary-reselect` | `always`, `better`, `failure` | `always` | `kernel` | `active-backup` only. |
+| `fail-over-mac` | `none`, `active`, `follow` | `none` | `kernel` | Controls failover MAC handling in kernel bonding. |
+| `miimon` | uint32 (ms) | `100` | `kernel` | MII link monitoring interval. |
+| `up-delay`, `down-delay` | uint32 (ms) | `0` | `kernel` | Must be multiples of `miimon` when `miimon > 0`. |
+
+Key rules and behavior:
+
+- **Member hygiene:** Addresses, units, MTU, MAC overrides, and DHCP live on the bond. Verify refuses those options on an enslaved member using CLI spelling (for example `unit 10 vlan-id`), refuses `mac { match }` on a bond, and refuses a port listed in two aggregators. Enslaved members stay admin-down without active IPv6 link-local addresses on Linux.
+- **Cross-aggregator moves:** Moving a member between bonds or between a bridge and a bond in one commit releases all removed members before enslaving any new member, avoiding `EBUSY`.
+- **Reload behavior:** Parameter edits never silently do nothing. On Linux, `hash-policy`, `min-links`, `lacp system-priority`, `primary`, `primary-reselect`, `miimon`, `up-delay`, and `down-delay` update live in place; `lacp rate`, `lacp mode`, and `lacp select` bounce the bond admin-down/up keeping members enslaved (`BOND_OPTFLAG_IFDOWN`); `mode` and `fail-over-mac` perform a journaled member release, update, and re-enslave (`BOND_OPTFLAG_NOSLAVES`). On VPP, `lacp rate`/`mode` detach and re-add affected members, and `mode`/`hash-policy` perform a journaled delete and recreate.
+- **Composition:** Bonds support VLAN units (`qos-maps` and CoS augments), bridge membership, VRRP groups (macvlan parent), and DHCP clients.
+- **Observability:** `show interface <bond>` returns a `bond` object (lowercase kebab-case) with mode, hash policy, aggregator ID, and per-member LACP actor/partner IDs, keys, and state flags read over raw rtnetlink (no `/proc/net/bonding/` scraping; optional LACPDU packet counters are omitted on kernel). `ze doctor` reports `doctor-bond-unavailable`, `doctor-bond-unknown`, `doctor-iface-bond-degraded`, and `doctor-vpp-lacp`. Prometheus exports `ze_interface_bond_members_active` and `ze_interface_bond_members_configured`.
 
 ## Per-interface tuning
 
@@ -791,7 +844,7 @@ Addresses:
 
 | Command | Returns |
 |---|---|
-| `show interface` | Every interface (summary; add `\| extensive` for full detail). |
+| `show interface` | Every interface (summary; add `\| extensive` for full detail). Narrow by type with `show interface \| limit type bond`. For bonds, the JSON payload includes a `bond` object with mode, hash policy, aggregator ID, and per-member LACP state. |
 | `show interface brief` | One line per interface: name, state, IP, MTU. |
 | `show interface \| limit type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
 | `show interface errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
@@ -864,11 +917,11 @@ show interface rate              # All interfaces
 monitor interface rate           # Live streaming
 ```
 
-Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI includes rate columns in the interface table.
+Twelve Prometheus gauges under `ze_interface_*` expose the rates. Bond interfaces also export `ze_interface_bond_members_active` and `ze_interface_bond_members_configured`. The web UI includes rate columns in the interface table.
 
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN and VRRP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, and VRRP has its own [page](vrrp). The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN, VRRP, and bonding/LACP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, VRRP has its own [page](vrrp), and bonding/LACP is configured under `interface bond <name>` on both `kernel` and post-release `vpp`. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 

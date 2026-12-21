@@ -668,6 +668,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | Feature | Status |
 |---------|--------|
 | Ethernet, veth, bridge, dummy, loopback | Working. Netlink backend on Linux. Declarative-only interface management (all `request interface` mutation commands -- `migrate`, `up`, `down`, `mtu`, `mac` -- are removed; changes go through config editing and `commit`); narrow views with `show interface \| limit name <name> [\| extensive]`. |
+| Bond / LACP interfaces | Working. `interface bond <name>` with `802.3ad` LACP (active/passive, fast/slow) and static modes (`active-backup`, `balance-xor`, `broadcast`, `balance-rr`). Linux `kernel` backend uses netlink + raw rtnetlink (`CONFIG_BONDING=y` in runtime kernel, proven in QEMU on `7.3.0-ze`); post-release `vpp` backend uses `BondEthernet` + `lacp_plugin.so` (proven on VPP v26.06). |
 | WireGuard interfaces | Working. Config parsing, wgctrl backend, reconciliation, reload. |
 | Tunnel interfaces (GRE, GRETAP, IP6GRE, IP6GRETAP, IPIP, IPIP6, SIT, IP6TNL, VXLAN) | Working. All nine kinds via netlink; the image build fails if any of the seven kernel symbols answers `=m`. An unspecified `remote` is refused at config verify. |
 | Interface address replay | Working. A late consumer's `interface/address-replay-request` replays current addresses; an unattributable early address is reported as `doctor-iface-address-unattributed`. |
@@ -677,7 +678,7 @@ All families decode. Most encode. Run `show plugin list` to see the current stat
 | IPv6 default routes (RA) | Working. Router Advertisement default route management. |
 | IPv6 Router Advertisement sender | Working. Per-unit `router-advertisement` container (RFC 4861), prefixes, M/O flags, RDNSS (RFC 8106). Linux and netlink only. Proven under QEMU with a wire capture. |
 | Interface route ownership | Working. Routes stamped `proto 253` (`ze-iface`); a delete matches on protocol, so a lease expiry no longer removes an operator static route. |
-| VPP interface backend | Working. GoVPP-backed lifecycle, addressing, bridge, monitor. |
+| VPP interface backend | Working (post-release). GoVPP-backed lifecycle, addressing, bridge, bonds/LACP, monitor. |
 | Link-state route failover | Working. Metric-based failover on link down. |
 | VRRP (RFC 9568 / 3768) | Experimental. First-hop redundancy with a per-group virtual-MAC macvlan, IPv4 and IPv6, VRRPv2 opt-in, Priority 0 at teardown (RFC 9568 Section 6.4.3). keepalived interop under QEMU. Netlink backend only, compile-out `ze_vrrp`. Interface tracking works (interface only), with `effective-priority` in `show vrrp` and `show vrrp interface \| limit name <name>`. `accept-mode` is enforced. |
 | `ze interface scan` | Working. Netlink-based interface discovery from CLI. |
@@ -4596,6 +4597,7 @@ interface {
 | `ethernet` | Yes | Physical Ethernet interface. |
 | `veth` | Yes | Virtual Ethernet pair. |
 | `bridge` | Yes | Bridge interface. STP optional. |
+| `bond` | No | Link aggregation (`802.3ad` LACP or static modes). Both `kernel` and post-release `vpp`. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
 | `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
@@ -4865,6 +4867,58 @@ interface {
 ```
 
 Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name. A bridge with exactly one member enslaves it correctly; an earlier release silently enslaved nothing, with no error, when `member` held a single entry.
+
+## Bonding and LACP
+
+Aggregate ethernet ports under `interface bond <name>` with IEEE 802.3ad LACP or static modes. Both the Linux `kernel` backend (proven on `7.3.0-ze` in QEMU) and the post-release `vpp` backend (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06) support `interface bond`.
+
+```text
+interface {
+    bond bond0 {
+        mode 802.3ad;
+        hash-policy layer3+4;
+        min-links 2;
+        lacp {
+            rate fast;
+            mode active;
+        }
+        member [ eth1 eth2 ];
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/30 ];
+            }
+        }
+    }
+    ethernet eth1 {
+    }
+    ethernet eth2 {
+    }
+}
+```
+
+| Leaf | Values / Range | Default | Backend | Notes |
+|---|---|---|---|---|
+| `mode` | `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr` | `802.3ad` | `kernel`, `vpp` | `lacp` applies only to `802.3ad`; `primary`/`primary-reselect` apply only to `active-backup`; `hash-policy` applies only to `802.3ad` or `balance-xor`. |
+| `hash-policy` | `layer2`, `layer2+3`, `layer3+4`, `encap2+3`, `encap3+4`, `vlan+srcmac` | `layer2+3` | `kernel` (all 6), `vpp` (`layer2`, `layer2+3`, `layer3+4`) | VPP refuses `encap2+3`, `encap3+4`, and `vlan+srcmac` at verify. |
+| `member` | bracket list of declared ethernet names | none | `kernel`, `vpp` | Must be unique across all bonds and bridges. |
+| `lacp rate` | `slow`, `fast` | `slow` | `kernel`, `vpp` | `slow` sends every 30 s (90 s timeout); `fast` sends every 1 s (3 s timeout). |
+| `lacp mode` | `active`, `passive` | `active` | `kernel`, `vpp` | Uses `IFLA_BOND_AD_LACP_ACTIVE` on Linux; refused under exact-or-reject if the host kernel rejects it. |
+| `lacp system-priority` | `1..65535` | `65535` | `kernel` | Maps to `IFLA_BOND_AD_ACTOR_SYS_PRIO`. |
+| `lacp select` | `stable`, `bandwidth`, `count` | `stable` | `kernel` | Maps to `IFLA_BOND_AD_SELECT`. |
+| `min-links` | `0..65535` | `0` | `kernel` | Bond stays carrier-down below N active (collecting/distributing in `802.3ad`) members, including when a partner stays carrier-up without LACP sync. Must not exceed `len(member)` when members are listed. |
+| `primary` | declared member name | none | `kernel` | Must appear in this bond's `member` list (`active-backup` only). |
+| `primary-reselect` | `always`, `better`, `failure` | `always` | `kernel` | `active-backup` only. |
+| `fail-over-mac` | `none`, `active`, `follow` | `none` | `kernel` | Controls failover MAC handling in kernel bonding. |
+| `miimon` | uint32 (ms) | `100` | `kernel` | MII link monitoring interval. |
+| `up-delay`, `down-delay` | uint32 (ms) | `0` | `kernel` | Must be multiples of `miimon` when `miimon > 0`. |
+
+Key rules and behavior:
+
+- **Member hygiene:** Addresses, units, MTU, MAC overrides, and DHCP live on the bond. Verify refuses those options on an enslaved member using CLI spelling (for example `unit 10 vlan-id`), refuses `mac { match }` on a bond, and refuses a port listed in two aggregators. Enslaved members stay admin-down without active IPv6 link-local addresses on Linux.
+- **Cross-aggregator moves:** Moving a member between bonds or between a bridge and a bond in one commit releases all removed members before enslaving any new member, avoiding `EBUSY`.
+- **Reload behavior:** Parameter edits never silently do nothing. On Linux, `hash-policy`, `min-links`, `lacp system-priority`, `primary`, `primary-reselect`, `miimon`, `up-delay`, and `down-delay` update live in place; `lacp rate`, `lacp mode`, and `lacp select` bounce the bond admin-down/up keeping members enslaved (`BOND_OPTFLAG_IFDOWN`); `mode` and `fail-over-mac` perform a journaled member release, update, and re-enslave (`BOND_OPTFLAG_NOSLAVES`). On VPP, `lacp rate`/`mode` detach and re-add affected members, and `mode`/`hash-policy` perform a journaled delete and recreate.
+- **Composition:** Bonds support VLAN units (`qos-maps` and CoS augments), bridge membership, VRRP groups (macvlan parent), and DHCP clients.
+- **Observability:** `show interface <bond>` returns a `bond` object (lowercase kebab-case) with mode, hash policy, aggregator ID, and per-member LACP actor/partner IDs, keys, and state flags read over raw rtnetlink (no `/proc/net/bonding/` scraping; optional LACPDU packet counters are omitted on kernel). `ze doctor` reports `doctor-bond-unavailable`, `doctor-bond-unknown`, `doctor-iface-bond-degraded`, and `doctor-vpp-lacp`. Prometheus exports `ze_interface_bond_members_active` and `ze_interface_bond_members_configured`.
 
 ## Per-interface tuning
 
@@ -5348,7 +5402,7 @@ Addresses:
 
 | Command | Returns |
 |---|---|
-| `show interface` | Every interface (summary; add `\| extensive` for full detail). |
+| `show interface` | Every interface (summary; add `\| extensive` for full detail). Narrow by type with `show interface \| limit type bond`. For bonds, the JSON payload includes a `bond` object with mode, hash policy, aggregator ID, and per-member LACP state. |
 | `show interface brief` | One line per interface: name, state, IP, MTU. |
 | `show interface \| limit type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
 | `show interface errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
@@ -5421,11 +5475,11 @@ show interface rate              # All interfaces
 monitor interface rate           # Live streaming
 ```
 
-Twelve Prometheus gauges under `ze_interface_*` expose the rates. The web UI includes rate columns in the interface table.
+Twelve Prometheus gauges under `ze_interface_*` expose the rates. Bond interfaces also export `ze_interface_bond_members_active` and `ze_interface_bond_members_configured`. The web UI includes rate columns in the interface table.
 
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: bonding and LACP, VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN and VRRP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, and VRRP has its own [page](vrrp). The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN, VRRP, and bonding/LACP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, VRRP has its own [page](vrrp), and bonding/LACP is configured under `interface bond <name>` on both `kernel` and post-release `vpp`. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 
@@ -9850,6 +9904,7 @@ Full reference:
 | `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
 | `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+| `vpp.plugins.lacp` | boolean | false | Load `lacp_plugin.so` so the VPP interface backend can program `802.3ad` LACP bonds (static bond modes do not need it). `verifyLACPPluginTree` and `ze doctor` (`doctor-vpp-lacp`) refuse an `802.3ad` bond under `backend vpp` with this off. |
 
 When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
@@ -9938,6 +9993,7 @@ Alongside plain interfaces (create, delete, address, admin state, MTU, bridge po
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **Bonds and LACP:** supports `interface bond <name>` in modes `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, and `balance-rr`, hash policies `layer2`, `layer2+3`, and `layer3+4`, and `lacp rate`/`mode` via `BondEthernet` and `lacp_plugin.so` (`vpp { plugins { lacp true; } }` for `802.3ad` only). Kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. LCP TAP pairing works on bonds and is refused on enslaved physical members; member role guards block incompatible bridge/mirror/LCP attachments. On clean managed VPP stops (`vpp.external` false), `OnDrain` detaches `802.3ad` members and waits ~200 ms so slow-rate (90 s) partners stop forwarding promptly. Proven against real VPP v26.06 by `TestVPPBondLACPDeployment`.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -9995,6 +10051,7 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
 | `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
@@ -10022,7 +10079,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
-| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
@@ -10141,6 +10198,7 @@ The config engine walks the written configuration before applying schema default
 | Interface feature | `kernel` | `vpp` | Notes |
 |-------------------|----------|-------|-------|
 | `ethernet`, `dummy`, `loopback`, VLAN units | Yes | Yes | Supported on both planes. |
+| `bond` | Yes | Yes | Both `802.3ad` and static modes. VPP requires `vpp plugins lacp true` for `802.3ad` (not needed for static modes) and rejects kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`) and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies. |
 | `wireguard` | Yes | Yes | Requires `vpp plugins wireguard true` on VPP. |
 | `tunnel` (`gre`, `gretap`, `ipip`, `vxlan`) | Yes | Yes | Outer `ttl` on `gre`, `gretap`, and `ipip` is `kernel`-only. |
 | `tunnel` (`sit`, `ip6gre`, `ip6gretap`, `ip6tnl`, `ipip6`) | Yes | Refused | Kernel-only tunnel encapsulations. |
@@ -17932,6 +17990,7 @@ ze show interface                                           # every interface, s
 ze show interface brief                                     # one line each: name, state, IP, MTU
 ze show interface scan                                      # discover and classify every OS interface
 ze cli -c "show interface | limit type ethernet"            # only interfaces of that type
+ze cli -c "show interface | limit type bond"                # only bond/LACP interfaces
 ze show interface errors                                    # only interfaces with a non-zero error or drop counter
 ze show interface rate [<name>]                             # per-second rx/tx rates
 ze cli -c "show interface | limit name eth0 | extensive"    # full detail for one interface
@@ -17939,6 +17998,8 @@ ze cli -c "show interface counters | limit name eth0"       # counters for one i
 ze show interface pppoe-client                              # each PPPoE client: state, session, addresses, DNS, delegated prefixes
 ze show interface delegated-prefix                          # each LAN unit's DHCPv6 delegated-prefix entry and its state
 ```
+
+For bond interfaces, `show interface` includes a `bond` block with mode, hash policy, aggregator ID, and per-member LACP actor/partner IDs, keys, and state flags (optional LACPDU packet counters are omitted on kernel).
 
 Bare `ze show interface` and `ze show interface <name>` are served in-process, so they read the local kernel with no daemon. The other forms go to the daemon. The long forms return structured JSON; pipe through `| table` or `| json` as needed.
 
@@ -25618,7 +25679,7 @@ A reload applies probe changes without waiting for a running probe command to ex
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-OS network interface monitoring and management. Discovers interfaces, manages units, addresses, bridges, VLANs, and sysctl settings, and publishes interface and address events to the bus.
+OS network interface monitoring and management. Discovers interfaces, manages units, addresses, bridges, bonds/LACP, VLANs, and sysctl settings, and publishes interface and address events to the bus.
 
 ## Category
 
@@ -25648,7 +25709,7 @@ interface {
 }
 ```
 
-The YANG schema supports ethernet, dummy, veth, bridge, and loopback interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
+The YANG schema supports ethernet, dummy, veth, bridge, bond, and loopback interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
 
 ## Behaviour
 
@@ -25665,7 +25726,7 @@ An address the kernel announces before its link (an interface created and addres
 
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface/rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
 
-Each apply reads current link and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
+Each apply reads current link, bond, and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
 
 The plugin answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
 
@@ -30564,6 +30625,7 @@ Full reference:
 | `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
 | `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+| `vpp.plugins.lacp` | boolean | false | Load `lacp_plugin.so` so the VPP interface backend can program `802.3ad` LACP bonds (static bond modes do not need it). `verifyLACPPluginTree` and `ze doctor` (`doctor-vpp-lacp`) refuse an `802.3ad` bond under `backend vpp` with this off. |
 
 When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
@@ -30652,6 +30714,7 @@ Alongside plain interfaces (create, delete, address, admin state, MTU, bridge po
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **Bonds and LACP:** supports `interface bond <name>` in modes `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, and `balance-rr`, hash policies `layer2`, `layer2+3`, and `layer3+4`, and `lacp rate`/`mode` via `BondEthernet` and `lacp_plugin.so` (`vpp { plugins { lacp true; } }` for `802.3ad` only). Kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. LCP TAP pairing works on bonds and is refused on enslaved physical members; member role guards block incompatible bridge/mirror/LCP attachments. On clean managed VPP stops (`vpp.external` false), `OnDrain` detaches `802.3ad` members and waits ~200 ms so slow-rate (90 s) partners stop forwarding promptly. Proven against real VPP v26.06 by `TestVPPBondLACPDeployment`.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -30709,6 +30772,7 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
 | `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
@@ -30736,7 +30800,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
-| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
@@ -30874,7 +30938,7 @@ operator static default that shares the rest of the kernel key. See
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Kernel backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
+Kernel backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, bonds/LACP, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
 
 ## Category
 
@@ -30900,6 +30964,7 @@ The plugin implements the 50-method `Backend` interface that `iface` uses to man
 | Addresses | add and remove (also point-to-point), replace with a lifetime, ask whether an address is local |
 | Routes and neighbors | add, remove, and list routes; route lookup; list kernel routes; list and watch neighbors |
 | Bridges | add and remove a port, set STP |
+| Bonds | create, update, delete, enslave and release members (admin-down before `LinkSetMaster` to flush IPv6 link-local addresses), raw rtnetlink decode for `IFLA_BOND_AD_LACP_ACTIVE`, `IFLA_BOND_AD_INFO`, and slave state attributes, `CONFIG_BONDING=y` in the runtime kernel profile, and `bond` kernel capability probe (`doctor-bond-unavailable`, `doctor-bond-unknown`) |
 | VLAN QoS | update the 802.1p ingress and egress maps (used by [class-of-service](class-of-service)) |
 | Reverse path | install the IPv6 check as an nftables table; the IPv4 check is the `rp_filter` sysctl, so the IPv4 call installs nothing here |
 | Mirroring | set up, remove, and list mirrors |
@@ -31013,6 +31078,7 @@ Full reference:
 | `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
 | `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+| `vpp.plugins.lacp` | boolean | false | Load `lacp_plugin.so` so the VPP interface backend can program `802.3ad` LACP bonds (static bond modes do not need it). `verifyLACPPluginTree` and `ze doctor` (`doctor-vpp-lacp`) refuse an `802.3ad` bond under `backend vpp` with this off. |
 
 When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
@@ -31101,6 +31167,7 @@ Alongside plain interfaces (create, delete, address, admin state, MTU, bridge po
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **Bonds and LACP:** supports `interface bond <name>` in modes `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, and `balance-rr`, hash policies `layer2`, `layer2+3`, and `layer3+4`, and `lacp rate`/`mode` via `BondEthernet` and `lacp_plugin.so` (`vpp { plugins { lacp true; } }` for `802.3ad` only). Kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. LCP TAP pairing works on bonds and is refused on enslaved physical members; member role guards block incompatible bridge/mirror/LCP attachments. On clean managed VPP stops (`vpp.external` false), `OnDrain` detaches `802.3ad` members and waits ~200 ms so slow-rate (90 s) partners stop forwarding promptly. Proven against real VPP v26.06 by `TestVPPBondLACPDeployment`.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -31158,6 +31225,7 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
 | `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
@@ -31185,7 +31253,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
-| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
@@ -31540,6 +31608,7 @@ Full reference:
 | `vpp.plugins.dpdk` | boolean | true | Load the DPDK plugin. Explicit `false` is refused if DPDK interfaces are configured. |
 | `vpp.plugins.af-packet` | boolean | false | Load the AF_PACKET plugin for an explicitly configured host-interface access path (pair with `vpp.plugins.dpdk false` and `vpp.memory.hugepage-size default` when using base pages). |
 | `vpp.plugins.wireguard` | boolean | false | Load `wireguard_plugin.so` so the VPP interface backend can program WireGuard tunnels. `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. |
+| `vpp.plugins.lacp` | boolean | false | Load `lacp_plugin.so` so the VPP interface backend can program `802.3ad` LACP bonds (static bond modes do not need it). `verifyLACPPluginTree` and `ze doctor` (`doctor-vpp-lacp`) refuse an `802.3ad` bond under `backend vpp` with this off. |
 
 When a VPP PPPoE provider is installed and PPPoE access interfaces are configured under `interface backend vpp`, Ze enables `pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically with no separate plugin toggle. Both VPP and LCP must be enabled in the configuration.
 
@@ -31628,6 +31697,7 @@ Alongside plain interfaces (create, delete, address, admin state, MTU, bridge po
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
 - **Idempotent dummy/loopback creation:** re-applying a `dummy` interface entry keeps the loopback VPP already created for it instead of allocating a new one on every apply. `os-name` and `mac { match }` selectors are honored on this backend the same as on `kernel`, including for bridge members and mirror destinations.
+- **Bonds and LACP:** supports `interface bond <name>` in modes `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, and `balance-rr`, hash policies `layer2`, `layer2+3`, and `layer3+4`, and `lacp rate`/`mode` via `BondEthernet` and `lacp_plugin.so` (`vpp { plugins { lacp true; } }` for `802.3ad` only). Kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. LCP TAP pairing works on bonds and is refused on enslaved physical members; member role guards block incompatible bridge/mirror/LCP attachments. On clean managed VPP stops (`vpp.external` false), `OnDrain` detaches `802.3ad` members and waits ~200 ms so slow-rate (90 s) partners stop forwarding promptly. Proven against real VPP v26.06 by `TestVPPBondLACPDeployment`.
 - **WireGuard:** `interface { wireguard <name> { private-key ...; listen-port ...; peer <name> { public-key ...; endpoint { ip; port } allowed-ips ...; } } }`. Requires `vpp.plugins.wireguard true`. The VPP WireGuard API carries no per-peer preshared key or fwmark, so those `kernel`-only options are not programmed here.
 - **LCP pairs:** the Linux Control Plane shadows a VPP interface into a Linux TAP in the `vpp.lcp.netns` namespace, so kernel networking (for example the BGP TCP listener) can still `bind()` and `connect()`. Pairs are created through `lcp_itf_pair_add_del`; the host name is capped at the Linux 15-byte limit.
 
@@ -31685,6 +31755,7 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lcp-netns` | `vpp.lcp.netns` is non-empty (no BGP stanza required). Reports a specific warning when set to `host` or `root`, and checks whether the named namespace exists under `/var/run/netns/`. Leave `vpp.lcp.netns` empty or run Ze inside that namespace. |
 | `doctor-vpp-lcp-plugin` | `vpp.lcp` is on, but the running VPP does not report `linux_cp_plugin.so` as loaded. |
 | `doctor-vpp-wireguard` | A `wireguard` interface uses `backend vpp` but `vpp.plugins.wireguard` is off. |
+| `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
 | `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
@@ -31712,7 +31783,7 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
-| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, LCP pairs. |
+| vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
 | vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
@@ -38288,6 +38359,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | `ethernet` | Yes | Physical ethernet interface. |
 | `veth` | Yes | Virtual ethernet pair. |
 | `bridge` | Yes | Bridge interface. |
+| `bond` | No | Link aggregation (`802.3ad` LACP and static modes) on `kernel` (proven in QEMU on `7.3.0-ze`) and post-release `vpp` (proven on VPP v26.06). Exports `ze_interface_bond_members_active` and `ze_interface_bond_members_configured` with doctor checks `doctor-bond-unavailable`, `doctor-bond-unknown`, `doctor-iface-bond-degraded`, and `doctor-vpp-lacp`. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
 | `pppoe` | No | PPPoE client interface. |
@@ -39044,7 +39116,7 @@ A short list, all from the in-tree comparison.
 - **FlowSpec-to-firewall bridge.** BGP FlowSpec rules converted to nftables entries.
 - **RPKI ASPA path verification with policy enforcement.** reject/log-only/accept actions.
 - **L2TP/PPP BNG subsystem.** Native L2TPv2 (RFC 2661) in both LNS (answering) and LAC (initiator) roles, with PPP negotiation (LCP, CHAP/PAP/MS-CHAPv2, IPCP/IPv6CP), kernel data plane, PPPoE-to-L2TP relay, and subscriber route redistribution. xl2tpd interop.
-- **VPP data plane integration (post-release, not supported in the first release).** Behind `ze_vpp`, Ze supports process lifecycle, DPDK NIC binding, FIB programming via GoVPP, interface management, stats telemetry, GRE/GRETAP/IPIP/VXLAN tunnels, SPAN mirroring, WireGuard, Linux Control Plane pairs, DSCP policing, and MPLS transit swap and pop for LDP, RSVP-TE and OSPF Segment Routing. The first release supports the Linux kernel data plane only.
+- **VPP data plane integration (post-release, not supported in the first release).** Behind `ze_vpp`, Ze supports process lifecycle, DPDK NIC binding, FIB programming via GoVPP, interface management, stats telemetry, GRE/GRETAP/IPIP/VXLAN tunnels, SPAN mirroring, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`), Linux Control Plane pairs, DSCP policing, and MPLS transit swap and pop for LDP, RSVP-TE and OSPF Segment Routing. The first release supports the Linux kernel data plane only.
 - **Firewall and traffic control.** Kernel (`nftables` and `tc`) first-release backends, plus post-release VPP backends behind `ze_vpp`, with commit-time capability checks. Global-options sysctl, masquerade port mapping.
 - **TACACS+ AAA (RFC 8907).** SSH authentication with priv-lvl mapping, accounting, local bcrypt fallback.
 - **Composable in-process policy statements and live export reload.** Unified `policy { statement <name> { rule <name> } }` blocks across BGP, Loc-RIB, IGP export, and `redistribute` combine optional `when` conditions (inline `prefix`, pure-data `prefix-list`, `as-path-list`, `community-match`, `reject-asn`, `as-path-length`, RPKI), optional `set`/`del`/`increment`/`decrement` edits, and four actions (`accept`, `deny`, `next`, `continue`, with `default continue` and `final accept;` or `final deny;`), splitting multi-prefix BGP UPDATEs when prefixes hit rules with distinct edits. Reloading a BGP export policy reconciles previously advertised routes on affected established peers without restarting their sessions, and redistribution admission covers `ipv4/multicast` and `ipv6/multicast` alongside unicast. External filter plugins in any language speak the batched `filter-update` contract and receive only the fields they declare.

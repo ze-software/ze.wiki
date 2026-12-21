@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Kernel backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
+Kernel backend for the `iface` component. Default on Linux. Handles interface lifecycle, addresses, routes, neighbors, bridges, bonds/LACP, VLANs, tunnels, WireGuard, macvlan, XFRM interfaces, reverse-path checks, and traffic mirroring through netlink (no `iproute2` shell-outs).
 
 ## Category
 
@@ -26,6 +26,7 @@ The plugin implements the 50-method `Backend` interface that `iface` uses to man
 | Addresses | add and remove (also point-to-point), replace with a lifetime, ask whether an address is local |
 | Routes and neighbors | add, remove, and list routes; route lookup; list kernel routes; list and watch neighbors |
 | Bridges | add and remove a port, set STP |
+| Bonds | create, update, delete, enslave and release members (admin-down before `LinkSetMaster` to flush IPv6 link-local addresses), raw rtnetlink decode for `IFLA_BOND_AD_LACP_ACTIVE`, `IFLA_BOND_AD_INFO`, and slave state attributes, `CONFIG_BONDING=y` in the runtime kernel profile, and `bond` kernel capability probe (`doctor-bond-unavailable`, `doctor-bond-unknown`) |
 | VLAN QoS | update the 802.1p ingress and egress maps (used by [class-of-service](class-of-service)) |
 | Reverse path | install the IPv6 check as an nftables table; the IPv4 check is the `rp_filter` sysctl, so the IPv4 call installs nothing here |
 | Mirroring | set up, remove, and list mirrors |

@@ -85,6 +85,7 @@ See [BGP peers](peers) for the configuration surface and the [comparison page](c
 | `ethernet` | Yes | Physical ethernet interface. |
 | `veth` | Yes | Virtual ethernet pair. |
 | `bridge` | Yes | Bridge interface. |
+| `bond` | No | Link aggregation (`802.3ad` LACP and static modes) on `kernel` (proven in QEMU on `7.3.0-ze`) and post-release `vpp` (proven on VPP v26.06). Exports `ze_interface_bond_members_active` and `ze_interface_bond_members_configured` with doctor checks `doctor-bond-unavailable`, `doctor-bond-unknown`, `doctor-iface-bond-degraded`, and `doctor-vpp-lacp`. |
 | `dummy` | No | Virtual dummy interface. |
 | `loopback` | No | Container, no key. |
 | `pppoe` | No | PPPoE client interface. |

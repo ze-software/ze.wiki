@@ -94,6 +94,7 @@ The config engine walks the written configuration before applying schema default
 | Interface feature | `kernel` | `vpp` | Notes |
 |-------------------|----------|-------|-------|
 | `ethernet`, `dummy`, `loopback`, VLAN units | Yes | Yes | Supported on both planes. |
+| `bond` | Yes | Yes | Both `802.3ad` and static modes. VPP requires `vpp plugins lacp true` for `802.3ad` (not needed for static modes) and rejects kernel-only leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`) and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies. |
 | `wireguard` | Yes | Yes | Requires `vpp plugins wireguard true` on VPP. |
 | `tunnel` (`gre`, `gretap`, `ipip`, `vxlan`) | Yes | Yes | Outer `ttl` on `gre`, `gretap`, and `ipip` is `kernel`-only. |
 | `tunnel` (`sit`, `ip6gre`, `ip6gretap`, `ip6tnl`, `ipip6`) | Yes | Refused | Kernel-only tunnel encapsulations. |
