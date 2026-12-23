@@ -18256,8 +18256,8 @@ ze show metrics pool              # Per-attribute-pool occupancy and dedup rates
 ```bash
 ze show debug                             # Live daemon debug state (not stored profile)
 ze show class-of-service                  # CoS profiles and assignments
-ze show bgp irr                           # IRR filter status per ASN
-ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
+ze show bgp irr                           # IRR filter status, one row per AS-SET in use
+ze cli -c 'show bgp irr | prefixes | limit peer <peer>'  # IRR-resolved prefixes for a peer
 ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ze show irr                               # Stored IRR datasets, their schedule and consumers
 ze show firewall irr                      # IRR lists the firewall enforces, per reference
@@ -18369,6 +18369,8 @@ The metrics you actually need most of the time are these.
 | Metric | Why you care |
 |---|---|
 | `ze_peer_state{peer}` | 3 means Established. Anything else is a graphable problem. |
+| `ze_peer_filter_data_wait{peer}` | 1 while an import filter without its data, such as an IRR prefix list, keeps the peer from starting. After one minute `ze show doctor` reports `doctor-bgp-peer-awaits-filter-data`, with the command that repairs it. |
+| `ze_irr_refresh_outcomes_total{result}` | Fetches of an IRR prefix list by result. Any result but `stored` keeps the old list in force. See [bgp-filter-irr](bgp-filter-irr#metrics). |
 | `ze_peer_messages_received_total{peer,type}` | Update rate, broken down by message type. |
 | `ze_peer_messages_sent_total{peer,type}` | Same for outbound. |
 | `ze_bgp_prefix_count{peer,family,mode}` | Current per-family prefix count for a peer (`mode`: `offered` or `installed`). |
@@ -23987,7 +23989,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | `bgp-filter-aspath-length` | AS-path length bounds condition for `policy { statement }` rules. |
 | `bgp-filter-remove-private-as` | Strips private ASNs from AS_PATH on export. |
 | `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (BCP 194). `show bgp reject-asn [\| limit name <name>]`. See [Policies](policies). |
-| `bgp-filter-irr` | IRR-based prefix filtering against the lists the `irr` plugin fetches and stores (AS-SET expansion via whois, scheduled refresh, PeeringDB AS-SET discovery). Enrolls only peers that opted in, via a filter chain reference or an explicit `as-set`. See [bgp-filter-irr](bgp-filter-irr). |
+| `bgp-filter-irr` | IRR-based prefix filtering against the lists the `irr` plugin fetches and stores (AS-SET expansion via whois, scheduled refresh, PeeringDB AS-SET discovery). Filters only the sessions whose import chain names it, and holds a peer down until its list is stored. See [bgp-filter-irr](bgp-filter-irr). |
 | `bgp-role` | BGP Role capability enforcement (RFC 9234). While down or restarting, Ze retains its per-peer capability declarations and rejects incoming OPENs fail-closed with Role Mismatch. |
 | `redistribute-orchestrator` | Dispatches protocol route events (static, kernel, connected, L2TP, AS112 and the IGPs, including `ipv4/multicast` and `ipv6/multicast` admission alongside unicast) to every registered redistribution consumer, BGP included. There is no separate `bgp-redistribute` plugin. |
 | `policy` | Route policy library: unified in-process `policy { statement <name> { rule <name> } }` blocks across BGP, Loc-RIB, IGP export, and `redistribute` (replacing `policy { match }`, `policy { modify }`, and the retired `bgp-filter-modify` plugin). Supports inline `prefix` matching, pure-data match sets, `set`/`del`/`increment`/`decrement` edits (including import-only `del { med; }` per RFC 4271 Section 5.1.4), `accept`/`deny`/`next`/`continue` actions, `final accept`/`deny`, multi-prefix UPDATE splitting, and live export policy reload re-advertisement without session restart. |
@@ -25104,32 +25106,67 @@ Each value must be a positive integer. Increment saturates at the uint32 maximum
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists derived from Internet Routing Registry (IRR) data. For each enrolled eBGP peer it enforces the prefix list of the peer's AS-SET, and rejects routes whose prefix is not in that list.
+The `bgp-filter-irr` plugin filters incoming BGP routes against prefix lists derived from Internet Routing Registry (IRR) data. Each session that runs the filter gets the prefix list of its own AS-SET, and a route whose prefix is not in that list is rejected. The session comes up only once that list is stored, so the list judges the peer's first routes.
 
 The filter fetches nothing itself. The `irr` plugin owns IRR data for every consumer: it resolves each AS-SET through the IRR whois server (RADB by default), stores the IPv4 and IPv6 prefixes in Ze's state store, refreshes them on schedule, and announces each stored list. The BGP filter and the firewall's `firewall-irr` plugin each tell it which AS-SETs they name and read what it stored, so an AS-SET both name is fetched once and stored once.
 
 ## How it works
 
-1. The filter records which AS-SETs its enrolled peers need, and the `irr` plugin fetches each one that is not stored yet.
+1. The filter records which AS-SETs its sessions need, and the `irr` plugin fetches each one that is not stored yet.
 2. The AS-SET is expanded to member ASNs, then each ASN's announced prefixes are resolved and stored.
-3. The filter reads the stored list and makes it the import filter for that peer.
+3. The filter reads the stored list, and Ze then starts the peer.
 4. Routes not matching any prefix in the list are rejected on the import path.
 
-When a peer has no configured AS-SET, the `irr` plugin asks PeeringDB for the AS-SET the remote ASN registered, and falls back to the origin object `AS<asn>` when PeeringDB returns none.
+Ze takes the AS-SET from the first of these that exists:
 
-## Which peers are resolved
+| Order | AS-SET | `selected-by` in `show bgp irr` |
+|---|---|---|
+| 1 | The name written in the filter, such as `bgp-filter-irr:AS-CUSTOMER` | `filter` |
+| 2 | The peer's `session irr as-set` | `peer` |
+| 3 | Its group's `session irr as-set` | `group` |
+| 4 | The one PeeringDB registers for the remote ASN | `peeringdb` |
+| 5 | None is registered: the prefixes registered to the AS itself, such as `AS65001` | `as-number` |
 
-A peer is enrolled for IRR resolution only when it has asked for it, in one of two ways:
+When PeeringDB does not answer and Ze found no set before, Ze uses the prefixes registered to the AS itself, reports `selected-by: unconfirmed`, and asks again every minute.
 
-- a `bgp-filter-irr:<asn>` reference in a filter chain that applies to it, at the global, group, or peer level, or
-- an explicit `session { irr { as-set ...; } }`.
+## A peer waits for its list
 
-Having a remote ASN is not enough. The plugin's config root is `bgp`, so it auto-loads for any config with a `bgp {}` block, and it used to enroll every peer carrying a remote ASN and resolve it at once. That meant a PeeringDB request over HTTPS plus a whois to `whois.radb.net` for every peer in any BGP config, whether or not the operator had asked for IRR filtering at all.
+A peer filtered by IRR does not start before its list is stored. It then starts by itself.
+
+| Peer | While the list is missing |
+|---|---|
+| Configured by its address | Ze does not dial. If the peer connects first, Ze keeps the connection and sends its OPEN when the list arrives. |
+| Member of a listen range | Ze reads the peer's OPEN to learn its AS number, fetches the list of that AS, then sends its own OPEN. |
+
+After the peer's OPEN, Ze waits at most half the hold time that OPEN carries, and never more than 30 seconds. It then closes the connection without a NOTIFICATION and keeps fetching the list for the peer's next attempt.
+
+`show bgp peer` gives a waiting peer the `state-reason` `filter-data-wait`. Its `reason-detail` names the AS-SET, says what the IRR server did, and gives the command that asks again, such as `update irr as-set AS-CUSTOMER`. After one minute `ze show doctor` reports `doctor-bgp-peer-awaits-filter-data`. The gauge `ze_peer_filter_data_wait` is 1 for as long as the peer waits.
+
+If the IRR server is down and nothing is stored, the peer stays down. To start it with no IRR filtering, take it out:
+
+```text
+session {
+    irr {
+        enabled false;
+    }
+}
+```
+
+`bgp-filter-irr` then passes every route of that peer, and the rest of the import chain decides. A filter that names its AS-SET, such as `bgp-filter-irr:AS-CUSTOMER`, still applies.
+
+A session that is already up stays up when a commit adds the filter or changes the AS-SET. See [Changing IRR settings on a running router](#changing-irr-settings-on-a-running-router).
+
+## Which peers are filtered
+
+A session is filtered when `bgp-filter-irr` is in an import chain that applies to it, at the `bgp`, group or peer level. Write it once, and every session below that point runs it with the list of its own AS-SET.
+
+An `as-set` on a peer with no such filter makes Ze fetch the list and refuse nothing: `show bgp irr` says `filter: none`. Use this to test a list before you enforce it.
+
+The name after `bgp-filter-irr:` is an AS-SET (`AS-CUSTOMER`, `AS64500:AS-CUSTOMERS`, `RIPE::AS-CUSTOMER`), an AS (`AS65001`), or `default`, which is the same as no name. A commit refuses any other name, including a bare number such as `65001`.
 
 ## Configuration
 
-The IRR server, the source address and the refresh period are the `irr` plugin's, set once under `system irr` for BGP and the firewall. The PeeringDB endpoint is `system peeringdb url`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`. The chain reference below is what enrolls `upstream`; the explicit `as-set` would do so on its own.
-
+The IRR server, the source address and the refresh period are the `irr` plugin's, set once under `system irr` for BGP and the firewall. The PeeringDB endpoint is `system peeringdb url`. Per-peer settings go under `bgp { peer <name> { session { irr { ... } } } }`.
 ```text
 system {
     irr {
@@ -25155,9 +25192,8 @@ bgp {
             capability { route-refresh enable; }
         }
         filter {
-            import { filters [ bgp-filter-irr:65001 ]; final accept; }
+            import { filters [ bgp-filter-irr ]; final accept; }
         }
-        attach process bgp-filter-irr { send [ refresh ]; }
     }
 }
 ```
@@ -25168,8 +25204,8 @@ bgp {
 | `system irr source-address` | (kernel's choice) | Source IP for the outbound whois connection. |
 | `system irr refresh-interval` | `3600` | Seconds after the server last answered before a stored list is fetched again: 0 (manual only) or 60 to 86400. With 0, an AS-SET with nothing stored is still fetched once, and `update irr` fetches on demand. A failed fetch keeps the stored list and is retried every minute. |
 | `system peeringdb url` | `https://www.peeringdb.com` | PeeringDB API URL for AS-SET discovery. |
-| `as-set` (per-peer) | (auto-discovered) | Explicit AS-SET name for this peer. |
-| `enable` (per-peer) | `enable` | Set to `disable` to skip IRR filtering for this peer. |
+| `as-set` (peer or group) | (auto-discovered) | Explicit AS-SET name. The peer's wins over its group's. |
+| `enabled` (per-peer) | `true` | Set to `false` to take this peer out of IRR filtering. |
 
 The `policy irr` block of earlier builds is gone, and so are the firewall's own `server`, `peeringdb-url` and `refresh-interval` leaves: `system irr` replaces them for every consumer.
 
@@ -25179,8 +25215,8 @@ Where you type an AS-SET name (the peer's `session irr as-set`, the firewall's A
 
 | Command | Mode | Description |
 |---|---|---|
-| `show bgp irr` | read-only | Per-ASN IRR filter status: AS-SET, prefix count, and the stored copy enforced (server, generation, checked-at, refreshed-at). |
-| `show bgp irr prefix <peer>` | read-only | List all IRR-resolved prefixes for a peer. |
+| `show bgp irr` | read-only | One row for each AS number, filter and AS-SET: the peers it judges, how the set was chosen, its status, the prefix counts, and the stored copy enforced (server, generation, checked-at, refreshed-at). |
+| `show bgp irr \| prefixes \| limit peer <peer>` | read-only | List all IRR-resolved prefixes for a peer. |
 | `show bgp irr check <peer> <prefix>` | read-only | Test whether a prefix would be accepted by the IRR filter. |
 | `show irr` | read-only | The `irr` plugin's view: server, refresh interval, schedule (`automatic` or `manual`), and one row per stored or referenced AS-SET with its status (`stored`, `stale`, `pending`, `failing` or `cleared`), counts, `refreshed-at`, `checked-at`, `next-refresh`, `generation` and `consumers`. |
 | `update irr all` | write | Fetch every referenced AS-SET now. |
@@ -25197,19 +25233,21 @@ The plugin operates as an import filter. It runs in the per-prefix modify path, 
 
 An UPDATE that announces some authorized and some unauthorized routes keeps the authorized ones and drops the rest, in the IPv4 NLRI field and in multiprotocol IPv4 or IPv6 unicast, multicast or labeled unicast alike. An UPDATE's withdrawals always apply, even when every route it announces is rejected.
 
-When the IRR data changes on refresh, sessions are not reset. A route rejected because its ASN had no list yet, or because the list did not hold it, is kept for another evaluation. When a list arrives or a refresh changes it, the filter checks what it kept, and for each peer with a route the new list authorizes it sends a ROUTE-REFRESH for that family, so the peer sends its routes again. That needs Route Refresh negotiated with the peer (`capability { route-refresh enable; }` on the peer or its group) and the `refresh` permission in the peer's `send` list for the filter (`attach process bgp-filter-irr { send [ refresh ]; }`). A peer `send` list replaces the group's. Without either piece the route stays rejected until the peer sends it again, and the filter logs one warning naming the missing piece.
+When the IRR data changes on refresh, sessions are not reset. A route rejected because the list did not hold it, or because a running session had no list yet, is kept for another evaluation. When a list arrives or a refresh changes it, the filter checks what it kept, and for each peer with a route the new list authorizes it sends a ROUTE-REFRESH for that family, so the peer sends its routes again. That needs Route Refresh negotiated with the peer (`capability { route-refresh enable; }` on the peer or its group). `bgp-filter-irr` may send the refresh by default; a `bus` block of your own that narrows it must still admit `bgp:refresh`. Without either piece the route stays rejected until the peer sends it again, and the filter logs one warning naming the missing piece.
 
 ### After a restart
 
 The prefix lists survive a restart. The `irr` plugin stores each list in Ze's state store, and the BGP filter reads the stored lists when it starts. A restarted Ze sends no IRR or PeeringDB query at start for a set that is stored: `show bgp irr` reports the same AS-SETs, counts, `generation` and `refreshed-at` as before the restart, and an UPDATE is judged against the stored list at once. A refresh happens only when `system irr refresh-interval` says it is due, counted from the last time the server answered (`show irr` gives the next refresh), or when you run `update irr`. When the IRR server cannot be reached, the stored list stays enforced.
 
-A configuration reload keeps the lists already enforced, except for an ASN whose AS-SET changed, which starts from no list until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the `irr` plugin at once. Until it arrives, an UPDATE from its peer has its announced routes rejected at once and kept for another evaluation; its withdrawals still apply, and `show bgp irr` reports the ASN `pending`. A stored list the filter cannot read, for example one that failed its integrity check, is reported by `ze show doctor` under `doctor-bgp-irr-stored-copy-unreadable`, and the filter keeps the list it read before.
+A configuration reload keeps the lists already enforced, except for a session whose AS-SET changed, which starts from no list until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the `irr` plugin at once. Until it arrives, `show bgp irr` reports it `pending`, and a peer that has no session yet [waits for it](#a-peer-waits-for-its-list). A session that is already up stays up: its announced routes are rejected at once and kept for another evaluation, and its withdrawals still apply. A stored list the filter cannot read, for example one that failed its integrity check, is reported by `ze show doctor` under `doctor-bgp-irr-stored-copy-unreadable`, and the filter keeps the list it read before.
 
 Each dataset is stored under its own digest, and the pointer to it moves only after the dataset is written, so a refresh whose write fails part way keeps the previous list enforced, across a reboot too. The firewall's stored lists from earlier builds are converted once into the `irr` plugin's store at its first start; an old list that cannot be converted stays where it is.
 
 ### Changing IRR settings on a running router
 
-A commit that changes a peer's `as-set` or a peer's `filter import filters` reference takes effect on the running filter. A changed as-set does not inherit the old one's list: when the new set is stored the filter enforces it at once; when it is not, the `irr` plugin fetches it right after the commit. Deleting the `as-set` counts as a change: the filter then enforces the set the `irr` plugin's PeeringDB answer for the remote ASN names, as for a peer that never named one. The `irr` plugin stores that answer, so a restart queries the same set without asking PeeringDB, and asks PeeringDB again when the set is due for a refresh; if PeeringDB does not answer, the stored set is kept.
+A commit that changes an AS-SET or a filter reference takes effect on the running sessions, with no session reset, and touches only the sessions you changed. A changed as-set does not inherit the old one's list: when the new set is stored the filter enforces it at once; when it is not, the `irr` plugin fetches it right after the commit. Until it arrives, the filter rejects and keeps the routes the peer sends, then asks the peer for them again. Routes accepted before the commit stay until the peer sends them again; `request peer <peer> refresh ipv4/unicast` asks for them now.
+
+Deleting the `as-set` counts as a change: the filter then enforces the set the `irr` plugin's PeeringDB answer for the remote ASN names, as for a peer that never named one. The `irr` plugin stores that answer, so a restart queries the same set without asking PeeringDB, and asks PeeringDB again when the set is due for a refresh; if PeeringDB does not answer, the stored set is kept.
 
 A refresh that returns more than 500000 prefixes across both families is refused whole by the BGP filter, keeping the last known good list, and `show bgp irr` records the IPv4 and IPv6 counts. Narrow the AS-SET.
 
@@ -25219,11 +25257,22 @@ Removing prefixes is always deliberate. When an AS-SET is deregistered upstream 
 
 ## Metrics
 
-The `irr` plugin counts each fetch under `ze_irr_refresh_outcomes_total` (a fetch that panics costs that fetch, not the plugin, and counts under its `panic` label), and `ze_irr_data_age_seconds` is the age of the oldest stored data.
+The `irr` plugin counts each fetch under `ze_irr_refresh_outcomes_total{result}`. In every case but the first, the old list stays in force:
+
+| `result` | Meaning |
+|---|---|
+| `stored` | The server answered with prefixes, and the list was stored. |
+| `empty` | The server answered with no prefixes. `ze show doctor` reports `doctor-irr-list-stale`. |
+| `error` | The server did not answer. `ze show doctor` reports `doctor-irr-refresh-overdue`. |
+| `store-failed` | The answer was too large, or could not be stored. |
+| `discovery-failed` | PeeringDB did not say which AS-SET an AS number uses. The AS-SET chosen before stays. |
+| `panic` | A defect stopped the fetch. It costs that fetch, not the plugin. |
+
+`ze_irr_data_age_seconds` is the age of the oldest stored data. `ze_peer_filter_data_wait{peer}` is 1 while a peer waits for its list.
 
 ## An empty answer keeps the last known good data, per family
 
-The IRR client distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply. A failure, and an answer that names no prefix at all, keep the stored list in force and mark it `stale`, because an empty allow-list rejects every route the peer sends.
+The IRR client distinguishes a real "this AS-SET announces nothing" answer from a query the server could not complete: an unparsed RPSL status line, a key-not-found marker, or a truncated reply. A failure, and an answer that names no prefix at all, keep the stored list in force, because an empty allow-list rejects every route the peer sends. After an empty answer `show irr` marks the list `stale`, and `ze show doctor` reports `doctor-irr-list-stale`, whether BGP, the firewall or both use it.
 
 The keep-last-known-good decision is per address family, not per whole entry. An AS-SET that announces IPv4 space and no IPv6 space is the ordinary case, and its IPv6 query legitimately answers "nothing here," which is not an error. Each family's data is kept or replaced independently, so a refresh that got fresh IPv4 data and an empty IPv6 answer keeps the IPv6 prefixes stored before.
 
@@ -32464,6 +32513,7 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Re-declare its OPEN capabilities on each reload, which the engine installs when the reload commits.
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
+- Hold a peer back until a filter has its data. See [Holding a peer until a filter is ready](#holding-a-peer-until-a-filter-is-ready).
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine (`dispatch-command` and `dispatch-command-args`). Both honor pipe chains identically to `ze cli -c`. Dispatched commands are checked against the endpoint's compiled `authz` command-prefix profile (`cli:<command path>` in the compiled bus filter).
 - Raise and clear problems on the daemon's report bus with `ze-plugin-engine:report-issue` (fields `action`, `severity`, `code`, `subject`, `message`, `fix`). The engine sets the source from the plugin's configured name and refuses an unregistered code, an oversized field and more than 60 raises a minute. A forked plugin must use this route: its own copy of the report bus is read by nothing.
@@ -32521,6 +32571,28 @@ An `external` endpoint name is 1 to 64 letters, digits, and hyphens, starting wi
 A plugin whose registration marks it in-daemon only (`RunsInProcessOnly`) cannot run as an `external` endpoint or with `process separate;`. `ze doctor` reports that block under `doctor-plugin-external-unsupported`.
 
 A plugin left stopped by its failure policy or the respawn limit comes back with `ze request plugin restart <name>`, without restarting Ze (see [Plugin development](plugin-development#restarting-a-plugin)).
+
+## Holding a peer until a filter is ready
+
+A filter that judges routes against data it fetches judges them wrongly until that data is stored. Declare `"peers-wait": true` on the filter in Stage 1. Ze then asks the plugin before it starts a peer whose import chain runs the filter:
+
+```text
+#7 ze-plugin-callback:peer-ready {"peer":"edge1","address":"192.0.2.7","remote-as":65001,"filters":["import"]}
+#7 ok {"answer":"wait","reason":"no prefix list is stored for AS65001","fix":"<the command that fetches it>"}
+```
+
+| Answer | Meaning |
+|---|---|
+| `ready` | The filters hold everything they need for the peer. |
+| `wait` | The peer must not start. `reason` and `fix` are required, each one line of at most 512 bytes. |
+| `needs-as` | The answer depends on the AS number, and the question carried no `remote-as`. Ze asks again once it has read the peer's OPEN. |
+
+- Answer from what the plugin already holds, and never fetch inside the callback. No answer within 5 seconds, an error, or a stopped plugin all mean the peer waits.
+- When the data arrives, emit `bgp:peer-readiness-changed` with `{"peers": ["edge1"]}`, naming each peer by name or address. Declare the message in Stage 1. The notice makes Ze ask again; Ze also asks every 10 seconds.
+- Ze asks once more just before the session is Established. Any answer but `ready` ends the session with Cease / Other Configuration Change, and the peer waits. An Established session is never asked about.
+- Stage 1 refuses `peers-wait` on an export-only filter.
+
+In the Go SDK the handler is `OnPeerReady`. [bgp-filter-irr](bgp-filter-irr#a-peer-waits-for-its-list) shows what an operator sees while a peer waits.
 
 ## Show enricher callbacks
 
@@ -37542,7 +37614,7 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | Class of Service | `show class-of-service`, `request class-of-service cleanup` |
 | Traffic and Flow | `show traffic control [<interface>]`, `show traffic usage [name <interface>]`, `show flow export [name <collector>]`, `show flow recent [dst <prefix>]` |
 | AAA | `show aaa accounting`, `show audit [\| operation <id>]` |
-| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>` |
+| IRR Filters | `show bgp irr`, `show bgp irr \| prefixes \| limit peer <peer>`, `show bgp irr check <peer> <prefix>` |
 | IRR data | `show irr`, `update irr all`, `update irr asn <asn>`, `update irr as-set <as-set>`, `clear irr asn <asn>`, `clear irr as-set <as-set>` (the `irr` plugin, for BGP and the firewall alike; AS-SET names complete on Tab) |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show capture raw action start\|dump\|stop protocol bfd [format pcap\|json]`, `show firewall trace table <name> ...`, `show host trend`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `show resolve rir <asn>`, `update resolve rir` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |
@@ -38967,7 +39039,7 @@ Every feature declared under [`features/`](https://github.com/ze-software/ze/tre
 | [Interfaces](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) | Experimental | The PPPoE client answers access-network LCP renegotiation on the existing session. |
 | IPsec CLI and Diagnostics | Experimental (partial) | `show vpn ipsec sa/status/peer`, `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` (the bare form is refused), `monitor vpn ipsec` (live SA event stream). |
 | IPsec Data Model | Experimental (partial) | YANG `vpn { ipsec {} }` config for site-to-site VPN. |
-| [IRR BGP Import Filtering](https://github.com/ze-software/ze/blob/main/docs/guide/irr-filtering.md) | Stub-backed | `bgp-filter-irr` enforces per-ASN import prefix-lists from explicit or PeeringDB-discovered IRR AS-SETs and rejects received prefixes outside the selected list. The `irr` owner plugin fetches, schedules and stores the lists for BGP and the firewall under `system irr`; the stored lists survive a restart, which sends no IRR query for a stored set. `show irr`, `update irr` and `clear irr` manage them, and AS-SET names complete in config and in those commands. |
+| [IRR BGP Import Filtering](https://github.com/ze-software/ze/blob/main/docs/guide/irr-filtering.md) | Stub-backed | `bgp-filter-irr` gives each session the import prefix list of its own explicit or PeeringDB-discovered IRR AS-SET and rejects received prefixes outside it. A peer starts only once its list is stored; until then `show bgp peer` reports `filter-data-wait`. The `irr` owner plugin fetches, schedules and stores the lists for BGP and the firewall under `system irr`; the stored lists survive a restart, which sends no IRR query for a stored set. `show irr`, `update irr` and `clear irr` manage them, and AS-SET names complete in config and in those commands. |
 | Kernel Routes | Experimental | Redistribute externally-installed kernel routes into BGP via `redistribute { import kernel }`. |
 | Kernel Tunable Management | Experimental | Sysctl plugin centralizes kernel parameter management with three-layer precedence (config > transient > default). |
 | Live Credential Revocation | Experimental | Every credential surface reads the running config's user list, so a user the config stops declaring stops authenticating at the next reload: the web password, the web session cookie, the SSH password, the SSH public key, and REST/gRPC Bearer. |

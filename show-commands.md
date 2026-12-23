@@ -369,8 +369,8 @@ ze show metrics pool              # Per-attribute-pool occupancy and dedup rates
 ```bash
 ze show debug                             # Live daemon debug state (not stored profile)
 ze show class-of-service                  # CoS profiles and assignments
-ze show bgp irr                           # IRR filter status per ASN
-ze show bgp irr prefix <peer>            # IRR-resolved prefixes for a peer
+ze show bgp irr                           # IRR filter status, one row per AS-SET in use
+ze cli -c 'show bgp irr | prefixes | limit peer <peer>'  # IRR-resolved prefixes for a peer
 ze show bgp irr check <peer> <prefix>    # Test prefix against IRR filter
 ze show irr                               # Stored IRR datasets, their schedule and consumers
 ze show firewall irr                      # IRR lists the firewall enforces, per reference

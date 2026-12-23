@@ -202,7 +202,7 @@ Everything else is in the command tree under a verb. The old bare forms (`bgp su
 | Class of Service | `show class-of-service`, `request class-of-service cleanup` |
 | Traffic and Flow | `show traffic control [<interface>]`, `show traffic usage [name <interface>]`, `show flow export [name <collector>]`, `show flow recent [dst <prefix>]` |
 | AAA | `show aaa accounting`, `show audit [\| operation <id>]` |
-| IRR Filters | `show bgp irr`, `show bgp irr prefix <peer>`, `show bgp irr check <peer> <prefix>` |
+| IRR Filters | `show bgp irr`, `show bgp irr \| prefixes \| limit peer <peer>`, `show bgp irr check <peer> <prefix>` |
 | IRR data | `show irr`, `update irr all`, `update irr asn <asn>`, `update irr as-set <as-set>`, `clear irr asn <asn>`, `clear irr as-set <as-set>` (the `irr` plugin, for BGP and the firewall alike; AS-SET names complete on Tab) |
 | Diagnostics | `show tcp-check <ip> <port>`, `show traceroute <target>`, `show capture interface <iface>`, `show capture raw action start\|dump\|stop protocol bfd [format pcap\|json]`, `show firewall trace table <name> ...`, `show host trend`, `show dns lookup/cache`, `show mtu [host <address>] [exhaustive] [detail]`, `show resolve rir <asn>`, `update resolve rir` |
 | Live monitoring | `monitor ping <target>`, `monitor traceroute <target>`, `monitor system netlink`, `monitor interface rate` |

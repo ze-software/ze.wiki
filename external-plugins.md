@@ -133,6 +133,7 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 - Re-declare its OPEN capabilities on each reload, which the engine installs when the reload commits.
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
+- Hold a peer back until a filter has its data. See [Holding a peer until a filter is ready](#holding-a-peer-until-a-filter-is-ready).
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine (`dispatch-command` and `dispatch-command-args`). Both honor pipe chains identically to `ze cli -c`. Dispatched commands are checked against the endpoint's compiled `authz` command-prefix profile (`cli:<command path>` in the compiled bus filter).
 - Raise and clear problems on the daemon's report bus with `ze-plugin-engine:report-issue` (fields `action`, `severity`, `code`, `subject`, `message`, `fix`). The engine sets the source from the plugin's configured name and refuses an unregistered code, an oversized field and more than 60 raises a minute. A forked plugin must use this route: its own copy of the report bus is read by nothing.
@@ -190,6 +191,28 @@ An `external` endpoint name is 1 to 64 letters, digits, and hyphens, starting wi
 A plugin whose registration marks it in-daemon only (`RunsInProcessOnly`) cannot run as an `external` endpoint or with `process separate;`. `ze doctor` reports that block under `doctor-plugin-external-unsupported`.
 
 A plugin left stopped by its failure policy or the respawn limit comes back with `ze request plugin restart <name>`, without restarting Ze (see [Plugin development](plugin-development#restarting-a-plugin)).
+
+## Holding a peer until a filter is ready
+
+A filter that judges routes against data it fetches judges them wrongly until that data is stored. Declare `"peers-wait": true` on the filter in Stage 1. Ze then asks the plugin before it starts a peer whose import chain runs the filter:
+
+```text
+#7 ze-plugin-callback:peer-ready {"peer":"edge1","address":"192.0.2.7","remote-as":65001,"filters":["import"]}
+#7 ok {"answer":"wait","reason":"no prefix list is stored for AS65001","fix":"<the command that fetches it>"}
+```
+
+| Answer | Meaning |
+|---|---|
+| `ready` | The filters hold everything they need for the peer. |
+| `wait` | The peer must not start. `reason` and `fix` are required, each one line of at most 512 bytes. |
+| `needs-as` | The answer depends on the AS number, and the question carried no `remote-as`. Ze asks again once it has read the peer's OPEN. |
+
+- Answer from what the plugin already holds, and never fetch inside the callback. No answer within 5 seconds, an error, or a stopped plugin all mean the peer waits.
+- When the data arrives, emit `bgp:peer-readiness-changed` with `{"peers": ["edge1"]}`, naming each peer by name or address. Declare the message in Stage 1. The notice makes Ze ask again; Ze also asks every 10 seconds.
+- Ze asks once more just before the session is Established. Any answer but `ready` ends the session with Cease / Other Configuration Change, and the peer waits. An Established session is never asked about.
+- Stage 1 refuses `peers-wait` on an export-only filter.
+
+In the Go SDK the handler is `OnPeerReady`. [bgp-filter-irr](bgp-filter-irr#a-peer-waits-for-its-list) shows what an operator sees while a peer waits.
 
 ## Show enricher callbacks
 

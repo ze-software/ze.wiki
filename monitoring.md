@@ -49,6 +49,8 @@ The metrics you actually need most of the time are these.
 | Metric | Why you care |
 |---|---|
 | `ze_peer_state{peer}` | 3 means Established. Anything else is a graphable problem. |
+| `ze_peer_filter_data_wait{peer}` | 1 while an import filter without its data, such as an IRR prefix list, keeps the peer from starting. After one minute `ze show doctor` reports `doctor-bgp-peer-awaits-filter-data`, with the command that repairs it. |
+| `ze_irr_refresh_outcomes_total{result}` | Fetches of an IRR prefix list by result. Any result but `stored` keeps the old list in force. See [bgp-filter-irr](bgp-filter-irr#metrics). |
 | `ze_peer_messages_received_total{peer,type}` | Update rate, broken down by message type. |
 | `ze_peer_messages_sent_total{peer,type}` | Same for outbound. |
 | `ze_bgp_prefix_count{peer,family,mode}` | Current per-family prefix count for a peer (`mode`: `offered` or `installed`). |
