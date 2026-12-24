@@ -109,3 +109,5 @@ A few of the properties have knobs that matter in practice.
 - [Scenarios](scenarios) for the full flag reference.
 - [Property verification](property-verification) for the property details.
 - `./le chaos run --properties list` prints every property the orchestrator knows.
+
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).

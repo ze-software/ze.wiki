@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze combines composable in-process `policy { statement }` blocks with plugin filters, assembled by referencing named filters in a peer's `filter { import/export }` block and defining named instances under the top-level `policy { }` root. Statement rules run in process with zero per-route allocation on single-outcome paths, while external or specialized plugins (RPKI, IRR, community scrubbing, private-AS removal, custom external filters) attach through the same chain model.
+Ze combines composable in-process `policy { statement }` blocks with plugin filters, assembled by referencing named filters in a peer's `filter { import/export }` block and defining named instances under the top-level `policy { }` root. Statement rules run in process with zero per-route allocation on single-outcome paths, while external or specialized plugins (IRR, community tagging, private-AS removal, custom external filters) attach through the same chain model. RPKI origin validation is not a chain member: it is configured under [`bgp { rpki { } }`](rpki) and runs beside the chain.
 
 This page covers what the current policy surface looks like, how the chain is built, live export policy reload and route-refresh behavior, and what the shipping plugins provide. The filter chain mechanics, default-filter auto-population, and the `inactive:` / `deactivate` mechanism are documented under [route filters](redistribution); this page is for operators picking policy, not authors writing plugins.
 
@@ -61,25 +61,33 @@ Role enforcement lives in the role plugin, not as an entry in the filter chain. 
 
 ## Community filtering with `bgp-filter-community`
 
-`bgp-filter-community` is a user filter for tagging, stripping, and matching communities (standard, large, extended). A typical use:
+`bgp-filter-community` tags and strips communities (standard, large, extended). A typical use:
 
 ```text
 bgp {
+    router-id 10.0.0.2;
+    session { asn { local 65000; } }
+    community {
+        standard customer { value [ 65000:100 ]; }
+        standard internal { value [ 65000:999 ]; }
+    }
     peer customer {
-        connection { remote { ip 10.0.0.1; } }
+        connection { local { ip 10.0.0.2; } remote { ip 10.0.0.1; } }
         session {
             asn { remote 65001; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
         filter {
-            import { filters [ community:scrub ]; final accept; }
-            export { filters [ community:mark-customer ]; final accept; }
+            import { filters [ bgp-filter-community:ingress ]; final accept; }
+            export { filters [ bgp-filter-community:egress ]; final accept; }
+            ingress { community { tag   [ customer ]; } }
+            egress  { community { strip [ internal ]; } }
         }
     }
 }
 ```
 
-The exact named filters (`community:scrub`, `community:mark-customer`, and so on) come from the plugin's own config, which you author to match your community policy. The in-tree plugin ships with a small set of examples, and the [plugin reference](plugins) has the full list.
+The `ingress` and `egress` blocks hold the settings, and the chain names the member that runs them. The member names are fixed: `bgp-filter-community:ingress`, `:relation` and `:egress`. Ze refuses a peer whose settings no member runs. See [Community filters](community-filters).
 
 If you only need to stop Ze from sending standard, large, or extended communities to a specific peer, use the [`session/community/send`](peers#community-filtering) leaf instead of a filter. That is a session-level knob, not a filter.
 
@@ -108,10 +116,10 @@ Beyond `statement` and `loop-detection`, several plugins define named objects un
 |---|---|---|---|
 | `policy` (built-in) | `statement` | `statement <name> { rule <name> { when { ... }; set/del/increment/decrement { ... }; action accept\|deny\|next\|continue; } default continue\|accept\|deny; }` | Composable in-process match and attribute editing across BGP, Loc-RIB, IGP export, and `redistribute`. |
 | `bgp-filter-remove-private-as` | `remove-private-as` | `remove-private-as <name> { replace-with peer-as; }` | Modify (omit `replace-with` to strip RFC 6996 private ASNs from AS_PATH; `peer-as` replaces them with the peer AS). |
-| `bgp-filter-prefix` | `prefix-list` | `prefix-list <name> { entry <id> { prefix <cidr>; ge N; le N; } }` | Pure-data prefix set referenced from `statement` `when { prefix-list <name>; }`. Exact match when `ge` and `le` are omitted. |
-| `bgp-filter-aspath` | `as-path-list` | `as-path-list <name> { entry <id> { pattern "<regex>"; } }` | Pure-data AS-path regex set referenced from `statement` `when { as-path <name>; }`. |
+| `bgp-filter-prefix` | `prefix-list` | `prefix-list <name> { entry <id> { prefix <cidr>; ge N; le N; } }` | Pure-data prefix set referenced from `statement` `when { prefix-list <name>; }`. Exact match when `ge` and `le` are omitted. `prefix` also takes `@<address-group>`. |
+| `bgp-filter-aspath` | `as-path-list` | `as-path-list <name> { entry "<regex>"; }` | Pure-data AS-path regex set referenced from `statement` `when { as-path <name>; }`. |
 | `bgp-filter-aspath-length` | `as-path-length` | `as-path-length <name> { max N; min N; }` | AS_PATH hop-count range referenced from `statement` `when { as-path-length <name>; }`. |
-| `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <id> { community <val>; type standard\|large\|extended; } }` | Pure-data community set referenced from `statement` `when { community-match <name>; }`. |
+| `bgp-filter-community-match` | `community-match` | `community-match <name> { entry <val> { type standard\|large\|extended; } }` | Pure-data community set referenced from `statement` `when { community-match <name>; }`. |
 
 A small example combining pure-data lists, composable statement rules, and private-AS removal:
 
@@ -145,6 +153,27 @@ bgp {
 }
 ```
 
+### Address groups in a policy
+
+`policy { address-group <name> { cidr [ ... ]; } }` names a set of prefixes once, and `@<name>` uses it. A `prefix-list` entry, `when { prefix @<name>; }`, `when { next-hop [ @<name> ]; }` and `blackhole { prefixes [ @<name> ]; }` all accept one:
+
+```text
+policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 198.51.100.0/24 ];
+    }
+    statement customers-only {
+        rule allow {
+            when { prefix @customers { le 26; } }
+            action accept;
+        }
+        default deny;
+    }
+}
+```
+
+The `ge` and `le` bounds apply to every member, and one member that cannot satisfy them refuses the configuration. These places read only groups written with `cidr`: a group filled from `url`, `dns` or `country` is refused. A prefix with host bits set, such as `198.51.100.7/24`, is refused everywhere in a policy. See [Route policy](route-policy#address-groups-in-when-prefix-and-when-next-hop).
+
 ### Conditioning edits without dropping the rest
 
 Use a `statement` rule with `action continue;` (or `action next;` when later rules in the same statement should also run). Routes that do not match fall into `default continue` and pass through unchanged:
@@ -177,7 +206,11 @@ A chain entry can reference a policy instance in three forms:
 
 - **Plain name**: `[ customer-in scrub ]`. Plain names (no colon) are validated against the policy registry at commit time, so a typo is rejected up front.
 - **Type form**: `[ statement:customer-in remove-private-as:scrub ]`.
-- **Plugin form**: `[ bgp-filter-remove-private-as:scrub ]`.
+- **Plugin form**: `[ bgp-filter-remove-private-as:scrub ]`. The part before the colon is the plugin's own name, never the name of its `bus` endpoint.
+
+A plugin compiled into Ze that declares a filter named `default` can also be named alone: `[ bgp-filter-irr ]`. A `policy` instance of the same name wins over it.
+
+Ze refuses a wrong name of a compiled-in plugin at `ze config validate` and at commit, and prints the commands that replace the entry. A chain that names a filter of a plugin that is not running rejects every route.
 
 ### Inspecting and dry-running policy
 
@@ -221,6 +254,9 @@ bgp {
     }
     peer ibgp-peer {
         connection {
+            local {
+                ip 198.51.100.1;
+            }
             remote {
                 ip 198.51.100.2;
             }
@@ -246,6 +282,9 @@ bgp {
     }
     peer ebgp-third-party {
         connection {
+            local {
+                ip 203.0.113.1;
+            }
             remote {
                 ip 203.0.113.2;
             }
@@ -358,6 +397,7 @@ Prefix list matching with `ge`/`le` modifiers ([`bgp-filter-prefix`](bgp-filter-
 Committing or reloading a BGP export policy or egress filter-definition change (a filter chain, `statement` rule, built-in `next-hop:*` step, export `prefix-list`, `remove-private-as`, `family-filter`, `community` or `blackhole` rule, or `role` export rule) reconciles previously advertised routes on every affected established peer without restarting its BGP session:
 
 - Modified attributes are re-advertised, newly permitted routes are announced, newly rejected routes are withdrawn, and unchanged local routes are suppressed.
+- Editing a `policy address-group` that an export `prefix-list` or `statement` names counts as an export policy change. An import policy change, a group edit included, applies to the routes received after the reload.
 - Unaffected peers stay silent, fail-closed filter errors preserve held advertisements, and rolled-back reloads send nothing.
 - On explicit route-server or route-reflector peers without `bgp-adj-rib-in`, configured local and FlowSpec routes still reconcile and Ze logs a warning naming the `bgp-adj-rib-in` configuration needed for received routes.
 - No-op config reloads compare compiled policies semantically and leave peer sessions and export watermarks untouched.
@@ -381,7 +421,7 @@ Each configured direction block lists its instances under `filters` and states `
 bgp {
     peer upstream {
         filter {
-            import { filters [ rpki:validate customer-in ]; final deny; }
+            import { filters [ customer-in ]; final deny; }
             export { final deny; }
         }
     }
@@ -391,7 +431,7 @@ bgp {
 To insert a filter at a specific position in the chain rather than appending, use `insert` in the CLI editor:
 
 ```text
-insert filter import filters reject-bogons before rpki:validate
+insert filter import filters reject-bogons before customer-in
 ```
 
 A filter that modifies an attribute writes into a `ModAccumulator`, which is lazy: if no modification happens, no copy of the wire bytes is allocated. This is the engine's copy-on-need story, described in [architecture](architecture).
@@ -434,4 +474,4 @@ The honest picture of what the shipping policy surface covers.
 - [RPKI](rpki) for origin validation.
 - [Architecture](architecture) for the egress copy-on-need story.
 
-> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).
+> Adapted from [main/docs/guide/bgp-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-policy.md), [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).

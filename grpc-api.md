@@ -11,7 +11,7 @@ environment {
     api-server {
         grpc {
             enabled true;
-            server {
+            server main {
                 ip 127.0.0.1;
                 port 50051;
             }
@@ -27,7 +27,7 @@ ze.api-server.grpc.enabled=true
 ze.api-server.grpc.listen=127.0.0.1:50051
 ```
 
-Environment variables override YANG. Loopback listeners (`127.0.0.1` or `::1`) can run plaintext for local tooling. Non-loopback listeners require both authentication and TLS (`tls-cert` and `tls-key`). If a gRPC listener fails validation or lacks required auth or TLS at `ze start`, Ze leaves only gRPC down and reports it under `doctor-service-not-started` while REST and the rest of the daemon keep running. Config reloads carrying that problem are refused whole.
+Environment variables override YANG, except for the token, where the config wins. With no `server` entry, gRPC listens on `127.0.0.1:50051`. Loopback listeners (`127.0.0.1` or `::1`) can run plaintext for local tooling. Non-loopback listeners require both authentication and TLS (`tls-cert` and `tls-key`). If a gRPC listener fails validation or lacks required auth or TLS at `ze start`, Ze leaves only gRPC down and reports it under `doctor-service-not-started` while REST and the rest of the daemon keep running. Config reloads carrying that problem are refused whole.
 
 ## Services
 
@@ -39,10 +39,11 @@ Generic command execution and discovery. This is the gRPC equivalent of the REST
 
 | RPC | Type | Purpose |
 |---|---|---|
-| `Execute` | unary | Run a command, receive the result. |
+| `Execute` | unary | Run a command, receive the result. An interactive command such as `request container shell name` runs once without a terminal, for 30 seconds by default (`timeout`, 1 to 600), with up to 1 MiB for each output stream. |
 | `Stream` | server-stream | Run a registered streaming command, for example `monitor event`. |
-| `ListCommands` | unary | Enumerate every command registered with the dispatcher. A plugin command registered with `Hidden` true is absent, as it is from completion, help and the [MCP](mcp) tool list. |
-| `DescribeCommand` | unary | Metadata for a single command. |
+| `Session` | bidirectional stream | Run a live interactive command, for example a container shell. The first client frame is `open` with the command. The following ones send `input`, `resize`, `signal` or `close`, and the server ends with the exit status. |
+| `ListCommands` | unary | Enumerate every command registered with the dispatcher. A command marked `ze:hidden` in YANG, or under a node that is, is absent, as it is from completion, help and the [MCP](mcp) tool list. |
+| `DescribeCommand` | unary | Metadata for a single command. An unknown path answers `NOT_FOUND`, with a `fix:` line naming the `ListCommands` call to make. |
 | `Complete` | unary | Tab completion (future). |
 
 `CommandResponse.data` is JSON-encoded bytes, so the payload content matches what REST would return for the same command. Typed access comes from the command metadata returned by `DescribeCommand`, not from per-command protobuf messages.
@@ -60,7 +61,8 @@ Typed config-session management. Same session semantics as the REST config endpo
 | `SetConfig` | Set a value in the candidate. |
 | `DeleteConfig` | Delete a path from the candidate. |
 | `DiffSession` | Preview pending changes. |
-| `CommitSession` | Apply pending changes. |
+| `VerifySession` | Run static and live verify-only checks without applying or closing the session; returns `VerifyResponse` (`valid`, `warnings`). |
+| `CommitSession` | Apply changes; optional `force` plumbs into `CommitOrigin` to override non-lockout plugin `"risk"` warnings (peer socket address only). `confirmed = true` is refused with `INVALID_ARGUMENT` because gRPC config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor instead. |
 | `DiscardSession` | Throw away the candidate. |
 
 Sessions are owned by the authenticated user. Another user cannot touch a session they did not create. Idle sessions expire after 30 minutes. No-auth callers are read-only and cannot open config sessions.
@@ -80,7 +82,7 @@ stub = ze_pb2_grpc.ZeServiceStub(channel)
 
 metadata = [("authorization", "Bearer alice:password123")]
 resp = stub.Execute(
-    ze_pb2.CommandRequest(command="show bgp"),
+    ze_pb2.CommandRequest(command="show bgp peer"),
     metadata=metadata,
 )
 ```
@@ -90,8 +92,9 @@ resp = stub.Execute(
 ```python
 resp = stub.Execute(
     ze_pb2.CommandRequest(
-        command="show bgp rib",
+        command="show rib",
         pipe=[
+            ze_pb2.PipeOperation(name="limit", args=["protocol", "bgp"]),
             ze_pb2.PipeOperation(name="received"),
             ze_pb2.PipeOperation(name="count"),
         ],
@@ -106,11 +109,15 @@ Three auth modes, in precedence order:
 
 | Mode | How to enable | How clients authenticate |
 |---|---|---|
-| Per-user (recommended) | `ze init` creates the `database/` store with its bootstrap user. | `authorization: Bearer username:password` |
+| Per-user (recommended) | `ze init` creates the `database/` store with its bootstrap user, or add a `system authentication user` entry to the config. | `authorization: Bearer username:password` |
 | Single token | `ze.api-server.token=<secret>` or YANG `api-server { token "secret"; }`. | `authorization: Bearer <secret>` |
 | No auth | Leave both unset. | No header required. Read-only authority only (no config sessions or write commands). |
 
-Non-loopback listeners require authentication and TLS.
+Non-loopback listeners require authentication and TLS. As soon as one user exists, the shared token is not a fallback for a failed login.
+
+After 10 refused logins in a minute from one client, Ze answers that client `ResourceExhausted` with the time to wait. A call can carry up to 16 KiB of metadata in all, and Ze refuses one with more before it reads the credential.
+
+`allow-from` and `deny-from` under `environment api-server grpc` choose which client addresses may connect. Ze counts a refused connection in `ze_grpc_source_refused_total`, and refuses a commit over gRPC that would exclude the client that sent it. See [source access lists](source-access-lists).
 
 ## Reflection
 
@@ -126,7 +133,7 @@ grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
 # Execute a command
 grpcurl -plaintext \
     -H "authorization: Bearer alice:password123" \
-    -d '{"command":"show bgp"}' \
+    -d '{"command":"show bgp peer"}' \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```
 
@@ -143,6 +150,7 @@ environment {
             enabled true;
             tls-cert "/etc/ze/server.pem";
             tls-key  "/etc/ze/server.key";
+            server main { ip 0.0.0.0; port 50051; }
         }
     }
 }

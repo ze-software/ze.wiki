@@ -14,7 +14,7 @@ The engine knows nothing about BGP. It is a supervisor that wires four component
 
 **The PluginManager** (`internal/component/plugin/manager/`) owns plugin lifecycle: spawning in-process plugins via DirectBridge, spawning external plugins via a `ProcessSpawner`, running the five-stage handshake, dispatching events, and routing commands back. Operators declare plugins, external programs, and message delivery overrides under the unified `bus { }` block (which replaced the retired `plugin { }` and `attach process` blocks). Every plugin declares a `Registration` with its config roots, event types, send types, and dependencies, and the manager handles the rest. Plugins are discovered through `init()` registration, never imported directly by the engine, because any plugin may run as an external process.
 
-BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`, `fib-dummy`, and post-release `fib-vpp`) follow the same pattern. Across the codebase, Ze organizes 47 component directories (`internal/component/`), 71 system plugin directories (`internal/plugins/`), and 31 BGP plugin directories (`internal/component/bgp/plugins/`). If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
+BGP itself is a subsystem (`internal/component/bgp/reactor/`) that plugs into those four components the same way any other protocol does. Interface management (`interface`) and the FIB pipeline (`rib`, `fib-kernel`, `fib-dummy`, and post-release `fib-vpp`) follow the same pattern. In the source tree, components live in `internal/component/`, system plugins in `internal/plugins/`, and BGP plugins in `internal/component/bgp/plugins/`. If your config has no `bgp { }` block, BGP does not load. If you add one and SIGHUP, it loads. This is the "modular deployment" property of the engine.
 
 ## Inside the BGP subsystem
 
@@ -67,13 +67,13 @@ The Loc-RIB import chains of `isis`, `ospf`, `static`, `connected` and `rib` use
 
 **Command handlers.** A plugin can register CLI and API commands. The same schema drives the CLI, the web UI, the REST API, the Looking Glass, and the MCP server, so exposing a command exposes it on every surface at once.
 
-**NLRI family handlers.** Every non-unicast address family ships as a plugin (EVPN, FlowSpec, VPNv4, VPNv6, labeled unicast, BGP-LS, VPLS, MVPN, RTC, MUP). The plugin registers decode and encode functions against the family identifier, and the reactor dispatches to them by family. IPv4 and IPv6 unicast and multicast are built into the engine itself because they predate the plugin interface.
+**NLRI family handlers.** Every non-unicast address family ships as a plugin (EVPN, FlowSpec, VPNv4, VPNv6, labeled unicast, BGP-LS, VPLS, MVPN, RTC, MUP, SR Policy). The plugin registers decode and encode functions against the family identifier, and the reactor dispatches to them by family. IPv4 and IPv6 unicast and multicast are built into the engine itself because they predate the plugin interface.
 
 **Config schema augmentation.** A plugin can augment another plugin's schema. Graceful Restart, for example, augments the BGP peer schema so that `peer x { session { capability { graceful-restart { ... } } } }` is a valid path even though the `bgp-gr` plugin is logically separate.
 
 ## Command surface ownership
 
-Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show bgp peer`, `request peer <sel> teardown`, `clear dns cache all`) is consistent across the 47 components, 71 system plugins, and 31 BGP plugins.
+Every CLI command, schema definition, and show handler is owned by the plugin or component that implements the feature. Commands register themselves in `register.go` via the leaf registry pattern. The verb-first grammar (`show bgp peer`, `request peer <sel> teardown`, `clear dns cache all`) is the same across all of them.
 
 For the architectural details, see [command-ownership.md](https://github.com/ze-software/ze/blob/main/docs/architecture/command-ownership.md).
 

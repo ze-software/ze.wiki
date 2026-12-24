@@ -48,7 +48,7 @@ The debugging loop is the one that makes the tool worth building:
 
 ## Adding a new property
 
-New properties live under `main/internal/chaos/validation/`. Each one implements the `Property` interface, registers itself in `init()`, and immediately appears in `--properties list`. The existing properties are the best reference for the shape of a new one.
+New properties live under `main/internal/chaos/validation/`. Each one implements the `Property` interface and is added to the list that `AllProperties` returns, which makes it appear in `--properties list`. The existing properties are the best reference for the shape of a new one.
 
 The rules of thumb, from the existing code:
 
@@ -62,3 +62,5 @@ The rules of thumb, from the existing code:
 - [Dashboard](dashboard) for the live view of property state during a run.
 - [In-tree chaos testing guide](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md) for the current authoritative reference.
 - `main/internal/chaos/validation/property.go` in the repo for the `Property` interface.
+
+> Adapted from [main/docs/guide/chaos-testing.md](https://github.com/ze-software/ze/blob/main/docs/guide/chaos-testing.md).

@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210) and ASPA path verification with policy enforcement (RTR v2 from draft-ietf-sidrops-8210bis-27, verification from draft-ietf-sidrops-aspa-verification-28). Connects to RTR cache servers, downloads Validated ROA Payloads (VRPs) and ASPA records, applies origin validation (RFC 6811) and upstream path verification to received routes. ASPA policy enforcement supports reject/log-only/accept actions.
+RPKI origin validation via the RTR protocol (RFC 6811, RFC 8210) and ASPA path verification with policy enforcement (RTR v2 from draft-ietf-sidrops-8210bis-27, verification from draft-ietf-sidrops-aspa-verification-28). Connects to RTR cache servers, downloads Validated ROA Payloads (VRPs) and ASPA records, applies origin validation (RFC 6811) and upstream path verification to received routes. Origin validation and ASPA each take an action (`reject`, `log-only` or `accept`) for the states that are not Valid.
 
 ## Category
 
@@ -9,23 +9,23 @@ Validation.
 ## Configuration
 
 ```text
-plugin {
-    internal rpki       { use bgp-rpki }
-    internal adj-rib-in { use bgp-adj-rib-in }
-}
-
 bgp {
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
     rpki {
         cache-server 192.0.2.1 { port 323; trusted-network true; }
         action { invalid reject; }
     }
 
     peer upstream {
-        attach process rpki       { receive [ update-received state ]; }
-        attach process adj-rib-in { receive [ update-received state ]; }
+        connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
+        session    { asn { remote 65001; } }
+        filter     { import { final accept; } export { final deny; } }
     }
 }
 ```
+
+Ze loads `bgp-rpki` and `bgp-adj-rib-in` from the `bgp` section, so you do not declare them.
 
 A cache over unprotected TCP needs `trusted-network true`, and a configuration without it is refused. The alternative is RTR over mutual TLS (RFC 8210 Section 9.2), under `cache-server <addr> tls { ca-certificate <name>; certificate <name>; server-name <dns-name>; }`, which defaults to port 324 and never falls back to plaintext.
 
@@ -33,7 +33,7 @@ Full reference on the [RPKI configuration page](rpki).
 
 ## Behaviour
 
-For every received UPDATE, the plugin extracts the origin AS (the rightmost AS in the final AS_SEQUENCE segment), looks up covering VRPs for each NLRI prefix, and computes one of three states per RFC 6811: Valid, Invalid, or NotFound. Invalid routes are rejected by default. NotFound and Valid routes are accepted.
+For every received UPDATE, the plugin extracts the origin AS (the rightmost AS in the final AS_SEQUENCE segment), looks up covering VRPs for each NLRI prefix, and computes one of three states per RFC 6811: Valid, Invalid, or NotFound. By default Ze accepts all three: `rpki { action { invalid reject; } }` is what excludes Invalid routes.
 
 When ASPA validation is enabled (`aspa { validation true; }`) and the RTR session negotiates v2, the plugin also verifies the AS_PATH against ASPA records. The path is normalized (consecutive duplicate removal, confederation stripping), and each adjacent hop pair is checked against the ASPA cache. The result (Valid, Invalid, or Unknown) is included as `"aspa-state"` in the RPKI event JSON. ASPA policy enforcement is configurable via `rpki/aspa/action/invalid` (default `reject`) and `rpki/aspa/action/unknown` (default `accept`). Verification runs on IPv4 and IPv6 unicast only. The origin and ASPA `action` blocks can also be set per peer or per group.
 
@@ -47,13 +47,13 @@ Polling follows RFC 8210 Section 6: the Refresh Interval from the End Of Data PD
 
 Cache servers are tried in increasing `preference` order (a lower value is preferred; equal values keep their configuration order, since `cache-server` is ordered-by-user), and each polling round starts with the most preferred one. Ze holds one server's data at a time, never the union of several. A completed full synchronization replaces the previous server's data atomically, and a partial transfer replaces nothing.
 
-A cache answering a query with Cache Reset gets one Reset Query at once, in the same attempt, and its full answer replaces the working set (RFC 8210 Section 8.3). A second Cache Reset in the same attempt counts as a failure, and Ze moves on to the next cache. While a less-preferred cache holds the data, each more-preferred cache that failed is asked again when its own Retry Interval runs out, and the first one that completes a full load takes over. No poll asks a failed cache before its Retry Interval runs out. `show bgp rpki status` reports `synced` true for exactly the cache whose set validation uses.
+A cache answering a query with Cache Reset gets one Reset Query at once, in the same attempt, and its full answer replaces the working set (RFC 8210 Section 8.3). A second Cache Reset in the same attempt counts as a failure, and Ze moves on to the next cache. While a less-preferred cache holds the data, each more-preferred cache that failed is asked again when its own Retry Interval runs out, and the first one that completes a full load takes over. No poll asks a failed cache before its Retry Interval runs out. `show bgp rpki | status` reports `synced` true for exactly the cache whose set validation uses.
 
 A Ze defect reached by a cache's PDU ends that one sync and nothing else: Ze logs it at ERROR with the stack, counts it in `ze_task_panics_total{component="rpki",task="rtr-read"}`, writes a crash record (`ze show crashes`), sends the cache an Error Report with code 1 (Internal Error), closes the connection and fails over to the next cache. The validation data stays as the last completed sync left it.
 
 ### Attaching to a running session
 
-The `rpki` and `adj-rib-in` bindings grant no send type and do not receive the OPEN, so adding them to a peer whose session is up does not reset it. A commit that attaches them tells each new process the session is up, then sends one ROUTE-REFRESH per negotiated family so the routes the peer already announced are validated too. A peer that did not advertise Route Refresh and has already announced routes cannot be asked again, so that peer is restarted (Cease subcode 6) instead.
+Both plugins receive the updates and state of every peer by default, so you attach nothing per peer. If a peer's own `bus` filter excluded them, a commit that widens it takes effect without a reset. Ze tells each newly receiving plugin that the session is up, then sends one ROUTE-REFRESH per negotiated family so the routes the peer already announced are validated too. A peer that did not advertise Route Refresh and has already announced routes cannot be asked again, so that peer is restarted (Cease subcode 6) instead.
 
 ### ASPA and AS_TRANS
 
@@ -63,9 +63,9 @@ A neighbor configured as AS_TRANS (23456) on a two-octet session (`asn4 disable`
 
 `le mock rtr` (ASPA records with `--aspa`, failover with `--address`, `--refresh`, `--retry`, `--outage-start FILE`, `--outage-release FILE`) and `le mock rpki` (VRPs generated from each /8's first octet) stand in for caches. They replaced `le test rtr-mock` and `le test rpki`. `le mock rtr help` prints every flag. For StayRTR, v0.6.4 needs both version-negotiation flags; a release with upstream pull request 167 needs neither.
 
-`show bgp rpki status` separates two states that used to look like one. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set. `sessions-synced` counts them, and each cache server entry carries its own `synced`. `validation-enabled` is true only when validation is active and an unexpired payload set is loaded. It used to be hardcoded true, so an operator whose cache was unreachable was told validation was protecting them while every route resolved NotFound.
+`show bgp rpki | status` separates two states. `running` says a cache server is CONFIGURED. `synced` says one completed a sync and delivered a VRP set, and it is true for exactly the cache whose set validation uses. `sessions-synced` counts them, and each cache server entry carries its own `synced`. `validation-enabled` is true only when validation is active and an unexpired payload set is loaded, so an unreachable cache does not read as protection.
 
-`show bgp rpki roa` and `show bgp rpki aspa`, plus the ASPA customer lookup, answer a sorted, stable row order rather than the order a Go map happened to hand back, which used to differ on every call. Past the row limit `show bgp rpki roa` truncates at, this was not only an ordering problem: a map-ranging walk can break out at the limit anywhere in iteration order, so an operator diagnosing an RPKI problem could see a different VRP set on successive calls to the same command with nothing telling them so. ROAs now sort by prefix address, then prefix length, then by VRP max-length and origin AS, so the rows a limit keeps are the same on every call. `show bgp rpki aspa` also answers the same shape, a row set under `entries`, whether or not it is given a customer ASN, so a caller does not need to know the argument to read the answer.
+`show bgp rpki | roas` and `show bgp rpki | aspas` answer a sorted, stable row order. ROAs sort by prefix address, then prefix length, then VRP max-length and origin AS, so the rows a row limit keeps are the same on every call. `show bgp rpki | aspas` answers a row set under `entries`, with or without `| limit asn <customer-asn>`.
 
 ### Blackhole exemption
 
@@ -89,8 +89,16 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 
 - `bgp-adj-rib-in` provides the validation gate.
 - `bgp-rpki-decorator` merges RPKI events with UPDATE events.
-- RTR cache servers provide the VRP data over TCP port 323.
+- RTR cache servers provide the VRP data over TCP port 323, or port 324 with TLS.
 
 ## Source
 
 `main/internal/component/bgp/plugins/rpki/`
+
+## See also
+
+- [RPKI](rpki) for the operator guide.
+- [bgp-rpki-decorator](bgp-rpki-decorator) for the merged events.
+- [bgp-adj-rib-in](bgp-adj-rib-in) for the validation gate.
+
+> Adapted from [main/docs/guide/rpki.md](https://github.com/ze-software/ze/blob/main/docs/guide/rpki.md).

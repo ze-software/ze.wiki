@@ -24,9 +24,15 @@ Each `server` entry is keyed by a name you choose, and its `address` is an IPv4 
 | `interval` | `3600` | Seconds between synchronizations, 60 to 86400. |
 | `max-step` | `3600` | Largest clock step in seconds Ze accepts; a wrong server answer cannot move the clock further. `0` removes the limit. |
 | `slew-threshold` | `128` | Offset in milliseconds up to which Ze slews the clock gradually (Adjtimex); a larger offset steps it (Settimeofday). `0` always steps. |
-| `persist-path` | `/perm/ze/timefile` | Ze writes the current time here at shutdown and reads it at startup, so the clock has a sane value before the first NTP answer. |
+| `server <name> address` | (none) | An NTP server. Configured servers take priority over servers learned by DHCP. |
 
-The plugin synchronizes the system clock on startup and every `interval` thereafter. A server that reports itself unsynchronized (leap indicator 3, stratum 0 on the wire, RFC 5905 Section 11.1) is rejected: the clock is not stepped and the error is recorded. The client is tested against a real chrony server for both outcomes. `show system ntp peers` lists the servers with offset, round-trip time, stratum and reachability.
+`max-step` also limits the first synchronization. On a router with no hardware clock, whose time at start can be years off, set `max-step 0`.
+
+Ze saves the time in its own store after each synchronization and when it stops. At the next start it applies that time only when the clock is behind it, so the clock has a sane value before the first NTP answer. There is no path to configure.
+
+Ze also uses the NTP servers a DHCP lease carries (option 42). It does not learn them when the NTP plugin runs as a separate process.
+
+The plugin synchronizes the system clock on startup and every `interval` thereafter. When no server replies, it asks again sooner: a burst of eight queries 2 seconds apart, then 24 rounds 16 seconds apart, then waits that double up to `interval`. A server that answers with the kiss code RATE is asked less often. A server that reports itself unsynchronized (leap indicator 3, stratum 0 on the wire, RFC 5905 Section 11.1) is rejected: the clock is not stepped and the error is recorded. The client is tested against a real chrony server for both outcomes. `show system ntp peers` lists the servers with offset, round-trip time, stratum and reachability.
 
 ## Status commands
 
@@ -48,3 +54,5 @@ The NTP plugin signals clock readiness via the event bus. Components that depend
 
 - [System](system) for other system-level configuration.
 - [Plugins](plugins) for the plugin list.
+
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

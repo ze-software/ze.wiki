@@ -4,9 +4,28 @@ Ze has a behavioral anomaly detector: a report-only subsystem that builds a per-
 
 For the volumetric subsystem, see [DDoS detection and mitigation](ddos).
 
+## Turning it on
+
+The detector reads flow records, and conntrack export is the only source of them in Ze. So enable both. No collector is needed:
+
+```text
+flow-export {
+    conntrack {
+        enabled true;
+    }
+}
+anomaly {
+    detect {
+        enabled true;
+    }
+}
+```
+
+Without conntrack export the detector runs and reports no incident, and `ze doctor` warns with `doctor-anomaly-detect-no-feature-source`. `traffic usage` does not replace it. Ze has no source of flow records on VPP, which is not supported in the first release. See [Flow Export](flow-export) for the conntrack settings.
+
 ## Traffic-feature facts layer
 
-Both detectors read from a neutral facts layer. `trafficfeature` is a second, independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are facts (measurable numbers), never verdicts: the detection plugins apply judgment on top, and this layer never decides "attack".
+The detector reads from a neutral facts layer. The DDoS detector does not use it: it reads interface rates and flow records. `trafficfeature` is an independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are facts (measurable numbers), never verdicts: the detection plugin applies judgment on top, and this layer never decides "attack".
 
 | Feature | Meaning |
 |---------|---------|
@@ -17,11 +36,11 @@ Both detectors read from a neutral facts layer. `trafficfeature` is a second, in
 | rare-port | The source's dominant destination port is outside the well-known allowlist |
 | beaconing | Interval-regularity score in [0,1] over the source's flow arrival times; higher is more clock-like (C2 beacon signal) |
 
-The service is lazy and consumer-refcounted (it costs nothing until a consumer attaches), aggregates on a 1s tick, and bounds memory with per-source cardinality and idle-eviction caps. Operators can read it directly:
+The service is lazy and consumer-refcounted (it costs nothing until a consumer attaches), aggregates on a 1s tick, and bounds memory with per-source cardinality and idle-eviction caps. Operators can read it directly, whole or for one source:
 
 ```text
-show traffic-feature
-show traffic-feature 203.0.113.7   // one source
+show traffic feature
+show traffic feature | limit name 203.0.113.7
 ```
 
 The output lists the top source IPs by activity with their feature vector and a `degraded` flag when no data has arrived yet.
@@ -70,8 +89,8 @@ The `anomaly-observe` plugin keeps the other half of an incident's life: it open
 ```text
 anomaly {
     observe {
-        incident-ring-size 1000;        // incidents retained in memory
-        stale-incident-timeout 3600;    // seconds before an open incident is closed anyway
+        incident-ring-size 1000;        # incidents retained in memory
+        stale-incident-timeout 3600;    # seconds before an open incident is closed anyway
     }
 }
 ```
@@ -97,8 +116,8 @@ The `anomaly-shape` responder can act on confirmed incidents, but it is shadow-f
 ```text
 anomaly {
     shape {
-        mode shadow;        // default; armed installs live per-source rules
-        action limit;       // rate-limit (default) or drop
+        mode shadow;        # default; armed installs live per-source rules
+        action limit;       # rate-limit (default) or drop
         limit-rate 1000;
         limit-unit second;
         auto-revert-ttl 300;
@@ -108,13 +127,15 @@ anomaly {
 }
 ```
 
+The responder acts only on incidents the detector of the same router reports. When it is armed and the detector is off, `ze doctor` warns with `doctor-anomaly-shape-no-detector`.
+
 When armed, `anomaly-shape` installs a surgical per-source firewall rule (a rate-limit by default, or a drop) through the active `firewall backend` (such as `kernel`). If `anomaly shape` is in `armed` mode with no `firewall` block configured, the `anomaly-shape-firewall` doctor check raises warning `doctor-anomaly-shape-armed-no-firewall` with the fix `set firewall backend kernel`. Its safety properties:
 
 - **Per-entity arming.** Each source is armed independently as a whole owner set; re-arming an already-armed source refreshes its timer without reinstalling or double-counting.
 - **Timed auto-revert.** Every armed rule carries an `auto-revert-ttl`. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.
 - **Blast-radius cap.** At most `blast-radius-cap` sources are armed at once; beyond the cap, arming is refused and logged rather than expanding without bound.
 - **Kill switch.** Engaging the kill switch reverts every armed rule and forces the responder back to shadow.
-- **Allowlist.** Sources in the allowlist are never armed. A one-prefix allowlist is honored the same as a longer one.
+- **Allowlist.** Sources that overlap the allowlist are never armed. It takes prefixes, bare hosts and static [`@address-group`](address-groups) references of both families, or `none` alone. A malformed entry, or a prefix with host bits set, is refused at commit. If a file edited by hand holds a bad list at startup, only the responder stays off (`doctor-service-not-started`), rather than run with a shorter allowlist.
 
 Inspect the responder state:
 
@@ -122,7 +143,9 @@ Inspect the responder state:
 show anomaly shape
 ```
 
-It reports the mode, the configured action, whether the kill switch is engaged, the armed count, and the list of armed sources.
+It reports the mode, the configured action, whether the kill switch is engaged, the armed count, and the list of armed sources. A source is listed as armed only when the kernel confirmed its rule.
+
+When the firewall refuses a rule, or the kernel does not confirm a change, Ze tries again every 10 seconds, and `show anomaly shape` adds what is pending: `refused`, `unconfirmed` and `withdrawing` list the sources, and `error` says why the last change failed. Nothing limits a refused source in the meantime. `ze show doctor` reports it as `doctor-anomaly-shape-rules-not-applied`.
 
 ## Configuration reference
 
@@ -141,7 +164,7 @@ It reports the mode, the configured action, whether the kill switch is engaged, 
 | `cohort-prefix-len-v4` | `24` | 8-32 | Source-prefix bucket length for v4 cohorts |
 | `cohort-prefix-len-v6` | `48` | 16-64 | Source-prefix bucket length for v6 cohorts |
 
-`anomaly detect enabled true` needs a flow source: the `traffic-usage` plugin (build tag `ze_trafficusage`) or `flow-export` (`ze_flowexport`). A build that carries neither refuses it at `ze config validate`, at commit, at daemon start and at reload, naming both tags as alternatives in its fix line.
+A build that carries neither the `traffic-usage` plugin (build tag `ze_trafficusage`) nor `flow-export` (`ze_flowexport`) refuses `anomaly detect enabled true` at `ze config validate`, at commit, at daemon start and at reload, naming both tags in its fix line. A build with `ze_trafficusage` alone accepts the setting, but the detector then has nothing to read.
 
 ### anomaly observe
 
@@ -162,12 +185,13 @@ It reports the mode, the configured action, whether the kill switch is engaged, 
 | `auto-revert-ttl` | `300` | 5-3600 s | Safety ceiling; a rule is reverted this long after the last signal |
 | `blast-radius-cap` | `16` | 1-1024 | Maximum concurrently-armed live actions |
 | `kill-switch` | `false` | bool | Revert all armed rules and force shadow |
-| `allowlist` | (none) | list of prefixes | Protected sources never armed |
+| `allowlist` | (none) | list of prefixes, hosts, static `@group`, or `none` | Protected sources never armed |
 
 ## See also
 
-- [DDoS detection and mitigation](ddos) for the volumetric subsystem that shares the traffic-feature facts layer.
+- [DDoS detection and mitigation](ddos) for the volumetric subsystem, which has its own inputs.
+- [Flow Export](flow-export) for the conntrack export the detector reads.
 - [Firewall](firewall) for the `firewall backend` (such as `kernel`) that the shadow-first responder follows to install rate-limits and drops.
 - [Traffic Control](traffic-control) for per-interface queueing and scheduling.
 
-*Adapted from the in-tree source: internal/plugins/anomaly/ and internal/component/trafficfeature/* .
+> Adapted from [main/docs/guide/anomaly.md](https://github.com/ze-software/ze/blob/main/docs/guide/anomaly.md).

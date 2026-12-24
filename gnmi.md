@@ -109,6 +109,8 @@ An update the session refuses (a path the schema does not hold, a list key outsi
 
 A value the schema refuses (outside an enumeration, a range, a length or a format) is refused when the Set commits: the status is `Aborted`, the message starts `commit: config validation failed:`, and each refusal follows as its own block, ending with the `set` command from the root that fixes it.
 
+Over gNMI `Set`, optional `ze-commit-force` metadata (`"true"` or `"1"`) overrides non-lockout plugin `"risk"` warnings while keeping the socket peer address authoritative. `ze-commit-confirmed` is refused with `INVALID_ARGUMENT` because gNMI `Set` does not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor for confirmed commits and direct ACL/VRF lockout changes.
+
 ### When a call meets an internal defect
 
 Every call and every Subscribe stream runs behind a panic boundary. If a Ze defect is reached while one is served, only that call or stream ends, with status `Internal` and a message naming the `ze show crashes` command that finds its crash record. A Set that ends this way discards its uncommitted edits, so nothing it changed is applied. The listener and every other call keep running, and the panic is counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and `ze_gnmi_errors_total{code="Internal"}`.
@@ -128,8 +130,9 @@ gNMI supports three `auth-mode` values (`environment gnmi auth-mode` / `ze.gnmi.
 - **Per-RPC RBAC:** `Capabilities` answers any authenticated caller (and loopback `auth-mode none`). `Get` and `Subscribe` require `show config running`. `Set` checks `config edit`, `config set`, `config delete`, and `config commit` before opening a config session and returns `PermissionDenied` on refusal with running config unchanged.
 - **Audit trail:** Failed logins write `auth-fail` entries under surface `gnmi` (naming the attempted username in `user` mode and empty in `secret` mode, never logging password or secret bytes). Committed `Set` calls write `config-commit` under `gnmi` with the real authenticated username in `user` mode (or `api` in `secret` mode), never a hardcoded `"gnmi"` actor.
 - **STREAM revocation:** Open `Subscribe` STREAM connections for local users are re-checked continuously against live local users and `login-service` sets. Removing a user, rotating credentials/profiles, or excluding `gnmi` from its `login-service` set terminates the stream promptly with `Unauthenticated`.
-- **Refused-login rate limiting:** In `user` and `secret` modes, per-IP failures are capped at 10 per minute before invoking AAA; excess attempts return gRPC `ResourceExhausted` and increment `ze_gnmi_login_refused_total{reason="limit"}`.
-- **Reload behavior:** Changing `auth-mode`, `secret`, `tls cert`/`key`, or config-driven `enabled` on a running gNMI server is refused pre-apply and requires restarting `ze`. User, profile, and `login-service` edits apply live on reload.
+- **Refused-login rate limiting:** In `user` and `secret` modes, each client (one IPv4 address, or one IPv6 `/64` prefix) may have 10 refused logins a minute, and a login still being checked counts until its check ends. Past the limit, Ze refuses that client before invoking AAA with gRPC `ResourceExhausted` and increments `ze_gnmi_login_refused_total{reason="limit"}`. The log names the client under `doctor-login-limited`, at most once a minute. These refusals have no audit entry.
+- **Reload behavior:** Changing `auth-mode`, `secret`, `tls cert`/`key`, or config-driven `enabled` on a running gNMI server is refused pre-apply and requires restarting `ze`. User, profile, `login-service`, and `allow-from`/`deny-from` edits apply live on reload.
+- **Source access lists:** `allow-from` and `deny-from` under `environment gnmi` choose which client addresses may connect. Ze closes a refused connection before any HTTP/2 exchange. The lists never relax the authentication or TLS a non-loopback listener needs, and Ze refuses a `Set` that would lock out the client that sent it. See [source access lists](source-access-lists).
 
 ## TLS
 
@@ -183,6 +186,7 @@ This returns JSON with: `enabled`, `listen-address`, `auth-mode`, `secret-set`, 
 | `ze_gnmi_subscribe_active` | gauge | none | Active Subscribe STREAM connections. |
 | `ze_gnmi_errors_total` | counter | rpc, code | gNMI RPC errors by gRPC status code. |
 | `ze_gnmi_login_refused_total` | counter | reason | Total gNMI login attempts refused (`credential` or `limit`). |
+| `ze_gnmi_source_refused_total` | counter | reason | Connections refused by a source access list (`denied` or `not-allowed`). |
 
 Login-service exclusions on gNMI are counted centrally in `ze_aaa_login_service_refused_total{service="gnmi"}`.
 

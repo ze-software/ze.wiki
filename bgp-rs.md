@@ -8,29 +8,30 @@ Policy.
 
 ## Configuration
 
-Bound per peer alongside `bgp-adj-rib-in` for replay on reconnect.
+The `bgp` section loads the route server and the `bgp-adj-rib-in` store it replays from. Mark each client with `rs-client true`:
 
 ```text
-plugin {
-    internal rs         { use bgp-rs }
-    internal adj-rib-in { use bgp-adj-rib-in }
-}
-
 bgp {
+    router-id 10.0.0.254;
     peer client-a {
-        connection { remote { ip 10.0.0.1; } }
-        session    { asn { remote 65001; } rs-client true; }
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.254; }
+        }
+        session {
+            rs-client true;
+            asn    { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 100000; } } }
+        }
         filter {
             import { final accept; }
             export { final accept; }
         }
-        attach process rs         { receive [ update-received state open-received refresh ]; send [ update ]; }
-        attach process adj-rib-in { receive [ update-received state ]; }
     }
 }
 ```
 
-A plain `receive [ update ]` also feeds the UPDATEs Ze sends; `update-received` restricts the grant to what the peer sends, which is all the route server needs.
+The route server receives the UPDATEs and OPENs each peer sends, plus peer state changes, with nothing to write. A `bus` block is needed only to narrow that. When you narrow a client's `bus` `send > to` list to one that names `bgp-rs`, name `bgp-adj-rib-in` too: a new client is sent the routes that store holds, so Ze refuses the commit otherwise. A client's ROUTE-REFRESH is answered by `bgp-rib` from what Ze sent that client; the route server does not receive `bgp:refresh`.
 
 A route-server client is an external peer, so RFC 8212 applies: without an explicit import and export policy (a `final` verdict on each chain, or a role), the session exchanges no routes. The `filter` block above is the smallest explicit policy; real deployments put IRR, RPKI and community filters in it.
 
@@ -44,7 +45,8 @@ For IXP deployments, the route server supports dynamic peers. Instead of configu
 bgp {
     group ixp-clients {
         connection {
-            remote { ip dynamic; connect false; range 192.0.2.0/24; }
+            remote { ip dynamic; connect false; range 192.0.2.0/24; max-peers 500; }
+            local  { ip 192.0.2.254; accept true; }
         }
         session {
             asn { local 65000; }
@@ -52,8 +54,10 @@ bgp {
             rs-client true;
             family { ipv4/unicast { prefix { maximum 100000; } } }
         }
-        attach process rs         { receive [ update-received state open-received refresh ]; send [ update ]; }
-        attach process adj-rib-in { receive [ update-received state ]; }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
@@ -62,9 +66,16 @@ bgp {
 
 ## Behaviour
 
-The plugin receives every UPDATE from every peer and forwards it to every other peer, with no best-path selection. When two peers share a `ContextID` (same ADD-PATH mode, same ASN format, same extended message support), the wire bytes go out unchanged. When contexts differ, the reactor walks the cached attributes and re-encodes for the destination.
+The plugin receives every UPDATE from every peer and forwards it to every other peer. When two peers share a `ContextID` (same ADD-PATH mode, same ASN format, same extended message support), the wire bytes go out unchanged. When contexts differ, the reactor walks the cached attributes and re-encodes for the destination.
 
-A peer that comes up gets a convergent replay of the other peers' routes: a snapshot of non-FlowSpec routes from `bgp-adj-rib-in`, a delta loop for routes received during the replay, the authorized FlowSpec rules from `bgp-rib`, then End-of-RIB. Replayed routes still pass authorization and export policy. While the replay runs, the engine holds that peer's live forwards and validation changes in its forward queue and releases them, in arrival order, after the replay's End-of-RIB; other peers are not held.
+What a client holds depends on ADD-PATH:
+
+- **With ADD-PATH**, the client gets the distinct paths of every source and chooses for itself.
+- **Without ADD-PATH**, the client holds one path per prefix. The first route of a prefix is written as it arrives. When another source announces the same prefix, the `bgp-rib` election decides which one the client holds, not the order of arrival.
+
+When the source of a client's route withdraws it, a client without ADD-PATH is sent the best remaining route from another source, or the withdrawal when none remains. A withdrawal goes only to a client whose route came from that source.
+
+A peer that comes up gets a convergent replay of the other peers' routes: a snapshot of non-FlowSpec routes from `bgp-adj-rib-in`, a delta loop for routes received during the replay, the authorized FlowSpec rules from `bgp-rib`, then End-of-RIB. The replay reads the store only once it has taken in the last UPDATE each source had sent. Replayed routes still pass authorization and export policy. While the replay runs, the engine holds that peer's live forwards and validation changes in its forward queue and releases them, in arrival order, after the replay's End-of-RIB; other peers are not held.
 
 ### Attribute transparency
 
@@ -72,28 +83,27 @@ For a session marked `rs-client true`, received optional attributes keep their r
 
 Transparency is a step in the destination's export chain: `bgp-rs` declares an export filter, `bgp-rs:transparency`, and inserts it on every `rs-client` peer's export list, where it shows like any other member. The same step serves the route server whether it runs in process or forked.
 
-To preserve RFC 7947 Section 2.2.2.1 AS_PATH transparency, `bgp-rs` refuses any peer or dynamic group with effective `session { rs-client true; }` whose active import filter chain (at global, group, or peer level) references a `policy { modify }` definition carrying `set { as-path-prepend }`. Both `ze config validate` and live reloads enforce this refusal.
+To preserve RFC 7947 Section 2.2.2.1 AS_PATH transparency, `bgp-rs` refuses any peer or dynamic group with effective `session { rs-client true; }` whose active import filter chain (at global, group, or peer level) references a `policy { statement }` whose rules set `as-path-prepend`. Both `ze config validate` and live reloads enforce this refusal.
 
 ### Filtered update retention (RFC 7947 Section 2.1)
 
-When `bgp-adj-rib-in` runs alongside `bgp-rs`, routes received from an `rs-client true` peer that an import filter denies are still retained pre-policy in `bgp-adj-rib-in` via `bgp:update-filtered-received`. Those retained entries are marked `"filtered": true` with `"filter-step"` in `show bgp adj-rib-in`, counted in `filtered-routes` in `show bgp adj-rib-in status`, and exported on the `ze_adjribin_routes_filtered{peer}` Prometheus gauge. Filtered entries are never selected or replayed to other route-server clients.
+When `bgp-adj-rib-in` runs alongside `bgp-rs`, routes received from an `rs-client true` peer that an import filter denies are still retained pre-policy in `bgp-adj-rib-in` via `bgp:update-filtered`. Those retained entries are marked `"filtered": true` with `"filter-step"` in `show rib bgp | adj-rib-in`, counted in `filtered-routes` in `show rib bgp | adj-rib-in | status`, and exported on the `ze_adjribin_routes_filtered{peer}` Prometheus gauge. Filtered entries are never selected or replayed to other route-server clients.
 
 ### Fast path
 
-`behavior { rs-fast-path true; }` forwards a client's UPDATE inside the reactor, bypassing the plugin dispatch chain, for lower latency. The fast path runs the export chain itself and obeys the route server's attach grants: it forwards only from a peer that attaches the route server with `receive [ update-received ]`, and only to a peer that attaches it with `send [ update ]`. A peer missing either grant is handed back to the normal path and logged once with a warning naming the missing grant.
+`behavior { rs-fast-path true; }` forwards a client's UPDATE inside the reactor, bypassing the plugin dispatch chain, for lower latency. The fast path runs the export chain itself and obeys the peer's `bus` delivery: when a `bus` block excludes the route server from a peer in either direction, that peer is handed back to the normal path and Ze reports one `doctor-bgp-route-server-not-attached` warning.
 
 The fast path writes under the same write budget as every other writer: it never waits for a busy destination (the UPDATE goes to that destination's forward worker instead), and a destination that stops reading is dropped and reported as `doctor-bgp-peer-not-reading` while the source's read loop carries on to its other destinations. See [Peers](peers#session-end-conditions).
 
 ```text
 peer client-a {
     behavior { rs-fast-path true; }
-    attach process rs { receive [ update-received state open-received refresh ]; send [ update ]; }
 }
 ```
 
 ### Reload
 
-Adding, removing or changing a receive-only `attach process` block on a peer whose session is up does not reset it. The process gets a `state up` with reason `attached`, and when its grant covers routes the peer sent, Ze sends one ROUTE-REFRESH per negotiated family so it learns them. When the detached process is `bgp-rs`, the other peers lose the routes it forwarded from that peer (each replaced by the best remaining route, or withdrawn) though the session stays up.
+Changing a receive-only `bus` filter on a peer whose session is up does not reset it. An endpoint that starts receiving from the peer gets a `state up` with reason `attached`, and when its filter covers routes the peer sent, Ze sends one ROUTE-REFRESH per negotiated family so it learns them. When the endpoint that stops receiving is `bgp-rs`, the other peers lose the routes it forwarded from that peer (each replaced by the best remaining route, or withdrawn) though the session stays up. Two changes do restart the session: a change to what an endpoint may send to the peer, and an endpoint that starts to receive `bgp:open`.
 
 ### Departures
 
@@ -112,12 +122,16 @@ A client steers its own routes by tagging them with communities the route server
 | `0:<asn>` | Do not advertise this route to `<asn>`. |
 | `<rs-asn>:<asn>` | Advertise this route ONLY to the listed ASNs. |
 | `<rs-asn>:0` | Do not advertise this route to any client. |
+| `<rs-asn>:101:<asn>` | Large community. Prepend the route server's ASN once to the AS_PATH sent to `<asn>`. |
+| `<rs-asn>:102:<asn>`, `<rs-asn>:103:<asn>` | Large community. The same, two or three times. |
 
 A whitelist wins over a blacklist: if a route carries any `<rs-asn>:<asn>` tag, only the listed ASNs receive it. A standard community's high half is 16 bits, so a route server with a 4-octet ASN matches `<rs-asn>:<asn>` on the low 16 bits of its ASN alone.
 
+A prepend request whose `<asn>` is `0` applies to every client. A request that names a client wins over the one for every client, and the larger count wins when a route carries two for the same client. Without a request, a client receives the AS_PATH exactly as the route server received it.
+
 `65535:666` is not a control community here. RFC 7999 BLACKHOLE steers no route-server forwarding and is never stripped, so a client's blackhole request reaches the other clients as the client wrote it. Ze's own answer to a received BLACKHOLE is the per-session `blackhole` container and the ingress `blackhole-propagation` leaf. See [community filters](community-filters#blackhole-honoring-rfc-7999).
 
-Every control community on the route is removed before forwarding, not just the first one. The removal travels as ONE operation carrying every matched value, and the handler that applies it reads the buffer as a set of whole values. Under the earlier arity guard a route carrying two or more control communities had NONE of them removed, and leaked the route server's own tags to its clients. Communities the route server does not recognise are forwarded untouched and in their original order.
+Every control community on the route is removed before forwarding, not just the first one, and with them every large community whose first field is the route server's own ASN, whatever its other two fields hold. Communities the route server does not recognise are forwarded untouched and in their original order.
 
 A control community decides about a ROUTE, not about a MESSAGE. One UPDATE can carry withdrawn routes and an announcement together, and the withdrawn routes carry no attribute. A client the announcement excludes therefore still receives the withdrawals in that UPDATE. Without that, an excluded client would keep a prefix an earlier UPDATE did advertise to it, and the route server could not take it back until the session reset. RFC 1997 suppression on the same rail behaves the same way.
 
@@ -147,13 +161,30 @@ Two duplicate sources were closed alongside this. The route server claims the `b
 
 A forward whose source peer cannot be resolved is refused rather than sent with a zero-valued source. The zero suppressed reflection suppression and ORIGINATOR_ID / CLUSTER_LIST injection, both RFC 4456 Section 8 obligations, so a route reflector was forwarding without the loop prevention that RFC exists to provide. It also yielded `ORIGINATOR_ID 0.0.0.0`, never a valid BGP Identifier, and skipped RFC 7947 policy. Presence in the peer table is not sufficient: a torn-down-but-present peer has had its router ID cleared.
 
+## Commands
+
+| Command | Output |
+|---|---|
+| `show bgp rs` | Route server state, lifecycle diagnostics and each tracked peer. One word after it is the peer to show. |
+| `show bgp rs \| status`, `\| summary` | Lifecycle status, and compact peer counts. |
+| `show event delivery` | Which messages each participant is fed from each peer, and which it may send. |
+
 ## Interactions
 
 - `bgp-adj-rib-in` stores received routes for the reconnect replay.
+- `bgp-rib` elects the route for a client without ADD-PATH.
 - The reactor's forwarding pool carries the bytes between peers.
 - `bgp-role` filters apply per peer when the RFC 9234 Role plugin is loaded.
 - Community filtering applies per peer when configured. See [community filters](community-filters).
 
+## See also
+
+- [Route reflection](route-reflection) for the route server and reflector reference.
+- [Route server at an IXP](route-server-at-an-ixp) for a complete deployment.
+- [bgp-adj-rib-in](bgp-adj-rib-in) for the store the replay reads.
+
 ## Source
 
 `main/internal/component/bgp/plugins/rs/`
+
+> Adapted from [main/docs/guide/route-reflection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md) and [main/docs/guide/bgp-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-policy.md).

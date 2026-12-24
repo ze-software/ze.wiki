@@ -46,7 +46,7 @@ Auto-promotion uses event priority to decide which peers deserve a slot. Disconn
 
 When the set is full, the peer evicted is the non-pinned one active longest ago, and a tie goes to the lowest peer index. Removals and inserted rows arrive in ascending peer index, removals first, so a promoted peer never shows twice.
 
-Polled panels are morphed in place rather than replaced, so an unchanged row keeps its DOM node and a form control you are typing in keeps its focus and its input across a refresh.
+Polled panels are morphed in place rather than replaced, so an unchanged row keeps its DOM node and a form control you are typing in keeps its focus and its input across a refresh. A peer row the stream updates is morphed the same way.
 
 ## The visualisation tabs
 
@@ -84,7 +84,6 @@ A refused action reports in its own region rather than replacing what asked for 
 ## How it plugs in
 
 The dashboard takes its time from one run clock (`Config.Clock`, the real clock by default). Each render and each broadcast reads it once and passes that one sample to every panel it draws, so two panels of the same frame never disagree about the time. Peer events keep the timestamps they arrived with.
-
 
 The dashboard is implemented as a `report.Consumer`, the same interface used by the terminal dashboard, the JSON log, and the Prometheus exporter. It plugs into the same event fan-out. No changes to the Reporter multiplexer were needed to add it. That means every consumer sees the same events at the same time, and the dashboard is never a different view of reality.
 

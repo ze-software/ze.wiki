@@ -20,8 +20,9 @@ Enable SR-Policy as an address family on a peer:
 ```text
 bgp {
     peer controller {
-        connection { remote { ip 10.0.0.1; } }
+        connection { local { ip 10.0.0.2; } remote { ip 10.0.0.1; } }
         session {
+            router-id 10.0.0.2;
             asn { local 65000; remote 65100; }
             family {
                 ipv4/sr-policy { prefix { maximum 10000; } }
@@ -99,7 +100,7 @@ Labels are range-checked before any UPDATE is built: `binding-sid mpls` accepts 
 
 ### Decoding
 
-`ze bgp decode --json` shows a received Tunnel Encapsulation attribute under `tunnel-encapsulation`, one entry per tunnel TLV. A Binding SID sub-TLV is shown with its `flags` and its `mpls-label` (Length 6), its `srv6-sid` (Length 18), or neither (Length 2); any other length is shown `malformed` with its value octets in hex. The SRv6 Binding SID sub-TLV (type 20) is shown the same way. Every other sub-TLV is shown as its `type` and its `value` in hex.
+`ze show bgp decode ... | json` shows a received Tunnel Encapsulation attribute under `tunnel-encapsulation`, one entry per tunnel TLV. A Binding SID sub-TLV is shown with its `flags` and its `mpls-label` (Length 6), its `srv6-sid` (Length 18), or neither (Length 2); any other length is shown `malformed` with its value octets in hex. The SRv6 Binding SID sub-TLV (type 20) is shown the same way. Every other sub-TLV is shown as its `type` and its `value` in hex. `ze plugin bgp-nlri-srpolicy --nlri <hex> [--family <family>] [--text]` decodes one NLRI body alone, without Path Identifiers.
 
 ### Malformed routes on receipt
 

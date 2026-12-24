@@ -9,12 +9,14 @@ Infrastructure.
 ## Configuration
 
 ```text
-plugin {
-    internal fib-kernel { use fib-kernel }
+fib {
+    kernel { }
 }
 ```
 
-`fib-kernel` is not bound to peers. It subscribes to `sysrib` selection events and installs routes in the kernel.
+The block is optional. Ze loads `fib-kernel` by itself when `interface { backend }` is `kernel` (the default) and a protocol has routes to install; write the block to set its leaves. The plugin runs inside the daemon only: a commit that places it in a separate process is refused.
+
+`fib-kernel` is not bound to peers. It subscribes to `sysrib` selection events and installs routes in the kernel. `show fib kernel` lists what it programmed.
 
 ## Behaviour
 
@@ -42,7 +44,9 @@ A stale route the kernel refuses to delete is not counted as removed: the sweep 
 
 **Transient install and replace retries.** When an install or replace fails transiently (for example before a next-hop interface or gateway is ready), `fib-kernel` parks the latest change for that prefix and retries it with exponential backoff starting at 500 ms and doubling up to 30 seconds for at most 10 attempts. It also retries parked entries after other route operations make progress. A successful retry (or a later withdrawal) clears the active `fib-sync-failure` warning for that prefix.
 
-**Table-move cleanup.** When a prefix moves from one routing table to another, `fib-kernel` installs the route in the new table first (make-before-break) and then removes Ze's route from the previous table. If the previous-table removal fails, that table is tracked as superseded so later installs or a stop flush retry the cleanup.
+**A route is its prefix and its table.** `fib-kernel` owns a route by both together. The same prefix in a second table is a second route, not a move of the first, and withdrawing one leaves the other installed. Every change names its table (254 is main), a change that names none is refused, and the warnings and the sweep and flush reports name the table of a route outside main.
+
+**Kernel metric.** Each route is written with its resolved admin distance as the kernel metric (`RTA_PRIORITY`), so `ip route show proto 250` shows `metric 20` on an eBGP route with the default distances.
 
 **Nonzero table guard on plain backends.** A backend that does not implement the rich route interface (`richRouteBackend`) refuses any nonzero `TableID` on add, replace, and delete rather than silently programming the main table.
 
@@ -91,6 +95,14 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 - `bgp-rib` feeds `sysrib` with best-path selections.
 - The Linux kernel's netlink multicast surface for external change detection.
 
+## See also
+
+- [FIB](fib) for the whole pipeline and how Ze picks a FIB writer.
+- [sysrib](sysrib) for route selection and admin distance.
+- [Static routes](static-routes) for routes in named tables.
+
 ## Source
 
 `main/internal/plugins/fib/kernel/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

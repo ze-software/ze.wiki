@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change. Experimental.
 
-Experimental P4 dataplane backend. Installs routes into a P4 target instead of the Linux kernel.
+Experimental P4 dataplane backend. It holds the routes it would program into a P4 switch, and programs no switch today.
 
 ## Category
 
@@ -9,25 +9,38 @@ Infrastructure.
 ## Configuration
 
 ```text
-plugin {
-    internal fib-p4 { use fib-p4 }
+fib {
+    p4 { }
 }
 ```
 
+The block loads the plugin. Its leaves (`target`, `device-id`, `flush-on-stop`) are accepted, and none of them reaches a switch yet: see [FIB](fib#p4-fib-configuration-fib--p4----experimental).
+
 ## Behaviour
 
-`fib-p4` is an alternative FIB programming backend to `fib-kernel`. It consumes the same `sysrib` selection events but writes to a P4 target rather than the Linux kernel forwarding table. The target-specific details (which P4 target, which compiled pipeline, which tables) are configured outside Ze today.
+`fib-p4` consumes the same `sysrib` selection events as `fib-kernel`. It has no connection to a P4 switch: it keeps each route in memory and writes it to the log. **No traffic is forwarded by it.** A node that must forward needs `fib-kernel`.
 
-The plugin exists as a proof of concept. It is not production-ready and the API is expected to change.
+It takes routes of the main table only. It refuses a route of any other table with a log error, and `show doctor` reports it.
 
-**Do not deploy this in production.** Use `fib-kernel` for any real deployment.
+The plugin exists as a proof of concept, and it is expected to change.
+
+## Commands
+
+`show fib p4` lists the routes the plugin holds, each with its prefix and next hop.
 
 ## Interactions
 
 - Consumes `sysrib` selection events (same interface as `fib-kernel`).
-- Honours `rib { fib-withhold [ ... ] }`: a winner from a withheld protocol never reaches the P4 target, the same as for the kernel and VPP.
-- Alternative to `fib-kernel`. Loading both at the same time is not supported.
+- Honours `rib { fib-withhold [ ... ] }`: a winner from a withheld protocol never reaches it, the same as for the kernel and VPP.
+
+## See also
+
+- [FIB](fib) for the pipeline and the writers that do forward.
+- [fib-kernel](fib-kernel) for the Linux kernel writer.
+- [fib-dummy](fib-dummy) for a writer meant to hold routes without forwarding.
 
 ## Source
 
 `main/internal/plugins/fib/p4/`
+
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md).

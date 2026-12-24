@@ -73,8 +73,9 @@ system {
 }
 
 bgp {
+    router-id 10.0.0.2;
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
+        connection { local { ip 10.0.0.2; } remote { ip 10.0.0.1; } }
         session {
             asn { local 65000; remote 65001; }
             irr {

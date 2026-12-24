@@ -27,7 +27,7 @@ The capability carries `host` and `domain` as two separate strings, each up to 2
 
 ## Behaviour
 
-During OPEN negotiation, the plugin injects the FQDN capability (code 73, draft-walton-bgp-hostname) with the configured host and domain. Peers that receive the capability see the operator-chosen hostname and can surface it in their operator tools. Ze exposes received hostnames through the `peer <name> capabilities` command.
+During OPEN negotiation, the plugin injects the FQDN capability (code 73, draft-walton-bgp-hostname) with the configured host and domain. Peers that receive the capability see the operator-chosen hostname and can surface it in their operator tools. Ze shows the received names in the `hostname` and `domain` fields of `show bgp peer | limit name <name>`, and in its `| capabilities` view.
 
 The capability is informational only. It does not affect routing or session behaviour.
 
@@ -40,3 +40,5 @@ A reload that changes the capability restarts a running session whose peer adver
 ## Source
 
 `main/internal/component/bgp/plugins/hostname/`
+
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

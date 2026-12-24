@@ -53,7 +53,7 @@ argument: it answers the whole set, and a reader who wants one plugin narrows it
 | Plugin | Description |
 |---|---|
 | `bgp-rib` | Mandatory RIB store and best-path selection, with ordinary learned-route transit (advertises selected learned routes when export policy accepts), SRv6 pre-selection SID resolvability, and eligible process-memory sent-history replay on reconnect. [Migration](bgp-rib#migrating-from-bgp-persist). |
-| `bgp-adj-rib-in` | Per-peer Adj-RIB-In with raw hex replay, RFC 7947 Section 2.1 import-filtered retention for `rs-client true` peers (`update-filtered`, `filtered-routes`, `ze_adjribin_routes_filtered`), and opt-in pre-policy Adj-RIB-In (`bgp { pre-policy-rib }`, `show bgp adj-rib-in pre-policy`). |
+| `bgp-adj-rib-in` | Per-peer Adj-RIB-In with raw hex replay, RFC 7947 Section 2.1 import-filtered retention for `rs-client true` peers (`update-filtered`, `filtered-routes`, `ze_adjribin_routes_filtered`), and opt-in pre-policy Adj-RIB-In (`bgp { pre-policy-rib }`, `show rib bgp \| pre-policy`). |
 
 ## Core
 
@@ -145,19 +145,20 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 
 | Plugin | Description |
 |---|---|
-| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation with configurable LNS MRU (64..1500) and `authentication { allow [...] }`, kernel dataplane. See [L2TP](l2tp). |
+| `l2tp` | L2TPv2 LNS/LAC (RFC 2661). Tunnel and session FSMs, PPP negotiation with configurable LNS MRU (68..1500) and `authentication { allow [...] }`, kernel dataplane. See [L2TP](l2tp). |
 | `l2tp-auth-local` | Static local user list for L2TP and PPPoE PPP authentication. |
-| `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP and PPPoE PPP sessions. See [RADIUS](radius). |
+| `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP and PPPoE PPP sessions. The CoA and Disconnect listener takes `allow-from` and `deny-from`. See [RADIUS](radius). |
 | `l2tp-pool` | IPv4 address and IPv6 prefix pool for L2TP PPP sessions. Internal-only (runs inside the daemon and refuses to start as an external plugin). |
 | `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions. |
 | `firewall` | Stateful packet filtering with `kernel` (nftables) and VPP (post-release, not supported in the first release) backends. See [Firewall](firewall). |
 | `firewall-irr` | IRR-based prefix-list filtering for firewall rules. Fetches nothing: it reads the lists the `irr` plugin stores. `show firewall irr` and `show firewall irr prefix \| limit name <name>`. |
 | `irr` | IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer (`bgp-filter-irr`, `firewall-irr`) enforces, under `system irr`. The stored lists survive a restart. `show irr`, `update irr`, `clear irr`. See [bgp-filter-irr](bgp-filter-irr). |
-| `firewall-domain` | DNS-sourced address groups for firewall rules. `show`, `update` and `clear firewall domain-group`. See [Firewall](firewall). |
+| `address-group` | Owner of the `policy address-group` lists that are fetched rather than written out: from a URL, from DNS names, or from a country's address space. Rules name a group as `@<name>`. `show`, `update` and `clear policy address-group`. It replaces the retired `firewall-domain` plugin. See [Address groups](address-groups). |
+| `firewall-wireguard` | Enforces the `allow-from` and `deny-from` lists of a WireGuard interface through the reserved firewall table `ze_wireguard_source_access`. See [Source access lists](source-access-lists). |
 | `traffic` | Per-interface queueing disciplines with `kernel` (tc) and VPP (post-release, not supported in the first release) backends. Includes stateless Linux `QdiscReader` live qdisc and class statistics (`show traffic control` works even without `traffic { control }` config) and 14 Prometheus gauges (`ze_traffic_qdisc_*`, `ze_traffic_class_*`). See [Traffic Control](traffic-control). |
 | `ntp` | NTP client for system clock synchronization with clock readiness gate. Loads only for `environment ntp`. `show system ntp`, `show system ntp peers` and `show system date` answer from the running process, inside the daemon or external. See [NTP](ntp). |
 | `sysctl` | Named sysctl profiles (dsr, router, hardened, multihomed, proxy) for interface units. |
-| `tacacs` | TACACS+ AAA client (RFC 8907). SSH authentication, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
+| `tacacs` | TACACS+ AAA client (RFC 8907). SSH and web login, and gNMI and the Looking Glass in `auth-mode user`, priv-lvl mapping, accounting. See [TACACS+](tacacs). |
 | `dhcpserver` | DHCP server (RFC 2131/2132). Address pools with multiple named ranges, static mappings, lease tracking. Internal-only (runs inside the daemon and refuses to start as an external plugin). See [DHCP Server](dhcp-server). |
 | `static` | Static route management with ECMP, BFD failover, routing tables, per-route isolation for routes that cannot be programmed. With no `fib { }` block Ze loads the writer for the selected data plane; when none can program it, start and reload refuse and doctor reports `doctor-plugin-no-dataplane-writer`. See [Static Routes](static-routes). |
 | `vrrp` | First-hop redundancy (RFC 9568 VRRPv3, RFC 3768 VRRPv2) with a per-group virtual-MAC macvlan, IPv4 and IPv6, and Priority 0 at teardown (RFC 9568 Section 6.4.3). Kernel backend only, compile-out `ze_vrrp`. See [VRRP](vrrp). |
@@ -166,17 +167,20 @@ Run `show plugin list` to list every plugin compiled into the binary you are run
 | `pppoe` | PPPoE (RFC 2516) in both roles: a client for WAN interfaces, and an access concentrator with subscriber authentication (`auth-method`, `authentication-allow`, `allow-no-auth`), a fixed 1492-octet MRU ceiling, AC-Cookie and PADI rate limiting. Shares the PPP driver, the auth handlers and the IP pool with L2TP. See [PPPoE](pppoe). |
 | `cos` | Class of Service: named profiles, dynamic per-subscriber CoS via RADIUS, and `request class-of-service cleanup` for unfinished access cleanup. Inline 802.1p VLAN QoS maps belong to the interface schema and work without it; a unit that references a named profile is refused at verify in a build without it. See [Class of Service](class-of-service). |
 | `policy-routes` | Policy-based routing rules (PBR). See [Policy Routing](policy-routing). |
-| `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT). |
+| `kernel` | Kernel route redistribution via routewatch (RTPROT_KERNEL, RTPROT_REDIRECT), from the main table only. |
 | `connected` | Connected routes: redistributes directly connected interface prefixes. |
 | `routing-table` | Named routing table registry mapping names to kernel table IDs. |
+| `network-instance` | Names the network instances Ze knows. Ze runs one, `default`, in the kernel's main table, and refuses a configuration that declares another. `show network instance`. |
 
 ## DNS
 
 | Plugin | Description |
 |---|---|
 | `as112` | AS112 anycast sink for misdirected reverse-DNS queries (RFC 7534/7535), with watchdog-gated BGP origination of the covering prefixes and optional DoT/DoH. See [AS112 DNS](as112). |
-| `dnsresolver` | LAN DNS resolver (RFC 1035, RFC 2181) under `service { dns-resolver }`: answers recursive queries from `allow-from` prefixes, from cache or by forwarding to upstream servers chosen by `forward dns-source`. See [DNS](dns). |
+| `dnsresolver` | LAN DNS resolver (RFC 1035, RFC 2181) under `service { dns-resolver }`: answers recursive queries from the clients its `allow-from` and `deny-from` lists admit, from cache or by forwarding to upstream servers chosen by `forward dns-source`. See [DNS](dns). |
 | `geodns` | GeoDNS authoritative server with per-source-IP answers on the shared DNS harness, and optional DoT (RFC 7858) and DoH (RFC 8484). See [DNS](dns). |
+
+All three take `allow-from` and `deny-from`. See [Source access lists](source-access-lists).
 
 `as112` and `geodns` each take `tls { certificate <name> }`, which names an entry in
 the `pki {}` store instead of a `cert-file` and `key-file` pair. The two forms are
@@ -198,7 +202,7 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 | `ddos-local` | Local firewall responder (INPUT drop) for box-directed attacks. |
 | `ddos-flowspec` | FlowSpec origination responder for transit attacks, announced upstream to peers. Records each rule it announces and withdraws it when the daemon removes the plugin; a recorded rule no running responder holds is reported as `doctor-ddos-flowspec-orphan-announcement`. |
 | `ddos-flowtriq` | Flowtriq incident reporter. |
-| `ddos-observe` | Incident lifecycle store behind `show ddos incidents`. |
+| `ddos-observe` | Incident lifecycle store behind `show ddos \| status` and `show ddos \| incidents`. |
 | `copp` | Control-plane policing (CoPP) on the INPUT chain, including TCP/179. |
 | `anomaly-detect` | Report-only behavioral anomaly detector: per-source baselines (fan-out, out/in ratio, destination-port entropy, beaconing), deviation and cohort-rarity scoring, and incident correlation. See [Anomaly Detection](anomaly). |
 | `anomaly-observe` | Incident lifecycle store for the detector's findings, and the `show anomaly observe` command that reads it. |
@@ -208,8 +212,8 @@ mutually exclusive. Each plugin registers a UDP and a TCP listener default, so
 
 | Plugin | Description |
 |---|---|
-| `tftpserver` | RFC 1350 read-only TFTP server for PXE boot. |
-| `imageserver` | HTTP image server with Range support for PXE provisioning. |
+| `tftpserver` | RFC 1350 read-only TFTP server for PXE boot, with `allow-from` and `deny-from`. |
+| `imageserver` | HTTP image server with Range support for PXE provisioning, with `allow-from` and `deny-from`. |
 | `flowspec-firewall` | FlowSpec-to-nftables bridge: converts FlowSpec rules into nftables firewall entries. |
 
 ## Traffic engineering
@@ -246,7 +250,7 @@ Unconverted ExaBGP controller scripts no longer use an internal `exabgp-bridge` 
 |---|---|
 | `interface` | OS network interface monitoring through the `kernel` backend (Linux) or VPP (post-release). Publishes interface and address events to the bus. |
 | `fib-kernel` | Programs the Linux FIB through netlink, including table-0 MPLS ingress pushes from the system RIB and `AF_MPLS` transit swap/pop and RSVP-TE private-table bypass entries from the `mpls-fib` bus. Persists `AF_MPLS` in-label ownership in Ze's state store for reclaim across `flush-on-stop false` restarts, sweep after `sweep-delay`, and flush on `flush-on-stop true`. Loads automatically when the interface backend is `kernel` and no `fib` block is written. The startup sweep and the stop flush cover every table it programs (`doctor-fib-sweep-incomplete`, `doctor-fib-flush-incomplete`). It installs the primary path only: an OSPF fast-reroute backup is not programmed (`doctor-fib-backup-not-programmed`). See [fib-kernel](fib-kernel). |
-| `fib-dummy` | In-memory non-forwarding FIB backend (`fib { dummy { } }`) that holds selected routes without writing kernel or VPP forwarding tables, counts installs/replaces/removals (`show fib dummy`, `show fib dummy counters`), and refuses MPLS label batches (`doctor-fib-mpls-no-writer`). See [fib-dummy](fib-dummy). |
+| `fib-dummy` | In-memory non-forwarding FIB backend (`fib { dummy { } }`) that holds selected routes without writing kernel or VPP forwarding tables, counts installs/replaces/removals (`show fib dummy`, `show fib dummy \| counters`), and refuses MPLS label batches (`doctor-fib-mpls-no-writer`). See [fib-dummy](fib-dummy). |
 | `fib-vpp` | Post-release (not supported in the first release). Programs the VPP FIB through GoVPP binary API, including label pushes and the LDP, RSVP-TE and OSPF-SR transit swap and pop in MPLS table 0. Loads automatically under `backend vpp` with no `fib` block. Installs under the VPP FIB source `ze-fib-vpp` and sweeps the routes a previous run left (`doctor-fib-vpp-stale-route`). See [VPP](vpp). |
 | `fib-p4` | Experimental P4 dataplane. |
 | `iface-dhcp` | DHCP client for managed interfaces with route/DNS/NTP discovery. |
@@ -256,9 +260,9 @@ Unconverted ExaBGP controller scripts no longer use an internal `exabgp-bridge` 
 | `rib` | System RIB shared between protocols: selects the best route across protocols by administrative distance, with a unified Loc-RIB that also arbitrates all table-0 MPLS ingress pushes (BGP SAFI 4 alongside SAFI 1, OSPF-SR Prefix-SIDs, RSVP-TE under `rib { distance { rsvp-te } }`, and LDP remote FEC-to-label bindings decorating winning unlabeled OSPF, IS-IS, and static routes). Sources: BGP, OSPF, IS-IS, RSVP-TE, static (main table) and connected. `fib-withhold` keeps a protocol's routes out of the FIB. The registered name is `rib`, a different plugin from `bgp-rib`. It runs inside the daemon or in a separate process (`process separate;`). See [System RIB](sysrib). |
 | `host` | Hardware inventory library (`show host`) and the daemon host resource trend monitor (`show host trend`, `kernel-memory` rule). |
 | `vpp` | Post-release (not supported in the first release, behind `ze_vpp`). VPP process lifecycle management: startup, DPDK NIC binding, crash recovery, GoVPP connection. |
-| `container` | Future / Pre-Alpha (behind `ze_container`, not supported in the first release). OCI container runtime supervisor (`container instance <name>`), image store, and `request container restart` / `show container` commands. See [Containers](containers). |
+| `container` | OCI containers run by Ze itself (behind `ze_container`, in the default builds, Linux only, no declared maturity level yet): `container instance <name>` with networks, published ports, volumes, resource limits and report-only health checks, an image store, and container shells. `show container list`, `request container restart name <name>`, `request container shell name <name>`. See [Containers](containers) and [Container shell](container-shell). |
 | `coldplug` | Appliance startup kernel-module cold-plug loader (`ze_appliance` builds on Linux). Scans `/sys` device modalias entries against the running kernel's module tree at startup. |
-| `crashes` | Crash capture: harvests kernel crash records at daemon start and serves crash reports through `show crashes [latest \| name <file>]`, which also answers offline when the daemon is down. Three `ze doctor` checks. |
+| `crashes` | Crash capture: harvests kernel crash records at daemon start and serves crash reports through `show crashes` with `\| latest` or `\| name <file>`, which also answers offline when the daemon is down. Three `ze doctor` checks. |
 | `memlock` | Memory lock: keeps the running executable resident under memory pressure. Linux only, using `mlock2` with `MLOCK_ONFAULT`. Takes no configuration. `show plugin list` reports whether the daemon took the lock. |
 
 ## Filter-list members a plugin inserts
@@ -300,7 +304,7 @@ Runtime RPC callers select only plugins that have reached the running stage, and
 
 `show doctor` reports a crashed plugin as `doctor-plugin-crashed` and a stopped one as `doctor-plugin-stopped`, with the restart command as its fix, along with the rest of the plugin infrastructure: failed deliveries, dropped subscriptions, unbacked claims, panics, unavailable enrichers, refused reloads and restart overlap. A plugin raises and clears its own report-bus issues with `RaiseIssue` and `ClearIssue`, each with the command that fixes it, and declares `runtime`-phase doctor checks that only the daemon runs. See [Health checks](health-checks).
 
-Five diagnostic commands support cross-process `| plugin <name>` inspection (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, and `show log recent`), querying an in-daemon or forked plugin over an independent runtime-inspect callback with non-destructive Linux `/proc/<pid>` and `stderr-tail` fallback if an external plugin cannot answer.
+Five diagnostic commands support cross-process `| limit plugin <name>` inspection (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, and `show log recent`), querying an in-daemon or forked plugin over an independent runtime-inspect callback with non-destructive Linux `/proc/<pid>` and `stderr-tail` fallback if an external plugin cannot answer.
 
 Pipe chains are honored on `dispatch-command` across plugins, matching CLI, SSH, web, REST, gRPC, and MCP.
 

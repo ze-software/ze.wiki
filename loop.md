@@ -72,3 +72,5 @@ The filter operates directly on the wire-format UPDATE payload with zero-copy at
 
 - [bgp](bgp)
 - [Plugin index](plugins)
+
+> Adapted from [main/docs/guide/bgp-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-policy.md) and [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).

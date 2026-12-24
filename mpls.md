@@ -28,7 +28,7 @@ interface {
     ethernet eth0 {
         unit 0 {
             mpls {
-                enable true
+                enabled true
             }
         }
     }
@@ -52,16 +52,18 @@ A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The requi
 
 ### On VPP
 
-On `interface { backend vpp; }`, `fib-vpp` programs the LDP and RSVP-TE swap and pop entries into VPP's MPLS table 0, and `mpls { enable true; }` on a unit enables MPLS input on the VPP interface instead of only writing the sysctl. Each entry is installed twice, once per value of the S bit, so `show mpls fib` in `vppctl` lists each label as `eos` and `neos`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in the IP table of its FEC's family. Labels are pushed in uniform mode, so the label TTL is copied from the IP TTL. VPP has no per-route MTU, so labeled frames are bounded by the interface MTU (fib-vpp warns once), and an RSVP-TE facility-backup push into a private table is refused, because VPP has no packet-mark context. See [VPP](vpp#mpls-label-programming).
+VPP works, but it is not supported in the first release.
+
+On `interface { backend vpp; }`, `fib-vpp` programs the LDP and RSVP-TE swap and pop entries into VPP's MPLS table 0, and `mpls { enabled true; }` on a unit enables MPLS input on the VPP interface instead of only writing the sysctl. Each entry is installed twice, once per value of the S bit, so `show mpls fib` in `vppctl` lists each label as `eos` and `neos`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in the IP table of its FEC's family. Labels are pushed in uniform mode, so the label TTL is copied from the IP TTL. VPP has no per-route MTU, so labeled frames are bounded by the interface MTU (fib-vpp warns once), and an RSVP-TE facility-backup push into a private table is refused, because VPP has no packet-mark context. See [VPP](vpp#mpls-label-programming).
 
 ## Inspecting the forwarding table
 
 ```text
-ze show mpls forwarding            # all installed MPLS entries (default limit 100000)
-ze show mpls forwarding limit 500  # cap the response size
+ze show mpls forwarding                          # all installed MPLS entries
+ze cli -c "show mpls forwarding | first 500"     # cap the response size
 ```
 
-Each row reports the incoming label (`in-label`) or destination prefix (`fec`), the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. The `limit <N>` keyword caps the number of rows returned (default `100000`, setting `truncated` when the data plane holds more). The command reads the selected data plane: the kernel AF_MPLS table and labeled IP routes under `backend kernel`, and VPP MPLS table 0 plus VPP's labeled IP routes, in the same row format, under `backend vpp`. When VPP does not answer, the command fails and names `ze doctor`. It never answers an empty table.
+Each row reports the incoming label (`in-label`) or destination prefix (`fec`), the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the `next-hop`, and the egress `device`. On the kernel data plane a `push` row also names the route table of its prefix in `table-id`, 254 for the main table. `| first <n>` caps the number of rows returned. The command reads the selected data plane: the kernel AF_MPLS table and labeled IP routes under `backend kernel`, and VPP MPLS table 0 plus VPP's labeled IP routes, in the same row format, under `backend vpp`. When VPP does not answer, the command fails and names `ze doctor`. It never answers an empty table.
 
 ## Metrics
 
@@ -105,7 +107,7 @@ ldp {
 
 **Loop detection.** A Label Mapping whose Hop Count exceeds `hop-count-max` is answered with a Loop Detected Notification and not used (RFC 5036 section 3.4.4.1).
 
-**Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). Earlier builds retried at the Hello rate. A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
+**Session setup backoff.** A setup attempt that fails before the session is operational (an Initialization NAK'd by either side, a transport closed during the exchange, a refused TCP connect) delays the next attempt by 15 seconds, doubling on each further failure up to 2 minutes (RFC 5036 section 2.5.3). A session that reaches operational, or the adjacency expiring, clears the backoff. The Hello is the tick, so an adjacency that stops sending Hellos retries nothing.
 
 Inspect LDP state with `show ldp neighbor` (session state, transport address) and `show ldp binding` (FEC-to-label bindings). A label binding learned from a neighbor is published to `sysrib`, which decorates unlabeled winning OSPF, IS-IS, and static unicast routes whose resolved next hop matches the advertising LDP peer (in the kernel MPLS FIB under `interface { backend kernel; }` and in VPP under `backend vpp`). Transit swap and pop entries emit on `mpls-fib`.
 

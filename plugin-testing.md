@@ -2,7 +2,30 @@
 
 The Ze plugin SDK is designed to be testable. The `net.Pipe()` pair is the usual trick: one end becomes the plugin, the other end is the test driving the engine side. You simulate the five-stage startup, deliver events, execute commands, and assert against what the plugin did. No real daemon needed.
 
+A program in any language can also be checked from outside, with no test code at all: start there.
+
 This page covers the patterns that work. The full in-tree testing guide is at [`main/docs/plugin-development/testing.md`](https://github.com/ze-software/ze/blob/main/docs/plugin-development/testing.md).
+
+## Checking that a program is a valid plugin
+
+The conformance checker starts your program in query mode (`ZE_PLUGIN_MODE=declare`), reads the declaration it prints, and judges it with the daemon's own stage-1 checks. It needs no daemon and no config file.
+
+```bash
+ze show plugin conformance run "./my-plugin --flag"
+ze show plugin conformance run "./my-plugin --flag" name acme-monitor
+```
+
+The value after `run` is the run string you would configure, as one quoted word. Each row has a `check`, a `stage`, a `verdict`, and for a row that did not pass a `reason` and a `fix`.
+
+| Verdict | Meaning |
+|---|---|
+| `pass` | The check ran and the program conforms. |
+| `fail` | The daemon would refuse this declaration, for the reason given. |
+| `not-judged` | Nobody ran this check. The TLS connection, stages 2 to 5 and the runtime callbacks need a daemon. |
+
+The command exits 0 when no row failed, 1 when one did, and 2 when the check did not run. A report with no failed row is not full conformance: read the `not-judged` rows, and test those behaviours under a daemon.
+
+It runs only in your own shell, because a daemon never starts a program a remote caller names. For an external endpoint that is already in the running config, use `request plugin conformance name <endpoint>`, over any surface. It needs edit authorization.
 
 ## The test pair helper
 
@@ -87,7 +110,13 @@ func TestEventHandler(t *testing.T) {
 }
 ```
 
-`completeStartup` drives stages 1 through 5. The helper lives in `pkg/plugin/sdk/sdk_test.go` and is the one you borrow when writing new tests.
+`completeStartup` drives stages 1 through 5. The helper lives in `pkg/plugin/sdk/sdk_test.go` and is the one you borrow when writing new tests. If you write your own, answer stage 1 with the protocol version: the SDK refuses an empty `ok`.
+
+```go
+req := <-engineMux.Requests()
+require.NoError(t, engineMux.SendResult(ctx, req.ID,
+    &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion}))
+```
 
 ## Testing a command handler
 
@@ -119,15 +148,15 @@ The handful of things that pay off most.
 
 **The happy path for every command.** `OnExecuteCommand` with each registered command name, with valid arguments, asserting on the `(status, data)` return.
 
-**The error paths for every command.** Missing arguments, invalid values, unknown commands. Assert on the `"error"` status string, not on a Go error.
+**The error paths only your handler knows.** A name the config does not hold, a target that does not answer. Ze itself refuses a missing argument, an invalid value and an unknown word from the command's YANG node, so the conformance check and a functional test cover those.
 
 **`OnConfigure` with your YANG.** Load your YANG file, feed a matching JSON payload through `CallRPC("ze-plugin-callback:configure", ...)`, assert that your plugin's internal state reflects the config.
 
-**Event subscription.** If your plugin subscribes to events at startup (`SetStartupSubscriptions`), assert that the subscription made it into the stage-5 `ready` payload that the plugin sent.
+**Event subscription.** If your plugin receives events, assert that the messages are in the `receives` list of the stage-1 declaration that the plugin sent.
 
-**`OnConfigVerify` rejects bad config.** The engine's reload path depends on this. A verify handler that never rejects anything does not actually protect you.
+**`OnConfigVerify` rejects bad config.** The engine's reload path depends on this. A verify handler that never rejects anything does not actually protect you. A test that drives a reload needs `OnConfigApply` or `DeclareAppliesNothing` registered: without either, the SDK refuses the reload.
 
-**`OnBye`.** The plugin should release its external resources on shutdown. Deliver a `bye` and assert that the hook ran.
+**`OnBye`.** The plugin should release its external resources when it is removed. Deliver a `bye` and assert that the hook ran. A daemon stop sends no `bye`, so close the connection too, and assert that `Run` returns nil and the cleanup after it ran.
 
 ## What not to test in the SDK harness
 
@@ -139,14 +168,24 @@ Things that belong in a different test layer:
 
 ## Real-daemon tests
 
-When you want to test your plugin against the real engine, the functional test runner in `le` is the driver. It has a `wait-established` synchroniser that lets you write a test that does not race the FSM.
+When you want to test your plugin against the real engine, write a functional test: a `.ci` file under `test/plugin/` that starts a real Ze and drives it with real commands. [Testing](testing) describes the format.
 
 ```bash
-./le test mcp --wait-established ...
 ./le test functional plugin
 ```
 
-The functional tests live under `main/test/`. They are slower than the SDK unit tests, and they test real behaviour against a compiled binary, which is exactly what you want before shipping a plugin.
+A plugin that ships inside Ze also owes a smoke fixture, `<package>/testdata/smoke.ci`: a small config that starts the plugin and wakes its workers. The smoke suite then checks that the plugin stays running.
+
+```bash
+./le test smoke check
+./le test smoke run plugin <plugin-name>
+```
+
+`./le test smoke check` fails when a shipped plugin has no fixture.
+
+`./le test mcp` is a client for the MCP server. Its `wait-established` step waits for a BGP session, which is how a script avoids racing the session.
+
+These tests are slower than the SDK unit tests, and they test real behaviour against a compiled binary, which is exactly what you want before shipping a plugin.
 
 ## Fuzz testing
 

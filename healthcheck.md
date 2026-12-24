@@ -7,6 +7,14 @@ The model is simple. You declare a probe. The probe runs a shell command every f
 ## A minimal working probe
 
 ```text
+policy {
+    statement SERVICES-OUT {
+        rule dns {
+            when { prefix 10.0.0.1/32; }
+            action accept;
+        }
+    }
+}
 bgp {
     router-id 192.0.2.1;
     session { asn { local 65000; } }
@@ -14,11 +22,13 @@ bgp {
         probe dns {
             command "dig @127.0.0.1 example.com +short";
             group hc-dns;
+            withdraw-on-down true;
         }
     }
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
         session    { asn { remote 65001; } }
+        filter     { export { filters [ SERVICES-OUT ]; final deny; } }
         update {
             attribute { origin igp; next-hop self; }
             nlri      { ipv4/unicast add 10.0.0.1/32; }
@@ -28,7 +38,7 @@ bgp {
 }
 ```
 
-The probe runs `dig` every 5 seconds (the default interval). After 3 consecutive successes, `10.0.0.1/32` is announced. After 3 consecutive failures, it is withdrawn. The `bgp-healthcheck` plugin depends on `bgp-watchdog`, and both load automatically when any `healthcheck { }` block is present.
+The probe runs `dig` every 5 seconds (the default interval). After 3 consecutive successes, `10.0.0.1/32` is announced. After 3 consecutive failures, it is withdrawn, because the probe sets `withdraw-on-down true`. An external peer needs the export policy: without one it is sent nothing (RFC 8212). The `bgp-healthcheck` plugin depends on `bgp-watchdog`, and both load automatically when any `healthcheck { }` block is present.
 
 ## Configuration reference
 
@@ -38,14 +48,14 @@ Every leaf goes under `bgp { healthcheck { probe <name> { ... } } }`.
 |---|---|---|---|
 | `command` | string | required | Shell command. Exit 0 is success, non-zero is failure. |
 | `group` | string | required | Watchdog group name. Must be unique across probes. |
-| `interval` | uint32 | 5 | Seconds between checks. 0 runs the check once and goes dormant. |
+| `interval` | uint32 | 5 | Seconds between checks. 0 checks every `fast-interval` until the probe is UP or DOWN, then goes dormant. |
 | `fast-interval` | uint32 | 1 | Seconds between checks during RISING and FALLING. |
 | `timeout` | uint32 | 5 | Command timeout in seconds. Process group killed on timeout. |
 | `rise` | uint32 | 3 | Consecutive successes before UP. |
 | `fall` | uint32 | 3 | Consecutive failures before DOWN. |
 | `withdraw-on-down` | bool | false | True: withdraw on DOWN/DISABLED. False: re-announce with `down-metric` / `disabled-metric`. |
 | `disable` | bool | false | Admin disable. Probe enters DISABLED immediately. |
-| `debounce` | bool | false | Only dispatch watchdog commands on state changes. |
+| `debounce` | bool | false | True: send a watchdog command only on a state change, not after every check. A command that failed is sent again after the next check. |
 | `up-metric` | uint32 | 100 | MED value when UP. |
 | `down-metric` | uint32 | 1000 | MED value when DOWN (only if `withdraw-on-down` is false). |
 | `disabled-metric` | uint32 | 500 | MED value when DISABLED (only if `withdraw-on-down` is false). |
@@ -58,7 +68,7 @@ There are two ways to react when the probe goes DOWN, and picking between them i
 
 **MED mode** (`withdraw-on-down false`, the default). Routes are always announced, but the MED changes. `up-metric` when UP, `down-metric` when DOWN, `disabled-metric` when DISABLED. Upstream routers prefer the lowest MED, so traffic shifts gracefully without a withdrawal. This is the right choice when you want soft failover rather than a hard withdrawal.
 
-In withdraw mode, the route carries `watchdog { name <group>; withdraw true; }`. In MED mode, the route carries `watchdog { name <group>; withdraw false; }`. The `withdraw` toggle is evaluated per watchdog group, not per probe, so multiple probes feeding the same group compose cleanly.
+The mode is set on the probe. The `withdraw` leaf in the route's own `watchdog` block is something else: it only sets the route's initial state. With `withdraw true` the route is held until the probe announces it, and with `false` (the default) it is announced as soon as the session establishes, before the first check has decided anything. A group belongs to one probe, and one group can hold many routes.
 
 ## Virtual IP management
 
@@ -103,17 +113,25 @@ Each hook is a leaf-list, so multiple commands per event are allowed. Hooks run 
 | DOWN | Unhealthy. Routes withdrawn, or re-announced with `down-metric`. |
 | DISABLED | Admin disabled. Command not executed. |
 | EXIT | Shutdown. Routes withdrawn, IPs removed. |
-| END | Single-check complete (`interval 0`). Routes and IPs left in place. |
+| END | State decided with `interval 0`, checks over. Routes and IPs left in place. |
+
+With `interval 0`, the probe checks every `fast-interval` until it is UP or DOWN, then goes to END. A probe in END still counts as the state it decided. When that is DOWN, `show bgp healthcheck | status` answers `healthy` false and `ze show doctor` reports the probe. It runs no more checks, so run `clear bgp healthcheck <name>` after you repair the service.
 
 ## CLI commands
 
 | Command | Description |
 |---|---|
-| `show bgp healthcheck` | One row per probe: its name, its group and its state. |
-| `show bgp healthcheck <name>` | One row with the ten fields of that probe. |
+| `show bgp healthcheck` | One row per probe, with its ten fields. `\| status` and `\| summary` give shorter views. |
+| `show bgp healthcheck \| limit name <name>` | The row of one probe. |
 | `clear bgp healthcheck <name>` | Withdraw the current route, reset the FSM to INIT, and re-check once the withdraw is done. The reply can return before the withdraw has run. Fails if the probe is DISABLED. |
 
-Both `show` forms answer a row set, so `| count`, `| first`, `| last`, `| match` and `| display` work on either. The list comes back in ascending probe name. The two answers carry different field sets, so `| fill` is refused by name.
+The answer is a row set, so `| count`, `| first`, `| last`, `| match`, `| where`, `| sort`, `| select` and `| fill` work on it. The rows come back in ascending probe name.
+
+To announce or withdraw a group by hand, use `request bgp watchdog announce <name>` or `request bgp watchdog withdraw <name>`. See [Watchdog](bgp-watchdog#commands).
+
+## When no peer has the group
+
+If no peer has the group of a probe, Ze cannot announce or withdraw its routes, and `ze show doctor` reports the probe. Add the group to a peer, or correct `group`. The probe sends the refused command again after its next check (every `fast-interval` with `interval 0`) until it succeeds, so a group that a reload adds gets the state the probe is in. This holds with `debounce true` too.
 
 ## Migrating from ExaBGP
 

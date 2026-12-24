@@ -26,7 +26,9 @@ environment {
 }
 ```
 
-That is the whole configuration surface. The Looking Glass reads from the same BGP state as the rest of the daemon, so it shows whatever your peers have told you, exactly as your BGP RIB sees it.
+`lg-cert` must exist under `pki { certificate lg-cert { ... } }`, or Ze refuses the configuration. Leave the `certificate` line out to start with a self-signed certificate.
+
+That is the whole Looking Glass block. The Looking Glass reads from the same BGP state as the rest of the daemon, so it shows whatever your peers have told you, exactly as your BGP RIB sees it.
 
 `tls true` inside `server main` is the default, so the line above is written for clarity rather than for effect. Set `tls false` inside a `server` block when a reverse proxy terminates TLS for you.
 
@@ -132,4 +134,5 @@ A few things are worth not publishing.
 
 - [Looking Glass reference](looking-glass) for the full interface reference.
 - [System configuration](system) for the `looking-glass` block.
-- [In-tree Looking Glass guide](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).
+
+> Adapted from [main/docs/guide/looking-glass.md](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).

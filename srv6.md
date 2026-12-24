@@ -21,6 +21,7 @@ Address families.
 | Path ineligibility | A path whose Service TLVs leave it no SID valid for its family is excluded: no SID, an invalid SID Structure, a transposition wider than the label field, or any transposition on a family without one |
 | SID resolvability | Reconstructed SRv6 Service SID must have a resolving route in Loc-RIB before BGP best-path selection (RFC 9252 Sections 5 and 6), with optional per-peer or per-family `srv6-sid-resolvability` local-policy bypass; `sysrib` keeps a FIB-time guard as defense-in-depth |
 | EBGP filtering | PrefixSID from EBGP peers discarded unless `accept-srv6-prefix-sid` is set |
+| EBGP propagation | PrefixSID removed from every UPDATE to an EBGP peer unless `propagate-srv6-prefix-sid` is set |
 | Validation | Malformed SRv6 Service TLVs trigger treat-as-withdraw (RFC 9252 Section 3.4) |
 | Propagation | Label-Index Reserved and Flags are cleared on every transmission on IPv4/IPv6 labeled unicast, relay included; on other families the Label-Index TLV is unrecognized and leaves unchanged. Originator SRGB and unknown TLVs stay byte-identical. A next-hop change removes only the SRv6 Service TLVs (types 5 and 6), the whole attribute only when no TLV remains; the SR domain boundary strips it whole |
 | Linux FIB | SEG6 lwtunnel encap via netlink |
@@ -29,13 +30,20 @@ Address families.
 
 ## Configuration
 
-EBGP peers require explicit opt-in. IBGP peers accept PrefixSID by default.
+EBGP peers require explicit opt-in, in each direction. IBGP peers accept and advertise PrefixSID by default.
 
 ```text
 bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
     peer pe1 {
         session {
             accept-srv6-prefix-sid true
+            propagate-srv6-prefix-sid true
         }
     }
 }
@@ -44,12 +52,15 @@ bgp {
 | Option | Location | Default | Description |
 |--------|----------|---------|-------------|
 | `accept-srv6-prefix-sid` | `bgp/peer/session` | `false` | Accept PrefixSID attribute from this EBGP peer (RFC 8669 Section 4) |
+| `propagate-srv6-prefix-sid` | `bgp/peer/session` | `false` | Advertise PrefixSID attribute to this EBGP peer (RFC 8669 Section 8) |
 
-No additional configuration is needed for IBGP sessions or Linux FIB programming: a resolvable best-path Service SID selects ingress encapsulation. VPP (post-release, not supported in the first release) also needs an IPv6 underlay route, an encapsulation source and the relevant tables (see VPP below).
+Set both leaves on an EBGP neighbor that is part of the same SR domain, and leave both unset on every other EBGP neighbor.
+
+No additional configuration is needed for IBGP sessions or Linux FIB programming: a resolvable best-path Service SID selects ingress encapsulation. VPP (post-release, not supported in the first release) also needs an IPv6 underlay route, an encapsulation source and the relevant tables (see VPP below). To choose which SRv6 services a peer receives, use its export filter chain: a route the chain denies is withheld whole.
 
 ### Pre-selection SRv6 Service SID resolvability (`srv6-sid-resolvability`)
 
-By default, Ze enforces RFC 9252 Sections 5 and 6 before BGP best-path selection. Every received path carrying a valid SRv6 Service SID must resolve its reconstructed 128-bit Service SID in Loc-RIB to compete for best path. Unresolvable paths stay in Adj-RIB-In, appear in `show bgp rib | match srv6-sid-unresolvable` with `"srv6-sid-resolvable": false` and `"ineligible-reason": "srv6-sid-unresolvable"`, increment `ze_rib_srv6_sid_unresolvable_exclusions_total`, and raise `doctor-bgp-srv6-sid-unresolvable` in `show doctor`. They re-enter selection automatically when a covering IPv6 locator route appears.
+By default, Ze enforces RFC 9252 Sections 5 and 6 before BGP best-path selection. Every received path carrying a valid SRv6 Service SID must resolve its reconstructed 128-bit Service SID in Loc-RIB to compete for best path. Unresolvable paths stay in Adj-RIB-In, appear in `show rib bgp | hidden` with `"hidden": true` and `"hidden-reason": "srv6-sid-unresolvable"`, increment `ze_rib_srv6_sid_unresolvable_exclusions_total`, and raise `doctor-bgp-srv6-sid-unresolvable` in `show doctor`. They re-enter selection automatically when a covering IPv6 locator route appears.
 
 To bypass BGP pre-selection Service SID resolvability per RFC 9252 Section 5 local policy (for example on a route reflector), configure `srv6-sid-resolvability` at `bgp`, `group`, `peer`, or `group/peer` scope globally or per address family:
 
@@ -92,7 +103,7 @@ EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
 RIB pre-selection admission:
   |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 Section 7)
   |  candidateSRv6SIDResolved checks reconstructed Service SID reachability in Loc-RIB before best-path selection (RFC 9252 Sections 5 and 6)
-  |    unresolvable paths stay in Adj-RIB-In (show bgp rib | match srv6-sid-unresolvable, show doctor)
+  |    unresolvable paths stay in Adj-RIB-In (show rib bgp | hidden, show doctor)
   |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
   |
   v
@@ -131,7 +142,7 @@ Routes with SRv6 SID are installed with SEG6 lightweight tunnel encapsulation:
 ip route add <prefix> via <nexthop> encap seg6 mode encap segs <SID>
 ```
 
-Implemented via `netlink.SEG6Encap` in `buildRichRoute`. MPLS labels take precedence: if both Labels and SRv6SID are present, MPLS encap is used.
+Implemented via `netlink.SEG6Encap` in `buildRichRoute`. A valid SRv6 Service SID selects IPv6 encapsulation even when the NLRI carries labels: those fields can hold transposed SID bits and are not MPLS forwarding labels.
 
 The kernel needs `CONFIG_IPV6_SEG6_LWTUNNEL`. Ze's runtime kernel builds it in and also includes patch 0014 (`CONFIG_IPV6_SEG6_FORWARD_TTL=y`) for inner IPv4 TTL and IPv6 Hop Limit decrement (RFC 8986 Section 5.1) and patch 0015 (`CONFIG_IPV6_SEG6_FORWARD_FRAG=y`) for inner IPv4 fragmentation of forwarded DF-clear IPv4 packets before seg6 encapsulation so emitted outer IPv6+SRH packets fit the egress MTU.
 
@@ -141,7 +152,7 @@ On a stock kernel without patch 0015, oversized DF-clear IPv4 packets are droppe
 
 The VPP backend works, but it is not supported in the first release (which ships with the Linux kernel dataplane).
 
-VPP creates an encapsulation policy before steering a prefix into it. The policy uses a distinct local binding SID (BSID), never the advertised egress Service SID. The configured backend table selects the policy and outer IPv6 lookup; a nonzero per-route table override selects destination steering only. SRv6 steering takes precedence over both MPLS and plain routes in the VPP dispatch logic.
+VPP creates an encapsulation policy before steering a prefix into it. The policy uses a distinct local binding SID (BSID), picked at random from `fd00::/8`, never the advertised egress Service SID. `fib vpp table-id` selects the policy and outer IPv6 lookup table for every route, and Ze refuses an SRv6 route whose VPP table does not exist. SRv6 steering takes precedence over both MPLS and plain routes in the VPP dispatch logic.
 
 - **Ownership is durable** in daemon state. A restore checks confirmed policy contents and steering references before changing anything; foreign or ambiguous live resources fail closed rather than being adopted or deleted.
 - **Bounded admission.** At most 4,096 ownership keys across policies, steering and transition records. New growth that cannot fit is refused before mutation; replay and withdrawal of existing keys stay available.
@@ -158,6 +169,7 @@ VPP creates an encapsulation policy before steering a prefix into it. The policy
 | TLV format: 1B type + 2B length | 3 | Implemented |
 | Unknown TLVs preserved on propagation | 3 | Implemented (opaque forwarding) |
 | EBGP: discard unless configured to accept | 4 | Implemented (`accept-srv6-prefix-sid`) |
+| Propagation to other ASes explicitly configured | 8 | Implemented (`propagate-srv6-prefix-sid`) |
 | Malformed attribute: attribute-discard | 6 | Implemented. On IPv4/IPv6 labeled unicast a Label-Index TLV of a length other than 7, an Originator SRGB TLV of a length other than 2 + 6N (N >= 1), a TLV overrunning the attribute, and trailing octets discard attribute 40; an empty attribute is discarded on every family. Off labeled unicast, types 1 and 3 are unrecognized and kept |
 | Invalid attribute (no Label-Index on labeled unicast) | 4.1, 6 | Implemented: attribute-discard on labeled unicast; kept on other families |
 | Repeated single-occurrence TLV: all but the first discarded | 6 | Implemented for Label-Index and the SRv6 L3 and L2 Service TLVs, at ingest |
@@ -180,7 +192,7 @@ VPP creates an encapsulation policy before steering a prefix into it. The policy
 | NH changed: remove Service TLVs | 3.3 | Implemented. The next hop is compared after export policy, configured rewriting and link-local normalization; a policy-only A-to-B rewrite removes them even with next-hop `auto` or `unchanged`. In a mixed UPDATE the MP_REACH next hop governs |
 | Malformed Service TLV: treat-as-withdraw | 3.4 | Implemented |
 | Path ineligibility (no valid SID) | 5 | Implemented |
-| SID resolvability check | 5, 6 | Implemented before BGP best-path selection (Loc-RIB LPM, optional `srv6-sid-resolvability` bypass, `show bgp rib \| match srv6-sid-unresolvable`, `doctor-bgp-srv6-sid-unresolvable`, `ze_rib_srv6_sid_unresolvable_exclusions_total`, plus `sysrib` defense-in-depth) |
+| SID resolvability check | 5, 6 | Implemented before BGP best-path selection (Loc-RIB LPM, optional `srv6-sid-resolvability` bypass, `show rib bgp \| hidden`, `doctor-bgp-srv6-sid-unresolvable`, `ze_rib_srv6_sid_unresolvable_exclusions_total`, plus `sysrib` defense-in-depth) |
 
 ### Compliance fixes
 
@@ -204,7 +216,8 @@ The `LBL + LNL + FL + AL <= 128` check uses `> 128` per errata 7817.
 - **Ingress PE only.** Ze consumes SRv6 SIDs from received routes. It does not allocate egress Service SIDs or install endpoint behaviors; a static route or `update text` can advertise an explicit Service SID. When re-advertising with a changed next-hop, the SRv6 Service TLVs are removed.
 - **No SID arguments.** Ze knows no Endpoint Behavior, so it ignores every SID whose structure carries a non-zero Argument Length.
 - **No SRv6 capability negotiation.** PrefixSID is optional-transitive, so it propagates without negotiation. Ze does not signal SRv6 support via capabilities.
-- **MPLS precedence.** If a route carries both MPLS labels and an SRv6 SID, MPLS encap is used (kernel backend). VPP dispatches SRv6 first.
+- **A Service SID is always looked up in the main table**, for a route of any table.
+- **No installation without a route to the SID**, even with `srv6-sid-resolvability { ignore true; }`: BGP selects and propagates the route, but Ze does not install it until a route covers the SID.
 - **No SRv6 policy.** Ze programs single-SID encapsulation. SRv6 segment lists (multi-hop SR paths) are not supported.
 
 ## See also

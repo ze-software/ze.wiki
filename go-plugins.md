@@ -18,10 +18,22 @@ import (
 )
 
 func main() {
+    reg := &sdk.Registration{
+        Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
+    }
+    os.Exit(sdk.RunOrDeclare(reg, func() int {
+        if err := start(reg); err != nil {
+            fmt.Fprintln(os.Stderr, err)
+            return 1
+        }
+        return 0
+    }))
+}
+
+func start(reg *sdk.Registration) error {
     p, err := sdk.NewFromEnv("my-plugin")
     if err != nil {
-        fmt.Fprintf(os.Stderr, "error: %v\n", err)
-        os.Exit(1)
+        return err
     }
     defer p.Close()
 
@@ -30,26 +42,20 @@ func main() {
         return nil
     })
 
-    p.SetStartupSubscriptions([]string{"update"}, nil, "")
-
-    err = p.Run(context.Background(), &sdk.Registration{
-        Families: []sdk.FamilyDecl{
-            {Name: "ipv4/unicast", Mode: "both"},
-        },
-    })
-    if err != nil {
-        fmt.Fprintf(os.Stderr, "error: %v\n", err)
-        os.Exit(1)
-    }
+    return p.Run(context.Background(), reg)
 }
 ```
 
-That is a complete plugin. It connects to the engine over TLS, subscribes to UPDATE events at startup, prints each event to stdout, and runs until the engine sends `bye`.
+That is a complete plugin. It connects to the engine over TLS, declares that it receives `bgp:update`, prints each event to stdout, and runs until the engine closes the connection or removes the plugin.
+
+`sdk.RunOrDeclare` is what lets Ze ask the program what it declares without starting it. `ze config validate` and the conformance check both do that, so keep every side effect (a file, a socket, a timer) inside the start function.
 
 ```bash
 go build -o my-plugin
-ze plugin validate binary ./my-plugin
+ze show plugin conformance run "./my-plugin"
 ```
+
+The checker answers one row for each check, with a verdict of `pass`, `fail` or `not-judged`. See [Testing](plugin-testing#checking-that-a-program-is-a-valid-plugin).
 
 ## Connecting
 
@@ -73,9 +79,9 @@ The SDK runs the five-stage startup protocol for you. You register callbacks bef
 
 | Stage | Method | Purpose |
 |---|---|---|
-| 1 | argument to `Run` | Plugin declares its `Schemas` (`[]sdk.SchemaDecl`), `Sends`, `Receives`, `Families`, `Commands`, `Pipes`, `DoctorChecks`, and `DriftSubsystems`. |
+| 1 | argument to `Run` | Plugin declares its `Schemas` (`[]sdk.SchemaDecl`), `Sends`, `Receives`, `Families`, `Commands`, `Pipes`, `DoctorChecks`, and `DriftSubsystems`. The `Receives` become its event subscriptions at stage 5, before any peer starts. |
 | 2 | `OnConfigure` | Engine delivers the plugin's config sections, `BusCatalog`, `ParticipantFilter`, and `Claims`. |
-| 3 | argument to `Run` | Plugin declares BGP capabilities to inject. |
+| 3 | `DeclareCapabilitiesFrom` | Plugin declares BGP capabilities to inject, computed from its config sections. |
 | 4 | `OnShareRegistry` | Engine delivers the full command registry. |
 | 5 | (implicit) | Plugin enters the runtime event loop. |
 
@@ -84,28 +90,31 @@ After ready, the runtime callbacks are the ones that matter.
 | Callback | Signature | When called |
 |---|---|---|
 | `OnEvent` | `func(string) error` | A bus event is delivered to the plugin. |
-| `OnExecuteCommand` | `func(serial, command string, args []string, peer string) (status string, data any, err error)` | A command from another surface targets this plugin. `data` can be an `sdk.Records` for a row-by-row answer. |
+| `OnExecuteCommand` | `func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (status string, data any, err error)` | A command from another surface targets this plugin. `pipe` holds the pipe operations the command declares. `data` can be an `sdk.Records` for a row-by-row answer. |
 | `OnEncodeNLRI` | `func(family string, args []string) (string, error)` | NLRI encode request for a registered family. |
-| `OnDecodeNLRI` | `func(family, hex string) (string, error)` | NLRI decode request for a registered family. |
+| `OnDecodeNLRI` | `func(family, hex string, addPath, withdraw bool) (any, error)` | NLRI decode request for a registered family. `addPath` says each NLRI carries a Path Identifier first. |
 | `OnConfigVerify` | `func([]ConfigSection) error` | Engine asks the plugin to validate a candidate config (reload time). |
-| `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. |
+| `OnConfigApply` | `func([]ConfigDiffSection) error` | Engine asks the plugin to apply a config diff. A plugin with `WantsConfig` registers it or calls `DeclareAppliesNothing(reason)`; with neither, every reload that changes one of its roots is refused. |
 | `OnValidateOpen` | `func(*ValidateOpenInput) *ValidateOpenOutput` | Plugin can accept or reject a peer's OPEN. |
-| `OnDoctorCheck` | `func(ctx, checkName) ([]DoctorCheckDiagnostic, error)` | Engine runs a declared runtime doctor check for this plugin. |
-| `OnDriftCheck` | `func(ctx, *DriftCheckInput) (*DriftCheckOutput, error)` | Engine inspects dataplane drift for declared `DriftSubsystems`. |
-| `OnParticipantFilter` | `func(*BusParticipantFilter)` | Engine delivers this participant's compiled bus filter at Stage 2 and on delivery-graph rebuilds. |
-| `OnBye` | `func(string)` | Shutdown reason. |
-| `OnStarted` | `func(ctx) error` | Local setup: start goroutines, register subscriptions, initialize per-plugin state. |
-| `OnAllPluginsReady` | `func(ctx) error` | Fires once every plugin registry is frozen. The only safe place to dispatch a command at another plugin. |
+| `OnPeerReady` | `func(*PeerReadyInput) *PeerReadyOutput` | Says whether a peer may start. Required with a filter that declares `PeersWait`. |
+| `OnFilter` | `func(*FilterRoute) (*FilterUpdateOutput, error)` | Judges one route for a filter the plugin declares. |
+| `OnInteractiveOpen` | `func(ctx, *InteractiveSession, InteractiveRequest) (InteractiveLimits, error)` | An operator opens an interactive session on a command declared `Interactive`. |
+| `OnDoctorCheck` | `func(name string) ([]rpc.DoctorCheckDiagnostic, error)` | Engine runs a declared runtime doctor check for this plugin. |
+| `OnDriftCheck` | `func(subsystem string) (rpc.DriftCheckOutput, error)` | Engine inspects dataplane drift for declared `DriftSubsystems`. |
+| `OnParticipantFilter` | `func(*rpc.BusParticipantFilter)` | Engine delivers this participant's compiled bus filter at Stage 2 and on delivery-graph rebuilds. |
+| `OnBye` | `func(reason string) error` | The plugin is removed while the daemon keeps running, or its subsystem stops. A daemon stop sends no `bye`: `Run` returns nil. |
+| `OnStarted` | `func(ctx) error` | Local setup after the engine accepted ready: start goroutines, open resources, initialize per-plugin state. An error makes `Run` return it. |
+| `OnRoutingActivate` | `func(ctx) error` | The engine opens this routing protocol's slot: open sockets and form adjacencies here. Needs `RoutingDistanceKey` in the registration. |
+| `OnAllPluginsReady` | `func() error` | Fires once every plugin registry is frozen. The safe place to dispatch a command at another plugin. |
 
 The SDK also runs an independent runtime-inspection worker goroutine so `| plugin <name>` diagnostics (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, `show log recent`) still answer when the plugin's ordinary event loop is blocked.
 
 Use `p.BusCatalog()` to read the Stage 2 bus message catalog and `p.ParticipantFilter()` to read a deep copy of the participant's compiled bus filter at any time after Stage 2.
 
-**Pick the right one of the last two.** `OnStarted` runs during the handshake,
-so a command dispatched from it can be written into the stage-5 stream and
-leave the engine reading a dispatch frame where it expected `ready`. That kills
-the plugin for the rest of the process lifetime. Anything that calls
-`DispatchCommand`, or that starts a goroutine which will, belongs in
+**`OnStarted` or `OnAllPluginsReady`?** `OnStarted` runs inside stage 5, and
+plugins in later startup phases may not be loaded yet, so the engine may not
+know the command you dispatch. Anything that calls `DispatchCommand` on another
+plugin's command, or that starts a goroutine which will, belongs in
 `OnAllPluginsReady`. The shipped `bgp-healthcheck` plugin starts its probe
 goroutines there for exactly this reason.
 
@@ -204,29 +213,33 @@ After startup, the plugin can call back into the engine through methods on the `
 | `UpdateRoute(ctx, peerSelector, command)` | Inject route updates to matching peers. |
 | `DispatchCommand(ctx, command)` | Route a command through the engine's dispatcher. |
 | `EmitEvent(ctx, namespace, eventType, direction, peer, payload)` | Push an event onto the bus for other plugins to consume. |
-| `SubscribeEvents(ctx, events, peers, format)` | Subscribe to events at runtime (`SetStartupSubscriptions` is the race-free version for stage 5). |
-| `DecodeNLRI` / `EncodeNLRI` | Use the engine's family registry. |
-| `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers. |
+| `UnsubscribeEvents(ctx)` | Stop event delivery. The subscriptions themselves are declared in `Registration.Receives`. |
+| `RaiseIssue(ctx, Issue)`, `ClearIssue(ctx, code, subject)` | Put a problem on the daemon's report bus, with the command that fixes it, or clear it. |
+| `DecodeNLRI(ctx, family, hex, addPath, withdraw)`, `EncodeNLRI(ctx, family, args)` | Use the engine's family registry. |
+| `DecodeMPReach`, `DecodeMPUnreach`, `DecodeUpdate` | UPDATE message codec helpers, each `(ctx, hex, addPath)`. |
 
-Neither `SubscribeEvents` nor the operator's own `request subscribe` at a
-running daemon can widen what a peer grants: each can only add an event type
-the participant's compiled `bus` filter already authorizes, and a config apply
-discards a runtime addition and rebuilds the subscription set from the
-document.
+An operator's own `request subscribe` at a running daemon cannot widen what a
+peer grants: it can only add an event type the participant's compiled `bus`
+filter already authorizes, and a config apply discards a runtime addition and
+rebuilds the subscription set from the document.
 
 ## Declaring what a command's answer holds
 
 A `CommandDecl` can declare `Shape`, `Columns`, and `AddressFields` for what
 its answer holds, and `sdk.Registration.Pipes` declares custom pipe operations
 for the plugin's commands. The engine then publishes the pipe operators the command
-supports (`first`, `last`, `display`, `resolve`, `origin`, plus custom pipes) and refuses the
+supports (`first`, `last`, `select`, `resolve`, `origin`, plus custom pipes) and refuses the
 others by name before your handler runs, instead of guessing from the payload
 after the fact.
 
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{{
-        Name:          "my-plugin peers",
+        Name:          "show my-plugin peers",
         Shape:         "tab",
         Columns:       []string{"address", "state", "up"},
         AddressFields: []string{"address"},
@@ -239,6 +252,11 @@ err := p.Run(ctx, &sdk.Registration{
 | `doc` | one document or one value. No row operator applies. |
 | `map` | rows that carry their own keys, such as a map of name to object. |
 | `tab` | rows read positionally against the declared `Columns`. |
+| `blob` | text or bytes, read as they are. |
+
+The name is the path of a `ze:command` node in the `-cmd` module the plugin
+sends, and starts with a verb. A command with no node refuses the start. See
+[Commands](commands).
 
 Declaring nothing is not an error: the shape of an answer in hand is derived
 at apply time either way, so an undeclared command still refuses what it
@@ -248,7 +266,7 @@ for the full field rules.
 
 ## Doctor checks
 
-Plugins declare offline and config-phase doctor checks in `registry.Registration.DoctorChecks` using `registry.DoctorCheckDef` (`Name`, `Phase`, `Order`, `Dependencies`, `Platforms`, `Codes`, and `Check`). Runtime checks that read live plugin state MUST be declared in `sdk.Registration.DoctorChecks` and answered through `p.OnDoctorCheck(...)` so they execute inside the plugin process whether it runs in-daemon or forked.
+Plugins declare offline and config-phase doctor checks in `registry.Registration.DoctorChecks` using `registry.DoctorCheckDef` (`Name`, `Phase`, `Order`, `Dependencies`, `Platforms`, `Codes`, and `Check`). Runtime checks that read live plugin state MUST be declared in `sdk.Registration.DoctorChecks` and answered through `p.OnDoctorCheck(...)` so they execute inside the plugin process whether it runs in-daemon or forked. The phases are `pre-config`, `missing-config`, `parsed-config`, `post-config` and `runtime`.
 
 ```go
 reg := registry.Registration{
@@ -256,7 +274,7 @@ reg := registry.Registration{
     DoctorChecks: []registry.DoctorCheckDef{
         {
             Name:  "myplugin-config",
-            Phase: rpc.DoctorPhaseConfig,
+            Phase: rpc.DoctorPhaseParsedConfig,
             Codes: []string{"doctor-myplugin-reachable"},
             Check: func(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
                 /* ... */
@@ -293,7 +311,7 @@ func SetMetricsRegistry(reg metrics.Registry) {
     metricsPtr.Store(&pluginMetrics{
         peersUp:    reg.Gauge("ze_myplugin_peers_up",
                               "Peers currently up."),
-        routesSent: reg.Counter("ze_myplugin_routes_sent_total",
+        routesSent: reg.Counter("ze_myplugin_route_sends_total",
                                 "Routes sent by this plugin."),
     })
 }
@@ -305,17 +323,17 @@ Then in `pluginSetup`:
 reg := registry.Registration{
     Name: "my-plugin",
     // ...
-    ConfigureMetrics: func(reg any) {
-        if r, ok := reg.(metrics.Registry); ok {
-            SetMetricsRegistry(r)
-        }
+    ConfigureMetrics: func(reg metrics.Registry) {
+        SetMetricsRegistry(reg)
     },
 }
 ```
 
 Metrics land in Ze's Prometheus endpoint automatically, alongside the engine's own metrics. No second scrape target, no separate exporter.
 
-**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin area (`watchdog`, `rpki`, `fib_kernel`, `sysrib`). The subject is what is being measured (`peers`, `routes`, `cache`). The detail is the specific metric (`up`, `sent_total`, `items`). Counters end in `_total`. Gauges do not.
+This holds for a plugin that runs in its own process too: its metrics are created in the daemon under the same names, and its updates are published every 5 seconds, or at the interval `p.SetMetricsInterval(d)` sets before `Run` (100 ms to one hour). A Go plugin outside the Ze repository gets the same registry from `p.MetricsRegistry()`.
+
+**Naming convention.** `ze_{scope}_{subject}_{detail}`. The scope is the plugin name with its hyphens removed (`watchdog`, `rpki`, `fibkernel`, `systemrib`). The subject is a singular noun, the thing being measured (`peer`, `route`, `vrp`). The detail is the event or the state (`installs_total`, `installed`, `cached`). Counters end in `_total`. Gauges do not.
 
 **Shipped examples.** The in-tree plugins `bgp-rib`, `bgp-watchdog`, `bgp-rpki`, `fib-kernel`, and `sysrib` each export their own metrics through `ConfigureMetrics`. Grep for `SetMetricsRegistry` in the source tree for concrete patterns.
 
@@ -335,7 +353,7 @@ bus {
         }
         encoding json;
         receive {
-            allow [ bgp:update-received bgp:state ];
+            allow [ bgp:update bgp:state ];
         }
     }
 }
@@ -354,7 +372,7 @@ bgp {
         }
         bus {
             send {
-                message bgp:update-received {
+                message bgp:update {
                     to [ /bus/endpoint/my-plugin ];
                 }
             }
@@ -363,11 +381,13 @@ bgp {
 }
 ```
 
+A plugin whose registration sets `RunsInProcessOnly` works only inside the daemon, because a forked process does not hold the state it reaches. The commit refuses `process separate;` for it, and `ze doctor` reports an `external` block that runs it under `doctor-plugin-external-unsupported`.
+
 Renaming an internal endpoint (an alias) or setting `process separate;` preserves the plugin's compiled registration identity (`Sends`, `Receives`, and grants).
 
 ## Config roots and auto-start
 
-An in-tree plugin registration names two kinds of config section. `ConfigRoots` are the sections the plugin owns: a config that contains one starts the plugin automatically. `ConfigReads` are sections it only reads, delivered to it with its own roots but never a reason to start it. `bgp-rpki`, for example, owns `bgp` and reads `pki`, so a config with a `pki` block and no `bgp` block no longer starts it. Claim the narrowest root you can: BMP and NTP used to claim the whole `environment` and `system` sections and started whenever either existed; they now own `environment bmp` and `environment ntp`.
+An in-tree plugin registration names two kinds of config section. `ConfigRoots` are the sections the plugin owns: a config that contains one starts the plugin automatically. `ConfigReads` are sections it only reads, delivered to it with its own roots but never a reason to start it. `bgp-rpki`, for example, owns `bgp` and reads `pki` and `policy`, so a config with a `pki` block and no `bgp` block no longer starts it. Claim the narrowest root you can: BMP and NTP used to claim the whole `environment` and `system` sections and started whenever either existed; BMP now owns `bgp bmp` (the sender) and `environment bmp` (the receiver), and NTP owns `environment ntp`.
 
 ## When your plugin fails
 

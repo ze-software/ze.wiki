@@ -11,8 +11,21 @@ Resilience.
 Static routes attach to a watchdog group. The group is either announced (when UP) or withdrawn (when DOWN).
 
 ```text
+policy {
+    statement SERVICES-OUT {
+        rule dns {
+            when { prefix 10.0.0.1/32; }
+            action accept;
+        }
+    }
+}
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     peer upstream {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
+        session    { asn { remote 65001; } }
+        filter     { export { filters [ SERVICES-OUT ]; final deny; } }
         update {
             attribute { origin igp; next-hop self; }
             nlri      { ipv4/unicast add 10.0.0.1/32; }
@@ -22,13 +35,13 @@ bgp {
 }
 ```
 
-When `withdraw true`, the route is announced on UP and withdrawn on DOWN. When `withdraw false`, the route is re-announced with a different MED instead of withdrawn.
+An `update` block can stand at the `bgp`, group or peer level, and the three accumulate, so a watchdog route written once under `bgp` reaches every peer. An external peer needs the export policy: without one it is sent nothing (RFC 8212).
 
-`withdraw` also sets the route's initial state. With `withdraw true` the route stays held until the group is announced (by a healthcheck probe or `request bgp watchdog announce`). With `withdraw` omitted or `false`, the route is announced when the BGP session reaches Established, matching ExaBGP. Earlier builds ignored the configured value. A reload preserves the runtime state of an existing route; a newly added route uses its configured initial state.
+`withdraw` sets the route's initial state. With `withdraw true` the route stays held until the group is announced (by a healthcheck probe or `request bgp watchdog announce`). With `withdraw` omitted or `false`, the route is announced when the BGP session reaches Established, matching ExaBGP. A reload preserves the runtime state of an existing route; a newly added route uses its configured initial state.
 
 ## Behaviour
 
-The plugin tracks a set of named watchdog groups. Each route attached to a group is held in a deferred state until the group becomes active. When the group flips to UP, the plugin dispatches the announce. When it flips to DOWN, the plugin dispatches the withdraw (or re-announce, depending on `withdraw`).
+The plugin tracks a set of named watchdog groups, and announces or withdraws the routes of a group together. A [healthcheck](healthcheck) probe drives a group. When the probe goes UP it announces the group. When it goes DOWN, the probe's own `withdraw-on-down` leaf decides whether it withdraws the group or announces it again with another MED.
 
 Multiple routes can share the same watchdog group. The group flips once, and every attached route updates together.
 
@@ -36,10 +49,14 @@ Multiple routes can share the same watchdog group. The group flips once, and eve
 
 | Command | Meaning |
 |---|---|
-| `request bgp watchdog announce <name>` | Announce the routes of a watchdog group to its peers. A MED override and a peer (address or `*`) can be given. |
-| `request bgp watchdog withdraw <name>` | Withdraw the routes of a watchdog group, from one peer or `*`. |
+| `request bgp watchdog announce <name> [med <n>] [peer <peer>] [if-exists]` | Announce the routes of a watchdog group. `med` replaces the MED of each route. |
+| `request bgp watchdog withdraw <name> [peer <peer>] [if-exists]` | Withdraw the routes of a watchdog group. |
 | `request bgp watchdog give <name> ...` | A process gives one route to a watchdog, sent now or held. The ExaBGP bridge uses it. |
 | `request bgp watchdog forget <owner>` | Take every route the owner gave any watchdog off it, and withdraw the ones sent. |
+
+`<peer>` is one peer address. Without it, or with `*`, the command acts on every peer that has the group. The words after the name can be in any order. To use a group whose name is a keyword, type `name` before it: `request bgp watchdog announce name med`.
+
+If no selected peer has the group, Ze refuses the command and names the groups it knows. `if-exists` makes that case a success. A group that is already in the state you ask for is no error. `med` is refused for a group that holds routes a process gave, because Ze cannot change their MED. The state survives a reconnect.
 
 A route attribute that does not parse is refused, and a given route the engine refuses answers an error rather than being held silently. A reload keeps each group's announce state and withdraws the routes of a removed group. Attaching the plugin to a running session does not repeat its peer-up announce.
 
@@ -63,3 +80,11 @@ See [plugin metrics](go-plugins#prometheus-metrics) for the registration pattern
 ## Source
 
 `main/internal/component/bgp/plugins/watchdog/`
+
+## See also
+
+- [Healthcheck](healthcheck) for the probes that drive a group.
+- [Route injection](route-injection) for announcing routes on demand.
+- [Plugins](plugins) for the plugin catalogue.
+
+> Adapted from [main/docs/guide/healthcheck.md](https://github.com/ze-software/ze/blob/main/docs/guide/healthcheck.md) and [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md).

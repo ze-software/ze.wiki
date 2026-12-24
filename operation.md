@@ -7,6 +7,9 @@ This section is for the day-2 operator. You have Ze running, a few peers up, and
 - [Starting and Stopping](starting-and-stopping). `ze init`, signals, the stop drain that runs before sessions close, systemd, health checks.
 - [Show commands](show-commands). The ten most-used `ze show` invocations with example output. Points at the full command reference for the long tail.
 - [Monitoring](monitoring). The live peer dashboard, the event stream, and the Prometheus metrics endpoint.
+- [Telemetry](telemetry). Configure the Prometheus endpoint: listeners, authentication, and the OS metrics.
+- [Health Checks](health-checks). `ze doctor` before you start, `show health` and the report bus while Ze runs.
+- [Production Diagnostics](production-diagnostics). Start from a symptom and find the command that explains it.
 - [Logging](logging). Levels, backends, per-subsystem overrides, and runtime changes.
 - [Operational Reports](operational-reports). `ze show warnings` and `ze show errors` from the in-process report bus.
 - [Healthcheck](healthcheck). Service probes that drive announce and withdraw through watchdog groups.

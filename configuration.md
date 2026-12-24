@@ -32,7 +32,7 @@ Route policy has one shape: filters are defined in the top-level `policy { }` bl
 
 - [Overview](overview). How config works in Ze: YANG-modeled, atomic commits, draft sessions per user, hot reload.
 - [YANG Model](yang-model). Where the schemas live, how paths map, and what the validators enforce.
-- [Editor Workflow](editor-workflow). Edit, diff, commit, rollback, and commit confirmed.
+- [Editor Workflow](editor-workflow). Edit, compare, commit, rollback, and commit confirmed.
 - [Archive and Rollback](archive-and-rollback). Revisions, archive destinations, manual and scheduled archives.
 - [System](system). Host identity, users, SSH, listeners, logging, DNS.
 - [Interfaces](configuration-interfaces). Netlink-driven interface management, addressing, DHCP, bridges, mirroring.
@@ -41,4 +41,10 @@ Route policy has one shape: filters are defined in the top-level `policy { }` bl
 - [Fleet](fleet). Multi-instance management over TLS.
 - [Telemetry](telemetry). Prometheus metrics endpoint.
 - [Authorization](authorization). Profile-based command authorization.
+- [Address Groups](address-groups). Named lists of addresses, ports and interfaces under `policy`, written `@name` where they are used.
+- [Static Routes](static-routes). Static routes, named routing tables and `routing { rule }` entries.
+- [Source Access Lists](source-access-lists). Which client addresses each service accepts.
+- [Containers](containers). OCI containers that Ze runs under `container { instance }`.
 - [BGP](configuration-bgp). Peers, families, capabilities, and the rest of the BGP subtree.
+
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

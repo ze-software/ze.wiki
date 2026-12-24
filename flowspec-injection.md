@@ -6,18 +6,13 @@ FlowSpec (RFC 8955) is the part of BGP that distributes traffic filtering rules 
 
 ## What ships today
 
-The `bgp-nlri-flowspec` plugin encodes and decodes IPv4 and IPv6 FlowSpec NLRIs, including the VPN variants. It is a normal nlri plugin, so you load it like any other family plugin and enable the families under `peer { family { } }`.
+The `bgp-nlri-flowspec` plugin encodes and decodes IPv4 and IPv6 FlowSpec NLRIs, including the VPN variants. Ze loads it when a peer configures a FlowSpec family under `session { family { } }`, so you do not declare it.
 
 Two paths reach the wire. `send bgp <selector> flowspec` builds the rule from named match components. The `update text` and `update hex` commands take a hand-constructed NLRI, and this page covers both.
 
 ## Configuration
 
 ```text
-plugin {
-    internal nlri-flowspec { use bgp-nlri-flowspec }
-    internal rib           { use bgp-rib }
-}
-
 bgp {
     router-id 10.0.0.100;
     session { asn { local 65000; } }
@@ -30,18 +25,23 @@ bgp {
         session {
             asn { remote 65001; }
             capability {
-                asn4;
-                route-refresh;
+                asn4 enable;
+                route-refresh enable;
             }
             family {
                 ipv4/unicast { prefix { maximum 1000; } }
                 ipv4/flow    { prefix { maximum 1000; } }
             }
         }
-        attach process rib { receive [ update state ]; send [ update ]; }
+        filter {
+            import { final deny; }
+            export { final accept; }
+        }
     }
 }
 ```
+
+`final accept` on export lets the session send what you inject. Without an export policy, an external peer is sent nothing (RFC 8212).
 
 The upstream must negotiate the `ipv4/flow` family. If it does not, FlowSpec rules you announce will not reach them; the session will still be up, just without FlowSpec.
 
@@ -52,7 +52,7 @@ The upstream must negotiate the `ipv4/flow` family. If it does not, FlowSpec rul
 `send bgp <selector> flowspec` builds the rule from named match components, so you encode no NLRI by hand. Ze keeps the announcement, and a later withdraw names it by tag or by id. `send` is the verb for every form that puts a message on the wire, and the selector comes before the form: a peer name, an address, or `*` for every peer.
 
 ```text
-send bgp <selector> flowspec <components...> (rate-limit <bytes-per-sec> | discard) [tag <key> <value>] [for <duration>]
+send bgp <selector> flowspec <components...> (community <value> | rate-limit <bytes-per-second> | discard) [tag <key> <value>] [for <duration>]
 ```
 
 ```bash
@@ -81,15 +81,15 @@ Use `ze bgp encode` or the in-tree test fixtures to build the hex once, and have
 
 ## From a script
 
-An external process script can write the same command to Ze's stdin.
+A script that runs under the [ExaBGP bridge](exabgp-migration) (`ze exabgp plugin`) writes the same command to its stdout.
 
 ```python
-# inject.py (runs under `ze exabgp plugin` or a native Ze plugin)
+# inject.py
 import sys
 
 def send_flowspec(peer, hex_nlri):
     cmd = (
-        f"peer {peer} update text "
+        f"send bgp {peer} update text "
         f"origin igp nhop self "
         f"mp ipv4/flow add {hex_nlri}"
     )
@@ -127,7 +127,7 @@ A Ze that receives FlowSpec authorizes each rule against the best covering unica
 **FlowSpec family not negotiated.** If the upstream does not advertise the `ipv4/flow` capability, your FlowSpec rules are silently not delivered. Check the capability negotiation:
 
 ```bash
-ze cli -c "peer upstream-flowspec capabilities"
+ze cli -c "show bgp peer | limit name upstream-flowspec | capabilities"
 ```
 
 Look for `ipv4/flow` in the family list. If it is missing, FlowSpec cannot work on that session.
@@ -167,3 +167,5 @@ ze cli -c "send bgp upstream-flowspec update text \
 - [Route injection](route-injection) for the command syntax.
 - [Plugins: address families](plugins#address-families) for `bgp-nlri-flowspec`.
 - [In-tree FlowSpec family source](https://github.com/ze-software/ze/tree/main/internal/component/bgp/plugins/nlri/flowspec) for the encoding detail.
+
+> Adapted from [main/docs/guide/route-injection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-injection.md) and [main/docs/guide/flowspec-route-reflector.md](https://github.com/ze-software/ze/blob/main/docs/guide/flowspec-route-reflector.md).

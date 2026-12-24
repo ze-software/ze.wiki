@@ -8,19 +8,17 @@ Storage.
 
 ## Configuration
 
-```text
-plugin {
-    internal adj-rib-in { use bgp-adj-rib-in }
-}
+Nothing to declare in the usual case. The `bgp` section loads RPKI validation, which needs this store and loads it too. To name the instance yourself, or to run it where RPKI is not loaded, declare an endpoint:
 
-bgp {
-    peer upstream {
-        attach process adj-rib-in { receive [ update-received state ]; }
+```text
+bus {
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
     }
 }
 ```
 
-`receive [ update-received state ]` captures every UPDATE the peer sends as raw bytes, plus the peer state transitions needed to know when a session is usable. A plain `update` also feeds the UPDATEs Ze sends, which the store does not need.
+By default the store receives every UPDATE each peer sends as raw bytes, the UPDATEs an import filter denied on route-server client sessions, and the peer state transitions needed to know when a session is usable. A peer needs no `bus` block for this. If you narrow a route-server client's `bus` `send > to` list to one that names `bgp-rs`, name `bgp-adj-rib-in` too, or Ze refuses the commit.
 
 ## Behaviour
 
@@ -28,7 +26,7 @@ The plugin stores received UPDATEs as raw hex keyed by peer and prefix. Nothing 
 
 Two use cases:
 
-- **Forensic replay.** After an incident, dump the raw stored updates with `show bgp adj-rib-in` (`show bgp adj-rib-in status` for the counts). The bytes match what the peer sent, which provides ground truth for what the peer advertised. On route-server client peers (`rs-client true`), `bgp-adj-rib-in` also subscribes to `bgp:update-filtered-received` and retains ingress-denied UPDATEs pre-policy (RFC 7947 Section 2.1). Those entries carry `"filtered": true` and `"filter-step"` (naming the denying ingress step) in `show bgp adj-rib-in`, appear in `filtered-routes` in `show bgp adj-rib-in status`, and increment the per-peer `ze_adjribin_routes_filtered{peer}` gauge. Denied routes are never replayed or selected, and explicit withdrawals or peer down clear them.
+- **Forensic replay.** After an incident, dump the raw stored updates with `show rib bgp | adj-rib-in` (`show rib bgp | adj-rib-in | status` for the counts). The bytes match what the peer sent, which provides ground truth for what the peer advertised. On route-server client peers (`rs-client true`), `bgp-adj-rib-in` also receives `bgp:update-filtered` and retains ingress-denied UPDATEs pre-policy (RFC 7947 Section 2.1). Those entries carry `"filtered": true` and `"filter-step"` (naming the denying ingress step), appear in `filtered-routes` in the status answer, and increment the per-peer `ze_adjribin_routes_filtered{peer}` gauge. Denied routes are never replayed or selected, and explicit withdrawals or peer down clear them.
 - **Route server convergence.** When a peer reconnects to a route server, the server replays the stored updates from every other peer. `bgp-adj-rib-in` is what makes that replay possible.
 
 The plugin also provides the validation gate for RPKI: when `bgp-rpki` is loaded, the adj-rib-in holds pending routes until validation returns. The gate fails closed: where its lookup is absent, a route is not admitted. When the plugin runs forked, the gate answers through its command (`request bgp adj-rib-in accept-routes`, `reject-routes`), and validation changes arrive through the SDK subscription rather than the in-process bus. A late reader learns each gate's state on query.
@@ -58,14 +56,14 @@ bgp {
 
 If the shared pool cannot record a path, the view marks that family's coverage as `incomplete` until a complete new exchange finishes.
 
-Inspect retained pre-policy routes with `show bgp adj-rib-in pre-policy`:
+Inspect retained pre-policy routes with `show rib bgp | pre-policy`:
 
 ```text
-ze> show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast
-ze> show bgp adj-rib-in pre-policy | exact 192.0.2.0/24
+ze> show rib bgp | limit peer upstream | limit family ipv4/unicast | pre-policy
+ze> show rib bgp | limit exact 192.0.2.0/24 | pre-policy
 ```
 
-Supported pipe filters are `| peer <name-or-addr>`, `| family <afi/safi>`, and `| exact <prefix>`. The command returns a document with three top-level keys:
+The filters are `| limit peer <selector>`, `| limit asn <asn>`, `| limit family <afi/safi>`, and `| limit exact <prefix>`. The command returns a document with three top-level keys:
 
 - `coverage`: overall `complete` boolean and per-family entries (`peer`, `peer-name`, `family`, `status`, `retained-paths`), where `status` is `complete`, `incomplete`, `refreshing`, `awaiting-initial-routes`, `awaiting-full-refresh`, or `no-observed-session`.
 - `selection-totals`: `prefix-count` and `path-count` for the matching selection.
@@ -107,6 +105,14 @@ A route from an ADD-PATH source keeps its Path Identifier rather than being refu
 - `bgp-rs` and `bgp-rr` read from the plugin during the convergent replay on peer reconnect.
 - `bgp-rib` receives the validated updates for best-path selection.
 
+## See also
+
+- [bgp-rib](bgp-rib) for the store that elects the best path.
+- [bgp-rs](bgp-rs) for the route server that replays from this store.
+- [RPKI](rpki) for the validation gate.
+
 ## Source
 
 `main/internal/component/bgp/plugins/adj_rib_in/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

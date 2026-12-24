@@ -12,8 +12,11 @@ Policy.
 
 ```text
 policy {
-    match redistribute-bgp-l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
+    statement redistribute-bgp-l2tp {
+        rule unicast {
+            when { family [ ipv4/unicast ipv6/unicast ]; }
+            action accept;
+        }
     }
 }
 redistribute {
@@ -22,16 +25,18 @@ redistribute {
         import kernel
         import l2tp {
             filters [ redistribute-bgp-l2tp ];
-            final accept;
+            final deny;
         }
         import connected
     }
 }
 ```
 
-A `destination <protocol>` block names the protocol that receives the routes: `bgp`, `ospf` or `isis`. Each `import <source>` under it names where they come from. A rule with no `filters` imports every route the source holds. To narrow it, name filter instances from the top-level `policy` root in `filters [ ... ]` and end the chain with `final accept` or `final reject`; `filters` without a `final` is refused. A `match` instance narrows by `family [ ... ]`, `tag [ ... ]` and its other conditions, and a `modify` instance can `set metric` or `set tag`. See [Policies](policies) and [Route policy](route-policy).
+A `destination <protocol>` block names the protocol that receives the routes: `bgp`, `ospf` or `isis`. Each `import <source>` under it names where they come from. A rule with no `filters` imports every route the source holds. To narrow it, name filter instances from the top-level `policy` root in `filters [ ... ]` and end the chain with `final accept` or `final deny`; `filters` without a `final` is refused. A `statement` rule narrows with a `when` block (`family`, `tag`, `prefix`, `protocol`, `next-hop`, `metric`) and can `set { metric <n>; }` or `set { tag <n>; }`. In the example, the rule accepts the unicast L2TP routes and `final deny` refuses every other one. See [Policies](policies) and [Route policy](route-policy).
 
-The per-import `family` and `tag` leaves are gone: both conditions now live in a `match` instance.
+This is an excerpt: the configuration must also hold the block of each protocol it names, here `bgp` and `l2tp`.
+
+The per-import `family` and `tag` leaves are gone, and so are the `policy { match }` and `policy { modify }` blocks. A `statement` rule holds both the conditions and the edits.
 
 ### Available sources
 
@@ -41,7 +46,7 @@ A source is a name a component registers at startup, so which names a build acce
 |---|---|
 | `bgp`, `ibgp`, `ebgp` | Loc-RIB best paths: all sessions, internal only, or external only. A locally originated path moves through `bgp` alone. |
 | `static` | Forward static routes in the default table. |
-| `kernel` | Externally-installed kernel routes (DHCP, PPP, manual). Filters RTPROT_KERNEL and RTPROT_REDIRECT. |
+| `kernel` | Routes another program installed in the main table (DHCP, PPP, manual). A route in any other table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes, the one with the lowest metric is announced. |
 | `connected` | Prefixes of addresses the active interface provider reports, except loopback, link-local, multicast and zero-network prefixes. |
 | `isis`, `ospf` | That protocol's SPF-selected routes. |
 | `l2tp`, `as112` | Per-session subscriber routes, and the AS112 covering prefixes. |
@@ -50,6 +55,8 @@ A source is a name a component registers at startup, so which names a build acce
 A protocol is never redistributed into itself: `destination isis { import isis }` parses and moves nothing.
 
 **Connected needs an interface provider.** An empty `interface { }` root is enough: it starts the configured backend's monitor, addresses already on the host included. When `connected` starts or restarts it subscribes before it asks for that inventory, so existing addresses reach the Loc-RIB and redistribution without waiting for a new change, for the internal and the external plugin alike. Without a provider, `connected` has no initial inventory and carries on without waiting. When the internal plugin stops, it removes its own Loc-RIB paths and keeps the paths other protocols hold for the same prefixes. A live removal drains accepted address changes and replays first, then withdraws the connected prefixes before acknowledging, so a late event cannot announce them again; if that publication fails, the plugin tries to restore its announcements, refuses the removal and keeps running so a later removal can retry. A failed connected-route replay logs the prefix and raises an active "Event handler failed" warning naming the error and the log command to inspect it; a complete successful replay clears it.
+
+**A kernel route can take a moment to go.** Linux does not report the IPv4 routes it drops when a link goes down or loses its address, so Ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. A table that is slow to read adds to both. Linux reports the loss of an IPv6 route and Ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0.
 
 ### Next hop toward each BGP peer
 
@@ -73,11 +80,11 @@ The daemon refuses to start on a `redistribute` block it cannot turn into rules:
 
 ## Architecture
 
-One plugin, `redistribute-orchestrator`, auto-loads when the `redistribute` root is present. It needs no `plugin` block, no `attach process` block and no `bgp` block. It discovers producers, receives their route events, runs each rule's chain, and dispatches to the destination's consumer. OSPF and IS-IS register their consumers when their plugins start; BGP declares a consumer factory the orchestrator builds over its own engine connection.
+One plugin, `redistribute-orchestrator`, auto-loads when the `redistribute` root is present. It needs no `bus` endpoint and no `bgp` block. It discovers producers, receives their route events, runs each rule's chain, and dispatches to the destination's consumer. OSPF and IS-IS register their consumers when their plugins start; BGP declares a consumer factory the orchestrator builds over its own engine connection.
 
 A consumer that registers after its producers already emitted asks for a replay, and every producer re-emits its current set, so startup order does not change the outcome. The same replay serves a BGP peer that establishes after an injection.
 
-Ze derives the peer bindings the rules imply: `import bgp` grants every peer `receive [ update state refresh ]` toward `bgp-rib`, and `destination bgp` grants `receive [ state ]` and `send [ update ]` toward `redistribute-orchestrator`. A peer that already names one of those processes keeps its own binding.
+Ze derives the message delivery the rules imply, so you write no `bus` block for it. With `import bgp`, `bgp-rib` sees the UPDATEs sent and received, the peer state changes and the received ROUTE-REFRESH messages. With `destination bgp`, `redistribute-orchestrator` sees peer state and sends UPDATEs. A `bus` filter of your own must still let `redistribute-orchestrator` send `bgp:update` to the peer.
 
 The kernel source (`internal/plugins/kernel/`) registers as a routewatch consumer. The shared routewatch infrastructure (`internal/core/routewatch/`) provides netlink route subscription with synchronous fanout to all registered consumers.
 
@@ -101,3 +108,5 @@ The kernel source (`internal/plugins/kernel/`) registers as a routewatch consume
 ## Source
 
 `internal/plugins/redistribute/`, `internal/component/bgp/redistribute/`, `internal/component/config/redistribute/`, `internal/plugins/kernel/`
+
+> Adapted from [main/docs/guide/redistribution.md](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md).

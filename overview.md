@@ -18,21 +18,23 @@ The operator workflow is the same one a JunOS or Cisco IOS user already knows.
 ze# edit bgp peer upstream            # Drop into the peer subtree
 ze[bgp peer upstream]# set timer receive-hold-time 180
 ze[bgp peer upstream]# top
-ze# diff                              # See your pending changes
+ze# show | compare                    # See your pending changes
 ze# commit now                        # Apply atomically
 ```
 
-`diff` shows your draft against the committed tree. `commit now` runs the schema validators, then applies your draft as one atomic change. If validation fails, nothing is applied: your draft is still there for you to fix. A bare `commit` is refused so a typo never applies a configuration.
+`show | compare` shows your draft against the committed tree. `commit now` runs the schema validators, then applies your draft as one atomic change. If validation fails, nothing is applied: your draft is still there for you to fix. A bare `commit` is refused so a typo never applies a configuration.
 
-`rollback 1` undoes the last commit. The archive holds every committed config, so `rollback 5` is also legal, and `show archive` lists what is available. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed <N>`. It applies the change, starts an N-second rollback timer, and reverts unless you type `commit accept` before the timer expires.
+Every committed config is kept. `show | history` lists the revisions with their numbers, and `rollback <N>` loads one back into your draft for you to check and commit. If you suspect a change might lock you out (you are editing the SSH config, you are tightening firewall rules, you are touching peer authentication on a peer you are connected through), use `commit confirmed <N>`. It applies the change, starts an N-second rollback timer, and reverts unless you type `commit accept` before the timer expires.
 
-`discard` throws away your draft if you change your mind before committing.
+`discard all` throws away your draft if you change your mind before committing, and `discard <path>` drops one part of it.
 
 ## Hot reload, not daemon restart
 
-Commits never restart the daemon. The new tree is hot-applied: the parts of Ze that care about a given subtree are notified, and they reconfigure in place. Adding or removing a peer is online. Changing capabilities on a peer that is up may force the session to reset, and Ze tells you it is going to do that before it does.
+Commits never restart the daemon. The new tree is hot-applied: the parts of Ze that care about a given subtree are notified, and they reconfigure in place. Adding or removing a peer is online. Changing a peer's addresses, its MD5 password, or a capability that both ends negotiate restarts that peer's session.
 
-If you would rather edit a config file out of band (in your editor of choice, in a Git working tree, in an Ansible template) you can. `ze config validate myconfig.conf` runs the same validators against the file. `ze config import myconfig.conf` loads it into your draft session, where you can `diff` against the committed tree before committing.
+A commit applies interface and address changes first, then SSH access, then routing. When it changes several routing protocols, Ze starts them in the order of their configured `rib distance`, lowest first, one second apart. Unchanged parts are skipped.
+
+If you would rather edit a config file out of band (in your editor of choice, in a Git working tree, in an Ansible template) you can. `ze config validate myconfig.conf` runs the same validators against the file. `ze config import myconfig.conf` stores it as the new active version and keeps the previous one for rollback, so validate the file before you import it.
 
 ## What the schemas enforce
 

@@ -247,12 +247,12 @@ ze show bgp peer
 ze monitor bgp
 ```
 
-If both peers are `established`, the session side is working. `ze show bgp peer | limit peer peer-1 | extensive` gives the negotiated capabilities, the timers and the message counters of one peer.
+If both peers are `established`, the session side is working. `ze show bgp peer peer-1` shows one peer, and the views `'|' capabilities` and `'|' statistics` give its negotiated capabilities and its message counters. The quotes stop the shell from taking the pipe.
 
 Watch the events Ze produces for a peer:
 
 ```bash
-ze monitor event peer peer-1 include update
+ze monitor event '|' limit peer peer-1 '|' limit event update
 ```
 
 This is Ze's own event stream, before the wrapper translates it. The script reads the same events in ExaBGP's JSON envelope, with ExaBGP's field names.
@@ -260,7 +260,7 @@ This is Ze's own event stream, before the wrapper translates it. The script read
 If the script writes route commands to stdout, check that they reached the peer:
 
 ```bash
-ze show bgp peer rib | limit peer peer-1 | sent
+ze show rib bgp '|' limit peer peer-1 '|' advertised
 ```
 
 ## Known divergences
@@ -291,10 +291,10 @@ Before you call the migration done:
 
 1. `ze config validate ze.conf` passes.
 2. Every peer reaches `established`.
-3. The route counts under `ze monitor bgp`, and the routes under `ze show bgp peer rib | limit peer <name> | received`, match what you saw under ExaBGP.
+3. The route counts under `ze monitor bgp`, and the routes under `ze show rib bgp '|' limit peer <name> '|' received`, match what you saw under ExaBGP.
 4. The existing script's expected behaviour (route announcements, withdrawals, event reactions) still works through the wrapper.
 5. `ze show warnings` is clean.
-6. `ze show bgp peer | limit peer <name> | extensive` shows the capabilities and timers you expect for every peer.
+6. `ze show bgp peer <name> '|' capabilities` shows the capabilities you expect for every peer.
 
 If all six are true, you are running on Ze.
 
@@ -306,10 +306,12 @@ If all six are true, you are running on Ze.
 
 **Scripts that parse ExaBGP syntax.** A script that reads the ExaBGP config file directly (to discover neighbours, for example) will not find a matching file after migration. Either migrate the file-reading logic to talk to Ze's introspection surface (`ze schema`, `ze env list`) or leave the old file in place as a read-only reference.
 
-**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer | limit peer <name> | extensive` with what ExaBGP negotiated.
+**Capability differences.** Graceful Restart is off by default in Ze: `graceful-restart` is a presence container, and Ze sends the capability only to a peer whose config writes it. The migrator writes it for a neighbor that enabled Graceful Restart in ExaBGP, with the restart time stated explicitly, so a peer sees the capability it saw before. Compare `ze show bgp peer <name> '|' capabilities` with what ExaBGP negotiated.
 
 ## See also
 
 - [ExaBGP migration](exabgp-migration) for the quick version.
 - [In-tree exabgp-differences](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-differences.md) for the full divergence list.
 - [Plugin development](plugin-development) for porting the script.
+
+> Adapted from [main/docs/exabgp/exabgp-migration.md](https://github.com/ze-software/ze/blob/main/docs/exabgp/exabgp-migration.md).

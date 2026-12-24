@@ -32,39 +32,38 @@ Per-plugin restarts are serialized so overlapping restarts cannot race. Ze waits
 
 Graceful Restart preserves forwarding state across a session restart. When the session goes down, both sides keep using the routes they already have for a configurable window. When the session comes back, the new routes replace the stale ones, End-of-RIB is exchanged, and any leftover stale routes are purged.
 
-Declare `bgp-gr` as an endpoint under `bus { }` and enable GR under each peer's `session { capability { } }` block:
+`bgp-gr` loads by itself when a `bgp` section is configured, so you declare no endpoint for it. Enable GR under each peer's `session { capability { } }` block:
 
 ```text
-bus {
-    endpoint gr {
-        internal bgp-gr;
-    }
-}
-
 bgp {
+    router-id 10.0.0.2;
     peer upstream {
         connection {
-            remote {
-                ip 10.0.0.1;
-            }
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.2; }
         }
         session {
-            asn {
-                remote 65001;
+            asn { local 65000; remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1300000; } }
             }
             capability {
                 graceful-restart {
-                    short-lived {
-                        restart-time 120;        # seconds, 0 to 4095
-                    }
+                    short-lived { restart-time 120; }    # seconds, 0 to 4095
                 }
             }
+        }
+        filter {
+            import { final accept; }
+            export { final deny; }
         }
     }
 }
 ```
 
-BGP loads `bgp-rib` automatically, and `bgp-gr` declares its dependency on `bgp-rib` so the engine starts the RIB first. Default bus delivery grants route `bgp-gr` and `bgp-rib` without per-peer `attach process` blocks (which are retired). If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
+This example accepts the peer's routes and announces nothing. An external peer needs the `filter` block: without a policy, RFC 8212 rejects every route and there is nothing to hold.
+
+BGP loads `bgp-rib` automatically too, and starts it before `bgp-gr`. Neither needs a per-peer `attach process` block (those are retired). If the GR plugin crashes mid-restart, the RIB has its own safety net: stale routes are expired automatically `restart-time + 5 seconds` after the session went down.
 
 ## Long-Lived Graceful Restart
 
@@ -73,13 +72,19 @@ LLGR (RFC 9494) is the second timer for extended outages. When the GR window exp
 ```text
 capability {
     graceful-restart {
-        restart-time 120;
-        long-lived-stale-time 3600;     # LLGR period in seconds
+        short-lived {
+            restart-time 120;
+        }
+        long-lived {
+            family {
+                ipv4/unicast 3600;     # LLGR period in seconds, per address family
+            }
+        }
     }
 }
 ```
 
-LLGR only activates when both peers negotiate it. Routes carrying NO_LLGR (`0xFFFF0007`) are deleted on entry. Routes that survive get LLGR_STALE (`0xFFFF0006`) attached. If you want to skip standard GR entirely and go straight to LLGR, set `restart-time 0` and a non-zero `long-lived-stale-time`.
+LLGR is off for every address family you do not list, and only activates when both peers negotiate it. Routes carrying NO_LLGR (`0xFFFF0007`) are deleted on entry. Routes that survive get LLGR_STALE (`0xFFFF0006`) attached. If you want to skip standard GR entirely and go straight to LLGR, configure `long-lived` and leave `short-lived` out.
 
 ## Binary upgrades do not restore a stored RIB
 
@@ -121,10 +126,10 @@ Once a stop signal arrives, crash-triggered and operator plugin respawns are ref
 
 If you are doing a real upgrade in front of customers, the order is this.
 
-1. Confirm GR is negotiated on the peers you care about (`ze cli -c "show bgp peer | limit peer <name> | capabilities"`).
+1. Confirm GR is negotiated on the peers you care about (`ze cli -c "show bgp peer | limit name <name> | capabilities"`).
 2. Take a backup of the store while the daemon runs: `request data backup path /var/backups/pre-upgrade.zefs`.
 3. `ze signal restart` to stop with the GR marker armed.
-4. Install the new release (`sudo ze install release <tarball>` on direct `/usr/local` installs, or `apt`/`dnf` upgrade on `.deb`/`.rpm` hosts).
+4. Install the new release (`sudo ze install release <tarball>` on direct `/usr/local` installs, or `apt`/`dnf` upgrade on `.deb`/`.rpm` hosts). `ze install release` refuses an unsigned nightly build: extract the newer nightly archive with `tar` instead ([Install](install#upgrading)).
 5. Start Ze (or `sudo systemctl start ze.service`), watching `ze cli -c "monitor bgp"` from a second window for sessions to come back.
 6. Confirm prefix counts have returned to baseline before walking away.
 

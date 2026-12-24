@@ -28,7 +28,16 @@ system {
 }
 ```
 
-This gives `operator` full read access but no configuration rights, and gives `admin` unrestricted access to both.
+This gives `operator` full read access and nothing that changes the router, and gives `admin` unrestricted access to both.
+
+## Built-in profiles
+
+`admin` and `read-only` are built in. You can name them for a user, in a `tacacs-profile`, in the RADIUS `default-profile` or in a RADIUS reply without defining them. If you define a profile with one of these names, as `admin` above, your definition replaces the built-in one.
+
+| Profile | `run` | `edit` |
+|---|---|---|
+| `admin` | allows everything | allows everything |
+| `read-only` | allows everything except `restart`, `kill`, `clear` and `debug` | denies everything, entry into the configuration editor included |
 
 ## Configuration reference
 
@@ -36,12 +45,12 @@ This gives `operator` full read access but no configuration rights, and gives `a
 |---|---|---|---|
 | `system/authorization/profile <name>` | list | -- | Named authorization profile, keyed by name. |
 | `profile/run/default-action` | enum | -- | Action when no `run` entry matches: `allow` or `deny`. |
-| `profile/run/entry <number>` | list | -- | Ordered authorization entry for operational commands. |
+| `profile/run/entry <number>` | list | -- | Ordered authorization entry for read commands. |
 | `profile/run/entry/action` | enum | -- | `allow` or `deny` this match. |
 | `profile/run/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
 | `profile/run/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
 | `profile/edit/default-action` | enum | -- | Action when no `edit` entry matches: `allow` or `deny`. |
-| `profile/edit/entry <number>` | list | -- | Ordered authorization entry for configuration commands. |
+| `profile/edit/entry <number>` | list | -- | Ordered authorization entry for every other command. |
 | `profile/edit/entry/action` | enum | -- | `allow` or `deny` this match. |
 | `profile/edit/entry/match` | string | -- | Command path prefix or regex pattern to match against. |
 | `profile/edit/entry/regex` | boolean | -- | When `true`, the `match` value is a regular expression. |
@@ -87,16 +96,17 @@ container system {
 
 ## How profiles are assigned to users
 
-Profiles are associated with user accounts in the system user database. User management is covered in [system.md](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
+Profiles are associated with user accounts in the system user database. User management is covered in [System](system). Once a profile name is defined here, it can be referenced from a user entry so that every session for that user inherits the profile's authorization rules.
 
-A user's `profile` and a `tacacs-profile`'s `profile` are references to `system authorization profile`. Commit and `ze config validate` refuse a name that is not defined, and the error lists the profiles that exist. `admin` is not an implicit allow-all profile: define it like any other. Key or password authentication and permission to run a command are separate checks.
+A user's `profile` and a `tacacs-profile`'s `profile` are references to `system authorization profile`. The RADIUS `default-profile` is one too. Commit and `ze config validate` refuse a name that is neither defined nor built in, and the error lists the names they accept. Key or password authentication and permission to run a command are separate checks.
 
 ## Authorization fails closed
 
-Defining any `system { authorization { profile } }` turns authorization on, and from that point an unresolved profile is a denial, not a pass.
+Authorization is in use once the configuration defines a profile or names one, a built-in one included. From that point an unresolved profile is a denial, not a pass.
 
-- A user who authenticates but resolves **no applicable profile** is denied every command. There is no fallback to an implicit admin. Assign every account a profile, either through `system/authentication/user <name>/profile` for local users or through the TACACS+ or RADIUS priv-level mapping for remote ones.
-- A box that defines **no** profile at all stays permissive. With nothing configured there is nothing to enforce.
+- A user who authenticates but resolves **no applicable profile** is denied every command. There is no fallback to an implicit admin. Assign every account a profile: `system/authentication/user <name>/profile` for local users, `tacacs-profile` for TACACS+, and the server's Filter-Id or `default-profile` for RADIUS.
+- A box that neither defines nor names a profile allows every command to an account with no profile, except the [explicit-grant commands](#explicit-grant-commands-pki-private-key-export). A login that carries profile names, such as a RADIUS Filter-Id, is judged by the built-in profiles even there.
+- A profile name Ze does not know, sent by a RADIUS server for example, grants nothing. `show errors` reports it under `doctor-authz-profile-unknown`.
 
 The daemon log names the rule that decided, so a denial by profile reads differently from a denial because nothing applied:
 
@@ -108,7 +118,7 @@ An authorizer is installed on the command dispatcher unconditionally, on every s
 
 ### When a remote backend is broken
 
-A TACACS+ or RADIUS backend that cannot be built (a TACACS+ server with no shared secret, for example) is dropped, and the chain composes from the rest. The local backend then answers the login, and the local profiles decide each command, so a box with local profiles keeps working to its own rules through a broken central server. When every backend fails to build there is no chain: nothing authenticates, SSH is not started, and every command is refused. A box that leaves authorization entirely to TACACS+ or RADIUS and defines no local profiles has nothing to fall back to, which is why `ze doctor` warns with `doctor-aaa-no-local-fallback`.
+A TACACS+ or RADIUS backend that cannot be built (a RADIUS `source-address` this host does not hold, for example) is dropped, and the chain composes from the rest. The local backend then answers the login, and the local profiles decide each command, so a box with local profiles keeps working to its own rules through a broken central server. When every backend fails to build there is no chain: nothing authenticates, SSH is not started, and every command is refused. A box that leaves authorization entirely to TACACS+ or RADIUS and defines no local profiles has nothing to fall back to, which is why `ze doctor` warns with `doctor-aaa-no-local-fallback`.
 
 ### Break-glass recovery
 
@@ -116,7 +126,7 @@ A strict default must not be able to lock an operator out of a box whose authori
 
 That profile is delivered by login resolution only. It can never be named in configuration, so it cannot quietly flip an operator's RBAC posture. Reserved names live outside the config namespace entirely: they carry a prefix containing a NUL byte, and config lines are tokenized on whitespace, so an operator cannot type one and the validator rejects one defensively.
 
-The bootstrap admin's session is pinned to the local credential set that authenticated it, and is revoked only when that credential set actually changes: an added or removed local user, or a changed password or key. A commit that touches unrelated configuration, or a bare SIGHUP reload with no credential change, does not revoke it. Earlier builds advanced the revocation counter on every accepted config generation, so an operator editing an unrelated setting in the web UI could lose edit rights inside the same request that committed it.
+The bootstrap admin's session keeps its authority until the record of that account itself changes: its password, its profiles, its keys, or its removal. A change to another user, a commit that touches unrelated configuration, or a bare SIGHUP reload does not revoke it.
 
 The same namespace protects two other cases:
 
@@ -129,24 +139,48 @@ To take the bootstrap admin out of service entirely, disable it explicitly throu
 
 Each profile contains two independent sections:
 
-- **`run`** -- governs operational (read-only) commands: show commands, status queries, CLI diagnostics, and anything that does not modify configuration.
-- **`edit`** -- governs configuration (write) commands: setting values, deleting nodes, committing changes, and rollback operations.
+- **`run`** -- governs read commands: every command that starts with `show`, `monitor` or `resolve`, plus `validate`, `help`, `system`, `plugin` and `rib`.
+- **`edit`** -- governs everything else: entry into the configuration editor, configuration changes, and every command that acts on the router, such as `clear`, `request`, `set`, `delete`, `update` and `debug`.
 
-Both sections work identically. They have a `default-action` and an ordered list of entries. The two sections are evaluated independently: a user can be allowed to run show commands but denied all configuration changes.
+Ze picks the section from the command's first word. An entry for `clear` or `request reboot` therefore belongs in `edit`, and decides nothing in `run`.
+
+Both sections work identically. They have a `default-action` and an ordered list of entries. The two sections are evaluated independently: a user can be allowed to run show commands but denied everything that changes the router.
+
+When a user has several profiles, Ze reads them in the order assigned. The first profile with a matching entry decides. If none matches, the first profile's `default-action` applies.
 
 ## Entry matching
 
-Entries are evaluated in order by sequence `number` (lowest first). The first matching entry wins. If no entry matches, the `default-action` applies.
+Entries are evaluated in order by sequence `number` (lowest first). Two entries with the same number, such as `10` and `010`, are refused. The first matching entry wins. If no entry matches, the `default-action` applies.
 
 Each entry has:
 
 | Field | Purpose |
 |---|---|
 | `action` | `allow` or `deny` -- what happens when this entry matches. |
-| `match` | A command path prefix (e.g. `show bgp peer`) or a regex pattern. |
+| `match` | A command prefix (e.g. `show bgp peer`) or a regex pattern. |
 | `regex` | When `true`, `match` is treated as a regular expression instead of a literal prefix. |
 
-Prefix matching is the simple case: if the command the user types starts with the `match` string, the entry applies. Regex matching (`regex true`) gives full control, including wildcards and alternation.
+Prefix matching is the simple case: if the command starts with the words of the `match` string, the entry applies, whatever follows them. `show rib` covers `show rib | status` but not `show ribs`. Regex matching (`regex true`, Go syntax) gives full control, including wildcards and alternation. It matches anywhere in the command unless you anchor it with `^` and `$`.
+
+Both kinds ignore case. To compare one part of a regex with its letters as typed, write it as `(?-i:Edge-A)`.
+
+### Commands that take a peer or a name
+
+Ze compares an entry with the command written in full, with each mandatory value in its place, however the user typed it. `request peer pause 192.0.2.9` is compared as `request peer 192.0.2.9 pause`, so an entry on `request peer pause` never applies.
+
+| Intended for | Entry that applies |
+|---|---|
+| `request peer pause` with the selector 192.0.2.9 | `match "request peer 192.0.2.9 pause"` |
+| deny `request peer pause` on every peer | `regex true`, `match "^request peer .+ pause( \|$)"` |
+| allow `request peer pause` on every peer | `regex true`, `match "^request peer [^ \"]+ pause( \|$)"` |
+
+An entry compares the text of the selector and never works out which peers it names. A `deny` on 192.0.2.9 does not stop the same command typed with `*` or with that peer's name. To confine a user to some peers, set `default-action deny` in `edit` and allow each selector.
+
+### Entries Ze cannot compare
+
+An entry whose regex does not compile, whose `match` is empty, or whose prefix is not written as a command line is (a space at the end, quotes around a word that needs none) cannot be compared with any command. A commit, a reload and `ze config validate` refuse it. If Ze starts on a file that holds one, a `deny` entry denies every command that reaches it and an `allow` entry grants nothing, and the log and `ze doctor` name the entry and its fix.
+
+An entry that is well written but begins no command Ze knows is accepted with a warning, and `ze doctor` reports it as `doctor-authz-match-unknown-command`.
 
 ## Example: read-only operator profile
 
@@ -161,7 +195,7 @@ system {
 
                 entry 10 {
                     action deny;
-                    match "system authorization";
+                    match "show audit";
                 }
                 entry 20 {
                     action deny;
@@ -177,7 +211,7 @@ system {
 }
 ```
 
-Entry 10 blocks `system authorization` commands by prefix. Entry 20 uses a regex to deny any command containing `password`. Everything else under `run` is allowed. All `edit` commands are denied.
+Entry 10 blocks `show audit` by prefix. Entry 20 uses a regex to deny any command containing `password`. Everything else under `run` is allowed. All `edit` commands are denied.
 
 ## Example: full admin profile
 
@@ -199,6 +233,8 @@ system {
 ```
 
 No entries are needed -- the default action covers everything.
+
+The built-in `admin` profile does the same without a definition.
 
 ## Example: BGP operator (read BGP, edit config)
 
@@ -235,19 +271,26 @@ system {
                     action allow;
                     match "config discard";
                 }
+                entry 50 {
+                    action allow;
+                    match "config enter";
+                }
             }
         }
     }
 }
 ```
 
+Without entry 50 this user could not open the editor.
+
 ## Configuration-mode authorization
 
-Ze authorizes interactive configuration changes through canonical permission strings in the `edit` section rather than the raw typed config path. The SSH session editor, web editor, web terminal, REST config sessions, and gRPC config sessions all check the same strings:
+Ze authorizes the interactive editor through canonical permission strings in the `edit` section rather than the raw typed config path. The SSH session editor, web editor, web terminal, REST config sessions, and gRPC config sessions all check the same strings:
 
 | Editor verb | Permission string |
 |---|---|
-| `set`, `activate` | `config set` |
+| `configure`, or a login that opens in the editor | `config enter` |
+| `set`, `activate`, `resume` | `config set` |
 | `delete`, `deactivate` | `config delete` |
 | `commit` | `config commit` |
 | `discard`, `disconnect` | `config discard` |
@@ -256,9 +299,9 @@ Ze authorizes interactive configuration changes through canonical permission str
 | `copy`, `insert` | `config add` |
 | `save`, `load` | `config save` |
 
-`configure` only enters configuration mode and is not checked. Navigation and display commands (`edit`, `up`, `top`, `show`, `who`, `option`, `help`) are not checked, so read-only operators can browse configuration. `run <command>` is checked as the operational command it runs, and `top <command>` is checked as that command (`top set ...` requires `config set`).
+`config enter` is checked before the SSH or web terminal opens the editor, so the built-in `read-only` profile keeps a user out of it. Once inside, navigation and display commands (`edit`, `up`, `top`, `show`, `who`, `option`, `help`) are not checked. A profile that denies by default and grants only changes such as `config set` needs `config enter` too. `run <command>` is checked as the operational command it runs, and `top <command>` is checked as that command (`top set ...` requires `config set`).
 
-When an SSH session edits another stored configuration (for example `ze config edit client-edge.conf` on a hub), Ze appends the file name to the string (`config commit client-edge.conf`). Prefix matching lets `config` or `config commit` cover it, while an entry naming the file restricts that file alone.
+When an SSH session edits another stored configuration (for example `ze config edit client-edge.conf` on a hub), Ze appends the file name to the string (`config enter client-edge.conf`, `config commit client-edge.conf`). Prefix matching lets `config` or `config commit` cover it, while an entry naming the file restricts that file alone.
 
 ## Login-service authorization
 
@@ -306,6 +349,17 @@ Each login surface registers its name at startup: `ssh` (SSH and `ze cli`), `web
 - **Doctor check:** `ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door.
 - **Live reload:** Editing a `login-service` set or changing an account's reference applies on reload without a restart. Open SSH sessions, gRPC streams, and web SSE streams survive until they close. Web `ze-session` cookies, looking-glass `ze-lg-session` cookies, open gNMI `Subscribe` STREAM subscriptions, open looking-glass `/lg/events` SSE streams, and subsequent MCP POST requests are revoked or refused promptly.
 - **Recovery account:** The stored recovery account stays exempt from `login-service` checks while no configured user shares its name. If a configured user uses the recovery username, Ze treats it as an ordinary account and enforces its `login-service` set. The appliance serial console stays open for recovery.
+
+## Refused-login limits
+
+SSH passwords, the web UI, gRPC, MCP, gNMI, the looking glass and Prometheus HTTP Basic each limit refused logins to 10 a minute for each client. An IPv4 client is one address and an IPv6 client is one /64. Once a client reaches the limit, Ze refuses its next logins without checking them, a correct one included, until the minute ends. A successful login does not count.
+
+- Clients behind one NAT address or one reverse proxy share one limit, because Ze sees that address and does not read `X-Forwarded-For`. Limit refused logins on the proxy as well.
+- Loopback is not limited on SSH, the web UI, gRPC, MCP and Prometheus. gNMI and the looking glass limit it like any other address. REST listens on loopback only and has no limit.
+- A login still being checked holds a place in the limit. While every RADIUS or TACACS+ server is silent, ten slow logins from one address can therefore block that address, even for a correct local password.
+- An SSH public key of a local user still works then, as do SSH and the web UI over loopback, and a login from another address.
+
+To decide which addresses can reach a service at all, use [source access lists](source-access-lists).
 
 ## Explicit-grant commands (PKI private-key export)
 
@@ -382,5 +436,9 @@ Config commits and discards, daemon reloads, and failed authentication are recor
 
 - [Audit Trail](audit) for the local audit log and `show audit`.
 - [System](system) for user management and SSH configuration.
+- [Source access lists](source-access-lists) for which addresses can reach each service.
+- [TACACS+](tacacs) and [RADIUS](radius) for logins judged by a central server.
 - [Overview](overview) for the surrounding config model.
 - [Editor workflow](editor-workflow) for how configuration changes are committed.
+
+> Adapted from [main/docs/guide/authorization.md](https://github.com/ze-software/ze/blob/main/docs/guide/authorization.md) and [main/docs/guide/operator-access-rbac.md](https://github.com/ze-software/ze/blob/main/docs/guide/operator-access-rbac.md).

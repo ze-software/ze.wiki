@@ -1,8 +1,8 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze has not shipped a release, so there is no deprecation lifecycle for its config syntax and no tool that rewrites an older form of it. When the syntax changes, the configurations in the repository are converted in the same change, and no other file written in the old form exists to convert.
+Ze has not shipped a stable release, so there is no deprecation lifecycle for its config syntax. When the syntax changes, the configurations in the repository are converted in the same change. A file of your own written in an older form is yours to edit.
 
-`ze config migrate` no longer rewrites old Ze syntax: its built-in transformations, the start-up evolution path and the editor and loader migration hooks were removed. What it keeps is form conversion. It reads a current config in either form and writes it in the set or hierarchical form, with plaintext passwords hashed.
+The machinery that converts an older format is in place: `ze config migrate` and the daemon's start run every conversion Ze carries. A conversion is written only once Ze has a stable release, so there is none today. What `ze config migrate` does today is form conversion. It reads a current config in either form and writes it in the set or hierarchical form, with plaintext passwords hashed.
 
 A config file records the schema stamp of the release that wrote it, and recovery after a downgrade chooses the newest rollback file that the running binary can parse.
 
@@ -11,7 +11,7 @@ A config file records the schema stamp of the release that wrote it, and recover
 | Case | What Ze does |
 |---|---|
 | Current config | `ze config validate <file>` checks it directly. |
-| Older pre-release Ze syntax (`neighbor`, root-level peer globs, `template { neighbor }`, and the rest) | The parse fails, naming the line and the unknown keyword. Edit the file to the current syntax. |
+| Older pre-release Ze syntax (`neighbor`, root-level peer globs, `template { neighbor }`, and the rest) | An unknown keyword fails the parse, naming the line and the keyword. A value that was renamed parses, and the commit check refuses it, naming the setting and the line to write. Edit the file to the current syntax. |
 | A retired keyword | The parse error names the replacement, for example `plugin`, `attach`, `process`, and `exabgp` now live under `bus { }`. See [Retired keywords](#retired-keywords) below and [Configuration reference](configuration-reference#retired-keywords). |
 | ExaBGP syntax | `ze exabgp migrate` converts the shapes it supports and warns about the extensions it does not translate. See [ExaBGP migration](exabgp-migration). |
 | Newer schema stamp after downgrade | Startup tries rollback files newest-first and writes back the first one this binary can parse. |
@@ -57,32 +57,39 @@ Every command starts with its verb. The bare spellings that once worked without 
 | `daemon status` | `show status` |
 | `daemon quit` | `request halt` |
 | `daemon shutdown` | `request shutdown` |
-| `bgp summary`, `show bgp summary`, `bgp health`, `bgp monitor` | `show bgp` (or `show bgp \| summary`), `show bgp health`, `monitor bgp` |
+| `bgp summary`, `bgp health`, `bgp monitor` | `show bgp peer` (or `show bgp \| summary`), `show bgp \| status`, `monitor bgp` |
 | `show bgp peer list` | `show bgp peer` |
-| `show bgp peer <sel> detail`, `capabilities`, `statistics` | `show bgp peer \| limit peer <sel> \| extensive` (or `\| capabilities`, `\| statistics`, `\| session-facts`) |
-| `show bgp peer <sel> history` / `show bgp peer <sel> rib` | `show bgp peer history \| limit peer <sel>` / `show bgp peer rib \| limit peer <sel>` |
-| `show bgp rib received count`, `show bgp rib \| peer <sel>` | `show bgp rib \| received \| count`, `show bgp rib \| limit peer <sel>` (all RIB scope, filter, and reducer keywords are pipe operations only; argument form is refused with the pipe form as fix) |
+| `show bgp family <afi> <safi>` | `show bgp peer \| limit family ipv4/unicast` |
+| `show bgp peer <sel> detail`, `capabilities`, `statistics` | `show bgp peer <name>`, whose row is already full, or `show bgp peer \| limit name <name> \| capabilities` (or `\| statistics`, `\| session-facts`) |
+| `show bgp peer <sel> history` / `show bgp peer <sel> rib` | `show bgp peer \| limit name <name> \| history` / `show rib bgp \| limit peer <sel>` |
+| `show bgp rib ...` | `show rib bgp`, with `\| limit peer <sel>` and the other filters before the view (`\| received`, `\| advertised`, `\| best`) |
+| `show bgp adj-rib-in`, `show bgp adj-rib-in pre-policy` | `show rib bgp \| adj-rib-in`, `show rib bgp \| pre-policy` |
+| `show rib candidates` | `show rib`, or `show rib \| hidden` |
+| `show static`, `show ospf route`, `show isis route` | `show rib static`, `show rib ospf`, `show rib isis` |
+| `show nexthop-table`, `show ecmp-groups` | `show rib nexthop`, `show rib \| ecmp` |
 | `show policy chain peer <sel>` / `show policy test peer <sel>` | `show policy chain [import\|export] \| limit peer <sel>` / `show policy test ... \| limit peer <sel>` |
-| `show interface name <n> detail`, `show interface name <n> counters`, `show interface type <t>` | `show interface \| limit name <n> \| extensive`, `show interface counters \| limit name <n>`, `show interface \| limit type <t>` |
+| `show interface brief`, `show interface name <n> detail`, `show interface name <n> counters`, `show interface type <t>` | `show interface \| summary`, `show interface \| limit name <n> \| extensive`, `show interface \| limit name <n> \| counters`, `show interface \| limit type <t>` |
 | `request interface migrate\|up\|down\|mtu\|mac` (and `ze interface migrate`) | Removed with no replacement. Interface admin state, MTU, MAC address, and migration are declarative through configuration editing and `commit`. |
 | `show fleet alarm \| limit <N>` / `show fleet alarm history device <n> \| limit <N>` | `show fleet alarm \| first <N>` / `show fleet alarm history \| limit name <n> \| first <N>` |
-| `system memory`, `system platform`, `system sockets tcp`, `system profile heap`, `system goroutines summary`, `system file-descriptors summary`, `system update` | the same words after `show` |
+| `system memory`, `system sockets tcp`, `system profile heap`, `system goroutines`, `system file-descriptors`, `system update` | the same words after `show` |
+| `system platform`, `show system triage` | `show host \| platform`, `show system diagnostics` |
 | `interface rate`, `capture interface`, `runtime memory` | `show interface rate`, `show capture interface`, `show runtime memory` |
+| `\| display <field>...` | `\| select <field>...` |
 
-`stop`, `restart`, and `reboot` are the exception. The SSH exec middleware intercepts those three lifecycle verbs before the dispatcher, so they stay spelled exactly as they are. Rewriting them verb-first routes them to a dispatcher that holds no such key.
+The SSH server also takes the bare words `stop`, `restart`, and `reboot`. Each runs the matching command, `request shutdown`, `request restart` or `request reboot`, with the same authorization.
 
-`ze signal` is unaffected as an operator command. Its subcommands now send the verb-first spelling under the hood.
+`ze signal` is unaffected as an operator command.
 
 ## `show interface` subcommand keywords
 
-`show interface` is a local, in-process handler registered at two words, and its own argument is an interface NAME. Every subcommand below it goes to the daemon: `brief`, `scan`, `counters`, `errors`, `rate`, `pppoe-client`, and `delegated-prefix`. Only the bare `ze show interface` and `ze show interface <name>` are answered in-process. Before this rule existed, subcommands reached the local handler and were read as interface names, so `ze show interface brief` looked for an interface called `brief`.
+`show interface` is answered in-process, and one word after it is an interface NAME or one of its views. `ze show interface`, `ze show interface <name>` and the views read the local kernel with no daemon. Four subcommands go to the daemon: `scan`, `rate`, `pppoe-client`, and `delegated-prefix`.
 
-Display narrowing and detail selection move through the pipe layer (`| limit name <name>`, `| limit type <type>`, and `| extensive`):
+Display narrowing and detail selection move through the pipe layer (`| limit name <name>`, `| limit type <type>`, and the views `| summary`, `| errors`, `| counters` and `| extensive`):
 
 ```bash
-ze cli -c "show interface | limit name eth0 | extensive"
-ze cli -c "show interface counters | limit name eth0"
-ze cli -c "show interface | limit type ethernet"
+ze show interface '|' limit name eth0 '|' extensive
+ze show interface '|' limit name eth0 '|' counters
+ze show interface '|' limit type ethernet
 ```
 
 ## Commands

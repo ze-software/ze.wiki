@@ -8,16 +8,16 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-labeled { use bgp-nlri-labeled }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            ipv4/mpls-label { prefix { maximum 100000; } }
-            ipv6/mpls-label { prefix { maximum 100000; } }
+        session {
+            family {
+                ipv4/mpls-label { prefix { maximum 100000; } }
+                ipv6/mpls-label { prefix { maximum 100000; } }
+            }
         }
     }
 }
@@ -36,3 +36,5 @@ A withdrawal of a route that carried a label stack carries the single Compatibil
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/labeled/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/architecture/api/update-syntax.md](https://github.com/ze-software/ze/blob/main/docs/architecture/api/update-syntax.md).

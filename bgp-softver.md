@@ -8,11 +8,9 @@ Capabilities.
 
 ## Configuration
 
-```text
-plugin {
-    internal softver { use bgp-softver }
-}
+The plugin loads with the `bgp` section, so there is nothing to declare. The peers below show the capability only.
 
+```text
 bgp {
     peer upstream {
         session {
@@ -50,7 +48,10 @@ The version string sent is fixed at `Ze/0.1.0`. A `software-version` container o
 
 ## Interactions
 
+None.
 
 ## Source
 
 `main/internal/component/bgp/plugins/softver/`
+
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

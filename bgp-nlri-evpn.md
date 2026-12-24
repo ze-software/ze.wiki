@@ -8,15 +8,15 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-evpn { use bgp-nlri-evpn }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            l2vpn/evpn { prefix { maximum 10000; } }
+        session {
+            family {
+                l2vpn/evpn { prefix { maximum 10000; } }
+            }
         }
     }
 }
@@ -30,7 +30,7 @@ EVPN is what you use for L2VPN services over a BGP control plane. Pair with the 
 
 **Ze is a control-plane relay, not a PE.** There is no MAC-VRF or EVI, no bridge or MAC learning, no ARP/ND cache, and no EVPN forwarding plane. Ze parses, stores, and re-advertises EVPN routes; it does not terminate the service.
 
-RFC 7432 is enrolled in the requirement gate with 82 gated MUST-level obligations: 3 proven by tagged tests, 13 recorded as gaps, and 66 not applicable because they bind PE roles Ze does not play. The [RFC status ledger](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) names each one.
+Most RFC 7432 requirements bind a PE, so Ze does not meet them today. The [RFC 7432 summary](https://github.com/ze-software/ze/blob/main/standards/rfc/short/rfc7432.md) names each one and records it as a gap.
 
 ### Origination checks
 
@@ -47,3 +47,5 @@ On decode, the MAC/IP Advertisement and Ethernet Segment route types reject a ma
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/evpn/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/architecture/api/update-syntax.md](https://github.com/ze-software/ze/blob/main/docs/architecture/api/update-syntax.md).

@@ -11,6 +11,10 @@ Every filter instance is defined once, under the top-level `policy {}` root.
 Each filter type is a list there, and an entry of that list is a named
 instance. A chain names instances. One name belongs to one filter type only.
 
+The same root holds address groups (`address-group <name> { cidr [ ... ]; }`).
+An address group supplies data to an address match, and its name cannot stand
+in a chain.
+
 Two filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:
 
 | Filter type | What it does to a route |
@@ -38,7 +42,7 @@ Each condition is registered by the package that owns what it reads, and `statem
 
 | Condition | Met when |
 |-----------|----------|
-| `prefix <cidr> { ge; le; }` | Inline prefix match (available in every build without a `prefix-list` wrapper). Matches when the route's prefix lies inside `<cidr>` and its length falls in `[ge, le]`. When neither `ge` nor `le` is set, matches the exact prefix length only; `ge` alone matches `ge..32` (IPv4) or `ge..128` (IPv6); `le` alone matches `len..le` |
+| `prefix <member> { ge; le; }` | Inline prefix match (available in every build without a `prefix-list` wrapper). `<member>` is a prefix, a bare host address (read as `/32` or `/128`), or `@<address-group>`. Matches when the route's prefix lies inside it and its length falls in `[ge, le]`. When neither `ge` nor `le` is set, matches the exact prefix length only; `ge` alone matches `ge..32` (IPv4) or `ge..128` (IPv6); `le` alone matches `len..le` |
 | `prefix-list <name>` | The route's prefix matches any named entry in the pure-data `prefix-list` instance (exact-match default when neither `ge` nor `le` is set). The editor completes the configured prefix-lists, and a commit naming any other is refused |
 | `reject-asn <name>` | The named `reject-asn` instance rejects the route on neither arm: no listed ASN at a listed position of its AS path, and no pattern matching the whole path. The sender is known on import only. A BGP chain only. The editor completes the configured lists, and a commit naming any other is refused |
 | `community-match <name>` | The route carries any standard, large, or extended community listed in the pure-data `community-match` instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
@@ -46,12 +50,49 @@ Each condition is registered by the package that owns what it reads, and `statem
 | `as-path-length <name>` | The UPDATE's AS path hop count, every ASN of the path, lies within the named `as-path-length` instance's `min` and `max`. Only a BGP chain judges it. The editor completes the configured instances, and a commit naming any other is refused |
 | `family [ ... ]` | The route's address family is listed, such as `ipv4/unicast` |
 | `protocol [ ... ]` | The route's source is listed: a registered source such as `static`, or `ebgp` or `ibgp` for a BGP path |
-| `next-hop [ ... ]` | The next hop lies in a listed prefix. A connected route has no next hop |
+| `next-hop [ ... ]` | The next hop lies in a listed prefix, bare host address, or `@<address-group>`. A connected route has no next hop |
 | `interface [ ... ]` | The outgoing interface is listed |
 | `metric { minimum; maximum; }` | The metric lies in the range. Either bound may be left out |
 | `tag [ ... ]` | The route carries one of the tags |
 | `level [ ... ]` | The IS-IS level is listed, 1 or 2 |
 | `route-type [ ... ]` | The OSPF path type is listed: `intra-area`, `inter-area`, `external-1`, `external-2`, `nssa-1`, `nssa-2` |
+
+#### Address groups in `when prefix` and `when next-hop`
+
+```text
+policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 198.51.100.0/24 ];
+    }
+    address-group transit {
+        cidr [ 192.0.2.0/28 ];
+    }
+    statement FILTER-CUSTOMERS {
+        rule allow-customers {
+            when {
+                prefix @customers { le 26; }
+                next-hop [ @transit ];
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+```
+
+Ze expands every member of the group, in both address families, and checks each
+one against the `ge` and `le` of that key. One member that cannot satisfy them,
+such as a `/48` with `le 26`, refuses the whole configuration, even when no
+chain uses the statement.
+
+- These conditions, and `prefix-list` entries, read only groups written with
+  `cidr`. A group filled from `url`, `dns` or `country` is refused at commit
+  and by `ze config validate`. Firewall terms can use those groups
+  ([Firewall](firewall)).
+- A prefix with host bits set, such as `198.51.100.7/24`, is refused. The error
+  gives the prefix to write.
+- A group that holds `cidr [ none ]` keeps the condition false, so the rule never
+  widens. A list that names only empty groups is refused.
 
 The role plugin inserts `bgp-role:upstream-asn` where the declared role needs
 the upstream check. You do not need a `reject-asn` match for this check.
@@ -247,24 +288,27 @@ OSPF event and no SPF run. Tighten it and the path is withdrawn.
 
 ## Seeing the hidden paths
 
-`show rib` lists only selected paths, so a hidden path never appears there.
-`show rib candidates` lists every path each protocol offered, hidden ones
-included. Add `prefix <prefix>` to see one prefix:
+`show rib` lists every path each protocol offered in the main route table,
+hidden ones included, one row for each path. `show rib | best` keeps only the
+selected rows, and `show rib | hidden` keeps only the hidden ones. Type a prefix
+after `show rib` to see that prefix alone:
 
 ```
-show rib candidates prefix 192.0.2.0/24
+show rib 192.0.2.0/24 | hidden
 ```
 
-Each path carries its source, next hop, interface, distance, metric, and the
-tag, IS-IS level or OSPF route type its protocol states. `selected` marks the
-path the Loc-RIB chose. A hidden path has `hidden` true, `hidden-by` set to
-`source` (its own protocol's chain) or `central` (the `rib` chain), and
-`chain` naming the attachment, such as `isis import` or `rib import`. The
-chain shown is the one whose verdict the Loc-RIB acted on, not a fresh
-evaluation, so a reload in flight cannot make the answer disagree with what
-was installed. The answer is structured, so `| json`, `| table` and `| match`
-apply. Anything after `candidates` other than `prefix <prefix>` is refused with
-the correct form.
+`show rib | limit table-id <number>` lists another route table, and
+`other-tables-total` in the answer counts the other tables that hold a route.
+
+Each row carries its `protocol`, `next-hop`, `interface`, `distance`, `metric`
+and the OSPF `route-type`, and under `attributes` the instance, tag and IS-IS
+level its protocol states. `selected` marks the rows the Loc-RIB chose. A hidden
+row has `hidden` true and `hidden-reason` naming the attachment whose chain hid
+it, such as `isis import` or `rib import`. Under `attributes`, `hidden-by` is
+`source` (its own protocol's chain) or `central` (the `rib` chain). The chain
+shown is the one whose verdict the Loc-RIB acted on, not a fresh evaluation, so
+a reload in flight cannot make the answer disagree with what was installed. The
+answer is structured, so `| json`, `| table` and `| where` apply.
 
 ## When an IGP filter blackholes transit traffic
 
@@ -276,7 +320,7 @@ blackholed or loops. `show doctor` warns with
 `doctor-policy-igp-import-hides-nexthop` when a hidden IS-IS or OSPF path is
 longer than the cover a selected route's next hop resolves through now. The
 warning names the chain, the hidden prefix, the next hop and the route, and
-points at `show rib candidates prefix <prefix>`. Let the chain accept that
+points at `show rib <prefix>`. Let the chain accept that
 prefix, or stop originating it in the IGP. The check reads the running
 daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 
@@ -325,7 +369,7 @@ those: every entry of a filter type list under `policy` whose fields fit the
 attachment (so `isis filter import filters [ ` offers a `statement` reading
 prefixes and not one reading `community-match`), plus built-in export references (`next-hop:self`,
 `next-hop:unchanged`, and `next-hop:auto` on BGP export only; BGP import refuses
-them at commit). A `policy route` entry or pure-data match list is
+them at commit) and the compiled-in plugins a BGP chain can name alone. A `policy route` entry or pure-data match list is
 never offered. Commit asks the same question of every name, member by member,
 with the refusals in the table above, so a name the editor did not offer still
 commits when the attachment accepts it: a qualified `statement:NAME`, or an

@@ -38,19 +38,19 @@ The engine starts the plugin process with a fixed set of environment variables.
 
 The plugin opens a TLS connection to `<HOST>:<PORT>`, validates the engine's certificate chain against the root in `ZE_PLUGIN_CA_PEM` and nothing else, and only then authenticates with `#0 auth {"token":"...","name":"..."}`. An absent or unparsable root is an error before the dial, never a connection with verification turned off. Because the anchor is the issuing authority rather than one certificate, a plugin that reconnects after the engine reissued its certificate still validates. The token is bound to the plugin name: a plugin cannot authenticate as a different plugin with its own token.
 
-There is a standalone mode where the plugin uses stdin and stdout with inline MuxConn framing instead of TLS. That mode exists for debugging, for the ExaBGP bridge, and for running a plugin under `ze exabgp plugin` from the command line.
+Standard output carries the protocol in one case only: query mode, where the plugin prints its declaration and exits (see [External YANG schemas and query mode](#external-yang-schemas-and-query-mode)).
 
 ## The 5-stage startup
 
 Every plugin goes through five stages before it enters the runtime event loop. The Go SDK handles the flow for you through `Plugin.Run()`. For a non-Go external plugin, you implement the stages yourself.
 
-1. **`declare-registration`** (plugin → engine). The plugin declares its `protocol-version`, families, commands, dependencies, config roots it wants to receive, its YANG schema, any named route filters (with the route fields each reads and sets), any show enrichers, and optionally its `failure-policy` (`restart`, `ignore` or `fatal`, `ignore` when omitted; see [Go plugins](go-plugins#when-your-plugin-fails)). The engine validates the declaration and replies `ok` with the protocol version both sides speak from then on: the lower of the two. A declaration with no `protocol-version` is refused with an error naming the version to declare. Version `1` is the current contract.
-2. **`configure`** (engine → plugin). The engine delivers the plugin's config sections as a list of `{root, data}` pairs. The plugin parses them and replies `ok`, or rejects the config with an error (which aborts startup).
+1. **`declare-registration`** (plugin → engine). The plugin declares its `protocol-version`, families, commands, dependencies, config roots it wants to receive, its YANG schema, any named route filters (with the route fields each reads and sets), any show enrichers, the messages it sends and receives (`sends`, `receives`), and optionally its `failure-policy` (`restart`, `ignore` or `fatal`, `ignore` when omitted; see [Go plugins](go-plugins#when-your-plugin-fails)). The engine validates the declaration and replies `ok` with the protocol version both sides speak from then on: the lower of the two. A declaration with no `protocol-version` is refused with an error naming the version to declare. Version `1` is the current contract. Ze reads every key of the declaration and refuses one it does not know.
+2. **`configure`** (engine → plugin). The engine delivers the plugin's config sections as a list of `{root, data}` pairs, with a `resolved` field on a root that refers to policy address groups. The plugin parses them and replies `ok`, or rejects the config with an error (which aborts startup).
 3. **`declare-capabilities`** (plugin → engine). The plugin declares any BGP capabilities it wants the engine to inject into OPEN messages to specific peers. Encoding is `hex`, `b64`, or `text`.
 4. **`share-registry`** (engine → plugin). The engine sends the full command registry from every other loaded plugin. Informational: the plugin uses it to route command dispatches.
-5. **`ready`** (plugin → engine). The plugin signals readiness with any startup subscriptions (event types, peer filters, format preference). The subscription is attached atomically to the ready signal so no event is lost in the race.
+5. **`ready`** (plugin → engine). The plugin signals readiness, with its `format`, `encoding` and `envelope` preferences for the events it will receive. Ze activates the stage-1 `receives` at this point, before any peer starts, so no event is lost in a race.
 
-After stage 5, the engine can send `deliver-event` and `execute-command` requests at runtime, and `config-verify` and `config-apply` on a reload. The plugin can send `update-route`, `emit-event`, `subscribe-events`, `dispatch-command`, and a handful of codec helpers back.
+After stage 5, the engine can send `deliver-event` and `execute-command` requests at runtime, and `config-verify` and `config-apply` on a reload. The plugin can send `update-route`, `emit-event`, `subscribe-events`, `dispatch-command`, `route-install` and `route-remove`, `report-issue`, `metrics-publish`, and a handful of codec helpers back. A method nobody handles answers an error with the code `no-handler`.
 
 `bye` (with a reason string) is sent only when the plugin is removed live from the config or its subsystem stops. A daemon stop sends no `bye`: the engine closes the connection, and the plugin must treat EOF as a clean shutdown.
 
@@ -59,7 +59,7 @@ After stage 5, the engine can send `deliver-event` and `execute-command` request
 Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 
 ```text
-#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"commands":[{"name":"flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"receives":[{"message":"bgp:state"}],"wants-config":["bgp"]}
 #1 ok {"protocol-version":1,"plugin-name":"flowspec"}
 
 #1 ze-plugin-callback:configure {"sections":[{"root":"bgp","data":"{\"bgp\":{\"peer\":{...}}}"}]}
@@ -68,6 +68,8 @@ Stage 1 registration, then a stage-2 configure, then a runtime event delivery.
 #42 ze-plugin-callback:deliver-event {"event":"{\"type\":\"state\",\"bgp\":{\"peer\":{\"address\":\"10.0.0.1\"},\"state\":\"up\"}}"}
 #42 ok
 ```
+
+A plugin that serves a command also sends, in `schemas`, the `-cmd` YANG module that defines it, and names its path in `commands`. A command with no such node refuses the start. [Commands](commands) shows a module.
 
 The Stage 1 answer names the plugin's configured instance name (`plugin-name`), which can differ from the implementation's name. Use it in recovery commands such as `ze request plugin restart <name>`.
 
@@ -87,6 +89,7 @@ what the line is:
 | `bad` | one record it rejected; the walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read: `doc`
@@ -112,7 +115,7 @@ here).
 
 A plugin that reads `execute-command` or `dispatch-command` with a
 single-line RPC helper reads only the head's tail and misses the rest. Read
-the full sequence: wait for `top`, collect `row`/`bad` lines until `end`, and
+the full sequence: wait for `top`, collect `row`/`bad` lines until `end`, `wrn` or `sum`, and
 take the terminator's counts and message as the answer's outcome. Neither line
 states a verdict; it is derived: no rejected row and no message is `done`, a
 `wrn` terminator is `warning`, records plus rejected rows is `partial`, a
@@ -127,12 +130,17 @@ Everything an in-tree Go plugin can do, with the exception that in-process optim
 
 - Receive BGP and multi-namespace bus events as JSON (or text).
 - Declare and serve commands (`execute-command`) and custom pipe operations (`pipes` in Stage 1), which receive the parsed `PipeOperation` stages alongside the command.
+- Serve interactive sessions, for a command declared with `"interactive": true` and `"interactive-one-shot": "bounded"`. Ze sends `interactive-open`, `interactive-input`, `interactive-resize`, `interactive-signal` and `interactive-close`; the plugin answers with `interactive-output` and `interactive-exit`. Each message carries 1 to 16384 bytes as base64.
+- Answer for a protocol on a shared command another owner opened to providers (`protocol-providers` in Stage 1).
 - Encode and decode NLRI for a registered address family.
 - Extend Ze with their own YANG modules (`schemas` in Stage 1): `-conf` for configuration roots or augments, `-cmd` for CLI commands, and `-api` for MCP, REST, and gRPC parameters.
+- Accept `policy address-group` names in its own config: a leaf of type `policy:address-member` arrives with its prefixes in `resolved`, and a change to the group alone reaches the plugin. See [YANG schema](yang-schema#policy-address-groups-in-your-config).
 - Verify and apply config diffs at reload time. A plugin that reads config must answer `config-apply`, or declare that it applies nothing; one that does neither refuses every reload that changes a section it reads, so the commit fails rather than being accepted and ignored.
 - Re-declare its OPEN capabilities on each reload, which the engine installs when the reload commits.
 - Inject BGP capabilities into OPEN.
 - Validate incoming OPEN messages.
+- Install and remove routes in the system routing tables (`route-install`, `route-remove`). Each entry names its table with `table-id`; 254 is the main table.
+- Run as a routing protocol: with `routing-distance-key` and `defer-routing-activate` in Stage 1, Ze sends `routing-activate` once interfaces and management are up, in the order of the configured route distances.
 - Hold a peer back until a filter has its data. See [Holding a peer until a filter is ready](#holding-a-peer-until-a-filter-is-ready).
 - Emit events onto the bus for other plugins to consume.
 - Dispatch commands through the engine (`dispatch-command` and `dispatch-command-args`). Both honor pipe chains identically to `ze cli -c`. Dispatched commands are checked against the endpoint's compiled `authz` command-prefix profile (`cli:<command path>` in the compiled bus filter).
@@ -150,14 +158,13 @@ bus {
     endpoint collector {
         external {
             run "/usr/local/bin/collector";
-            respawn true;
             timeout 10s;
             on-exit withdraw;
         }
         encoding json;
         delivery-queue-max 65536;
         receive {
-            allow [ bgp:update-received bgp:state ];
+            allow [ bgp:update bgp:state ];
             from  [ /bgp/peer/upstream ];
         }
         send {
@@ -167,7 +174,7 @@ bus {
 }
 ```
 
-- `external { run; respawn; timeout; on-exit withdraw|keep; }` configures how Ze starts, restarts, and cleans up the process. `on-exit withdraw` is the default, while `keep` preserves ExaBGP compatibility.
+- `external { run; respawn; timeout; on-exit withdraw|keep; }` configures how Ze starts, restarts, and cleans up the process. `run` goes to `/bin/sh -c`, so the host needs a shell; an appliance image has none. Write `respawn true` only for a plugin that declares `failure-policy restart`: Ze does not start otherwise (see [When your plugin fails](go-plugins#when-your-plugin-fails)). `on-exit withdraw` is the default, while `keep` preserves ExaBGP compatibility.
 - `send` and `receive` compile into per-participant bus filters and command-prefix `authz` profiles (`cli:<prefix>`). Refused sends increment `ze_bus_send_refused_total{participant,message}`.
 - Inbound events flow through a bounded lossless growable FIFO delivery queue: it starts at 64 entries, grows up to `delivery-queue-max` (`64..1048576`, default `65536`), dispatches up to 512 events per batch, and shrinks back to 64 once drained. Queue depth and ceiling waits are exposed by `ze_plugin_delivery_queue_depth{plugin}` and `ze_plugin_delivery_backpressure_waits_total{plugin}`.
 
@@ -182,7 +189,11 @@ External endpoint declarations and their YANG modules are fixed until Ze restart
 - Invalid or clashing modules refuse startup under `doctor-plugin-schema-refused`.
 - A declared plugin that fails to declare at boot records `doctor-plugin-schema-undeclared`.
 
-Offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) when no daemon answers. In query mode, the plugin writes its Stage 1 `declare-registration` line to stdout and exits 0 without opening sockets, files, or timers. The Go SDK provides `sdk.RunOrDeclare(declaration, start)`, which never calls `start` in declare mode. A non-Go plugin implements the `ZE_PLUGIN_MODE=declare` check itself.
+Offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) when no daemon answers. In query mode, the plugin writes its Stage 1 `declare-registration` line to stdout and exits 0 without opening sockets, files, or timers. The Go SDK provides `sdk.RunOrDeclare(declaration, start)`, which never calls `start` in declare mode. A non-Go plugin implements the `ZE_PLUGIN_MODE=declare` check itself: it writes one line, `#1 ze-plugin-engine:declare-registration` and the declaration as compact JSON, and sends every banner and log line to stderr.
+
+### Checking a program
+
+`ze show plugin conformance run "<run string>"` starts the program in query mode and judges what it wrote, with no daemon and no config file. It works for a program in any language, exits 0 when no check failed and 1 when one did. In a running Ze, `request plugin conformance name <endpoint>` runs the same checks on a configured endpoint. [Testing](plugin-testing#checking-that-a-program-is-a-valid-plugin) explains the report.
 
 ### Naming and placement
 
@@ -220,7 +231,7 @@ External plugins can contribute data to `show` commands via the enricher protoco
 
 ## Writing one in a language that is not Go
 
-The protocol is text and JSON. Any language that can open a TLS socket (or use stdin/stdout in standalone mode), read newline-terminated lines, and parse JSON can implement it.
+The protocol is text and JSON. Any language that can open a TLS socket, read newline-terminated lines, and parse JSON can implement it.
 
 The moving parts to get right:
 
@@ -230,9 +241,10 @@ The moving parts to get right:
 - The 5-stage startup flow, in order.
 - Chain validation against `ZE_PLUGIN_CA_PEM` in the TLS handshake, before the token is sent.
 - `protocol-version` in the stage-1 declaration.
+- `ZE_PLUGIN_MODE=declare`, answered before anything else the program does.
 - EOF as a clean shutdown: a daemon stop closes the connection without `bye`.
 
-A Python implementation that mirrors the ExaBGP programmable model would read events from the connection, write update commands back, and use `execute-command` as the point where it extends the CLI with its own subcommands. A Rust implementation would use `tokio` for the async reader. A Ruby implementation would work through `OpenSSL::SSL::SSLSocket`. None of this requires generated stubs.
+The [Python example](https://github.com/ze-software/ze/tree/main/examples/plugin/python) is a complete plugin with no Go SDK: a one-file library over the wire protocol, and a plugin that brings its own config, command and rpc modules. Its [Go twin](https://github.com/ze-software/ze/tree/main/examples/plugin/go) answers the same two commands. None of this requires generated stubs.
 
 ## See also
 

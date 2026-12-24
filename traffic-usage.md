@@ -21,7 +21,7 @@ Requirements and build options:
 Ze attaches one ingress and one egress eBPF program to each enabled interface and polls the kernel maps every `interval` milliseconds:
 
 - **Per-port and protocol (always on):** ingress traffic is keyed by destination port and protocol across IPv4 and IPv6. Egress traffic is keyed by source port and protocol. Packets without an L4 port (`icmp`, `icmpv6`, `gre`, `esp`, `ah`, or other non-port protocols) aggregate under port `0`.
-- **Per-IP (opt-in via `track-ip`):** ingress traffic is also keyed by source IP address, and egress traffic by destination IP address. Ze uses separate 4-byte IPv4 maps (`tu_ip_in`, `tu_ip_out`) and 16-byte IPv6 maps (`tu_ip6_in`, `tu_ip6_out`). IPv6 addresses format in canonical RFC 5952 notation. Per-IP tracking is off by default to bound map memory and metric cardinality.
+- **Per-IP (opt-in via `track-ip`):** ingress traffic is also keyed by source IP address, and egress traffic by destination IP address. Ze uses separate 4-byte IPv4 maps (`tu_ip_in`, `tu_ip_out`) and 16-byte IPv6 maps (`tu_ip6_in`, `tu_ip6_out`). IPv6 addresses format in canonical RFC 5952 notation. Per-IP tracking is off by default to bound map memory and metric cardinality. With `track-ip` on, the DDoS detector also reads these counters to name a victim, and can name the wrong one: read [Where the target comes from](ddos#where-the-target-comes-from) before you enable it on a router with DDoS responders.
 - **Bounded cardinality:** each BPF map is an LRU of capacity `max-entries`. When a map fills, the kernel evicts the least recently used keys and retains current top talkers. User space removes Prometheus series unseen for longer than `stale-timeout`.
 
 ### IPv6 extension headers
@@ -32,7 +32,7 @@ The eBPF programs inspect only the fixed 40-byte IPv6 base header. Packets carry
 
 When Ze's IPsec ESP form fast path runs on an interface, it attaches at the head of the TCX ingress chain and rewrites bare ESP for a Child SA on UDP port 4500 into ESP-in-UDP before XFRM decrypts it. Because the traffic-usage ingress program runs behind it, those packets appear in `ze_traffic_usage_ingress_port_bytes_total` under `protocol="udp"` and `dst_port="4500"` instead of `esp`, and each packet counts 8 extra bytes for the added UDP header.
 
-Only ingress traffic rewritten by the fast path is affected. Bare ESP for other SPIs, or when the fast path is off, stays under `esp`. Per-IP counters still key on the peer IP address. Use `ze show vpn ipsec sa` (`bytes-in` and `packets-in`) for exact Child SA ESP totals.
+Only ingress traffic rewritten by the fast path is affected. Bare ESP for other SPIs, or when the fast path is off, stays under `esp`. Per-IP counters still key on the peer IP address. Use `ze show vpn ipsec` (`bytes-in` and `packets-in`) for exact Child SA ESP totals.
 
 ## Configuration
 
@@ -58,7 +58,7 @@ traffic {
 }
 ```
 
-Each entry under `interfaces` names a Ze interface, which Ze resolves to its kernel device (honoring `os-name` and `mac-match`). When `enabled` is `true`, at least one enabled interface must be listed, or the commit is refused.
+Each entry under `interfaces` names a Ze interface, which Ze resolves to its kernel device (honoring `os-name` and `mac { match }`). When `enabled` is `true`, at least one enabled interface must be listed, or the commit is refused.
 
 `track-ip`, `stale-timeout`, and `max-entries` act as global defaults that each interface inherits unless overridden. Changing `track-ip` or `max-entries` on an interface detaches and re-attaches its eBPF programs and resets its counters. Changing `interval` takes effect on the next poll.
 
@@ -77,14 +77,14 @@ Each entry under `interfaces` names a Ze interface, which Ze resolves to its ker
 
 ## Operational command
 
-`show traffic usage [name <interface>]` prints the current per-interface byte counters.
+`show traffic usage` prints the current per-interface byte counters.
 
 ```bash
 ze cli -c 'show traffic usage'
-ze cli -c 'show traffic usage name eth0 | json'
+ze cli -c 'show traffic usage | limit name eth0 | json'
 ```
 
-Without arguments, it lists every monitored interface. With `name <interface>`, it returns that interface or an error if the interface is not monitored. When traffic usage is not active, the command returns `{"status": "not-configured"}`.
+Without a pipe, it lists every monitored interface. With `| limit name <interface>`, it returns that interface, or an error listing the monitored ones when it is not among them. When traffic usage is not active, the command returns `{"status": "not-configured"}`.
 
 Each interface object carries `ingress-ports`, `egress-ports`, and `map-entries`, plus `ingress-ips` and `egress-ips` when `track-ip` is enabled. Output follows `environment cli format default` (`text` by default) and supports pipe operators such as `| json`, `| table`, `| yaml`, and `| ndjson`.
 
@@ -110,7 +110,7 @@ The `protocol` label renders known protocols as `tcp`, `udp`, `icmp`, `gre`, `es
 |---|---|---|
 | `doctor-traffic-usage-attach-refused` | The kernel refused permission to load or attach eBPF programs (`CAP_BPF` or `CAP_NET_ADMIN` missing). | Repair systemd service capabilities or start Ze with `CAP_BPF` and `CAP_NET_ADMIN`. |
 | `doctor-traffic-usage-tcx-absent` | The kernel lacks TCX support (requires Linux 6.6 or later with `CONFIG_NET_XGRESS`). | `set traffic usage enabled false` |
-| `doctor-traffic-usage-attach-unknown` | Attachment failed with an unclassified kernel error. | `ze show log recent level error component traffic.usage` |
+| `doctor-traffic-usage-attach-unknown` | Attachment failed with an unclassified kernel error. | `ze show log recent \| limit level error \| limit component traffic.usage` |
 | `doctor-traffic-usage-interface-missing` | No interface with the configured name exists yet. Ze attaches automatically when it appears. | `delete traffic usage interfaces interface <name>` |
 
 The daemon logs each condition once when the outcome changes. It does not retry permission refusals or missing TCX support every second. A config reload retries them.

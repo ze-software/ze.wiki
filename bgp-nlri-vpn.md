@@ -8,16 +8,16 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-vpn { use bgp-nlri-vpn }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            ipv4/mpls-vpn { prefix { maximum 500000; } }
-            ipv6/mpls-vpn { prefix { maximum 100000; } }
+        session {
+            family {
+                ipv4/mpls-vpn { prefix { maximum 500000; } }
+                ipv6/mpls-vpn { prefix { maximum 100000; } }
+            }
         }
     }
 }
@@ -42,3 +42,5 @@ send bgp * update text rd 63333:100 label [ 110 200 ] next-hop 10.0.99.12 \
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/vpn/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/architecture/api/update-syntax.md](https://github.com/ze-software/ze/blob/main/docs/architecture/api/update-syntax.md).

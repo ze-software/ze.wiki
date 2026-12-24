@@ -19,7 +19,7 @@ You write a Go plugin when:
 
 ## External plugins
 
-An external plugin is a separate process. Ze launches it, sets a small set of environment variables, and the plugin connects back over a single TLS connection (or stdin/stdout for the standalone debug case) and speaks the line protocol. Languages do not matter: any language that can read and write text and parse JSON can implement an external plugin.
+An external plugin is a separate process. Ze launches it, sets a small set of environment variables, and the plugin connects back over a single TLS connection and speaks the line protocol. Languages do not matter: any language that can read and write text and parse JSON can implement an external plugin.
 
 You write an external plugin when:
 
@@ -41,7 +41,9 @@ Inbound events flow through a bounded lossless growable FIFO delivery queue per 
 Whichever path you pick, the capabilities are the same.
 
 - Receive BGP and multi-namespace bus events as JSON.
-- Provide commands callable from the CLI, the API, MCP, and other plugins, plus custom pipe operations declared in Stage 1.
+- Provide commands callable from the CLI, the API, MCP, and other plugins, plus custom pipe operations declared in Stage 1. Each command is defined in a `-cmd` YANG module, which gives it its help and checks its arguments, and can carry example command lines.
+- Serve interactive sessions (a shell, a console) through a command declared `Interactive`.
+- Hold a peer back until a route filter has its data.
 - Encode and decode NLRI for custom address families.
 - Extend the configuration tree, CLI, and API with their own YANG schemas (`-conf`, `-cmd`, `-api`) declared at startup. External YANG modules are joined once at `ze start` and fixed for the daemon's lifetime.
 - Verify or apply config diffs at reload time. A plugin that reads config registers an apply handler (`OnConfigApply` in the Go SDK) or declares that it applies nothing (`DeclareAppliesNothing`). With neither, every reload that changes a section it reads is refused, naming the plugin and the restart that delivers the change.
@@ -55,6 +57,8 @@ Whichever path you pick, the capabilities are the same.
 - Raise and clear problems on the daemon's report bus (`RaiseIssue`, `ClearIssue`), each with the command that fixes it, so `show doctor` reports them.
 - Declare doctor checks. A check that reads the plugin's live state declares the `runtime` phase in `sdk.Registration.DoctorChecks` and answers through `OnDoctorCheck`. Every finding sets `fix` to the command that clears it, alone, with no `fix:` label. See [Health checks](health-checks).
 - Answer dataplane drift checks (`ze-plugin-callback:drift-check` / `OnDriftCheck`) for declared `DriftSubsystems`, feeding `show system drift` and `doctor-dataplane-drift`.
+- Run as a routing protocol whose sockets open only once interfaces and management are up (`OnRoutingActivate`).
+- Publish Prometheus metrics in the daemon's own endpoint, from inside the daemon or from a separate process.
 - Support live runtime inspection via `| plugin <name>` (`show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, `show log recent`), handled on an independent SDK worker with non-lethal Linux `/proc` and `stderr-tail` fallback when a forked process is wedged or non-Go.
 
 ## The 5-stage startup protocol
@@ -89,7 +93,13 @@ Each stage is bounded by progress rather than by a flat per-tier budget: the eng
 | `plugin <name> was not restarted: its removal is still pending` | A reload removed it and the removal has not settled; `ze request reload` retries |
 | `plugin <name> did not start again` | The restart failed; the plugin stays down under `doctor-plugin-stopped` |
 
-The restart is serialized per plugin and waits up to 3 seconds for the stopped process to finish its calls into Ze (including chunked route withdrawal, which withdraws 1M routes in 1.806 s inside the 3 s grace window). If an in-flight call has not finished when the bound expires, Ze marks cleanup owed on the plugin's stop record, fails the restart with `the stopped process has not finished its cleanup`, and refuses any subsequent restart or reload that would start the plugin until cleanup completes (or Ze restarts). If the old process outlives the bound anyway, `ze doctor` reports `doctor-plugin-restart-overlap`. When a plugin is disabled after hitting its respawn limit or removed by a reload, its `ze_plugin_status` metric series is deleted so stale gauges do not linger. Tab after `request plugin restart` offers every configured plugin, marked running or not running.
+The restart is serialized per plugin and waits up to 3 seconds for the stopped process to finish its calls into Ze (including the withdrawal of its routes). If an in-flight call has not finished when the bound expires, Ze marks cleanup owed on the plugin's stop record, fails the restart with `the stopped process has not finished its cleanup`, and refuses any subsequent restart or reload that would start the plugin until cleanup completes (or Ze restarts). If the old process outlives the bound anyway, `ze doctor` reports `doctor-plugin-restart-overlap`. When a plugin is disabled after hitting its respawn limit or removed by a reload, its `ze_plugin_status` metric series is deleted so stale gauges do not linger. Tab after `request plugin restart` offers every configured plugin, marked running or not running.
+
+## Checking a plugin
+
+`ze show plugin conformance run "<run string>"` tells you whether a program behaves as a plugin, in any language, with no daemon. It reports the declaration errors Ze would refuse at start. [Testing](plugin-testing#checking-that-a-program-is-a-valid-plugin) explains the report.
+
+`ze bgp plugin cli` opens a debug shell against a running daemon: it does the startup handshake for you, then sends the engine calls you type.
 
 ## Pages
 
@@ -98,7 +108,7 @@ The restart is serialized per plugin and waits up to 3 seconds for the stopped p
 - [YANG schema](yang-schema). Authoring a schema for a plugin.
 - [Handlers](handlers). The `On*` callbacks the SDK gives you.
 - [Commands](commands). Declaring and serving commands.
-- [Testing](plugin-testing). `net.Pipe` test pair, fuzz targets, functional tests.
+- [Testing](plugin-testing). The conformance check, the `net.Pipe` test pair, fuzz targets, functional tests.
 
 ## See also
 

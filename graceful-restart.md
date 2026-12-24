@@ -7,15 +7,6 @@ The operator story is on the [upgrade and restart](upgrade-and-restart) page. Th
 ## The short version
 
 ```text
-bus {
-    endpoint gr {
-        internal bgp-gr;
-    }
-    endpoint rib {
-        internal bgp-rib;
-    }
-}
-
 bgp {
     router-id 192.0.2.1;
     session {
@@ -27,6 +18,9 @@ bgp {
         connection {
             remote {
                 ip 10.0.0.1;
+            }
+            local {
+                ip 10.0.0.254;
             }
         }
         session {
@@ -48,17 +42,21 @@ bgp {
                 }
             }
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
 
-The `bgp-gr` plugin automatically subscribes to both OPENs (received and sent: LLGR compares the peer's declaration with the families in Ze's own sent OPEN, so `open-received` alone cannot establish that both speakers enabled the procedure), state changes (to know when the session dropped), and End-of-RIB markers (to know when the new session has converged). The `bgp-rib` plugin receives updates, state, and refresh events and owns the update send path. The engine starts `bgp-rib` first because `bgp-gr` declares it as a dependency. Both run in the daemon process through `bus { endpoint ... { internal ...; } }`.
+`bgp-gr` and `bgp-rib` load with the `bgp` section, and they need no `bus` block. `bgp-gr` takes the OPENs of both directions (LLGR compares the peer's declaration with the families in Ze's own sent OPEN), state changes, to know when the session dropped, and End-of-RIB markers, to know when the new session has converged. `bgp-rib` takes updates, state, and refresh requests, and sends the updates. If you narrow the [message bus](peers#programs-and-the-message-bus) of a peer, keep those messages for both.
+
+The `filter` block accepts the routes of the peer and advertises none. Without an import policy an EBGP peer gives Ze no route to retain.
 
 ### Running bgp-gr in a child process
 
-The examples on this page load the plugin in-daemon with `bus { endpoint gr { internal bgp-gr; } }`. Adding `process separate;` runs the same engine in a child process over TLS connect-back, and it behaves the same way. The RFC 9494 procedures run in the plugin, beside the peer capability state it records, as members of the peers' filter lists (see [Long-lived stale routes in the filter lists](#long-lived-stale-routes-in-the-filter-lists)). The families it retains for a departed peer reach `bgp-rr` and `bgp-rs` as the `bgp-gr/retention` bus event (see [Retention verdict for the reflector and route server](#retention-verdict-for-the-reflector-and-route-server)). Both work over the plugin connection, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process, in any mix. Use internal `bgp-rib` for the coordinated lifecycle.
-
-The earlier `doctor-bgp-gr-out-of-process` doctor check is gone with the restriction it reported.
+By default the plugin runs inside the daemon. `bus { endpoint gr { internal bgp-gr; process separate; } }` runs the same engine in a child process over TLS connect-back, and it behaves the same way. The RFC 9494 procedures run in the plugin, beside the peer capability state it records, as members of the peers' filter lists (see [Long-lived stale routes in the filter lists](#long-lived-stale-routes-in-the-filter-lists)). The families it retains for a departed peer reach `bgp-rr` and `bgp-rs` as the `bgp-gr/retention` bus event (see [Retention verdict for the reflector and route server](#retention-verdict-for-the-reflector-and-route-server)). Both work over the plugin connection, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process, in any mix. Keep `bgp-rib` inside the daemon.
 
 ## Configuration reference
 
@@ -117,8 +115,6 @@ capability {
 
 Ze sets the Restart State and Forwarding State bits at OPEN time, not from the configuration. Both are set only inside a restart window, because each reports on the previous restart and a cold start had none. Inside the window, the Forwarding State bit is set only when the plugin that owns the forwarding plane (for example `fib-kernel`) reports that it preserved forwarding state.
 
-Before this fix, the capability named `ipv4/unicast` whatever families were configured, and cleared the Forwarding State bit for every family. RFC 4724 Section 4.2 makes a clear bit an instruction to the peer to drop Ze's routes the moment the session comes back, so GR preserved nothing.
-
 ## How standard GR flows
 
 The sequence is deterministic.
@@ -134,11 +130,11 @@ The sequence is deterministic.
 
 Without LLGR, Ze releases the peer's retained routes when the received `restart-time` expires. Expiry runs only after the session-down retention and stale marking finish, and that processing time counts toward the restart deadline. A zero Restart Time therefore releases routes before the DOWN handler returns, rather than leaving an observable retention window.
 
-The operator form `request bgp rib retain-routes <selector>` is peer-wide; adding `[family ...]` restricts it to those families and withdraws the others directly, even while the session is still established. `request bgp rib mark-stale <peer> <restart-time> [level [family]]` is peer-wide when the family is omitted; GR names the family when it raises routes to LLGR level 2, so one family entering LLGR does not raise another.
+The operator form `request bgp rib retain-routes <selector>` is peer-wide; adding `family <family>` restricts it to those families and withdraws the others directly, even while the session is still established. `request bgp rib mark-stale <peer> <restart-time> [level <level>] [family <family>]` is peer-wide when the family is omitted; GR names the family when it raises routes to LLGR level 2, so one family entering LLGR does not raise another.
 
 ## The RIB safety net
 
-If the `bgp-gr` plugin crashes or fails to issue `purge-stale`, the RIB has its own timeout: for a nonzero Restart Time, stale routes are expired automatically `restart-time + 5s` after the session dropped. The 5-second margin belongs to this safety timer, not to the GR plugin's restart deadline. A zero Restart Time arms no RIB safety timer, because the GR plugin releases routes immediately or enters LLGR. This is the fail-safe that prevents a stuck GR from keeping routes around forever.
+If the `bgp-gr` plugin crashes or fails to issue `purge-stale`, the RIB has its own timeout: for a nonzero Restart Time, stale routes are expired automatically `restart-time + 5s` after the session dropped. The 5-second margin belongs to this safety timer, not to the GR plugin's restart deadline. With a zero Restart Time, routes marked stale and waiting for LLGR expire 5 seconds after the mark. When a family enters LLGR, `bgp-gr` gives the RIB the remaining long-lived time, so the RIB removes the stale routes at that deadline even if the plugin has stopped. This is the fail-safe that prevents a stuck GR from keeping routes around forever.
 
 When `bgp { update-delay { max-delay <seconds>; } }` is configured, `bgp-rib` also defers per-family route selection at startup until every non-restarting Graceful Restart peer sends its End-of-RIB marker for that family or `max-delay` expires (RFC 4724 Section 4.1). Peers without Graceful Restart and peers carrying the Restart State bit are not waited for.
 
@@ -184,7 +180,7 @@ The NO_LLGR decision uses the imported route, so a `statement` import policy tha
 
 ### Received LLGR_STALE routes
 
-A route a neighbour sends carrying LLGR_STALE is least preferred too, when Ze sent that neighbour the LLGR capability (RFC 9494 Section 4.3). From any other neighbour the route competes normally. The GR plugin decides this as the UPDATE arrives, before the operator's import chain runs, and best path treats the route as level 2. That mark is separate from the retention stale level: `mark-stale` and `purge-stale` act on the stale level alone, so such a route is retained at a TCP loss and survives an EOR like a fresh route. A refresh without the community makes it a normal route again. On advertisement the LLGR egress decision below applies to it as to a route Ze marked itself. The `show bgp rib` stale level shows only the retention mark.
+A route a neighbour sends carrying LLGR_STALE is least preferred too, when Ze sent that neighbour the LLGR capability (RFC 9494 Section 4.3). From any other neighbour the route competes normally. The GR plugin decides this as the UPDATE arrives, before the operator's import chain runs, and best path treats the route as level 2. That mark is separate from the retention stale level: `mark-stale` and `purge-stale` act on the stale level alone, so such a route is retained at a TCP loss and survives an EOR like a fresh route. A refresh without the community makes it a normal route again. On advertisement the LLGR egress decision below applies to it as to a route Ze marked itself. The `show rib bgp` stale level shows only the retention mark.
 
 ### Long-lived stale routes in the filter lists
 
@@ -202,6 +198,12 @@ Both LLGR decisions are members of the peers' filter lists, which `bgp-gr` inser
 On every DOWN it handles, `bgp-gr` emits a `bgp-gr/retention` event before its DOWN handler returns. It carries the departed peer's address and the families it retains (`<afi>/<safi>`), or an empty list after a NOTIFICATION close, for a peer with no GR capability, or for a removed peer. The engine delivers a DOWN to one plugin at a time in reverse dependency order, so the verdict is queued to `bgp-rr` and `bgp-rs` before their own DOWN. The route server then withdraws only the families not retained, and the reflector makes the same decision before handing the source's routes to departure recovery. Without it a reflector would withdraw every retained route from its other peers during the restart window. When the Restart Time expires without a reconnect, the retained routes are deleted and the reflector's other peers are sent their withdrawal, under the Path Identifier each was sent.
 
 Departures are sent by up to eight workers per plugin, taking sources in the order they went down, so a source whose departure the engine is slow to complete holds back only its own worker.
+
+### When a retention ends early
+
+Two changes end a retention before End-of-RIB or a timer does: a neighbor with another AS connects from the address of a [dynamic group member](peers#how-long-a-member-lasts), or a commit removes the last import policy that accepts the peer's routes while the peer is down. Ze then emits `bgp-gr/retention-ended`, waits until every subscriber has dropped its copies, and purges the routes from `bgp-rib`. When a plugin does not complete its cleanup, the change is refused, and the refusal names the peers whose copies can remain and the command to run.
+
+An idle dynamic member is not removed while its routes are retained, and it keeps its place under `max-peers` until then: leave room for neighbors that restart. When `bgp-rib` does not answer, the member stays too and `show errors` has `doctor-bgp-retention-unanswered`.
 
 ### Stale levels
 
@@ -225,7 +227,7 @@ RFC 9494 sections 4.3 and 4.6 govern what happens when an LLGR-stale route is ad
 
 The rule covers a route at the LLGR stale level (2), whether Ze marked it or it arrived with LLGR_STALE. A route in its conventional GR period (level 1) carries no LLGR_STALE, so it is advertised like any other route when the RIB replays it to a re-established neighbour or resends it on a route refresh. The stale level, not the restart state, decides this. A route can become stale without any restart having happened: `request bgp rib mark-stale`, run by an operator or by the GR timer, marks routes stale on a session that never went down. Those routes take the same depreference on readvertisement as ones staled by a peer restart.
 
-The filter fails closed. When it cannot read the peer capability state, it answers "LLGR was not received" for every destination, raises one warning per process, and then withdraws or depreferences. An unread state used to accept, which put a long-lived stale route into a neighbour that never agreed to hold one.
+The filter fails closed. When it cannot read the peer capability state, it answers "LLGR was not received" for every destination, raises one warning per process, and then withdraws or depreferences.
 
 ### Skipping GR, going straight to LLGR
 
@@ -263,7 +265,7 @@ isis {
 }
 ```
 
-- **BGP (RFC 8326):** Re-advertises covered eBGP, originated, and eBGP-to-iBGP routes with `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP peers) while keeping route-reflected paths and learned routes to route-server clients untagged and honoring per-peer `send-community` suppression, waits the configured seconds while `show bgp` and active SSH sessions stay responsive, and then sends Cease 6/2. On `request restart`, `request reboot`, or `ze signal restart`/`reboot`, BGP answers immediately without tagging or Cease so RFC 4724 Graceful Restart proceeds undisturbed.
+- **BGP (RFC 8326):** Re-advertises covered eBGP, originated, and eBGP-to-iBGP routes with `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP peers) while keeping route-reflected paths and learned routes to route-server clients untagged and honoring per-peer `session community send` suppression, waits the configured seconds while `show bgp` and active SSH sessions stay responsive, and then sends Cease 6/2. On `request restart`, `request reboot`, or `ze signal restart`/`reboot`, BGP answers immediately without tagging or Cease so RFC 4724 Graceful Restart proceeds undisturbed.
 - **OSPF and OSPFv3 (RFC 6987, RFC 3623/5187):** Replaces the removed `ospf max-metric router-lsa on-shutdown` setting. Advertises `MaxLinkMetric` (`0xffff`) on Router-LSAs and raises stub/Router-referencing prefixes to `0xffff` and injected externals to `0xfffffe` (type 2) or `0x7fffff` (type 1) on stop; on `restart` or `reboot` with the restarter role enabled, originates planned Graceful Restart Grace-LSAs (reason 1 for restart, reason 2 for reboot) and waits for neighbour acknowledgements.
 - **IS-IS (RFC 3787):** Sets the overload bit in LSP 0 and raises advertised IP reachability metrics to `0x7f000000` (wide) and `63` (narrow) on both `stop` and `restart`.
 - **Signals and systemd:** A second `SIGINT`/`SIGTERM` skips the drain during the config fence or aborts it cleanly into teardown, and a third forces exit. External plugins run in their own process group, `ze install systemd` writes `TimeoutStopSec=90` and `KillMode=mixed`, and `ze doctor` flags misconfigured units under `doctor-service-stop`.
@@ -271,10 +273,10 @@ isis {
 ## Verifying the capability is negotiated
 
 ```text
-ze# show bgp peer | limit peer upstream | capabilities
+ze# show bgp peer | limit name upstream | capabilities
 ```
 
-`ze cli -c "show bgp rib | received"` shows routes with the stale flag when applicable.
+`ze cli -c "show rib bgp | received"` shows routes with the stale flag when applicable. `show rib bgp | limit stale gr` selects the routes in their conventional stale period, and `| limit stale llgr` the long-lived ones.
 
 Decode an LLGR capability blob from hex:
 

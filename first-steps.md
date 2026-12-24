@@ -4,7 +4,7 @@ This section takes you from an empty Linux box to a Ze daemon with its first BGP
 
 ## Pages
 
-- [Install](install). Build Ze from source, check the binary works, understand the prerequisites.
+- [Install](install). Download a nightly Linux build or build Ze from source, check the binary works, understand the prerequisites.
 - [Quick Start](quick-start). Set up credentials, write a minimal config, start the daemon, verify the peer.
 - [ExaBGP Migration](exabgp-migration). Convert an existing ExaBGP config with `ze exabgp migrate` and run unconverted process scripts through the bridge.
 - [CLI Tour](cli-tour). Five minutes with the interactive config editor: edit, diff, commit, rollback.
@@ -12,7 +12,7 @@ This section takes you from an empty Linux box to a Ze daemon with its first BGP
 
 ## What you should know before you start
 
-Ze is a programmable BGP engine, not a network distro. It runs as a single daemon on Linux, speaks BGP to peers, programs the kernel FIB, and exposes an SSH CLI and a web UI for configuration. Everything BGP-related (RIB storage, policy, address families, graceful restart, RPKI) is a plugin. The engine itself knows nothing about BGP.
+Ze is a network OS that you can program in any language. It runs as a single daemon on Linux, or as an immutable [appliance](appliance). You can use it as a programmable BGP controller, or as a router that runs its own routing protocols and configures its interfaces and forwarding table. One configuration is shared by the SSH CLI, the web editor and the APIs. Everything BGP-related (RIB storage, policy, address families, graceful restart, RPKI) is a plugin. The engine itself knows nothing about BGP.
 
 Ze is pre-alpha. The core BGP engine works and a long list of advanced features do too, but some corners are incomplete and both the config syntax and the APIs can still change. Do not put this in production.
 
@@ -23,3 +23,5 @@ If you are evaluating Ze against ExaBGP, the short version is: configs convert w
 - [About Ze](about) for the what and why.
 - [Configuration](configuration) once you want more than a single peer.
 - [Operation](operation) for day-2 commands.
+
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).

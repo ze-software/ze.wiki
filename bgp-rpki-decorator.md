@@ -9,23 +9,19 @@ Validation.
 ## Configuration
 
 ```text
-plugin {
-    internal rpki-decorator { use bgp-rpki-decorator }
-    internal rpki           { use bgp-rpki }
-    internal adj-rib-in     { use bgp-adj-rib-in }
-}
-
-bgp {
-    peer upstream {
-        attach process my-consumer    { receive [ update-rpki ]; }
-        attach process rpki           { receive [ update-received state ]; }
-        attach process rpki-decorator { receive [ update-received rpki ]; }
-        attach process adj-rib-in     { receive [ update-received state ]; }
+bus {
+    endpoint rpki-decorator {
+        internal bgp-rpki-decorator;
+    }
+    endpoint my-consumer {
+        external { run "/usr/local/bin/my-consumer"; }
+        encoding json;
+        receive { allow [ bgp:update-rpki ]; }
     }
 }
 ```
 
-A consumer plugin subscribes to `update-rpki` and gets the combined envelope. The `rpki-decorator` plugin is the thing that builds it.
+Add a cache under `bgp { rpki { } }` as the [RPKI page](rpki) shows. Ze loads `bgp-rpki` and `bgp-adj-rib-in` by itself, so the decorator and your consumer are the only endpoints you declare. The consumer receives `bgp:update-rpki` and gets the combined envelope.
 
 ## Behaviour
 
@@ -50,9 +46,17 @@ The merged event shape is the same UPDATE envelope with an extra `rpki` field:
 ## Interactions
 
 - Consumes `update` and `rpki` events from the bus.
-- Emits `update-rpki` events on its own namespace.
+- Emits `bgp:update-rpki` events.
 - Requires `bgp-rpki` for the RPKI side.
 
 ## Source
 
 `main/internal/component/bgp/plugins/rpki_decorator/`
+
+## See also
+
+- [RPKI](rpki) for the cache and the validation settings.
+- [bgp-rpki](bgp-rpki) for the validator that emits the `rpki` events.
+- [External plugins](external-plugins) for writing a consumer.
+
+> Adapted from [main/docs/guide/rpki.md](https://github.com/ze-software/ze/blob/main/docs/guide/rpki.md).

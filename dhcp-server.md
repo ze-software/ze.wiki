@@ -20,7 +20,7 @@ service {
 
         shared-network lan {
             subnet 192.168.1.0/24 {
-                range {
+                range pool1 {
                     start 192.168.1.100;
                     stop 192.168.1.200;
                 }
@@ -67,8 +67,8 @@ Each range has an independent bitmap pool. Ranges must not overlap and are alloc
 |---|---|---|---|
 | `dhcp-server/enabled` | boolean | false | Enable the DHCP server. |
 | `dhcp-server/listen-interface` | leaf-list | -- | Interfaces to serve DHCP on. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/start` | IPv4 address | -- | First allocatable address. |
-| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/stop` | IPv4 address | -- | Last allocatable address. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/<name>/start` | IPv4 address | -- | First allocatable address. |
+| `dhcp-server/shared-network/<name>/subnet/<prefix>/range/<name>/stop` | IPv4 address | -- | Last allocatable address. |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/lease-time` | uint32 | 86400 | Lease duration in seconds (60-604800). While the subnet's `dns-source` reaches `received` and no learned resolver is usable, replies carry a 60-second lease instead, so a client that leased with the WAN down renews within a minute of it coming up (RFC 5625 Section 5.3). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/default-router` | IPv4 address | -- | Default gateway (option 3). |
 | `dhcp-server/shared-network/<name>/subnet/<prefix>/server-identifier` | IPv4 address | -- | Address used as option 54 in this subnet's replies. Unset: the listen interface's address in the subnet. |

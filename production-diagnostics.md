@@ -6,28 +6,36 @@ Symptom-based troubleshooting using Ze's built-in diagnostic commands. All comma
 
 | Symptom | First command |
 |---------|--------------|
-| Full incident snapshot | `show system triage` |
+| Full incident snapshot | `show system diagnostics` |
 | BGP session will not establish | `show tcp-check <peer-ip> 179` |
 | Path or routing issue | `show traceroute <dest>` or `monitor traceroute <dest>` |
-| BGP session flapping | `show system kernel-log level warning count 50` |
+| BGP established but no routes | `show policy chain import \| limit peer <name> \| json` |
+| Peer missing our routes | `show policy chain export \| limit peer <name> \| json` |
+| Route missing from the kernel | `show route lookup <destination-ip>` |
+| BGP session flapping | `show system kernel-log \| limit level warning \| first 50` |
 | High CPU | `show system profile cpu duration 10s \| summary` |
 | Lock or channel contention | `show system profile mutex \| summary` or `show system profile block \| summary` |
 | Memory leak | `show system profile heap \| summary` |
-| FD exhaustion | `show system file-descriptors summary` |
-| Goroutine leak | `show system goroutines summary` |
+| FD exhaustion | `show system file-descriptors \| summary` |
+| Goroutine leak | `show system goroutines \| limit mode summary` |
 | Daemon stall or hung command | `show system watchdog` |
 | Execution trace window | `show system trace` |
-| Reload history and correlation | `show system reload history` |
+| Reload history and correlation | `show system reload \| history` |
 | Dataplane drift | `show system drift` |
 | Firewall packet decision | `show firewall trace table <name> ...` |
 | Malformed wire frames | `show system bad-packets` |
 | DNS failure | `show dns lookup <name> type A` |
 | Latency or reachability | `monitor ping <target>` |
-| Process killed | `show system kernel-log level err` |
+| Process killed | `show system kernel-log \| limit level err` |
 | Route, link, or address changes | `monitor system netlink all` |
-| Packet-level debugging | `show capture interface eth0 tcp port 179 count 10 format text` |
-| Config commits and nothing happens | `ze doctor --json`, look for `doctor-config-root-unclaimed` |
-| IPsec peers never establish | `ze doctor --json`, look for `doctor-ipsec-iface` |
+| Packet-level debugging | `show capture interface eth0 format text tcp port 179 \| first 10` |
+| Config commits and nothing happens | `ze doctor '\|' json`, look for `doctor-config-root-unclaimed` |
+| IPsec peers never establish | `show vpn ipsec`, then `ze doctor '\|' json` and look for `doctor-ipsec-iface` |
+| VRRP keeps changing state | `show vrrp` |
+| Login refused after connecting | `show audit \| limit action auth-fail \| last 20` in another session |
+| Upgrade failed | `show system update history` |
+
+Commands that start with `ze` run in a host shell, where the pipe is quoted (`'|'`) so the shell passes it to Ze. The others run at the Ze prompt.
 
 ## Diagnostic commands
 
@@ -58,11 +66,22 @@ monitor ping <target> interval 500ms
 
 Shows live stats: Sent, Recv, Loss%, Last, Min, Avg, Max, StDev. Use `| log` for scrollback output suitable for correlation with other events.
 
+### BGP routes not received or not advertised
+
+```text
+show policy chain import | limit peer <name> | json
+show rib bgp | limit peer <name> | received | first 20
+show policy chain export | limit peer <name> | json
+show rib bgp | limit peer <name> | advertised | first 20
+```
+
+`final-source: rfc8212` means the external peer has no explicit policy in that direction: configure one for the prefixes you intend to exchange. An export `final-source` of `learned-export-policy` also asks for an explicit export policy. To check one prefix, add `| limit exact <prefix>` before the view.
+
 ### Kernel log inspection
 
 ```text
-show system kernel-log level warning count 50
-show system kernel-log level err
+show system kernel-log | limit level warning | first 50
+show system kernel-log | limit level err
 ```
 
 Replaces `dmesg`. Reads from `/dev/kmsg` on Linux.
@@ -85,9 +104,9 @@ Supported profile types are `cpu`, `heap`, `goroutine`, `allocs`, `mutex`, and `
 ### Goroutine inspection
 
 ```text
-show system goroutines summary
-show system goroutines blocked
-show system goroutines full
+show system goroutines | limit mode summary
+show system goroutines | limit mode blocked
+show system goroutines | limit mode full
 ```
 
 A steadily increasing count indicates a leak. Large numbers stuck in "chan receive" or "select" with the same stack suggest leaked goroutines.
@@ -95,8 +114,8 @@ A steadily increasing count indicates a leak. Large numbers stuck in "chan recei
 ### File descriptor usage
 
 ```text
-show system file-descriptors summary
-show system file-descriptors detail
+show system file-descriptors | summary
+show system file-descriptors | recursive
 ```
 
 If total is close to soft-limit, the process is near exhaustion.
@@ -114,7 +133,7 @@ Replaces `ss`. Shows TCP/UDP socket state.
 
 ```text
 show dns lookup <hostname> type A
-show dns cache stats
+show dns cache list | statistics
 show dns cache list
 show dns cache record | limit name <hostname>
 clear dns cache all
@@ -125,11 +144,11 @@ Cache listing shows all entries with remaining TTL. Selective delete and full fl
 ### Live packet capture
 
 ```text
-show capture interface eth0 tcp port 179 count 10 format text
-show capture interface eth0 tcp port 179 duration 10s format pcap
+show capture interface eth0 format text tcp port 179 | first 10
+show capture interface eth0 duration 10s format pcap tcp port 179
 ```
 
-Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format.
+Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format. The filter (`tcp port 179`) goes last.
 
 ### Raw protocol capture
 
@@ -163,10 +182,10 @@ show runtime memory
 
 `show system memory` reads `/proc/self/status` on Linux. Compare `VmRSS` with Go heap-in-use from `show runtime memory`.
 
-### Live runtime triage
+### Live system diagnostics
 
 ```text
-show system triage
+show system diagnostics
 ```
 
 Returns one bounded JSON snapshot combining `version`, `health`, `doctor`, `errors` (cap 32), `warnings` (cap 64), `crashes` (cap 16), `plugins`, `reload` (with `last-operation-id`), `recent-logs` (`warn` and `error` only, cap 32), and `runtime` (`watchdog-running`, `stall-count`, `hung-handler-count`, `bad-packet-count`). Unavailable sections report `available: false`, and capped lists report `total-count` and `truncated`. The handler takes leaf locks only, so it still responds during a reload wedge.
@@ -175,22 +194,22 @@ Returns one bounded JSON snapshot combining `version`, `health`, `doctor`, `erro
 
 ```text
 show system trace
-show system trace id <id>
+show system trace | limit id <id>
 request system trace snapshot
 ```
 
-When opted in with `environment { flight-recorder true; }` (`ze.flight-recorder=true`, default `false`), Ze runs Go's flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring. Automatic captures fire with a 30-second cooldown on recovered task panics, slow plugin deliveries, hung command handlers, and watchdog stalls. `show system trace id <id>` returns base64 trace bytes (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures on demand without waiting for the cooldown.
+Ze runs Go's flight recorder by default, with a 10-second, 4 MiB rolling window and a 4-snapshot ring. To avoid the tracing overhead, set `environment { flight-recorder false; }` (or `ze.flight-recorder=false`) and restart Ze. Automatic captures fire with a 30-second cooldown on recovered task panics, slow plugin deliveries, hung command handlers, and watchdog stalls. `show system trace | limit id <id>` returns base64 trace bytes (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures on demand without waiting for the cooldown.
 
 ### Plugin runtime inspection
 
-Five commands accept `| plugin <name>` to inspect a running plugin process instead of the daemon:
+Five commands accept `| limit plugin <name>` to inspect a running plugin process instead of the daemon:
 
 ```text
-show system goroutines summary | plugin bgp-rib
-show system profile type heap | plugin bgp-rib | summary
-show runtime memory | plugin bgp-rib
-show system memory | plugin bgp-rib
-show log recent | plugin bgp-rib
+show system goroutines | limit mode summary | limit plugin bgp-rib
+show system profile type heap | limit plugin bgp-rib | summary
+show runtime memory | limit plugin bgp-rib
+show system memory | limit plugin bgp-rib
+show log recent | limit plugin bgp-rib
 ```
 
 Inspection runs on an independent SDK worker inside the plugin. If an external plugin RPC fails or times out, Ze never sends `SIGQUIT`. Instead, it returns a non-lethal host snapshot with `fallback: true`, `fallback-reason` (`timeout`, `unsupported`, or `transport-error`), Linux `/proc/<pid>` host statistics, and up to 32 `stderr-tail` lines.
@@ -206,28 +225,28 @@ The always-on liveness watchdog ticks every 2 seconds. It monitors scheduler wak
 ### Reload history and operation correlation
 
 ```text
-show system reload status
-show system reload history count 10
-show log recent | operation <id>
-show log recent | plugin <name> | operation <id>
-show event recent | operation <id>
-show errors | operation <id>
-show audit | operation <id>
-show system reload history | operation <id>
+show system reload | status
+show system reload | history | first 10
+show log recent | limit operation <id>
+show log recent | limit plugin <name> | limit operation <id>
+show event recent | limit operation <id>
+show errors | limit operation <id>
+show audit | limit operation <id>
+show system reload | history | limit operation <id>
 ```
 
-`show system reload status` includes `last-operation-id`. `show system reload history [count <1..32>]` lists recent reload transactions newest first. Use `| operation <id>` across all five surfaces to trace one transaction end to end.
+`show system reload | status` includes `last-operation-id`. `show system reload | history` lists up to 32 recent reload transactions, newest first. Use `| limit operation <id>` across all five surfaces to trace one transaction end to end.
 
 ### Dataplane drift
 
 ```text
 show system drift
-show system drift | subsystem firewall
-show system drift | subsystem fib-kernel
-show system drift | subsystem interface
+show system drift | limit subsystem firewall
+show system drift | limit subsystem fib-kernel
+show system drift | limit subsystem interface
 ```
 
-Runs read-only intent-versus-actual checks across `firewall`, `fib-kernel`, and `interface`, capped at 64 findings per subsystem with a 5-second per-check timeout. Drift also surfaces as `doctor-dataplane-drift` in `show doctor`.
+Runs read-only intent-versus-actual checks across `firewall`, `fib-kernel`, and `interface`, capped at 64 findings per subsystem with a 5-second per-check timeout. Drift also surfaces as `doctor-dataplane-drift` in `show doctor`. The `fib-kernel` check compares every route table: a finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`.
 
 ### Firewall decision trace
 
@@ -241,8 +260,8 @@ Evaluates a synthetic packet against applied firewall tables (`firewall.LastAppl
 
 ```text
 show system bad-packets
-show system bad-packets count 16
-show system bad-packets | protocol bgp
+show system bad-packets | first 10
+show system bad-packets | limit protocol bgp
 ```
 
 Reads a 16-entry circular ring (up to 4 KiB per frame, stored as hex) of offending wire frames: BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and frames attached to recovered `taskguard` panics.
@@ -250,11 +269,12 @@ Reads a 16-entry circular ring (up to 4 KiB per frame, stored as hex) of offendi
 ### Support archive
 
 ```text
+ze request support archive --list-modules
 ze request support archive
 ze request support archive --module config,routes,log-ring,watchdog
 ```
 
-Runs 20 static collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Remote callers (SSH, MCP, REST, gRPC) receive an `archive-key` in the daemon store and retrieve the archive with `show data cat | limit key <key>`.
+Runs 20 static collection modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`). Remote callers (SSH, MCP, REST, gRPC) receive an `archive-key` in the daemon store and retrieve the archive with `show data cat | limit key <key>`. Keep the archive private: even with secrets redacted, it can hold configuration, addresses, logs and packet data.
 
 ### System metrics
 
@@ -269,8 +289,8 @@ On standard Linux distribution kernels (any kernel release not ending in `-ze`),
 
 ```bash
 sudo ze kernel module load
-sudo ze kernel module load | json
-ze doctor --json
+sudo ze kernel module load '|' json
+ze doctor '|' json
 ```
 
 - **Toggle automatic loading:** set `environment { daemon { load-kernel-modules false; } }` (or `ze.daemon.load-kernel-modules=false`) on hosts that manage modules externally.
@@ -291,24 +311,27 @@ When a plugin exits with no successor while Ze runs, Ze retires its dead slot, c
 A config block that commits cleanly and changes no behavior usually reaches nobody. Ze picks the plugins for a config change by matching the changed path against the config roots each plugin declares, and a path that matches nothing is stored and delivered to no one.
 
 ```text
-ze doctor --json
+ze doctor '|' json
 ze show diagnostic doctor-config-root-unclaimed
 ```
 
-The diagnostic names the subtree. The usual cause is a plugin that is not compiled into this binary or did not start; check with `ze plugin list`.
+The diagnostic names the subtree. The usual cause is a plugin that is not compiled into this binary or did not start; check with `ze show plugin list`.
 
 ### IPsec peers never establish
 
 ```text
-ze doctor --json
+ze config validate
+ze doctor '|' json
 ze show diagnostic doctor-ipsec-iface
 ```
 
-Three distinct faults share this code, and each used to be silent. The `vpn ipsec` section failing to parse (a malformed `esp-group` or `ike-group`) was reported by no layer at all, so `ze doctor` said `"ready": true` over a section that cannot be used. An **empty** `interface` leaf passes `ze config validate` and resolves to nothing at runtime, so every peer without an explicit `local-address` fails to establish with only a debug-level line about a missing IPv4 address. An interface name absent from the host gives the same outcome.
+Look first at `show vpn ipsec` and `show log recent | limit level warn | match ike`. `AUTHENTICATION_FAILED` means the secret, certificate or identities differ. `NO_PROPOSAL_CHOSEN` means the IKE group, ESP group or traffic selectors differ.
+
+`ze config validate` parses the `vpn ipsec` section and refuses a malformed one. `doctor-ipsec-iface` then reports an `interface` leaf that is empty, a name the host cannot accept, or a device it cannot find. Omit the leaf if you do not use it. Peers that take their local address from the interface wait for its IPv4 address, and peers with an explicit `local-address` start without it.
 
 ### Crash reports
 
-Ze captures a Go panic's stack trace, with the last 64 log entries before it, and forwards it to syslog at `LOG_CRIT`. Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in the bad-packet ring, and raise `doctor-internal-defect` on the report bus (`show errors`, `show doctor`, and `show system triage`). After a restart, `show crashes` lists the saved reports and `show crashes latest` prints the newest. `ze show crashes` reads them even with no daemon running. `ze.crash.dir` overrides the directory and `ze.crash.keep` (default 5) bounds how many are kept. On an appliance a kernel panic is captured too: see [Appliance](appliance#kernel-crash-capture).
+Ze captures a Go panic's stack trace, with the last 64 log entries before it, and forwards it to syslog at `LOG_CRIT`. Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in the bad-packet ring, and raise `doctor-internal-defect` on the report bus (`show errors`, `show doctor`, and `show system diagnostics`). After a restart, `show crashes` lists the saved reports and `show crashes | latest` prints the newest. `ze show crashes` reads them even with no daemon running. `ze.crash.dir` overrides the directory and `ze.crash.keep` (default 5) bounds how many are kept. On an appliance a kernel panic is captured too: see [Appliance](appliance#kernel-crash-capture).
 
 ### What `ze doctor` checks
 
@@ -336,11 +359,11 @@ A config that uses a subsystem the running kernel cannot carry (IPsec without XF
 
 ## Platform detection
 
-`show system platform` reports the runtime platform type and capability flags.
+`show host | platform` reports the runtime platform type and capability flags.
 
 ```text
-show system platform
-show system platform | json
+show host | platform
+show host | platform | json
 ```
 
 Detected platforms: **gokrazy**, **systemd**, **container**, **plain-linux**, **darwin**.
@@ -351,7 +374,7 @@ The same platform information feeds `ze doctor` checks (for example, gokrazy `/p
 
 ## Platform notes
 
-Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `triage`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
 
 ## See also
 

@@ -1,40 +1,37 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze operates as both a route server (RFC 7947) and an iBGP route reflector (RFC 4456). Route serving is the `bgp-rs` plugin driven by `attach process` bindings; it forwards every received route to every other peer with zero-copy wire optimization when peers share an encoding context. iBGP route reflection is a session-level option (`session/route-reflector-client` plus `session/cluster-id`) that turns an iBGP peer into a reflector client and applies the RFC 4456 rules (ORIGINATOR_ID, CLUSTER_LIST, client vs non-client forwarding).
+Ze operates as both a route server (RFC 7947) and an iBGP route reflector (RFC 4456). Route serving is the `bgp-rs` plugin: it forwards received routes between the peers marked `session/rs-client true`, with zero-copy wire optimization when peers share an encoding context. iBGP route reflection is the `bgp-rr` plugin together with a session-level option (`session/route-reflector-client` plus `session/cluster-id`) that turns an iBGP peer into a reflector client and applies the RFC 4456 rules (ORIGINATOR_ID, CLUSTER_LIST, client vs non-client forwarding).
 
 This page covers both. Pick the mode that matches the deployment: a route server at an IXP or transit exchange, or a route reflector inside an autonomous system.
 
 ## iBGP route reflection (RFC 4456)
 
-An iBGP peer is turned into a reflector client by setting `session/route-reflector-client true;` on it. Ze will then apply the RFC 4456 forwarding rules to routes learned from that peer: routes from a client are forwarded to all other peers (clients and non-clients), routes from a non-client are forwarded to clients only, and the ORIGINATOR_ID plus CLUSTER_LIST attributes are handled automatically.
+An iBGP peer is turned into a reflector client by setting `session/route-reflector-client true;` on it. Ze will then apply the RFC 4456 forwarding rules to routes learned from that peer: routes from a client are forwarded to all other peers (clients and non-clients), routes from a non-client are forwarded to clients only, and the ORIGINATOR_ID plus CLUSTER_LIST attributes are handled automatically. The [`bgp-rr`](bgp-rr) plugin does the forwarding. Ze does not load it by itself, so declare it as a bus endpoint.
 
 ```text
+bus {
+    endpoint bgp-rr { internal bgp-rr; }
+}
+
 bgp {
     router-id 10.0.0.254;
-    session {
-        asn { local 65000; }
-        cluster-id 10.0.0.254;          # optional; defaults to router-id
-    }
+    session { asn { local 65000; } }
 
-    peer client-a {
-        connection { remote { ip 10.0.0.1; } }
+    group clients {
+        connection { local { ip 10.0.0.254; } }
         session {
             asn { remote 65000; }        # iBGP: same AS
             route-reflector-client true;
+            cluster-id 10.0.0.254;       # optional; defaults to router-id
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
-    }
-
-    peer client-b {
-        connection { remote { ip 10.0.0.2; } }
-        session {
-            asn { remote 65000; }
-            route-reflector-client true;
-            family { ipv4/unicast { prefix { maximum 1000000; } } }
-        }
+        peer client-a { connection { remote { ip 10.0.0.1; } } }
+        peer client-b { connection { remote { ip 10.0.0.2; } } }
     }
 }
 ```
+
+`cluster-id` belongs on a group or a peer. Ze refuses it directly under `bgp { session { } }`.
 
 ### What Ze does on reflected routes
 
@@ -70,59 +67,53 @@ The step is `BestStepClusterList` in the code, and the comparison reason an oper
 
 ## Route server (RFC 7947)
 
-The route server model uses the `bgp-rs` plugin, bound per peer via `process`. It forwards every received route to every other peer with no best-path selection, which is what IXP members expect: the server is a transparent bus and the members run their own policy downstream.
+The route server is the `bgp-rs` plugin. It loads with the `bgp` section and forwards received routes between the peers whose session says `rs-client true`, which is what IXP members expect: the server is a transparent bus and the members run their own policy downstream.
 
 ```text
-plugin {
-    internal rs         { use bgp-rs; }
-    internal adj-rib-in { use bgp-adj-rib-in; }
-}
-
 bgp {
     router-id 10.0.0.254;
     session { asn { local 65000; } }
+    filter {
+        import { final accept; }         # add your own filters before you accept real members
+        export { final accept; }
+    }
 
     peer client-a {
-        connection { remote { ip 10.0.0.1; } }
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.254; }
+        }
         session {
             asn { remote 65001; }
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 1000000; } } }
-        }
-        attach process rs {
-            receive [ update-received state open-received refresh ];
-            send    [ update ];
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ];
         }
     }
 
     peer client-b {
-        connection { remote { ip 10.0.0.2; } }
+        connection {
+            remote { ip 10.0.0.2; }
+            local  { ip 10.0.0.254; }
+        }
         session {
             asn { remote 65002; }
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 1000000; } } }
-        }
-        attach process rs {
-            receive [ update-received state open-received refresh ];
-            send    [ update ];
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ];
         }
     }
 }
 ```
 
-Every peer gets both attachments. `bgp-rs` does the forwarding. `bgp-adj-rib-in` stores received routes so they can be replayed when a peer reconnects.
+Two parts of this example are easy to miss:
 
-The received direction is not a preference. A route server that also receives the UPDATEs Ze sends deadlocks: forwarding one raises the sent event that the forward is waiting on. Write `update-received`, never `update`.
+- **`rs-client true`.** Without it a peer is an ordinary BGP peer. `bgp-rib` advertises to it, and the route server does not.
+- **The `filter` block.** Clients are external peers, and RFC 8212 does not exempt a route server. A direction with no explicit policy exchanges no routes.
 
-The block is authoritative since 2026-08-15, so a peer with no `attach process rs` is fed nothing and cannot be announced to. See [Attached programs](peers#attached-programs).
+There is no plugin to declare and nothing to attach. `bgp-rs` does the forwarding, and `bgp-adj-rib-in`, which it brings with it, stores received routes so they can be replayed when a peer reconnects. `attach process` is retired and Ze refuses it: see [Programs and the message bus](peers#programs-and-the-message-bus).
 
 ### A route server without per-peer entries
 
-An IXP route server can take its members from a [dynamic peer group](peers#dynamic-peer-groups) instead of a `peer` block for each one. The group opens its own listening socket, so a configuration that names no static peer still accepts members, and a member inherits the group's `attach process` blocks, its families, its filter chains and its per-peer plugin configuration.
+An IXP route server can take its members from a [dynamic peer group](peers#dynamic-peer-groups) instead of a `peer` block for each one. The group opens its own listening socket, so a configuration that names no static peer still accepts members, and a member inherits the group's `bus` overrides, its families, its filter chains and its per-peer plugin configuration.
 
 ```text
 bgp {
@@ -134,20 +125,19 @@ bgp {
         session {
             asn { local 64500; }
             router-id 198.51.100.1;
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 200000; } } }
         }
         role { import rs; }
-
-        attach process rs {
-            receive [ update-received state open-received refresh ];
-            send    [ update ];
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ];
+        filter {
+            import { final accept; }
+            export { final accept; }
         }
     }
 }
 ```
+
+`role { import rs; }` also inserts the [upstream check](configuration-bgp-role#the-upstream-check) on each member's import chain: a route whose AS path carries one of your transit providers' ASNs is rejected.
 
 A static peer whose address falls inside the range keeps its own session and its own settings.
 
@@ -173,7 +163,7 @@ For a session configured as a route-server client, received optional attributes 
 
 ### Forwarding workers and congestion
 
-Each destination peer has its own long-lived forwarding worker goroutine with a buffered channel. When a destination peer is slower than the update rate, the channel absorbs short bursts (default capacity 4096 items). If the channel fills, items go into a per-worker overflow buffer, and the worker fires a congestion event visible in logs and Prometheus.
+Each destination peer has its own long-lived forwarding worker goroutine with a buffered channel. When a destination peer is slower than the update rate, the channel absorbs short bursts (its depth is `environment { reactor { forward-queue-size } }`). If the channel fills, items go into a per-worker overflow buffer, and the worker fires a congestion event visible in logs and Prometheus.
 
 The overflow uses a two-tier pool. Per-peer pools (64 slots) absorb steady-state traffic. A shared MixedBufMux pool, auto-sized from peer prefix maximums or overridable via `ze.fwd.pool.size`, bounds overflow memory across every peer. Routes are never dropped: missing a route update is worse than using extra memory. When a peer catches up and the channel drains below 25 %, congestion clears.
 
@@ -189,25 +179,38 @@ If `ze_bgp_pool_used_ratio` is above 0.8 in steady state, you are close to conge
 
 ### Convergent replay
 
-When a peer reconnects, the route server replays every stored route from the other peers. The replay is three phases:
+When a peer reconnects, the route server replays the eligible stored routes of the other peers:
 
-1. **Full snapshot replay** from the Adj-RIB-In.
+1. **Full snapshot replay** of every family except FlowSpec, from the Adj-RIB-In.
 2. **Delta loop** that catches routes received during the replay.
-3. **End-of-RIB** sent when the replay has caught up.
+3. **FlowSpec replay** of the currently authorized rules, from `bgp-rib`.
+4. **End-of-RIB** sent when the replay has caught up.
 
-A batch of bug fixes in 2026 closed three latent bugs in this path (wrong-direction dispatch for sent events, nil `WireUpdate` on reflected UPDATEs, and wrong format when the cached route came from the text codec). The event delivery on replay is now event-driven rather than a fixed sleep, and graceful restart, LLGR, and refresh-on-reconnect tests that had flaky timeouts all pass reliably.
+A route the import policy denied is never replayed, although `bgp-adj-rib-in` keeps it for inspection on a route-server client (RFC 7947 Section 2.1). While the replay runs, Ze holds the live forwards for that peer in its queue, so an older stored route cannot overwrite a newer one.
 
-### The plugin bindings in detail
+### Plugin bindings
 
-**`bgp-rs` plugin.** Needs `receive [ update-received state open-received refresh ]` (the UPDATEs the peer sends, its session state, the capabilities in its OPEN, and route refresh) and `send [ update ]` (so it can forward routes back out). Every peer that participates in the route server must have these bindings.
+`bgp-rs` and `bgp-adj-rib-in` register the messages they need when they load, so a peer needs no `bus` block. If you write one, keep these:
 
-**`bgp-adj-rib-in` plugin.** Stores received routes for replay on peer reconnect. Needs `receive [ update-received state ]`. If you do not bind it, reconnecting peers will not get a replay and convergence will be slower.
+| Plugin | Receives from the peer | Sends to the peer |
+|---|---|---|
+| `bgp-rs` | `bgp:update` and `bgp:open`, received direction only, and `bgp:state` | `bgp:update` |
+| `bgp-adj-rib-in` | `bgp:update` and `bgp:update-filtered`, received direction only, and `bgp:state` | nothing here: the route server or reflector sends the replay |
+
+The received direction is not a preference. A route server that also receives the UPDATEs Ze sends deadlocks: forwarding one raises the sent event that the forward is waiting on.
+
+A peer's `send > to` list that names `bgp-rs` or `bgp-rr` must also name `bgp-adj-rib-in`, or the commit is refused.
+
+Without `bgp-adj-rib-in` a client that connects gets no existing unicast routes, only FlowSpec rules, and `ze doctor` warns about it.
 
 ### rs-fast-path grants
 
-`behavior { rs-fast-path enable; }` forwards in place of `bgp-rs`, so it obeys the permissions `bgp-rs` would. It relays an UPDATE only from a source peer that grants `bgp-rs` `receive [ update-received ]` (or `update`, or `*`), and only to a destination peer that grants `bgp-rs` `send [ update ]`. A destination without the send grant is handed back to `bgp-rs`, whose forward is refused and logged as `send refused`. When a peer with `rs-fast-path` lacks either grant, Ze logs one warning as its session comes up naming the missing grant. Fix it with `attach process <rs-name> { receive [ update-received ]; send [ update ]; }`.
+`behavior { rs-fast-path true; }` forwards in place of `bgp-rs`, so it obeys the same bus permissions, which every peer grants by default. Only a `bus` block that narrows a peer can take them away:
 
-`bgp-adj-rib-in` needs only `receive [ update-received state ]` here: when a peer comes up, the route server or reflector reads the stored routes and sends them itself under its own `send [ update ]` grant. An up whose reason is `attached` (a reload that attached `bgp-adj-rib-in` to a session already up) replays nothing.
+- A source peer that does not deliver received `bgp:update` messages to the route server is not relayed at all.
+- A destination peer that does not accept `bgp:update` from the route server is handed back to `bgp-rs`, whose forward is refused and logged as `send refused`.
+
+Ze logs one warning as the session of such a peer comes up, under `doctor-bgp-route-server-not-attached`, naming the missing direction and the command that fixes it. `ze doctor` reports the same finding from the configuration before the daemon starts. The usual fix is to remove the `bus` override.
 
 ### Removing a client's last import policy
 
@@ -223,15 +226,17 @@ Routes in transit are exposed through the cache surface.
 | `request cache retain <id>` | Prevent cache eviction. |
 | `request cache release <id>` | Release a cached message. |
 | `request cache expire <id>` | Remove a cached message immediately. |
-| `request cache forward <id> <peer>` | Forward a cached message to a peer. |
+| `send bgp <selector> cached <id>` | Forward a cached message to the peers the selector matches. |
 
 Use these when you want to inspect or reroute a specific cached message. They are more of a debugging surface than a day-2 operator tool, but they are the mechanism that lets a plugin take control of forwarding decisions for a specific UPDATE.
 
-`request cache forward` is gated by the destination peer's `send` list, like every other rail that reaches a peer's socket. An operator command is not gated: AAA checks the operator before dispatch.
+A plugin that runs `send bgp <selector> cached` reaches only the peers whose bus filter accepts `bgp:update` from it. An operator command is not gated: AAA checks the operator before dispatch.
+
+`show bgp rs` reports the route server itself, with `| status`, `| summary` and `| limit peer <selector>`.
 
 ### Without `bgp-rs`
 
-For ordinary BGP transit without `bgp-rs` or `bgp-rr`, `bgp-rib` advertises selected learned routes to destination peers when the same `bgp-rib` instance receives updates and state from the source peer and holds state, refresh, sent observation, and update send grants for the destination peer. Each destination peer also needs an explicit export policy that accepts learned routes. An absent export policy rejects learned routes (raising `doctor-bgp-learned-export-no-policy` on internal peers or `doctor-bgp-rfc8212-no-policy` on external peers), while locally originated announcements keep their separate policy rules.
+Ordinary BGP transit needs neither `bgp-rs` nor `bgp-rr`. `bgp-rib` advertises the selected learned routes, and its default bus permissions admit it on every peer. A `bus` block that narrows a peer must keep them for `bgp-rib`: received updates and state from a source; state, refresh and sent updates from a destination, which must also accept updates. Each destination peer also needs an explicit export policy that accepts learned routes. An absent export policy rejects learned routes (raising `doctor-bgp-learned-export-no-policy` on internal peers or `doctor-bgp-rfc8212-no-policy` on external peers), while locally originated announcements keep their separate policy rules.
 
 Use `bgp-rs` for an explicit route-server role or `bgp-rr` for a route-reflector role. Those roles keep their own route population and replay behavior.
 
@@ -240,18 +245,18 @@ Use `bgp-rs` for an explicit route-server role or `bgp-rr` for a route-reflector
 | Aspect | Route reflector (RFC 4456) | Route server (RFC 7947) |
 |---|---|---|
 | Intended topology | iBGP inside an AS | eBGP between members at an IXP |
-| Best-path selection | Yes, then forward best path per prefix (or all paths with ADD-PATH) | No, forward every path |
+| Paths a client receives | The elected path per prefix, or all paths with ADD-PATH | The elected path per prefix, or all paths with ADD-PATH |
 | Modifies NEXT_HOP | By default yes on eBGP → iBGP borders (routable inside AS) | No, forward unchanged (RFC 7947) |
 | Adds ORIGINATOR_ID / CLUSTER_LIST | Yes | No |
-| Config knob | `session/route-reflector-client`, `session/cluster-id` | `attach process` bindings for `bgp-rs` and `bgp-adj-rib-in` |
-| Plugin | Built-in reactor logic | `bgp-rs` plugin |
+| Config knob | `session/route-reflector-client`, `session/cluster-id` | `session/rs-client` |
+| Plugin | `bgp-rr`, declared under `bus { endpoint }` | `bgp-rs`, loaded with `bgp` |
 
 Pick based on intent: if you want to distribute routes inside an AS without a full iBGP mesh, it is a route reflector. If you want a transparent route exchange where members build their own RIBs from every available path, it is a route server.
 
 ## See also
 
 - [ADD-PATH](add-path) for the capability that makes route servers useful.
-- [Peers — Session policy](peers#session-policy) for the `route-reflector-client`, `cluster-id`, and `next-hop` knobs.
+- [Peers: Session policy](peers#session-policy) for the `route-reflector-client`, `cluster-id`, and `next-hop` knobs.
 - [BGP peers](peers) for the surrounding peer configuration.
 - [Route server blueprint](route-server-at-an-ixp) for an end-to-end worked example.
 - [Route filters](redistribution) for the loop-detection filter that enforces RFC 4456 Section 8 checks.

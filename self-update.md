@@ -2,6 +2,8 @@
 
 Ze can automatically download, verify, and install firmware updates on direct `/usr/local` Linux deployments. Every update path (automatic `auto-apply`, manual `download` and `apply`, and passive `update-check`) verifies an OpenSSH SSHSIG cryptographic signature (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`, namespace `ze-update@ze-software.net`, SHA-512; `ssh-ed25519` and other key types are rejected) over exact statement bytes before advertising or downloading a release, with no unverified fallback. Verified release archives unpack into a new version directory (`<prefix>/lib/ze/<release>/`) beside the running version behind the root-owned `<prefix>/bin/ze` POSIX launcher, and optionally restart into the new release.
 
+**You need your own update server and signing key today.** Ze carries no release signing key of its own yet, so it refuses every update until you configure a [`trusted-key`](#client-configuration). [Nightly builds](install#install-a-nightly-build) are unsigned and cannot be installed this way.
+
 ## Platform-aware backend
 
 The update path depends on the platform and installation method:
@@ -10,7 +12,7 @@ The update path depends on the platform and installation method:
 |----------|---------|-----------|
 | Direct Linux (`/usr/local`) | `ze-self-update` | Signed manifest verification (`ecdsa-sha2-nistp384` / `ssh-mldsa-87`), bounded `.tar.gz` archive download and SHA-256 verification (re-hashed before staging), atomic rename into `<prefix>/lib/ze/<release>/` beside the running version, deterministic spread scheduling, maintenance windows, server-side pause, and persisted update history. Everything on this page applies. |
 | Package-managed (`.deb`, `.rpm`, Homebrew) | `package-managed` | Selected whenever `<prefix>/share/ze/install-method` is present (`deb`, `rpm`, `homebrew`) or unreadable/unrecognized (fail-closed). Refuses all self-update mutations and prints the exact host package-manager upgrade command. `ze doctor` warns with `doctor-update-package-managed` when `auto-apply true` is configured. |
-| Gokrazy appliance | `gokrazy-ab` | Probes the gokrazy management socket for reachability and features and refuses self-update commands. Gokrazy owns image updates (atomic A/B partition swap); images verify signed root, boot, bootonly, and MBR payloads against `/etc/ze/image-signing.pub` and a monotonic signing-time floor (with `/divert` and `/uploadtemp/` disabled), and older unsigned images report `doctor-image-verification-inactive`. Push images with `./ze-host appliance push <name>`. See [Appliance](appliance). |
+| Gokrazy appliance | `gokrazy-ab` | Probes the gokrazy management socket for reachability and features and refuses self-update commands. Gokrazy owns image updates (atomic A/B partition swap); images verify signed root, boot, bootonly, and MBR payloads against `/etc/ze/image-signing.pub` and a monotonic signing-time floor (with `/divert` and `/uploadtemp/` disabled), and older unsigned images report `doctor-image-verification-inactive`. Push images with `./bin/ze-host appliance push <name>`. See [Appliance](appliance). |
 
 `show system update` reports the active backend and verifying `signing-key-fingerprint`. The rest of this page describes the direct Linux `ze-self-update` backend.
 
@@ -18,12 +20,15 @@ The update path depends on the platform and installation method:
 
 ### ze update serve
 
-Ze includes a standalone update server for build infrastructure:
+Ze includes a standalone update server for build infrastructure. Create a signing key once, sign each release archive, then serve it:
 
 ```bash
-ze appliance sign binary /path/to/ze_26.12.03_linux_amd64.tar.gz version 26.12.03
-ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
+ssh-keygen -t ecdsa -b 384 -N "" -f ./ze-update-key
+./bin/ze-host appliance sign binary /path/to/ze_26.50.31_linux_amd64.tar.gz version 26.50.31 key ./ze-update-key
+ze update serve --archive /path/to/ze_26.50.31_linux_amd64.tar.gz --listen :8080
 ```
+
+`./bin/ze-host` is the build-host driver, which `./le build host-driver` builds in a source checkout. The ordinary `ze` binary has no `appliance` command. Your routers trust the public key in `ze-update-key.pub`.
 
 | Path | Purpose |
 |------|---------|
@@ -39,7 +44,7 @@ A running daemon can serve the same endpoints itself, from any command surface (
 
 ```text
 update serve                                                                # answers {"running": false, "paused": false}
-update serve start listen :8080 archive /path/to/ze_26.12.03_linux_amd64.tar.gz
+update serve start listen :8080 archive /path/to/ze_26.50.31_linux_amd64.tar.gz
 update serve pause                                                          # toggles the pause, answers the state it left
 update serve stop                                                           # answers once the server has ended
 ```
@@ -64,7 +69,7 @@ Any HTTPS server returning the signed manifest envelope works:
     "statement": "<base64-encoded exact bytes of BinaryStatement JSON>",
     "signature": "-----BEGIN SSH SIGNATURE-----\n...\n-----END SSH SIGNATURE-----\n",
     "paused": false,
-    "download-url": "https://cdn.example.com/releases/ze_26.12.03_linux_amd64.tar.gz"
+    "download-url": "https://cdn.example.com/releases/ze_26.50.31_linux_amd64.tar.gz"
 }
 ```
 
@@ -73,24 +78,26 @@ The `statement` field holds base64-encoded exact JSON bytes signed under OpenSSH
 ```json
 {
     "format": "ze-update-statement-1",
-    "version": "26.12.03",
+    "version": "26.50.31",
     "os": "linux",
     "arch": "amd64",
     "flavor": "distro",
     "sha256": "a1b2c3d4...64hex",
     "size": 52428800,
-    "minimum-version": "26.11.28",
-    "issued": "2026-12-03T12:00:00Z"
+    "minimum-version": "26.48.61",
+    "issued": "2026-12-09T12:00:00Z"
 }
 ```
 
-`statement` and `signature` are mandatory for every update path. Release versions follow numeric CalVer order (`YY.MM.DD` or `YY.MM.DD.N` day-counter versions). Optional envelope fields are `paused` and `download-url` (under the same HTTPS/loopback URL rule as `url` below); optional statement field `minimum-version` enforces sequential upgrades.
+`statement` and `signature` are mandatory for every update path. Release versions are named `YY.WW.DR` (ISO week-year, ISO week, ISO weekday, release within the day) and compare in numeric order. Optional envelope fields are `paused` and `download-url` (under the same HTTPS/loopback URL rule as `url` below); optional statement field `minimum-version` enforces sequential upgrades.
 
 The server answers each request where it is asked. Ze follows a redirect of the manifest or of the archive only within the scheme and host of the request: a redirect to another host, or from `https` to `http`, is refused, and the target receives nothing. Configure the `url` the manifest really lives at, and name an archive on another host in `download-url`. The refusal reads "redirects to ..., and Ze did not follow it", and its `fix:` line sets `url` to the final manifest location, or asks the server to publish the archive's location as `download-url`, or to answer over `https` with no redirect.
 
 ## Client configuration
 
-Configure up to 16 `trusted-key` OpenSSH public key lines (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`) when running your own update server or pinning keys. When at least one `trusted-key` is configured, it replaces the compiled-in Ze release keys rather than adding to them. When neither configured nor compiled-in keys are present, `ze doctor` reports `doctor-update-no-trusted-key` and verification fails closed. Signature failures raise `doctor-update-signature-invalid`.
+Configure at least one `trusted-key`, and up to 16. Each is an OpenSSH public key line (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`). Without one, `ze doctor` reports `doctor-update-no-trusted-key` and every update is refused. If a later release does carry its own keys, a configured `trusted-key` replaces them rather than adding to them. Signature failures raise `doctor-update-signature-invalid`.
+
+In the examples below, replace the entire quoted `trusted-key` value with the line in your signing key's `.pub` file.
 
 ### Check-only (default)
 
@@ -98,7 +105,7 @@ Configure up to 16 `trusted-key` OpenSSH public key lines (`ecdsa-sha2-nistp384`
 system {
     update-check {
         url https://update.example.com/version.json;
-        trusted-key "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ... ops@example.com";
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com";
     }
 }
 ```
@@ -113,7 +120,7 @@ The `url`, and a manifest's `download-url`, must be HTTPS. Plain HTTP is accepte
 system {
     update-check {
         url https://update.example.com/version.json;
-        trusted-key "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ... ops@example.com";
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com";
         interval 3600;
         auto-apply true;
         spread 1800;
@@ -136,7 +143,7 @@ Check hourly. On new version: wait a random delay up to 30 minutes (spread), dow
 system {
     update-check {
         url https://update.example.com/version.json;
-        trusted-key "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ... ops@example.com";
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com";
         interval 300;
         auto-apply true;
         spread 0;
@@ -164,9 +171,20 @@ update system firmware rollback    # Prints the three-step versioned rollback co
 
 Manual commands bypass spread and maintenance window. `download` and `apply` also bypass server-side pause, while always enforcing signature and digest verification.
 
+During staging, before atomically renaming the new release directory into `<prefix>/lib/ze/<release>/`, Ze verifies `<staging>/ze version` and validates the active configuration with `<staging>/ze [--plugin <name>...] config validate --local <file|->` (with `ZE_VERSION` removed and a 15-second timeout; stored configs are piped read-only over stdin `-`). If the staged release refuses the configuration, Ze deletes the staging directory without renaming or restarting, records `failed-config-incompatible` in `show system update history`, and raises `doctor-update-config-incompatible` with a redacted diagnostic and fix. When a later validation passes, that warning is cleared.
+
+When installing a release manually with `ze install release <tarball>`, the launcher prints the command to validate your configuration with the new release before restarting:
+
+```text
+To validate your configuration before restarting:
+  ZE_VERSION=<release> ze config validate --local <config-file>
+```
+
+Passing `--local` tells the new release to validate with its own schema and local external-plugin declare mode instead of forwarding the check to the running daemon over SSH.
+
 ## Rollback
 
-Versioned `/usr/local` installs keep previous releases intact under `<prefix>/lib/ze/<release>/` and never create a `.prev` backup file. Because a running daemon cannot remove the version directory it runs from, `update system firmware rollback` refuses and prints the three rollback commands:
+Versioned `/usr/local` installs keep previous releases intact under `<prefix>/lib/ze/<release>/` and never create a `.prev` backup file. Because a running daemon cannot remove the version directory it runs from, `update system firmware rollback` refuses, changes nothing, and prints the three rollback commands:
 
 ```bash
 sudo systemctl stop ze.service
@@ -195,9 +213,9 @@ If the server sets `minimum-version` in the signed statement, devices running an
 | Symptom | Cause |
 |---------|-------|
 | "not configured" | No `url` in `update-check` config. |
-| "sent no signature" | Server manifest lacks `statement` or `signature`; sign with `ze appliance sign binary <path> version <v>`. |
-| "which this router does not trust" | Signing key fingerprint is not in `trusted-key` (or compiled-in release keys); add it with `set system update-check trusted-key "<key line>"`. |
-| "no update key is trusted" | Neither `trusted-key` nor compiled-in keys are present; configure `trusted-key` (`doctor-update-no-trusted-key`). |
+| "sent no signature" | Server manifest lacks `statement` or `signature`; on the build host, sign with `./bin/ze-host appliance sign binary <path> version <v> key <key-file>`. |
+| "which this router does not trust" | Signing key fingerprint is not in `trusted-key`; add it with `set system update-check trusted-key "<key line>"`. |
+| "no update key is trusted" | No `trusted-key` is configured; add one (`doctor-update-no-trusted-key`). |
 | "unsupported SSH key type" | Only `ecdsa-sha2-nistp384` and `ssh-mldsa-87` are accepted (`ssh-ed25519` is rejected). |
 | "waiting for spread" | Spread delay not elapsed. Use `update system firmware download` to bypass. |
 | "waiting for maintenance window" | Outside configured window. Use `update system firmware apply` to bypass. |
@@ -205,6 +223,7 @@ If the server sets `minimum-version` in the signed statement, devices running an
 | "checksum mismatch" | Archive changed on server or on disk during wait; re-sign and restart `ze update serve`. |
 | "Ze home ... is not writable" | `<prefix>/lib/ze` is not writable by `ze` (`doctor-ze-home-not-writable`); run `sudo ze install systemd` and verify with `ze doctor`. |
 | "in-place firmware rollback is not supported" | Stop the service, run `sudo ze uninstall version <release>`, and start the service again. |
+| "update to ... blocked: the new release refused" (`failed-config-incompatible` / `doctor-update-config-incompatible`) | The staged release rejected the active configuration before rename; inspect `show system update history` and `ze show doctor`, fix the reported line (or run `ze config migrate`), then retry `update system firmware apply`. |
 | "redirects to ..., and Ze did not follow it" | Follow the error's `fix:` line to point `url` or `download-url` at the final HTTPS target. |
 
 ## See also

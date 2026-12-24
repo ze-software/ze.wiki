@@ -34,20 +34,20 @@ interface {
 }
 ```
 
-| Type | MAC required | Notes |
-|---|---|---|
-| `ethernet` | Yes | Physical Ethernet interface. |
-| `veth` | Yes | Virtual Ethernet pair. |
-| `bridge` | Yes | Bridge interface. STP optional. |
-| `bond` | No | Link aggregation (`802.3ad` LACP or static modes). Both `kernel` and post-release `vpp`. |
-| `dummy` | No | Virtual dummy interface. |
-| `loopback` | No | Container, no key. |
-| `tunnel` | Depends | GRE/IPIP/SIT/IP6TNL. `gretap` and `ip6gretap` require MAC. |
-| `wireguard` | No | WireGuard encrypted tunnel with peer reconciliation. |
-| `pppoe-client` | No | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
-| `xfrm` | No | XFRM interface for route-based IPsec. See [IPsec VPN](ipsec). |
+| Type | Notes |
+|---|---|
+| `ethernet` | Physical Ethernet interface. |
+| `veth` | Virtual Ethernet pair. |
+| `bridge` | Bridge interface. STP optional. |
+| `bond` | Link aggregation (`802.3ad` LACP or static modes). Both `kernel` and post-release `vpp`. |
+| `dummy` | Virtual dummy interface. |
+| `loopback` | Container, no key. |
+| `tunnel` | GRE, IPIP, SIT, IP6TNL and VXLAN. |
+| `wireguard` | WireGuard encrypted tunnel with peer reconciliation. |
+| `pppoe-client` | PPPoE client (RFC 2516). Dials AC over a physical Ethernet interface. |
+| `xfrm` | XFRM interface for route-based IPsec. See [IPsec VPN](ipsec). |
 
-The `mac` container carries two independent leaves. `mac { address }` overrides the operational MAC and is the binding shown above. `mac { match }` selects which kernel device a logical name resolves to by hardware MAC (see [Binding by hardware MAC](#binding-by-hardware-mac)). They are independent: a NIC can be matched by its permanent MAC and have its operational MAC overridden at once.
+No type requires a MAC address. The `mac` container carries two independent leaves. `mac { address }` overrides the operational MAC and is the binding shown above. `mac { match }` selects which kernel device a logical name resolves to by hardware MAC (see [Binding by hardware MAC](#binding-by-hardware-mac)). They are independent: a NIC can be matched by its permanent MAC and have its operational MAC overridden at once.
 
 ## Logical name and the resolver
 
@@ -55,7 +55,7 @@ The name under `interface { ethernet <name> { } }` is a logical, human-readable 
 
 By default the logical name is also used as the kernel device name, so every interface whose name already matches its kernel device resolves unchanged. A shared resolver in the `iface` component maps each logical name to its kernel device and serves the ifindex, MAC, MTU, and addresses. Every operator-facing operation that takes an interface goes through this one resolver: the config apply path, the `iface` create/delete ops, the DHCP client socket binding, and the routing and protocol consumers all act on the bound kernel device. Interface administrative state (`disable`), MTU, MAC address, and interface/IP address migration are declarative through configuration editing and `commit`; no `request interface` mutation command (`migrate`, `up`, `down`, `mtu`, `mac`) exists.
 
-No consumer resolves a kernel device on its own. A checks gate, `./le iface-resolution`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
+No consumer resolves a kernel device on its own. A checks gate, `./le arch iface-resolution check`, scans the tree and fails the build for any new direct kernel resolution (`netlink.LinkByName`, `net.InterfaceByName`, the `SIOCGIFINDEX` ioctl) outside a small justified allowlist. New consumers must call `iface.Resolve` / `iface.Addresses` / `iface.Subscribe` or the dispatch ops, so the binding selectors below are honored everywhere instead of forcing the logical name to equal the kernel device.
 
 ### The `os-name` selector
 
@@ -122,6 +122,8 @@ By default `ze init` claims every discovered device, including devices owned by 
 
 A discovered ethernet binds by its factory address, `mac { match <permanent MAC> }`, and carries no `mac { address }` override. The factory address survives a kernel rename and an operational override, while an override written onto an entry bound by name would be imposed on whichever NIC the kernel next gave that name. An ethernet whose driver reports no permanent address, or whose permanent address another NIC also reports, falls back to the `os-name` selector, because a commit whose selector names two devices is refused. Bridge, veth and dummy entries keep `mac { address }`, which pins the kernel's random choice across a recreate.
 
+A bond or a tunnel is discovered but gets no generated entry: write that one yourself.
+
 The generated config is a starting point. Rename the entries to something descriptive: the selector keeps mapping the renamed entry back to the device.
 
 ## Logical units
@@ -163,8 +165,6 @@ Creating a unit with a VLAN tag creates a VLAN subinterface. Removing the unit r
 | `interface <kind> <name> { disable; }` | Ze skips the interface at every apply step: no device is created, no address installed, no DHCP client started, no router advertisement sent. A running DHCP client stops and removes the address and default route its lease installed. A device Ze created earlier is deleted. |
 | `unit <name> { disable; }` | The same for one unit: none of its addresses, no mirror, no DHCP client, no router advertisement. A VLAN subinterface Ze created for the unit is deleted. |
 
-Earlier builds removed only the addresses, so a disabled interface still ran its DHCP client, installed the lease, and sent IPv6 Router Advertisements.
-
 ### VLAN 802.1p QoS maps
 
 VLAN units support ingress and egress QoS maps that translate between 802.1p PCP values and internal Linux priority levels. Configure them under the unit:
@@ -172,14 +172,16 @@ VLAN units support ingress and egress QoS maps that translate between 802.1p PCP
 ```text
 unit vlan100 {
     vlan-id 100;
-    qos {
-        ingress-map [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
-        egress-map  [ 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 ];
+    ingress-qos-map 6 {     # a frame received with PCP 6
+        priority 6;         # gets internal priority 6
+    }
+    egress-qos-map 6 {      # a packet with internal priority 6
+        pcp 6;              # leaves with PCP 6
     }
 }
 ```
 
-Each entry is `priority:pcp` (ingress) or `priority:pcp` (egress). Named class-of-service profiles can be assigned at the interface or unit level via the `cos` plugin. See [Class of Service](class-of-service) for the full profile and RADIUS integration.
+`ingress-qos-map` is keyed by the received PCP and `egress-qos-map` by the internal priority, one entry for each value. Every value is 0 to 7, and a value with no entry maps to 0. The maps need a `vlan-id`, and a reload that changes them reprograms the VLAN in place. Named class-of-service profiles can be assigned at the interface or unit level via the `cos` plugin. See [Class of Service](class-of-service) for the full profile and RADIUS integration.
 
 ## Addressing
 
@@ -202,11 +204,13 @@ The monitor seeds its link index-to-name cache when it starts. Netlink link subs
 
 ### Which addresses the config owns
 
-Every commit, VPP connect and owned-address change reconciles each enabled unit: it adds the addresses the config and the owned-address registry name, and removes every other address on the unit, such as one an operator added by hand or one a dropped config line left behind. Three kinds stay: a DHCPv4 or DHCPv6 lease (its client registers it while it holds it), an address with a finite valid lifetime (SLAAC), and an IPv6 link-local the config never named (the kernel makes one on every IPv6 link).
+Every commit, VPP connect and owned-address change reconciles each enabled unit: it adds the addresses the config and the owned-address registry name, and removes every other address on the unit, such as one an operator added by hand or one a dropped config line left behind. Four kinds stay: the kernel's own `127.0.0.1/8` and `::1/128` on the loopback, a DHCPv4 or DHCPv6 lease (its client registers it while it holds it), an address with a finite valid lifetime (SLAAC), and an IPv6 link-local the config never named (the kernel makes one on every IPv6 link).
 
 The first configured address is the primary. A unit's `address` list is installed in the order written, IPv4 before IPv6, so the first address is added first and the kernel lists it first: the DHCP server takes the segment's home subnet from it, and source-address selection prefers it. Reordering the list of a live interface does not move an address already installed.
 
-A VLAN unit carries its parent's MTU: every commit sets each VLAN sub-interface of an ethernet entry that has an `mtu` to that MTU, and a failed commit restores the parent first, then each VLAN. An omitted `mtu` leaves the device's MTU alone, so a device Ze creates keeps the kernel's value (1500 for dummy, veth or bridge, 1420 for wireguard, the underlay less the encapsulation for a tunnel).
+A VLAN unit carries its parent's MTU: every commit sets each VLAN sub-interface of an ethernet entry that has an `mtu` to that MTU, and a failed commit restores the parent first, then each VLAN. An entry that never had an `mtu` leaves the device's MTU alone, so a device Ze creates keeps the kernel's value (1500 for dummy, veth or bridge, 1420 for wireguard, the underlay less the encapsulation for a tunnel).
+
+**Deleting `mtu` or `mac { address }` puts the old value back.** Before its first MTU write to a device, Ze saves the MTU the device and its configured VLANs had, and restores it when the `mtu` leaf, or the entry that carries it, is deleted. Deleting `mac { address }` restores the permanent hardware address, or, on a device that reports none (a veth or a bridge, for instance), the address Ze saved before it changed it. The saved values last until the next boot of the machine. Without a persistent store Ze saves nothing, and the MTU then stays as it is.
 
 Whether a device exists is read before it is created, from the link alone. A link read that fails fails the commit, naming the device, rather than reading as absent. A device that already existed is kept by the undo of a failed apply, and the undo deletes only the devices the apply created.
 
@@ -280,7 +284,9 @@ interface {
 }
 ```
 
-Both address families can run concurrently. Leases are installed directly via netlink and the bus emits `interface/dhcp/lease-acquired`, `lease-renewed`, and `lease-expired` events with the address, prefix, router, DNS servers, and lease time.
+On a unit with a `vlan-id`, the client, the leased address and the default route are on the VLAN (`uplink.100`), not on its parent.
+
+Both address families can run concurrently. Leases are installed directly via netlink and the bus emits `interface/dhcp-acquired`, `interface/dhcp-renewed`, and `interface/dhcp-expired` events with the address, prefix, router, DNS servers, and lease time.
 
 ## Bridges
 
@@ -308,7 +314,7 @@ interface {
 }
 ```
 
-Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name. A bridge with exactly one member enslaves it correctly; an earlier release silently enslaved nothing, with no error, when `member` held a single entry.
+Member ports are listed on the bridge itself, referring to ethernet interfaces by their Ze name, not by the OS name. If a member's entry carries a `mac { match }` or `os-name` selector, ze enslaves the kernel device that selector resolves to, not whatever device happens to carry the member's logical name.
 
 ## Bonding and LACP
 
@@ -381,7 +387,7 @@ Ze writes these directly to `/proc/sys/net/ipv4/...` or `/proc/sys/net/ipv6/...`
 
 ## Offload and packet steering
 
-Per-interface offload settings live in an `offload` container on L2 interface kinds (ethernet, veth, bridge, dummy). Each feature is a boolean: `true` to enable, `false` to disable, absent to leave at OS default.
+Per-interface offload settings live in an `offload` container on L2 interface kinds (ethernet, veth, bridge, bond, dummy). Each feature is a boolean: `true` to enable, `false` to disable, absent to leave at OS default.
 
 ```text
 interface {
@@ -413,7 +419,7 @@ Applied directly via kernel ioctl (SIOCETHTOOL) or sysfs. No `ethtool` binary re
 
 ## Traffic mirroring
 
-Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `mirror` container under an interface names the source and the destination, and Ze manages the `tc` setup and cleanup.
+Ingress and egress mirroring via `tc mirred` is supported and idempotent. The `mirror` container under a unit names the source and the destination, and Ze manages the `tc` setup and cleanup.
 
 A mirror's `ingress` or `egress` must name an interface the config declares (an entry, a veth peer, or a VLAN unit written `<interface>.<vlan-id>`): the commit refuses any other name, and names the set command that declares it. A VLAN unit target is the VLAN on the device its parent entry selects, so a mirror toward `capture.100` of a `mac match` entry copies to `<selected device>.100`, and waits, with a warning, while the parent selects no device.
 
@@ -514,16 +520,22 @@ The `remote` is mandatory and must be a specific address on every tunnel kind. C
 | Type | Description |
 |------|-------------|
 | `gre` | GRE point-to-point tunnel. |
-| `gretap` | GRE L2 tunnel (carries Ethernet frames). Requires `mac { address }`. |
+| `gretap` | GRE L2 tunnel (carries Ethernet frames). `mac { address }` is optional. |
 | `ipip` | IPv4-in-IPv4 tunnel. |
 | `sit` | IPv6-in-IPv4 tunnel. |
 | `ip6gre` | GRE over IPv6. |
-| `ip6gretap` | GRE L2 over IPv6. Requires `mac { address }`. |
+| `ip6gretap` | GRE L2 over IPv6. `mac { address }` is optional. |
 | `ip6tnl` | IPv6-in-IPv6 tunnel. |
 | `ipip6` | IPv4-in-IPv6 tunnel. Same kernel driver as `ip6tnl`, different inner protocol. |
 | `vxlan` | VXLAN overlay over a UDP/IPv4 underlay. Mandatory `vni` (1..16777215), optional `port` (default 4789). |
 
-The IPv4-underlay kinds (`gre`, `gretap`, `ipip`, `sit`) take a `ttl` leaf for the outer header, default 64, matching the `hoplimit` default of the IPv6-underlay kinds. `ttl 0` makes the kernel copy the inner packet's TTL, which drops traffic early when the underlay is more than one hop, so it is no longer the default. Only the netlink backend implements `ttl`: the VPP tunnel API carries no outer TTL, and a commit that sets one on the VPP backend is refused.
+The IPv4-underlay kinds (`gre`, `gretap`, `ipip`, `sit`) take a `ttl` leaf for the outer header, default 64, matching the `hoplimit` default of the IPv6-underlay kinds. `ttl 0` makes the kernel copy the inner packet's TTL, which drops traffic early when the underlay is more than one hop, so it is no longer the default. Only the kernel backend implements `ttl`: the VPP tunnel API carries no outer TTL, and a commit that sets one on the VPP backend is refused.
+
+**Key.** The GRE kinds take a `key`, any 32-bit value, 0 included. A `gre` or `gretap` tunnel with `key 0` refuses a packet that carries no key. `ip6gre` and `ip6gretap` treat a packet with no key as key 0.
+
+**Fragmentation.** The outer IPv4 header carries the Don't Fragment bit, and `no-pmtu-discovery` clears it. Linux cannot do that for every `ttl`, so Ze refuses the pairs that would not work: on `sit` any `ttl` other than 64 or 0, and on `ipip` any `ttl` other than 0. An `ipip` tunnel with `no-pmtu-discovery` therefore needs `ttl 0` written out, because its default is 64.
+
+A reload that changes the encapsulation of a tunnel deletes the device and creates it again, so traffic on that tunnel stops for a moment.
 
 All nine kinds are available on the gokrazy appliance image. The appliance kernel
 builds `NET_IPGRE_DEMUX`, `NET_IPGRE`, `IPV6_GRE`, `NET_IPIP`, `IPV6_TUNNEL`,
@@ -577,6 +589,8 @@ interface {
 }
 ```
 
+`allowed-ips` takes prefixes, host addresses, and `@<name>` for a `policy address-group`. `none` clears the list. A prefix with host bits set is refused, and so is a prefix that two peers of one interface both hold.
+
 Peers are reconciled on `commit`: added peers are created, removed peers are deleted, changed peers are updated in place. Interface deletion during reconciliation is also handled.
 
 ## Route priority
@@ -613,7 +627,7 @@ last.
 
 Before this release Ze installed a learned default at metric 0, where a plain
 static default route also lands, so the learned route replaced the operator's
-static default and took its gateway. Read the routes with `show route default`: a
+static default and took its gateway. Read the routes with `show route | limit prefix default`: a
 learned default that read `metric 0` yesterday reads `metric 254` today. Any policy
 that matches on that metric (an `ip rule`, a firewall mark, a monitoring check)
 must name 254. To keep the old metric, write `route-priority 0`. An explicit 0 is
@@ -756,7 +770,7 @@ zero-like cases apart:
 | `lifetime 0` | 0 | Stop using these resolvers. |
 | `lifetime 4294967295` | 4294967295 | Use the resolvers, and never expire them. |
 
-`rdnss { dns-source { ... } }` chooses where the advertised resolvers come from, with the same `source`, `mode` and `received-interface` as the router's list (see [DNS](dns#where-the-routers-servers-come-from)). `configured` is `server`, `received` is every IPv6 resolver Ze learned (DHCPv6, an accepted RA, the host's resolv.conf), and `self` is the unit's own global or unique-local address. `radius` is refused. With no `dns-source` the list is `source [ configured received ]`, `mode first-usable`: a unit with `server` set advertises exactly that, and a unit with none advertises the learned resolvers instead of no RDNSS option.
+`rdnss { dns-source { ... } }` chooses where the advertised resolvers come from, with the same `source`, `mode` and `received-interface` as the router's list (see [DNS](dns#where-the-routers-servers-come-from)). `configured` is `server`, `received` is every IPv6 resolver Ze learned from DHCPv6 or an accepted RA (never the host's resolv.conf), and `self` is the unit's own global or unique-local address. `radius` is refused. With no `dns-source` the list is `source [ configured received ]`, `mode first-usable`: a unit with `server` set advertises exactly that, and a unit with none advertises the learned resolvers instead of no RDNSS option.
 
 | Case | What the RDNSS option carries |
 |---|---|
@@ -845,14 +859,15 @@ Addresses:
 | Command | Returns |
 |---|---|
 | `show interface` | Every interface (summary; add `\| extensive` for full detail). Narrow by type with `show interface \| limit type bond`. For bonds, the JSON payload includes a `bond` object with mode, hash policy, aggregator ID, and per-member LACP state. |
-| `show interface brief` | One line per interface: name, state, IP, MTU. |
+| `show interface \| summary` | One line per interface. |
 | `show interface \| limit type <type>` | Only the interfaces of that type. An invalid type lists the valid ones. |
-| `show interface errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
-| `show interface rate [<name>]` | Per-second rates. |
+| `show interface \| errors` | Only the interfaces with a non-zero Rx/Tx error or drop counter. |
+| `show interface rate` | Per-second rates. `\| limit name <name>` selects one interface. |
 | `show interface \| limit name <name> \| extensive` | One interface, full detail. |
-| `show interface counters \| limit name <name>` | One interface, counters. |
+| `show interface \| limit name <name> \| counters` | One interface, counters. |
+| `show interface scan` | Every interface the host has: name, Ze type and MAC address. |
 
-Operational display commands stop at their subject and narrow server-side through `| limit <key> <value>` (with optional `| extensive` for full detail). Retired spellings such as `show interface name <name> detail`, `show interface name <name> counters`, and `show interface type <type>` are refused.
+Operational display commands stop at their subject and narrow server-side through `| limit <key> <value>` (with optional `| extensive` for full detail). Retired spellings such as `show interface brief`, `show interface errors`, `show interface name <name> detail`, and `show interface type <type>` are refused.
 
 ## Interface scanning
 
@@ -919,9 +934,15 @@ monitor interface rate           # Live streaming
 
 Twelve Prometheus gauges under `ze_interface_*` expose the rates. Bond interfaces also export `ze_interface_bond_members_active` and `ze_interface_bond_members_configured`. The web UI includes rate columns in the interface table.
 
+## Network instances (VRF)
+
+Ze cannot run a named network instance yet. The configuration grammar exists, `network { instance <name> { table <id>; interface [ ... ]; } }` with a table ID from 1000 to 1999, but Ze refuses every config that declares an instance. Every interface belongs to the one instance that runs, `default`, which uses the kernel main table. `show network instance` lists it, and answers the same `default` row on every router.
+
+To give some traffic its own routes today, use a [named routing table](static-routes#routing-tables) with [Policy Routing](policy-routing).
+
 ## What is not implemented
 
-A few things you would expect on a more mature network OS are not in Ze. The honest list: VRF route isolation, ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN, VRRP, and bonding/LACP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, VRRP has its own [page](vrrp), and bonding/LACP is configured under `interface bond <name>` on both `kernel` and post-release `vpp`. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
+A few things you would expect on a more mature network OS are not in Ze. The honest list: VRF route isolation (see [Network instances](#network-instances-vrf)), ERSPAN, MACsec, Geneve, physical-layer tuning (speed, duplex, autoneg), and 802.1X. VXLAN, VRRP, and bonding/LACP were on this list and are no longer: VXLAN is a tunnel encapsulation on both backends, VRRP has its own [page](vrrp), and bonding/LACP is configured under `interface bond <name>` on both `kernel` and post-release `vpp`. The capability table in the [in-tree interfaces features page](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md) has the full list.
 
 ## See also
 

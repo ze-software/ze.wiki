@@ -58,12 +58,16 @@ Inherited template `capability`, `family`, and `nexthop` blocks merge keyword by
 
 The neighbor qualifiers (`neighbor <ip> local-as <asn> peer-as <asn> announce ...`), which pick one of several sessions to the same address, are read by the bridge and ignored, apart from `family-allowed`. Ze does not support BGP multi-session, so an address names one session and the command goes to it.
 
-### ExaBGP 6.0 receive policy: `as-set` and `tunnel-encapsulation`
+### ExaBGP 6.0 receive policy: `as-set`, `tunnel-encapsulation` and `enforce-first-as`
 
-ExaBGP 6.0 added two neighbor leaves that decide what happens to a received route. The converter writes nothing for a value whose effect is Ze's default, writes Ze's own leaf where one gives the same effect, and refuses the config, naming the leaf, for a value it cannot reproduce.
+ExaBGP 6.0 added three neighbor leaves that decide what happens to a received route. The converter writes nothing for a value whose effect is Ze's default, writes Ze's own leaf where one gives the same effect, and refuses the config, naming the leaf, for a value it cannot reproduce.
+
+ExaBGP 4.2 and 5.0 have no `enforce-first-as`. If such a config peers with a route server that does not put its own AS first in the path, add `session { enforce-first-as false; }` to that peer by hand.
 
 | ExaBGP line | Migration | Why |
 |---|---|---|
+| `enforce-first-as true` (the default) | Nothing written. | Ze checks the first AS of the path by default. |
+| `enforce-first-as false` | `session { enforce-first-as false; }` on the peer. | The peer accepts a path that does not start with the neighbor's AS. |
 | `as-set withdraw` (the default) | Nothing written. | Ze treats every received route whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn (RFC 9774 Section 3). |
 | `as-set accept` | `session { as-set accept; }` on the peer. | The peer keeps such a route, as the ExaBGP neighbor did. RFC 9774 Section 3 allows it when explicitly configured by the operator; any Ze peer may set the leaf, and a peer without it keeps the RFC's behaviour. Structure and AS 0 checks still apply. |
 | `tunnel-encapsulation accept` | Nothing written. | Ze keeps a received Tunnel Encapsulation attribute on every session. |
@@ -79,7 +83,10 @@ Removing a refused line migrates the peer with Ze's behaviour, which the refusal
 | `on-exit keep` or `on-exit withdraw` in a process block | `external { on-exit keep; }` or `external { on-exit withdraw; }` is copied as written. When `on-exit` is omitted, Ze defaults to `withdraw` (or `keep` when `respawn false` is set, and API 4 scripts state `keep` at run time). |
 | `shutdown true` on a neighbor | The peer `shutdown {}` container, so the peer stays held down. `request peer <selector> enable` releases it. |
 | No `hold-time` | `timer { receive-hold-time 180 }`, the hold time ExaBGP offers by default. Ze's own default is 90. |
-| `graceful-restart;` or `graceful-restart 0;` | `graceful-restart <hold time>`, capped at 4095, which is the Restart Time ExaBGP advertises. Ze's own default is 120. |
+| `graceful-restart;` or `graceful-restart 0;` | `graceful-restart { short-lived { restart-time <hold time>; } }`, capped at 4095, which is the Restart Time ExaBGP advertises. Ze's own default is 120. A stated time is written the same way. |
+| No `router-id` | `session { router-id <local-address>; }` when `local-address` is IPv4, the identifier ExaBGP sends. With an IPv6, `auto` or absent `local-address` nothing is written, and you must set one: every Ze peer needs it. |
+| `md5-ip` that differs from `local-address` | `connection { local { ip <md5-ip>; } }`, because ExaBGP connects from `md5-ip`, with a warning: the peer no longer accepts a connection to `local-address`. A passive neighbor keeps `local-address`. One IPv4 and one IPv6 address is refused unless the neighbor is passive. |
+| `next-hop self` on an IPv4 route of an IPv6 neighbor | The `router-id` as the next hop, as ExaBGP sends it. A script is not rewritten: have it announce `next-hop <router-id>`. |
 | An IPv4 route with an IPv6 next hop | The Extended Next Hop capability for that family, with one warning per family. RFC 8950 Section 4 forbids sending such a route to a peer that has not agreed to the capability. A config that writes `capability { nexthop disable; }` is refused, as ExaBGP 6.0 refuses it. |
 | An IPv6 route with an IPv4 next hop | The next hop written IPv4-mapped, `::ffff:<ipv4>`, as ExaBGP 6.0 sends it. |
 | FlowSpec `0x0800` redirect/copy route or API process on a FlowSpec family | `session { flowspec-redirect-next-hop true; }` on the peer. RFC 8955 Section 4 sets FlowSpec `MP_REACH_NLRI` next-hop length to `0` by default (`flowspec-redirect-next-hop false`). Setting it `true` lets Ze carry the 4- or 16-octet redirect target per `draft-simpson-idr-flowspec-redirect-02` Section 3. |

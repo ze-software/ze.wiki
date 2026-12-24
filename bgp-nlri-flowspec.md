@@ -8,18 +8,18 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-flowspec { use bgp-nlri-flowspec }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream-flowspec {
-        family {
-            ipv4/flow     { prefix { maximum 1000; } }
-            ipv6/flow     { prefix { maximum 1000; } }
-            ipv4/flow-vpn { prefix { maximum 1000; } }
-            ipv6/flow-vpn { prefix { maximum 1000; } }
+        session {
+            family {
+                ipv4/flow     { prefix { maximum 1000; } }
+                ipv6/flow     { prefix { maximum 1000; } }
+                ipv4/flow-vpn { prefix { maximum 1000; } }
+                ipv6/flow-vpn { prefix { maximum 1000; } }
+            }
         }
     }
 }
@@ -44,7 +44,7 @@ A received FlowSpec rule is authorized against the best unicast route covering i
 - A more-specific unicast route from another neighbouring AS makes the rule infeasible.
 - VPN FlowSpec is checked against VPN unicast with the same Route Distinguisher.
 
-An infeasible rule stays in its peer's RIB and is re-checked whenever unicast best paths, validation states, or sessions change. The next hop is ignored, per Section 4. Authorization needs `bgp-rib`, in process or forked (a forked RIB answers the FlowSpec gate through its command, and a missing provider fails closed): enabling a FlowSpec family derives a `bgp-rib` receive binding (`update-received` and `state`) for every peer, and a configuration that narrows it is refused. A peer that sends FlowSpec therefore also needs the unicast family that carries the covering route. The firewall bridge installs only the rule BGP selected, and removes it when authorization is lost.
+An infeasible rule stays in its peer's RIB and is re-checked whenever unicast best paths, validation states, or sessions change. The next hop is ignored, per Section 4. Authorization needs `bgp-rib`, in process or forked (a forked RIB answers the FlowSpec gate through its command, and a missing provider fails closed): enabling a FlowSpec family derives a `bgp-rib` receive binding (`bgp:update-received` and `bgp:state`) for every peer, and a configuration that narrows it is refused. A peer that sends FlowSpec therefore also needs the unicast family that carries the covering route. The firewall bridge installs only the rule BGP selected, and removes it when authorization is lost.
 
 ### Rules no packet can match
 

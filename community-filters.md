@@ -18,7 +18,7 @@ bgp {
         }
 
         extended rt-import {
-            value [ route-target:65000:1 ];
+            value [ target:65000:1 ];
         }
     }
 }
@@ -28,7 +28,7 @@ bgp {
 |---|---|---|---|
 | `standard <name>` | name | `ASN:value` | RFC 1997 standard communities. |
 | `large <name>` | name | `GA:LD1:LD2` | RFC 8092 large communities. |
-| `extended <name>` | name | type-specific | RFC 4360 extended communities. |
+| `extended <name>` | name | `target:ASN:NN`, `origin:ASN:NN`, or a hex string | RFC 4360 extended communities. |
 
 Each named set is a `leaf-list` of string values. You can define as many named sets as needed.
 
@@ -49,6 +49,18 @@ Filter rules live under `filter { ingress { community { } } }` and `filter { egr
 
 The values are the names of community sets defined in `bgp { community { } }`.
 
+## Name the member that runs the settings
+
+The settings run only where the peer's chain names the member that runs them:
+
+| Settings | Member | Chain |
+|---|---|---|
+| `ingress`: `tag`, `strip`, `scrub-own-ga`, `blackhole-propagation` | `bgp-filter-community:ingress` | `import` |
+| `ingress`: `relation-tag` | `bgp-filter-community:relation` | `import` |
+| `egress`: `tag`, `strip` | `bgp-filter-community:egress` | `export` |
+
+A member named at the `bgp` or group level runs for every peer below it. Ze refuses a peer whose settings no member runs, and the refusal gives the line to add. A deactivated member counts as absent.
+
 ## Ingress rules from the RFCs
 
 Beside the named `tag` and `strip` sets, the ingress direction carries three rules the RFCs define. Each is a leaf in the same `filter { ingress { community { } } }` container, so the four levels above carry them with no extra configuration path.
@@ -63,8 +75,14 @@ Beside the named `tag` and `strip` sets, the ingress direction carries three rul
 
 ```text
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     group customers {
         filter {
+            import {
+                filters [ bgp-filter-community:ingress bgp-filter-community:relation ];
+                final accept;
+            }
             ingress {
                 community {
                     scrub-own-ga          true;
@@ -84,7 +102,7 @@ The steps run in one fixed order on each received route: the named `strip` sets,
 
 RFC 7454 Section 11 asks an operator to scrub inbound communities carrying their own AS number, and to allow only the ones customers and peers use for signaling. So an empty `scrub-keep-function` list keeps nothing. It does not mean "keep everything".
 
-The scrub covers standard and large communities. It runs on eBGP sessions only: on an iBGP session an own-AS value is this network's own signal to itself, and deleting it would remove the operator's internal policy. Well-known communities are never reached, so `NO_EXPORT`, `NO_ADVERTISE` and `BLACKHOLE` always survive a scrub. The `relation-function` number is never kept, whatever the list says, because a kept relation function would let a peer state its own relation to this AS.
+The scrub covers standard and large communities. It runs on eBGP sessions only: on an iBGP session an own-AS value is this network's own signal to itself, and deleting it would remove the operator's internal policy. Well-known communities are never reached, so `NO_EXPORT`, `NO_ADVERTISE` and `BLACKHOLE` always survive a scrub. On a session with `rs-client true`, the scrub also keeps the [route-server control communities](bgp-rs) the client sends, because the route server reads them after the ingress filters. The `relation-function` number is never kept, whatever the list says, because a kept relation function would let a peer state its own relation to this AS.
 
 ### The relation tag reads the resolved role
 
@@ -122,8 +140,14 @@ Each suppression increments `ze_bgp_wellknown_community_suppressed_total`, label
 
 ```text
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     peer transit-a {
-        session { community { send [ standard ]; } }
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
+        session {
+            asn { remote 65001; }
+            community { send [ standard ]; }
+        }
     }
 }
 ```
@@ -143,7 +167,11 @@ Honoring is off by default and is configured per session, in a `blackhole` conta
 
 ```text
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     peer transit-a {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
+        session { asn { remote 65001; } }
         blackhole {
             communities [ blackhole 65001:666 ];
             prefixes    [ 192.0.2.0/24 198.51.100.0/24 ];
@@ -153,6 +181,8 @@ bgp {
 ```
 
 Both conditions must hold. `prefixes` alone turns standard RTBH on, because stating the blocks a neighbor may blackhole within IS the explicit configuration directive RFC 7999 Section 4 asks for, and `communities` then resolves to the well-known value. `communities` alone honors nothing: a community with no authorized prefix covers nothing. Neither list means nothing is honored, which is Section 4's default.
+
+Each entry of `prefixes` is a prefix with no host bits, a bare host address, or `@<name>` for a group you define with `policy { address-group <name> { cidr [ ... ]; } }`. `192.0.2.7/24` is refused. `none`, written alone, authorizes nothing at that level and removes nothing inherited from a wider level. When you edit a group these lists name, the commit changes the authorization of the running sessions too.
 
 A stated list is taken exactly. The well-known value is NOT added to it, so an operator who names `65001:666` alone honors that value and not 65535:666.
 
@@ -168,9 +198,11 @@ RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE 
 
 `send bgp <selector> unicast <prefix> community 65535:666` meets the same gate, because the obligation is about the community rather than the verb. Any other community value is untouched.
 
+A route Ze learned, or tagged on export, meets it too. Ze inserts `bgp-filter-community:blackhole-agreement` in the export chain of every eBGP session that is not a route-server client, and you cannot deactivate it. A route that would leave with BLACKHOLE is withheld from a peer that did not agree, and withdrawn if that peer held an earlier copy.
+
 ### With origin validation
 
-An operator running `rpki { action { invalid reject; } }` must also set `blackhole-exempt` on the session, or no blackhole announcement is honored. See [RPKI](rpki#keeping-a-blackhole-route-that-is-invalid-on-length-alone).
+An operator running `rpki { action { invalid reject; } }` must also set `blackhole-exempt` on the session, or no blackhole announcement is honored. See [RPKI](rpki#blackhole-exemption).
 
 ## YANG structure
 
@@ -254,8 +286,13 @@ bgp {
         }
     }
 
-    // Global default: strip internal communities on egress
+    router-id 10.0.0.2;
+    session { asn { local 65000; } }
+
+    # Every peer runs both members, and strips internal communities on egress
     filter {
+        import { filters [ bgp-filter-community:ingress ]; final accept; }
+        export { filters [ bgp-filter-community:egress ]; final accept; }
         egress {
             community {
                 strip [ internal-ops ];
@@ -264,7 +301,7 @@ bgp {
     }
 
     group customers {
-        // Tag all customer routes on ingress
+        # Tag all customer routes on ingress
         filter {
             ingress {
                 community {
@@ -285,7 +322,7 @@ bgp {
     }
 
     group ixp-rs {
-        // Tag routes sent to route servers with the IXP peer identifier
+        # Tag routes sent to route servers with the IXP peer identifier
         filter {
             egress {
                 community {
@@ -302,6 +339,8 @@ bgp {
 }
 ```
 
+`final accept` in both directions keeps the example short. On a real network, add `statement` rules that say which prefixes each neighbor may send and receive ([policies](policies)).
+
 In this configuration:
 
 - Routes from `customer-a` and `customer-b` are tagged with `customer-origin` (65000:100) on ingress (group-level rule).
@@ -316,3 +355,5 @@ In this configuration:
 - [Plugin: bgp-rs](bgp-rs) for the route-server control communities and how they are stripped.
 - [RPKI](rpki) for the blackhole exemption on a session that rejects Invalid routes.
 - [Overview](overview) for the surrounding config model.
+
+> Adapted from [main/docs/guide/bgp-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-policy.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

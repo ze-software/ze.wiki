@@ -8,16 +8,16 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-ls { use bgp-nlri-ls }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer bgpls-collector {
-        family {
-            bgp-ls/bgp-ls     { prefix { maximum 100000; } }
-            bgp-ls/bgp-ls-vpn { prefix { maximum 100000; } }
+        session {
+            family {
+                bgp-ls/bgp-ls     { prefix { maximum 100000; } }
+                bgp-ls/bgp-ls-vpn { prefix { maximum 100000; } }
+            }
         }
     }
 }
@@ -41,3 +41,5 @@ The plugin decodes BGP-LS NLRI (AFI 16388, SAFI 71 and 72), covering node, link,
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/ls/` (family registration and the BGP-LS attribute), with the NLRI types, descriptors, TLV codes and JSON rendering in `main/internal/core/bgp/nlri/bgpls/`, so `bgp-ls-export` and other consumers do not import the plugin.
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and the plugin source code.

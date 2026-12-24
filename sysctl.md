@@ -77,9 +77,9 @@ Active values need the daemon. `ze sysctl show` and `ze sysctl set` only print a
 |---------|-------------|
 | `show sysctl` | All active keys, with their source and whether they persist |
 | `show sysctl keys` | Every known key with its description |
-| `show sysctl key <key>` | Detail for one key |
+| `show sysctl keys \| limit key <key>` | Detail for one key |
 | `show sysctl profiles` | Every registered profile |
-| `show sysctl profile <name>` | Detail for one profile |
+| `show sysctl profiles \| limit profile <name>` | Detail for one profile |
 | `set sysctl <key> <value>` | Set a transient value |
 
 ## See also
@@ -87,3 +87,5 @@ Active values need the daemon. `ze sysctl show` and `ze sysctl set` only print a
 - [Interfaces](configuration-interfaces) for per-interface tuning leaves.
 - [System](system) for system-level configuration.
 - [Plugins](plugins) for the plugin list.
+
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

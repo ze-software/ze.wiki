@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Every plugin that has its own configuration ships a YANG schema. Ze parses the schema at plugin registration, uses it to drive the CLI prompts, the web UI forms, the REST API, and the MCP tools, and runs the validators on every commit. The plugin gets the parsed config delivered during stage 2 of startup, as a list of JSON-encoded sections.
+Every plugin that has its own configuration ships a YANG schema. Ze parses the schema at plugin registration, uses it to drive the CLI prompts, the web UI forms, the REST API, and the MCP tools, and runs the validators on every commit. The plugin gets the roots its `WantsConfig` names during stage 2 of startup, as a list of JSON-encoded sections.
 
 This page covers how to author a schema for a plugin. The deeper reference material lives in the [in-tree YANG schema guide](https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md).
 
@@ -31,7 +31,7 @@ p.Run(ctx, &sdk.Registration{
 | `Module` | YANG module name, matching the module text. |
 | `Namespace` | URI unique to this module. |
 | `YANGText` | The full text of the YANG module. |
-| `Handlers` | Config path prefixes this plugin handles. |
+| `Handlers` | Config path prefixes. Read only by the subsystem handler: `WantsConfig` is what decides which config your plugin receives. |
 
 **In-tree plugins vs. external plugins.** In-tree plugins place their `.yang` files in their component's `yang/` directory and run `./le repo update` to generate build-time compiled Go registrations, linked from `registry.Registration.YANG`. External plugins supply `YANGText` at runtime (embedded with `//go:embed`, read from a file, or generated), and Ze compiles and joins those modules against the built-in schema at startup.
 
@@ -56,6 +56,10 @@ Once the daemon is running, the published external schema set is fixed until res
 | Invalid or conflicting module | Module fails to compile, collides with an existing module/root/command/wire method, references an unheld `ze:validate` or `ze:reference`, or adds nothing. Refuses startup. | `doctor-plugin-schema-refused` |
 | Reload immutability | A reload that adds or removes an external plugin, or changes its `run`, `encoding`, `respawn`, `timeout`, or `on-exit`, is refused whole. Fix is `restart ze`. | `doctor-config-reload-refused` |
 | Restart schema stability | When a plugin respawns or restarts via `request plugin restart <name>`, it must declare the exact same modules (names, namespaces, and text). Any change is refused at Stage 1 without running the plugin. | `doctor-plugin-schema-changed` |
+
+In a `ze cli` session on the running Ze, `show schema list` lists your module and `show yang tree config` shows its nodes. `ze schema show <module>` prints only the modules compiled into `ze`.
+
+Before you ship, run `ze show plugin conformance run "<run string>"`: it reports a module or a command that Ze would refuse at start. See [Testing](plugin-testing#checking-that-a-program-is-a-valid-plugin).
 
 ## Extending a shared container (`augment`)
 
@@ -99,6 +103,8 @@ That is enough for Ze to accept a `my-plugin { enabled true; }` block in a confi
 | `int8`, `int16`, `int32`, `int64` | signed integers | Same. |
 | `enumeration` | string (enum member name) | Fixed set of values. |
 | `leafref` | the referenced type | Validated against another YANG leaf in the tree. |
+| `identityref` | string | Must name an identity derived from the base. |
+| `instance-identifier` | string | A path to a node the config holds, each node written with its module's prefix. |
 
 ## Constraints
 
@@ -230,7 +236,7 @@ leaf optional-field {
 
 ## Leafrefs
 
-`leafref` ties one leaf's value to another leaf in the tree. Ze validates the reference at commit time and rejects configs where the referenced value does not exist.
+`leafref` ties one leaf's value to another leaf in the tree. Ze validates the reference at commit time and rejects configs where the referenced value does not exist, unless the type says `require-instance false`. The same rule covers `instance-identifier`.
 
 ```yang
 list peer-group {
@@ -245,13 +251,35 @@ leaf group {
 }
 ```
 
+A reference that no YANG path can express stays a string, checked by a `ze:validate` function. An external plugin can only name a `ze:validate` validator or a `ze:reference` source that this `ze` holds: any other name refuses the start. Check anything else in your own verify step.
+
+## Policy address groups in your config
+
+An operator can name a `policy address-group` in your plugin's config when the leaf uses the shared type:
+
+```yang
+module acme-guard-conf {
+    namespace "urn:acme:guard";
+    prefix guard;
+    import ze-policy-conf { prefix policy; }
+
+    container acme-guard {
+        leaf-list allow {
+            type policy:address-member;
+        }
+    }
+}
+```
+
+Put only your own root in `WantsConfig`, never `policy`. Each delivery of that root then carries `resolved` beside `data`: a JSON array with the prefixes of every value. `resolved` is a full replacement, and `[]` clears it. Editing the group alone also reaches your plugin, as a diff with only `root` and `resolved`. Refuse a delivery whose `resolved` is missing or malformed, and never read an `@name` token yourself. Groups that load from a live source (`dns`, `url`) are refused here.
+
 ## The five rules worth knowing
 
 1. **Use meaningful namespaces.** Include your organisation or project prefix. Collisions are painful.
-2. **Write descriptions on every container and leaf.** They appear in the CLI help, the web UI tooltips, and `ze schema show`.
+2. **Write both help texts.** `ze:help` is the one-line summary in completion, and `description` is the longer text under it. They appear in the CLI help and the web UI.
 3. **Set sensible defaults.** Reduce the amount of config a user has to write to get something working.
 4. **Validate in YANG first.** Ranges, patterns, enums, lengths, leafrefs. Do not duplicate validation in handler code.
-5. **List your handler prefixes.** The `Handlers` field in `SchemaDecl` tells Ze which config paths your plugin handles. Without it, the plugin does not see the config sections.
+5. **Name your roots in `WantsConfig`.** It decides which config sections your plugin receives. Without it, the plugin sees none.
 
 **Claim your config root.** A top-level config root no plugin and no hub handler claims is stored and delivered to nobody, so the operator's config has no effect while looking accepted. `ze doctor` reports it as `doctor-config-root-unclaimed`, and a build-time gate refuses a schema that adds one.
 
@@ -262,17 +290,18 @@ leaf group {
 ```yang
 module acme-monitor-conf {
     namespace "urn:acme:monitor";
-    prefix   acme;
+    prefix acme;
+    import ze-extensions { prefix ze; }
 
     description "ACME endpoint monitoring plugin";
 
     container acme-monitor {
-        description "Monitor configuration";
+        ze:help "Monitor configuration.";
 
         leaf endpoint {
             type string;
             mandatory true;
-            description "HTTPS endpoint to monitor";
+            ze:help "HTTPS endpoint to monitor.";
         }
 
         leaf interval {
@@ -280,12 +309,12 @@ module acme-monitor-conf {
                 range "10..3600";
             }
             default 60;
-            description "Check interval in seconds";
+            ze:help "Check interval in seconds.";
         }
 
         list alert {
             key "name";
-            description "Alert destinations";
+            ze:help "Alert destinations.";
 
             leaf name {
                 type string { length "1..64"; }
@@ -299,7 +328,7 @@ module acme-monitor-conf {
 }
 ```
 
-And the plugin main:
+And the plugin main. It registers a config transaction, so one parse function and one install function serve the startup, each reload, and the rollback of a reload that fails. A plugin that names a root in `WantsConfig` and registers only `OnConfigure` refuses every reload that changes that root.
 
 ```go
 package main
@@ -307,9 +336,12 @@ package main
 import (
     "context"
     _ "embed"
+    "encoding/json"
+    "fmt"
     "log"
     "os"
     "os/signal"
+    "sync"
 
     "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -317,13 +349,47 @@ import (
 //go:embed acme-monitor.yang
 var acmeMonitorYANG string
 
+type monitorConfig struct {
+    Endpoint string      `json:"endpoint"`
+    Interval json.Number `json:"interval"`
+}
+
+// parseMonitor changes no state: a refused verify runs it too.
+func parseMonitor(sections []sdk.ConfigSection) (monitorConfig, bool, error) {
+    for _, s := range sections {
+        if s.Root != "acme-monitor" {
+            continue
+        }
+        var data struct {
+            Monitor monitorConfig `json:"acme-monitor"`
+        }
+        if err := json.Unmarshal([]byte(s.Data), &data); err != nil {
+            return monitorConfig{}, true, fmt.Errorf("acme-monitor: %w", err)
+        }
+        return data.Monitor, true, nil
+    }
+    return monitorConfig{}, false, nil
+}
+
+type monitor struct {
+    mu  sync.Mutex
+    cfg monitorConfig
+}
+
+func (m *monitor) install(cfg monitorConfig) error {
+    m.mu.Lock()
+    defer m.mu.Unlock()
+    m.cfg = cfg
+    log.Printf("monitoring %s every %ss", cfg.Endpoint, cfg.Interval)
+    return nil
+}
+
 func main() {
     reg := &sdk.Registration{
         Schemas: []sdk.SchemaDecl{{
             Module:    "acme-monitor-conf",
             Namespace: "urn:acme:monitor",
             YANGText:  acmeMonitorYANG,
-            Handlers:  []string{"acme-monitor"},
         }},
         WantsConfig: []string{"acme-monitor"},
     }
@@ -334,13 +400,10 @@ func main() {
             log.Print(err)
             return 1
         }
+        defer p.Close()
 
-        p.OnConfigure(func(sections []sdk.ConfigSection) error {
-            for _, s := range sections {
-                log.Printf("config root=%s data=%s", s.Root, s.Data)
-            }
-            return nil
-        })
+        m := &monitor{}
+        sdk.NewConfigTx(monitorConfig{}, parseMonitor, m.install).Register(p)
 
         ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
         defer cancel()

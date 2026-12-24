@@ -8,19 +8,18 @@ Infrastructure.
 
 ## Configuration
 
-The plugin registers as `rib` (`bgp-rib` is a different plugin: it stores BGP routes). It can run inside the daemon or as a subprocess; choose one block:
+Ze loads the system RIB when a route producer needs it, so most configurations declare nothing. The plugin registers as `rib` (`bgp-rib` is a different plugin: it stores BGP routes). To name the instance, or to run it in a process of its own, declare one endpoint:
 
 ```text
-plugin {
-    internal system-rib { use rib; }
+bus {
+    endpoint system-rib {
+        internal rib;
+        process separate;
+    }
 }
 ```
 
-```text
-plugin {
-    external system-rib { run "ze plugin rib"; }
-}
-```
+Leave out `process separate` to keep it inside the daemon. An `external { run ... }` block does not place this plugin: it starts a foreign program and leaves the configured `rib` where it is.
 
 Not bound to peers. Both placements use the daemon's Loc-RIB for import policy, distance and selection: the plugin consumes the selected routes, resolves next hops and builds FIB output with the same forwarding worker. The same `rib` block, source import chains and `policy` instances apply to either placement, and the commands below answer the same way. At startup and after a distance change, the worker waits for the daemon to acknowledge the complete distance table. A reset stops publication until a fresh selected snapshot completes, process loss withdraws that generation's published output, and a replacement rebuilds current state before it publishes again.
 
@@ -28,16 +27,21 @@ Not bound to peers. Both placements use the daemon's Loc-RIB for import policy, 
 
 For each prefix, `sysrib` collects the best path from every source protocol and picks the one with the lowest admin distance. Sources include BGP, OSPF, IS-IS, main-table static routes, and connected interface prefixes.
 
+**One selection per route table.** The Loc-RIB keeps one store per route table, and one prefix is selected separately in each. A next hop resolves in the route's own table, or in the table the next hop names; an SRv6 SID always resolves in the main table. Every change published to a FIB writer names its table, and the main table is 254. BGP looks its next hops up in the main table alone.
+
 `rib { distance { ... } }` is the one place every protocol's distance is declared; a BGP-level distance container no longer exists. The defaults apply even with no `rib` block. The Loc-RIB owns the distance: producers stamp none, and the Loc-RIB looks the number up each time it ranks. A commit or reload that changes only a distance therefore re-ranks every route already installed, in every distance table, and the FIB moves to the new winner. Two things override the table for one route: a static route's own `distance` leaf, and a `set distance` from a Loc-RIB import chain (below).
 
 | Leaf | Default |
 |---|---|
-| `connected` | 0 |
+| `connected` | 5 |
 | `static` | 10 |
 | `ebgp` | 20 |
+| `rsvp-te` | 100 |
 | `ospf` | 110 |
 | `isis` | 115 |
 | `ibgp` | 200 |
+
+Only `connected` accepts 0.
 
 ```text
 rib {
@@ -50,7 +54,7 @@ rib {
 
 **Connected prefixes.** An interface address makes its prefix a Loc-RIB path with source `connected`, no next-hop, and the `connected` distance, so it competes for its prefix like any other protocol. The kernel already created the route when the address was assigned, so a connected winner installs nothing; instead Ze withdraws any route it had programmed for a previous winner of that prefix, so one prefix never carries both a Ze route and the kernel's connected route.
 
-**Withholding from the FIB.** `fib-withhold` names protocols whose winning routes Ze does not program. Selection is unchanged: the route still wins its prefix, still appears in `show rib`, and is still offered to redistribution. Ze holds the prefix off the stream every FIB writer reads (kernel, VPP, P4) and releases its next-hop tracking, so `show nexthop-table` stops listing it. Values are the protocol names this build registered; the editor completes them. An empty list withholds nothing.
+**Withholding from the FIB.** `fib-withhold` names protocols whose winning routes Ze does not program. Selection is unchanged: the route still wins its prefix, still appears in `show rib`, and is still offered to redistribution. Ze holds the prefix off the stream every FIB writer reads (kernel, VPP, P4) and releases its next-hop tracking, so `show rib nexthop` stops listing it. Values are the protocol names this build registered; the editor completes them. An empty list withholds nothing.
 
 After admin-distance selection, `sysrib` runs two additional phases before publishing.
 
@@ -60,7 +64,7 @@ After admin-distance selection, `sysrib` runs two additional phases before publi
 
 **On-link next hops.** Paths carry an on-link flag, an outgoing interface and a weight, and `sysrib` keeps them through ECMP grouping and recursive resolution (resolution stops at a discard route). This is how an IGP next hop on another logical subnet reaches the kernel as an on-link gateway.
 
-The plugin then publishes selection change events for `fib-kernel`, `fib-vpp`, or `fib-p4` to install into the actual forwarding table.
+The plugin then publishes selection change events for the FIB writer (`fib-kernel`, `fib-vpp`, `fib-p4` or `fib-dummy`). VPP works but is not supported in the first release.
 
 **Gateway after its device route.** Each publication is ordered so that a route whose gateway is reachable only through a device route in the same publication goes out after that device route, and families go out in a fixed order. Before, the FIB writer could receive the gateway route first, and Linux refused it with `network is unreachable`. A publication that cannot be ordered is refused and the worker fails with its doctor code.
 
@@ -76,14 +80,29 @@ Every route entering the Loc-RIB can be judged by a filter chain. Each source ha
 | `isis filter import` | source | Routes IS-IS installs |
 | `rib filter import` | central | Routes from every source |
 
-A chain is a `filters [ ... ]` list of instances from the top-level `policy { }` root and a mandatory `final accept` or `final reject`. A filter on these chains may match the fields its routes carry (prefix, family, protocol, next-hop, interface, metric, tag, and the IS-IS level or OSPF route type) and may set `distance` and `tag`.
+A chain is a `filters [ ... ]` list and a mandatory `final accept` or `final deny`. The list names `statement` and `family-filter` instances from the top-level `policy { }` root. A pure match list, such as a `prefix-list`, does not go in `filters`: a `statement` rule names it under `when`. A rule may match the fields the routes carry (prefix, family, protocol, next-hop, interface, metric, tag, and the IS-IS level or OSPF route type) and may set `distance` and `tag`. `accept` ends the chain at once; `continue` hands the route to the next filter.
+
+This chain accepts one prefix from IS-IS and denies the rest:
 
 ```text
+policy {
+    prefix-list ISIS-IN {
+        entry allowed { prefix 10.0.0.0/24; }
+    }
+    statement ISIS-IN-PREFIXES {
+        rule allow-listed {
+            when { prefix-list ISIS-IN; }
+            action accept;
+        }
+        default continue;
+    }
+}
+
 isis {
     filter {
         import {
             filters [ ISIS-IN-PREFIXES ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -93,7 +112,7 @@ isis {
 
 **A rejected route stays as a hidden path.** A hidden path is never selected and never reaches the FIB; when every path for a prefix is hidden, the prefix has no best path and Ze removes its FIB entry. A reload re-judges every stored path from the values its protocol offered, hidden ones included: relax the filter and the hidden path is installed with no IGP event and no SPF run; tighten it and the path is withdrawn.
 
-`show rib` lists only selected paths. `show rib candidates [prefix <prefix>]` lists every path each protocol offered, hidden ones included, with source, next hop, interface, distance, metric and tag. `selected` marks the chosen path; a hidden path has `hidden` true, `hidden-by` set to `source` or `central`, and `chain` naming the attachment (`isis import`, `rib import`). The chain shown is the one whose verdict the Loc-RIB acted on, so a reload in flight cannot make the answer disagree with what was installed.
+`show rib` lists every path each protocol offered, hidden ones included: `selected` marks the chosen path, and a hidden path has `hidden` true and a `hidden-reason`, with `hidden-by` under `attributes`. `show rib | best` keeps the selected rows and `show rib | hidden` the hidden ones. The verdict shown is the one the Loc-RIB acted on, so a reload in flight cannot make the answer disagree with what was installed.
 
 **An IGP filter can blackhole transit traffic.** Neighbours keep sending traffic for a prefix you filtered locally. When the hidden prefix is the route a selected next hop resolves through, `show doctor` warns with `doctor-policy-igp-import-hides-nexthop`, naming the chain, the hidden prefix, the next hop and the route. The check reads the running daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 
@@ -109,14 +128,19 @@ An unset action means the producer stated nothing, and the backend installs an o
 
 | Command | Output |
 |---|---|
-| `show rib` | Cross-protocol selected routes: `prefix`, `family`, `next-hop`, `protocol`, `priority`, `route-type`, and `ecmp-paths`. |
-| `show rib candidates [prefix <prefix>]` | Every path each protocol offered, hidden ones included, with `selected`, `hidden`, `hidden-by` and `chain`. |
-| `show nexthop-table` | Resolver tracking table: per next-hop `next-hop`, `resolved`, `direct-nh`, `igp-metric`, and `dependents`. |
-| `show ecmp-groups` | Active groups: `prefix`, `family`, and a `paths` array of `next-hop` / `weight` / `labels`. |
+| `show rib` | Every path every protocol offered in the main table, one row per path and per equal-cost next hop. |
+| `show rib <word>` | The same, narrowed: an address runs the longest match, a prefix the exact match, and `bgp`, `ospf`, `isis`, `static`, `connected` or `bmp` that protocol's routes. |
+| `show rib \| best`, `\| hidden`, `\| ecmp` | The selected rows, the hidden rows, and the selected rows of equal-cost groups. |
+| `show rib \| limit table <name>`, `\| limit table-id <n>` | The rows of another route table, by name or by kernel number (254 is main). |
+| `show rib \| totals`, `\| histogram` | Counts by protocol and family, and prefixes by prefix length. |
+| `show rib nexthop` | The next hops the resolver tracks: `next-hop`, `table-id`, `resolved`, `direct-next-hop`, `igp-metric`, and `dependents`, each with its `prefix` and `table-id`. |
+| `show rib rpf family <family> address <address>` | The selected route a reverse-path check of the address uses. |
 
-All return JSON.
+`show rib candidates`, `show nexthop-table` and `show ecmp-groups` are gone: use `show rib`, `show rib nexthop` and `show rib | ecmp`.
 
-`route-type` names the forwarding action by name (`blackhole`, `unreachable`, `prohibit`), not as the Linux `RTN_` number the wire contract carries. The key is OMITTED for an ordinary route, so finding the discards in a table is a search for the key rather than a read of every value.
+`show rib` answers `{"routes": [...], "routes-total", "prefixes-total", "routes-selected", "other-tables-total"}`. `other-tables-total` counts the rows held in other tables, which the answer leaves out. Every row has the same core keys, whatever the protocol: `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`, `distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason`, `ecmp-paths`. A key that does not apply is null. `ecmp-paths` is the number of members in the row's equal-cost group. Anything else sits under `attributes`.
+
+`route-type` is the OSPF path type. The forwarding action is `forwarding-action` under `attributes`, by name (`blackhole`, `unreachable`, `prohibit`) and not as the Linux `RTN_` number the wire contract carries.
 
 ## Routing view health
 
@@ -142,8 +166,16 @@ See [plugin metrics](go-plugins#prometheus-metrics).
 ## Interactions
 
 - Consumes the daemon Loc-RIB's selection, which BGP, OSPF, IS-IS, `static` (main table) and `connected` feed through daemon admission.
-- Publishes selection events for `fib-kernel` or `fib-p4`.
+- Publishes selection events for the FIB writer.
+
+## See also
+
+- [FIB](fib) for the whole pipeline and the FIB writers.
+- [Route policy](route-policy) for statements and match lists.
+- [bgp-rib](bgp-rib) for BGP best-path selection.
 
 ## Source
 
 `main/internal/component/sysrib/`, with the forwarding-action vocabulary in `main/internal/core/rib/routetype/`.
+
+> Adapted from [main/docs/guide/route-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md) and [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md).

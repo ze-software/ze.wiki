@@ -8,15 +8,15 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-rtc { use bgp-nlri-rtc }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            ipv4/rtc { prefix { maximum 10000; } }
+        session {
+            family {
+                ipv4/rtc { prefix { maximum 10000; } }
+            }
         }
     }
 }
@@ -46,3 +46,5 @@ The route target takes the spellings `extended-community` takes for one: `<asn>:
 ## Source
 
 `main/internal/component/bgp/plugins/nlri/rtc/`
+
+> Adapted from [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md) and [main/docs/architecture/api/update-syntax.md](https://github.com/ze-software/ze/blob/main/docs/architecture/api/update-syntax.md).

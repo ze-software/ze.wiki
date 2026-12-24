@@ -56,7 +56,7 @@ This contract covers routes selected by `sysrib` only. Features that write forwa
 | Command | Output |
 |---------|--------|
 | `show fib dummy` | Table of routes held in memory with columns `table`, `prefix`, `protocol`, `route-type`, `next-hop`, `interface`, `paths`, and `programmed` (always `no`). |
-| `show fib dummy counters` | Document with `forwarding` (always `none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`. |
+| `show fib dummy \| counters` | Document with `forwarding` (always `none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`. |
 
 Both commands support generic output pipes such as `| json` and `| count`.
 
@@ -75,7 +75,7 @@ Both commands support generic output pipes such as `| json` and `| count`.
 | Code | Severity | Meaning |
 |------|----------|---------|
 | `doctor-fib-dummy-holds-routes` | warning or info | `fib-dummy` is active and holds routes in memory without forwarding them. Reported as a warning when any `NeedsDataPlane` producer is selected, and as info otherwise. |
-| `doctor-fib-dummy-invalid-change` | warning | Raised once at runtime when `fib-dummy` receives a `system-rib` best-change entry with an invalid prefix. Inspect with `ze show fib dummy counters`. |
+| `doctor-fib-dummy-invalid-change` | warning | Raised once at runtime when `fib-dummy` receives a `system-rib` best-change entry with an invalid prefix. Inspect with `ze show fib dummy '\|' counters`. |
 | `doctor-fib-mpls-no-writer` | warning or error | Reported by MPLS label producers (LDP, RSVP-TE, OSPF Segment Routing, BGP EPE) when `fib-dummy` refuses their label batches. |
 
 ## See also

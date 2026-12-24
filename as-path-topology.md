@@ -24,17 +24,18 @@ The topology graph is part of the Looking Glass, so the first step is the same a
 ```text
 environment {
     looking-glass {
-        enabled true;
+        enabled   true;
+        auth-mode open;
         server main {
             ip   127.0.0.1;
             port 8443;
+            tls  false;
         }
-        tls false;
     }
 }
 ```
 
-The Looking Glass serves HTTPS by default; `tls false` keeps this internal-only example on plain HTTP, which the `http://` URLs below assume. Drop it (and use `https://`) once a certificate is in the blob store. Bind to `127.0.0.1` for an internal-only tool. The topology graph is cheap to render but it is not rate-limited, so a public deployment should either sit behind a reverse proxy with rate limiting or bind to a trusted interface.
+`auth-mode` has no default, so Ze refuses the block without it. The Looking Glass serves HTTPS by default; `tls false` inside the `server` entry keeps this internal-only example on plain HTTP, which the `http://` URLs below assume. Drop it (and use `https://`) once a certificate is in the blob store. Bind to `127.0.0.1` for an internal-only tool. The topology graph is cheap to render but it is not rate-limited, so a public deployment should either sit behind a reverse proxy with rate limiting or bind to a trusted interface.
 
 ## Using the graph
 
@@ -84,7 +85,7 @@ The SVG is self-contained (no external CSS, no external fonts) so it renders cor
 **Empty graph.** If the prefix is not in your RIB, the graph is empty. Check that the prefix actually has a path in your table:
 
 ```bash
-ze cli -c "show bgp rib received | match 8.8.8.8"
+ze cli -c "show rib bgp | limit covering 8.8.8.8 | received"
 ```
 
 If there is no route, there is no graph. Add the upstream that carries it, or look for a more popular prefix first. An eBGP upstream with no import policy contributes no routes (RFC 8212): give it `filter { import { ... final accept; } }`.
@@ -102,3 +103,5 @@ If there is no route, there is no graph. Add the upstream that carries it, or lo
 - [Looking Glass](looking-glass) for the full interface reference.
 - [Public Looking Glass blueprint](public-looking-glass) for deployment.
 - [In-tree Looking Glass graph source](https://github.com/ze-software/ze/tree/main/internal/component/lg) for the rendering code.
+
+> Adapted from [main/docs/guide/looking-glass.md](https://github.com/ze-software/ze/blob/main/docs/guide/looking-glass.md).

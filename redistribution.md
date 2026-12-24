@@ -13,22 +13,45 @@ policy {
     loop-detection no-self-as {
         allow-own-as 0;
     }
+    prefix-list CUSTOMERS {
+        entry customer-a { prefix 198.51.100.0/24; }
+    }
+    statement CUSTOMERS-IN {
+        rule allow {
+            when { prefix-list CUSTOMERS; }
+            action accept;
+        }
+    }
+    statement PREPEND-2 {
+        rule prepend {
+            set { as-path-prepend 2; }
+            action continue;
+        }
+    }
+    statement TAG-A {
+        rule tag {
+            set { community-add [ 65000:100 ]; }
+            action continue;
+        }
+    }
 }
 
 bgp {
+    router-id 10.0.0.2;
+    session { asn { local 65000; } }
     filter {
-        import { filters [ no-self-as rpki:validate ]; final accept; }
+        import { filters [ no-self-as ]; final accept; }
     }
     group customers {
         filter {
-            import { filters [ community:scrub ]; final accept; }
-            export { filters [ aspath:prepend ]; final accept; }
+            import { filters [ CUSTOMERS-IN ]; final deny; }
+            export { filters [ PREPEND-2 ]; final accept; }
         }
         peer customer-a {
-            connection { remote { ip 10.0.0.1; } }
+            connection { local { ip 10.0.0.2; } remote { ip 10.0.0.1; } }
             session    { asn { remote 65001; } }
             filter {
-                export { filters [ community:mark-customer-a ]; final accept; }
+                export { filters [ TAG-A ]; final accept; }
             }
         }
     }
@@ -37,10 +60,10 @@ bgp {
 
 Two things happen in this config:
 
-1. The top-level `policy` root defines **filter instances**. Here, `loop-detection no-self-as` is an instance of the built-in `loop-detection` filter type with a tuning leaf. External plugin filters like `rpki:validate` or `community:scrub` do not need a `policy` entry, because the plugin itself declares them at startup.
+1. The top-level `policy` root defines **filter instances**. Here, `loop-detection no-self-as` is an instance of the built-in `loop-detection` filter type with a tuning leaf, and `CUSTOMERS-IN`, `PREPEND-2` and `TAG-A` are `statement` instances. A plugin's own filters, such as `bgp-filter-community:ingress`, need no `policy` entry, because the plugin declares them.
 2. The `filter { import/export }` blocks **reference** filter instances by name under `filters`, and the chains are cumulative from global to group to peer. Each direction block also states `final accept;` or `final deny;`, the decision that applies after its chain completes.
 
-The effective import chain for `customer-a` is `no-self-as -> rpki:validate -> community:scrub`. The effective export chain is `aspath:prepend -> community:mark-customer-a`.
+The effective import chain for `customer-a` is `no-self-as -> CUSTOMERS-IN`, ending in `final deny`, so Ze accepts only the customer's own prefix. The effective export chain is `PREPEND-2 -> TAG-A`, and Ze adds `next-hop:auto` at its end.
 
 ## Filter types vs filter instances
 
@@ -51,7 +74,7 @@ This is the biggest conceptual change from the old redistribution model.
 
 You can create multiple instances of the same type with different tunings. For example, one `loop-detection strict { allow-own-as 0; }` for transit peers and another `loop-detection relaxed { allow-own-as 3; }` for an AS-confederation member, and reference each from the peers that need it.
 
-External plugin filters use the `<plugin>:<filter>` naming (`rpki:validate`, `community:scrub`). Those come from the plugin's stage-1 `declare-registration` call, not from a `policy` block.
+Plugin filters use the `<plugin>:<filter>` naming, for example `bgp-filter-community:ingress`, or `acme:scrub` for a plugin of your own named `acme`. Those come from the plugin's own declaration, not from a `policy` block. RPKI origin validation is not a chain member: configure it under [`bgp { rpki { } }`](rpki).
 
 ## Built-in filter types
 
@@ -79,14 +102,16 @@ External plugin filters are declared by the plugin at stage 1 of startup with a 
 You reference them as `<plugin>:<filter>`, for example:
 
 ```text
-filter { import { filters [ rpki:validate community:scrub ]; final accept; } }
+filter { import { filters [ bgp-filter-community:ingress acme:scrub ]; final accept; } }
 ```
+
+`<plugin>` is the name the plugin registers, not the name of its `bus` endpoint. If the named plugin is not running, the chain rejects every route. A plugin compiled into Ze that declares a filter named `default`, such as `bgp-filter-irr`, can be named alone.
 
 ## The default chain
 
-Some filters are auto-populated into every peer's import chain without being named. Today the only defaults come from `loop-detection` entries: if you define `loop-detection no-self-as { ... }` in the top-level `policy` root, that name is prepended to every peer's import chain unless already referenced (explicitly or as `inactive:`). If you do not define any `loop-detection` entry at all, no default name shows up in the chain, but loop detection itself still runs with built-in defaults.
+Some filters are auto-populated into every peer's import chain without being named. The first source is `loop-detection` entries: if you define `loop-detection no-self-as { ... }` in the top-level `policy` root, that name is prepended to every peer's import chain unless already referenced (explicitly or as `inactive:`). If you do not define any `loop-detection` entry at all, no default name shows up in the chain, but loop detection itself still runs with built-in defaults.
 
-Default names always run before any user filter in the chain.
+Default names always run before any user filter in the chain. A plugin can also insert its own members, such as `bgp-role:otc-ingress` on a peer with `role { import }`; see [members a plugin inserts for you](route-policy#members-a-plugin-inserts-for-you).
 
 ## Deactivating a default filter
 
@@ -124,18 +149,18 @@ Chains are cumulative across config levels:
 | `group { filter }` | Appended to the BGP chain. |
 | `peer { filter }` | Appended to the group chain. |
 
-If the BGP globals declare `[ rpki:validate ]`, the group declares `[ community:scrub ]`, and the peer declares `[ aspath:prepend ]`, the effective import chain for that peer is:
+If the BGP globals declare `[ SAFETY-IN ]`, the group declares `[ CUSTOMERS-IN ]`, and the peer declares `[ acme:scrub ]`, the effective import chain for that peer is:
 
 ```text
-no-self-as -> rpki:validate -> community:scrub -> aspath:prepend
+no-self-as -> SAFETY-IN -> CUSTOMERS-IN -> acme:scrub
 ```
 
-Each configured direction requires its own `final`, even with no active filters. The most specific configured direction supplies the effective final decision, and an absent direction inherits its parent's policy without creating a new one. With no configured policy at any level, operator policy stays absent: EBGP rejects at exhaustion under RFC 8212 Section 3, while IBGP accepts. Automatic and inactive references do not supply an operator policy.
+Each configured direction requires its own `final`, even with no active filters. The most specific configured direction supplies the effective final decision, and an absent direction inherits its parent's policy without creating a new one. With no configured policy at any level, operator policy stays absent: EBGP rejects in both directions under RFC 8212 Section 3. IBGP accepts received routes, but Ze sends a learned route to an IBGP peer only under an export policy or through a route-server or reflector role. Automatic and inactive references do not supply an operator policy.
 
 To insert a filter at a specific position rather than appending, use `insert` in the CLI editor:
 
 ```text
-insert filter import filters reject-bogons before rpki:validate
+insert filter import filters reject-bogons before CUSTOMERS-IN
 insert filter import filters new-filter last
 ```
 
@@ -173,7 +198,7 @@ Each filter plugin declares its failure mode at stage 1. Failure means an IPC ti
 | `reject` | Fail-closed. The UPDATE is dropped. |
 | `accept` | Fail-open. The UPDATE continues to the next filter, then the final decision applies. |
 
-The plugin author picks based on the filter's security semantics. An RPKI validator that fails closed rejects everything when the cache becomes unreachable. An RPKI validator that fails open accepts unvalidated routes. Neither is universally right. The decision lives with the plugin.
+The plugin author picks based on the filter's security semantics. A filter that fails closed rejects every route while its plugin is down. A filter that fails open lets unchecked routes through. Neither is universally right. The decision lives with the plugin.
 
 ## Filters cannot override the RFC 4271 egress rules
 
@@ -194,7 +219,7 @@ If you previously wrote:
 ```text
 bgp {
     redistribution {
-        import [ rpki:validate ]
+        import [ acme:scrub ]
     }
 }
 ```
@@ -204,12 +229,12 @@ the new equivalent is:
 ```text
 bgp {
     filter {
-        import { filters [ rpki:validate ]; final accept; }
+        import { filters [ acme:scrub ]; final accept; }
     }
 }
 ```
 
-External plugin filter references (`<plugin>:<filter>` like `rpki:validate` or `community:scrub`) carry over unchanged. What changes is:
+References to a filter of your own plugin (`<plugin>:<filter>`, here `acme:scrub`) carry over unchanged. What changes is:
 
 - **Block name.** `redistribution { ... }` becomes `filter { ... }`.
 - **Direction blocks.** Each direction lists its references under `filters` and states `final accept;` or `final deny;`.
@@ -233,7 +258,7 @@ Writing a filter plugin is the same as writing any Ze plugin, except that the pl
 - [Route policy](route-policy) for the shared `policy` root, composable `statement` rules, and Loc-RIB import chains.
 - [bgp-redistribute](bgp-redistribute) for moving routes between protocols with `redistribute`.
 - [BGP Role](configuration-bgp-role) for RFC 9234 role enforcement.
-- [RPKI](rpki) for the `bgp-rpki` plugin's validation chain.
+- [RPKI](rpki) for origin validation.
 - [Plugin development](plugin-development) for writing your own filters.
 - [In-tree filter guide](https://github.com/ze-software/ze/blob/main/docs/guide/redistribution.md) for the authoritative reference.
 

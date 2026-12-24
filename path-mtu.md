@@ -2,21 +2,21 @@
 
 # Path MTU
 
-`show mtu` measures the path MTU to every configured IPsec peer, non-IPsec tunnel remote (`gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), and a reference address on both the `kernel` and `vpp` backends. It derives each tunnel ceiling from live dataplane encapsulation state and reports whether each tunnel interface is sized correctly. It prints the configuration commands that fix each tunnel and changes nothing itself. `show mtu` works even in builds without `ze_ike`: when the IPsec inventory is absent (`inventory: not-registered`), Ze still probes and sizes non-IPsec tunnels.
+`show mtu` measures the path MTU to every configured IPsec peer, non-IPsec tunnel remote (`gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), and a reference address on both the `kernel` and `vpp` backends (VPP works, but it is not supported in the first release). It derives each tunnel ceiling from live dataplane encapsulation state and reports whether each tunnel interface is sized correctly. It prints the configuration commands that fix each tunnel and changes nothing itself. `show mtu` works even in builds without `ze_ike`: when the IPsec inventory is absent (`inventory: not-registered`), Ze still probes and sizes non-IPsec tunnels.
 
 `show ping` and `show traceroute` can set the Don't Fragment bit, so an operator can probe a path by hand with the same socket the diagnostic uses.
 
 ## show mtu
 
 ```text
-show mtu [host <address>] [exhaustive] [detail]
+show mtu [host <address>] [exhaustive] [| recursive]
 ```
 
 | Word | Meaning |
 |---|---|
 | `host <address>` | Measure one IPv4 or IPv6 address instead of the peers and the reference. A name is refused. |
 | `exhaustive` | Probe every size on the wire. The kernel's cached path MTU and any value a router reported are both discarded, so a stale or poisoned value cannot reach the answer. Slower. |
-| `detail` | Add, per target, every probe size sent and the answer it received. |
+| `\| recursive` | Add, per target, every probe size sent and the answer it received. |
 
 A default run:
 

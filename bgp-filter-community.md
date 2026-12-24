@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Community filter plugin for tagging, stripping, and matching communities (standard, large, extended) on ingress and egress.
+Community filter plugin for tagging and stripping communities (standard, large, extended) on ingress and egress.
 
 ## Category
 
@@ -9,39 +9,51 @@ Policy.
 ## Configuration
 
 ```text
-plugin {
-    internal community { use bgp-filter-community }
-}
-
 bgp {
+    router-id 10.0.0.2;
+    session { asn { local 65000; } }
+    community {
+        standard customer { value [ 65000:100 ]; }
+        standard internal { value [ 65000:999 ]; }
+    }
     peer customer {
-        connection { remote { ip 10.0.0.1; } }
+        connection { local { ip 10.0.0.2; } remote { ip 10.0.0.1; } }
         session    { asn { remote 65001; } }
         filter {
-            import { filters [ community:scrub ]; final accept; }
-            export { filters [ community:mark-customer ]; final accept; }
+            import { filters [ bgp-filter-community:ingress ]; final accept; }
+            export { filters [ bgp-filter-community:egress ]; final accept; }
+            ingress { community { tag   [ customer ]; } }
+            egress  { community { strip [ internal ]; } }
         }
     }
 }
 ```
 
-The `external community` block is the operator-chosen alias for the `bgp-filter-community` plugin, and the alias is what appears in filter references as `community:<filter-name>`. The specific filter names (`community:scrub`, `community:mark-customer`, and so on) come from the plugin's own configuration: each named filter is a rule the plugin registers at stage 1 of startup.
+Ze loads the plugin from the `bgp` section, so you do not declare it. Define the community sets under `bgp { community { } }`, say what to tag and strip under `filter { ingress { community { } } }` and `filter { egress { community { } } }`, and name in the chain the member that runs those settings. The plugin has four members, and their names are fixed:
+
+| Member | Chain | Runs |
+|---|---|---|
+| `bgp-filter-community:ingress` | `import` | `strip`, `tag`, `scrub-own-ga` and `blackhole-propagation` |
+| `bgp-filter-community:relation` | `import` | `relation-tag` |
+| `bgp-filter-community:egress` | `export` | `strip` and `tag` |
+| `bgp-filter-community:blackhole-agreement` | `export` | The RFC 7999 Section 3.1 check. Ze inserts it on every eBGP session that is not a route-server client. Do not name it yourself: a chain that does is refused. |
+
+The part before the colon is always the plugin's own name, never an endpoint alias. Ze refuses a peer whose community settings no member of its chain runs, and the refusal gives the line to add.
 
 ## Behaviour
 
-The plugin runs as a filter in the peer's `filter { import | export }` chain. On every UPDATE, it inspects the configured community types and either accepts, rejects, or modifies the route based on the rule.
+Each member runs where the peer's `filter { import | export }` chain names it:
 
-Three common patterns the plugin supports out of the box:
+- **Tag.** Add the communities of a named set to routes received or sent.
+- **Strip.** Remove the communities of a named set from routes received or sent.
 
-- **Tag.** Add a community to outgoing routes.
-- **Strip.** Remove specific communities from incoming routes.
-- **Match-and-act.** Match a community pattern and drop or modify the route.
+To match a community and drop or change the route, use a `policy { statement }` rule with a `community` or `community-match` condition instead. See [Policies](policies).
 
 The plugin writes modifications into the egress `ModAccumulator`, which is lazy: a route with no community change incurs no copy of the wire bytes.
 
 ## RFC-derived ingress rules
 
-Three rules come from the RFCs rather than from a named filter, and each is a leaf under `filter { ingress { community { } } }`:
+Three rules come from the RFCs rather than from a named set, and each is a leaf under `filter { ingress { community { } } }`:
 
 | Rule | RFC | Leaf |
 |---|---|---|
@@ -51,7 +63,7 @@ Three rules come from the RFCs rather than from a named filter, and each is a le
 
 The order on each received route is fixed: named `strip`, scrub, blackhole guard, named `tag`. See [community filters](community-filters#ingress-rules-from-the-rfcs) for the operator reference.
 
-The relation tag is a SECOND registered filter, `bgp-filter-community-relation`, at `FilterStageAnnotation` priority 1. It must run after `bgp-role` (priority 0 in the same stage) has published the source peer's resolved role, and the main filter runs earlier at `FilterStagePolicy`. The stage and priority declaration is what orders them; code position orders nothing. The two plugins are coupled only by an agreed meta key, `src-peer-role`, so deleting the role plugin leaves this one building and simply writes no tag.
+The relation tag is a member of its own, `bgp-filter-community:relation`, so the chain must name it beside `bgp-filter-community:ingress`. It reads the peer role that the `bgp-role` plugin resolved. With no resolved role it writes no tag.
 
 ## Attribute handlers
 
@@ -65,10 +77,17 @@ A Suppress operation drops the attribute. That is what `session { community { se
 
 ## Interactions
 
-- Filters are referenced under `filter { import | export }` using the `<plugin>:<filter>` syntax. See [Route filters](redistribution).
-- `bgp-role` publishes the `src-peer-role` meta key the relation tag reads.
-- The plugin runs alongside any other filter plugins in the chain.
+- Members are referenced under `filter { import | export }` using the `<plugin>:<filter>` syntax. See [Route filters](redistribution).
+- `bgp-role` resolves the peer role the relation tag reads.
+- The members run in the same chain as `policy { statement }` rules and any other filter plugin.
 
 ## Source
 
 `main/internal/component/bgp/plugins/filter_community/`
+
+## See also
+
+- [Community filters](community-filters) for the operator reference.
+- [Policies](policies) for the chains the members run in.
+
+> Adapted from [main/docs/guide/bgp-policy.md](https://github.com/ze-software/ze/blob/main/docs/guide/bgp-policy.md) and [main/docs/guide/plugins.md](https://github.com/ze-software/ze/blob/main/docs/guide/plugins.md).

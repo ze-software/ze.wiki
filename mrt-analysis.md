@@ -12,6 +12,8 @@ Ze produces MRT dumps from live BGP sessions via the `mrt` component. Configure 
 
 Features: per-peer filtering, direction filtering (received/sent), extended timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via `request mrt dump-rib`, strftime filename rotation, async non-blocking writes.
 
+`mrt { peer-filter [ ... ]; }` names the peers whose messages are recorded: a prefix, one address, `@<name>` for a `policy { address-group <name> }`, or `none` to record no peer. An invalid entry is refused. The filter does not apply to state changes or to RIB snapshots.
+
 ### Chaos MRT Recording
 
 The chaos orchestrator, `./le chaos run`, can also produce MRT files with the `--mrt-file` flag (strftime patterns supported; `-` writes to stdout with no rotation). It writes standard BGP4MP_MESSAGE_AS4 and BGP4MP_STATE_CHANGE_AS4 records from chaos peer events, readable by bgpdump, bgpkit-parser, and `./le mrt`.

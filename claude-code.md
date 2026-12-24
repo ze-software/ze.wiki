@@ -8,14 +8,13 @@ The canonical version is [`main/docs/contributing/claude-code-cheatsheet.md`](ht
 
 | Command | What it does |
 |---|---|
-| `/ze-status` | What needs my attention? Dashboard with suggested next actions. |
+| `/ze-status [full\|progress\|project]` | Where the current task stands and the next action, or a project overview with no active task. `full` reviews this session, `progress [spec]` names the first incomplete step of a spec, `project` shows the whole project. |
 | `/ze-explore <topic>` | Find and read all files related to a topic. |
 | `/ze-spec` | Create or resume a spec (a design document for a task). |
 | `/ze-design` | Stress-test a design through structured decisions. |
 | `/ze-disposition [stem\|stale]` | Before picking up an old spec: does it still belong in `main`? One verdict per spec, recorded in it. |
 | `/ze-audit` | Pre-implementation: what code already exists for this spec? |
 | `/ze-implement` | Implement a spec end to end (TDD, review loops, docs). Stops before closure. |
-| `/ze-progress` | Where the claimed spec stands, and the single next action. |
 | `/ze-close` | Close an implemented spec: deliverables, security and docs checks, the Review Gate, then the two commits that land the work and delete the spec. |
 | `/ze-verify` | Run the scoped tests for what changed, in the main checkout, and report. It never runs any `./le verify` command. |
 | `/ze-check` | Completeness check on uncommitted changes (scoped tests, missing companion docs or tests) without committing. |
@@ -23,22 +22,21 @@ The canonical version is [`main/docs/contributing/claude-code-cheatsheet.md`](ht
 | `/ze-test` | Write or change a `.ci` functional test: drafted outside `test/`, asserting on state rather than time, proven under load, then promoted. |
 | `/ze-test-judge` | Independent judgement of a test change that could lower what a test proves. |
 | `/ze-review` | Quick single-pass review of uncommitted changes. |
-| `/ze-review-deep` | Exhaustive review with nine specialised agents. |
+| `/ze-review-deep` | Exhaustive review with up to eleven specialised agents. |
 | `/ze-review-spec` | Did we build what the spec says? |
 | `/ze-review-docs` | Documentation accuracy and completeness. |
 | `/ze-hunt [path]` | Sweep the tree for the recorded bug classes and triage each hit. |
 | `/ze-commit` | Commit the named changes through a `./le commit create` script. No verification. |
 | `/ze-commit-check` | The same, running the scoped tests first when the change needs them. |
-| `/ze-debrief` | Summarise the current session state. |
 | `/ze-handoff` | Generate a handoff document for the next session. |
-| `/ze-rfc` | Write or update an RFC implementation summary under `rfc/short/`. |
+| `/ze-rfc` | Write or update an RFC implementation summary under `standards/rfc/short/`. |
 | `/ze-rfc-audit` | Check that RFC-tagged tests still enforce the letter and spirit of their requirement. |
 | `/ze-find-alloc` | Scan encoding paths for allocations that should use buffers. |
 | `/ze-fix-alloc <file:line>` | Convert a specific allocation to buffer-writing. |
 | `/ze-mutation-fix` | Mutation-test one package, then strengthen its tests or fix the bugs surviving mutants expose. |
 | `/ze-extract <src> <dst> <symbols>` | Move Go symbols between files. |
 | `/ze-doc-update` | Bring `docs/` and the wiki up to date with user-facing changes. |
-| `/ze-weekly-update` | Draft the update report, update the website, and post the approved `ze-news` message. |
+| `/ze-update-report` | Draft the update report, update the website, and post the approved `ze-news` message. |
 
 ## Workflows
 
@@ -73,7 +71,7 @@ Four different review commands for four different scopes.
 
 ```text
 /ze-review                 # Quick single-pass, uncommitted changes, ~2 minutes.
-/ze-review-deep            # Exhaustive, nine parallel agents.
+/ze-review-deep            # Exhaustive, up to eleven parallel agents.
 /ze-review-deep branch     # Same, but reviewing the whole branch vs main.
 /ze-review-spec            # Check implementation against spec.
 /ze-review-docs            # Check documentation against code.
@@ -82,10 +80,14 @@ Four different review commands for four different scopes.
 ### Session management
 
 ```text
-/ze-status                 # What needs attention?
-/ze-debrief                # Where am I in the current task?
+/ze-status                 # Current task and next action, or the project overview.
+/ze-status full            # What did this session do or skip?
+/ze-status progress [spec] # Which step of the spec is incomplete?
+/ze-status project         # What needs attention across Ze?
 /ze-handoff                # Prepare state for a new session.
 ```
+
+Add `help` or `?` to any command to read what it does without running it: `/ze-commit help` makes no commit.
 
 ## The review family
 
@@ -94,7 +96,7 @@ The four review commands are not redundant. They cover different scopes at diffe
 | Command | Scope | Depth | When to use |
 |---|---|---|---|
 | `/ze-review` | Uncommitted changes. | Single pass, ~2 min. | Quick sanity check. |
-| `/ze-review-deep` | Uncommitted or branch. | 9 parallel specialised agents. | Before merge or before submitting a large change. |
+| `/ze-review-deep` | Uncommitted or branch. | Up to 11 parallel specialised agents. | Before merge or before submitting a large change. |
 | `/ze-review-spec` | Selected spec. | Spec vs code comparison. | After implementing a spec. |
 | `/ze-review-docs` | `docs/` directory. | Accuracy and completeness. | Periodic documentation audit. |
 

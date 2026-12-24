@@ -1,27 +1,21 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze validates received BGP routes against RPKI ROA data. By default, Invalid routes remain in Adj-RIB-In with their received attributes but are ineligible for selection and export. The feature connects to RTR cache servers (RFC 8210), downloads Validated ROA Payloads (VRPs), and applies the RFC 6811 origin validation algorithm to each received prefix.
+Ze validates received BGP routes against RPKI ROA data. By default Ze marks an Invalid route and still uses it: to exclude Invalid routes, set `rpki { action { invalid reject; } }`. A rejected route stays in Adj-RIB-In with its received attributes, but cannot be selected or exported. The feature connects to RTR cache servers (RFC 8210), downloads Validated ROA Payloads (VRPs), and applies the RFC 6811 origin validation algorithm to each received prefix.
+
+Ze does not check ROA signatures itself. It relies on the cache to validate them, so connect Ze only to a cache you trust.
 
 ## Configuration
 
-Add the `bgp-rpki` and `bgp-adj-rib-in` plugins, then configure one or more RTR cache servers under `bgp { rpki { ... } }`.
+Configure one or more RTR cache servers under `bgp { rpki { ... } }`. Ze loads the `bgp-rpki` and `bgp-adj-rib-in` plugins from the `bgp` section, so you do not declare them.
 
 ```
-bus {
-    endpoint rpki {
-        internal bgp-rpki;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
-    }
-}
-
 bgp {
     rpki {
         cache-server 192.0.2.1 {
             port 323;
             trusted-network true;
         }
+        action { invalid reject; }
     }
 
     peer peer1 {
@@ -42,14 +36,20 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
             }
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
+
+An external peer needs the `filter` block. RFC 8212 rejects every route in a direction that has no explicit policy, whatever its validation state. Here Ze accepts the routes of `peer1` and announces nothing to it. The prefix maximum leaves room above a full IPv4 table, which held 1,083,585 routes on 10 October 2026.
 
 ### RTR Protocol Versions
 
@@ -94,7 +94,9 @@ or more `iPAddress` subjectAltNames. The cache checks those against the client's
 address as the cache sees it, including any NAT translation, and must request
 and authenticate this identity. Ze validates the cache
 against the named CA and the DNS name in `server-name`, using a `dNSName`
-subjectAltName, never the Common Name. A DNS cache address supplies the reference
+subjectAltName, never the Common Name. It also refuses a chain that breaks the
+path rules of RFC 5280, for example when a CA certificate in the chain has a key
+usage that does not allow it to sign certificates. A DNS cache address supplies the reference
 name when `server-name` is omitted; an IP cache address requires an explicit
 DNS name. TLS defaults to port 324, unprotected TCP to port 323.
 An authentication failure sends no RTR query. Ze never downgrades that cache
@@ -121,7 +123,7 @@ root keeps its committed value; an explicitly removed root does not.
 | `rpki / cache-server / tls / server-name` | string | cache DNS address | DNS reference identity; required for an IP cache address |
 | `rpki / cache-server / preference` | uint8 | 100 | Server preference (lower preferred) |
 | `rpki / validation-timeout` | 1..65535 | 30 | Seconds before fail-open on pending routes; a reload applies the new deadline |
-| `rpki / action / invalid` | enum | reject | Action for Invalid routes: reject, log-only, accept |
+| `rpki / action / invalid` | enum | accept | Action for Invalid routes: accept, reject, log-only. Only `reject` excludes them |
 | `rpki / action / not-found` | enum | accept | Action for NotFound routes: accept, reject, log-only |
 | `rpki / aspa / validation` | boolean | false | Enable ASPA path verification using RTR v2 ASPA records |
 | `rpki / aspa / action / invalid` | enum | reject | Action for ASPA Invalid routes: reject, log-only, accept |
@@ -146,24 +148,40 @@ it has no address at all and it uses the global actions. It is reported at start
 
 ```
 bgp {
-    rpki {                                  /* global: caches + baseline actions */
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    # Global: the caches and the baseline actions
+    rpki {
         cache-server 192.0.2.1 { port 323; trusted-network true; }
         action { invalid reject; not-found accept; }
     }
+    filter {
+        import { final accept; }
+        export { final deny; }
+    }
     group transit {
-        rpki { action { invalid reject; } }        /* group default for members */
+        # Group default for its members
+        rpki { action { invalid reject; } }
         peer customer-a {
-            rpki { action { invalid log-only; } }  /* per-peer override; not-found inherits global */
+            connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
+            session { asn { remote 65001; } }
+            # Overrides invalid, and inherits not-found from the global action
+            rpki { action { invalid log-only; } }
         }
     }
-    group ix {                                     /* listen range: no peer blocks */
-        connection { remote { ip dynamic; range 192.0.2.0/24; } }
-        rpki { action { invalid reject; } }         /* every session this group accepts */
+    # A listen range has no peer blocks
+    group ix {
+        connection {
+            local { ip 203.0.113.1; accept true; }
+            remote { ip dynamic; connect false; range 203.0.113.0/24; }
+        }
+        # Applies to every session this group accepts
+        rpki { action { invalid reject; } }
     }
 }
 ```
 
-`show bgp rpki status` reports the effective global actions (`actions`) and the resolved per-peer
+`show bgp rpki | status` reports the effective global actions (`actions`) and the resolved per-peer
 overrides with the source of each leaf (`peer-actions`). An entry names what it is: `"peer"`
 carries a remote address, and `"group"` carries a listen-range group's name and states what
 every session that group accepts inherits.
@@ -194,7 +212,12 @@ mechanism.
 
 ```
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     peer transit-a {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
+        session { asn { remote 65001; } }
+        filter { import { final accept; } export { final deny; } }
         rpki {
             action { invalid reject; }
             blackhole-exempt true;
@@ -266,18 +289,19 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
             }
         }
+        filter { import { final accept; } export { final accept; } }
     }
 }
 ```
 
 ### Bus Delivery
 
-Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update-received` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes. State events remove a disconnected peer's tracked paths. `bgp-adj-rib-in` owns the validation gate and retained received routes.
+Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes. State events remove a disconnected peer's tracked paths. `bgp-adj-rib-in` owns the validation gate and retained received routes.
 
 Neither plugin sends toward peers or requires OPEN events, so widening a peer's
 receive-only `bus` filter to deliver to them while the session is already up
@@ -297,7 +321,7 @@ Each received route gets one of three states (RFC 6811):
 | State | Meaning | Default Action |
 |-------|---------|----------------|
 | Valid | Origin AS and prefix length match a VRP | Accept |
-| Invalid | A VRP covers the prefix but origin AS or length doesn't match | Reject |
+| Invalid | A VRP covers the prefix but origin AS or length doesn't match | Accept |
 | NotFound | No VRP covers the prefix | Accept |
 
 A prefix ze cannot parse gets Invalid and a warning, never NotFound. NotFound
@@ -344,8 +368,17 @@ RPKI decorator can correlate the complete verdict set with that UPDATE.
 
 This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default
-`not-found accept` installs them. The re-validation after the sync is what turns
-an RPKI-Invalid one into a reject.
+`not-found accept` installs them. The re-validation after the sync applies the
+configured action to the new state, so an Invalid route becomes ineligible only
+where its action is `reject`.
+
+At startup and on a policy change, `bgp-rpki` waits up to 2 seconds for the
+receive store to hold every UPDATE already handed to `bgp-rpki`, so each of them
+is judged. Before that it can wait up to 15 seconds for a busy store to answer,
+and the two waits share a limit of 30 seconds. A store that is still behind is
+reported as `doctor-rpki-verdict-undelivered`: its late routes wait for the
+validation timeout, which admits them unvalidated. If the store is not running,
+the change is refused.
 
 ### RTR Poll Timing
 
@@ -371,7 +404,7 @@ While a less-preferred cache holds the data, Ze asks each more-preferred cache
 that failed again when that cache's own Retry Interval runs out, not when the
 holder's Refresh Interval does. The first one that completes a full load takes
 over, and its set replaces the holder's. The holder itself is polled only at
-its Refresh Interval. `show bgp rpki status` reports `synced` true for exactly
+its Refresh Interval. `show bgp rpki | status` reports `synced` true for exactly
 the cache whose set validation uses.
 
 No poll asks a failed cache again before its own Retry Interval runs out. A
@@ -416,23 +449,35 @@ Query RPKI status through the ze CLI:
 
 | Command | Description |
 |---------|-------------|
-| `show bgp rpki` | Show the validation counters with one row for each cache server |
-| `show bgp rpki status` | Show RTR session count, sync state, VRP counts, and the effective actions |
-| `show bgp rpki cache` | Show cache server connection details |
-| `show bgp rpki roa` | Show ROA table summary, or the covering VRPs for a prefix |
-| `show bgp rpki summary` | Show validation statistics |
-| `show bgp rpki aspa` | Show the ASPA cache, or the providers for a customer AS |
+| `show bgp rpki` | Show the validation counters, the effective actions and one row for each cache server |
+| `show bgp rpki \| status` | Show RTR session count, sync state, VRP counts, and the effective actions |
+| `show bgp rpki \| cache` | Show cache server connection details and RTR timers |
+| `show bgp rpki \| roas` | List the ROA table. Narrow it with `\| limit prefix <prefix>` or `\| limit asn <asn>` |
+| `show bgp rpki \| summary` | Show the counters without the cache server rows |
+| `show bgp rpki \| aspas` | List the ASPA cache. Narrow it with `\| limit asn <customer-asn>` |
 | `request bgp rpki validate <prefix> <origin-asn>` | Validate one prefix against the ROA cache |
+| `show rib bgp \| limit rpki <valid\|invalid\|not-found>` | Show the BGP routes in one origin-validation state |
 
-`show bgp rpki aspa <customer-asn>` answers its one result under `entries`, in
-the same row shape the no-argument spelling writes, so `| count` and `| display`
+`| limit rpki` works on received routes and on `| best`. Ze refuses it when
+validation is disabled, and on `| advertised`, because the state belongs to a
+received path.
+
+A `| limit` narrows the counters too: `show bgp rpki | limit asn 65001 | status`
+counts the VRPs whose origin is AS65001 and the ASPA record of customer AS65001.
+The session, sync and action fields are not narrowed.
+
+`request bgp rpki validate` takes exactly two words, a prefix and an origin AS in
+plain decimal or asdot. Ze refuses a third word, and a prefix or AS number that
+does not parse.
+
+`show bgp rpki | aspas | limit asn <customer-asn>` answers its one result under
+`entries`, in the same row shape as the whole list, so `| count` and `| select`
 act on either. `found` stays beside the rows: it separates a customer with no
 ASPA record from an empty cache, which the row count alone cannot say.
 
 `show bgp rpki` answers the counters and the cache server rows as siblings, so
-`show bgp rpki | summary` cuts it down to the counters alone. That name is a pipe
-alias the plugin declares over its own command, and it answers the same record
-`show bgp rpki summary` answers. The seven counters are `vrp-count`,
+`show bgp rpki | summary` cuts it down to the counters alone, in every client.
+The seven counters are `vrp-count`,
 `validation-enabled`, `sessions-total`, `sessions-established`,
 `sessions-synced`, `aspa-enabled` and `aspa-records`.
 
@@ -441,16 +486,10 @@ set is available, including an authenticated empty set. It remains true while
 that set is retained across a transport change, and becomes false on expiration
 or when RPKI is disabled. It is not a claim that every prefix has a covering ROA.
 
-A plugin's pipe alias lives in the daemon's registry. `ze cli` with no command
-argument expands the chain in the client process instead, so `| summary` comes
-back there as `pipe error: unknown pipe operator: summary`. Use
-`ze cli -c "..."` as above, or the interactive session a plain ssh client
-reaches. `show bgp rpki summary` works in every client.
-
 Example:
 
 ```
-$ ze cli -c "show bgp rpki status | json compact"
+$ ze cli -c "show bgp rpki | status | json compact"
 {"running":true,"vrp-count-ipv4":3,"vrp-count-ipv6":0,"sessions":1,"sessions-synced":1,"synced":true,"aspa-enabled":false,"aspa-records":0,"cache-servers":[{"address":"192.0.2.1","port":3323,"state":"idle","synced":true,"version":2}],"actions":{"invalid":"reject","not-found":"accept","aspa-invalid":"reject","aspa-unknown":"accept"},"peer-actions":[]}
 ```
 
@@ -490,18 +529,12 @@ When the ROA cache is empty: `"rpki": {"status": "unavailable"}`.
 
 ## Merged Events (bgp-rpki-decorator)
 
-Instead of receiving separate UPDATE and rpki events, you can use the `bgp-rpki-decorator` plugin to get a single `update-rpki` event containing both the UPDATE data and the RPKI validation state:
+Instead of receiving separate UPDATE and rpki events, you can use the `bgp-rpki-decorator` plugin to get a single `update-rpki` event containing both the UPDATE data and the RPKI validation state. This plugin is the one you declare, beside your consumer. Replace `/usr/local/bin/my-consumer` with the path of your own program:
 
 ```
 bus {
-    endpoint rpki {
-        internal bgp-rpki;
-    }
     endpoint rpki-decorator {
         internal bgp-rpki-decorator;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
     }
     endpoint my-consumer {
         external {
@@ -509,7 +542,7 @@ bus {
         }
         encoding json;
         receive {
-            allow [ rpki:update-rpki ];
+            allow [ bgp:update-rpki ];
         }
     }
 }
@@ -694,9 +727,10 @@ When the rpki plugin is not loaded, routes flow directly into Adj-RIB-In without
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | Routes delayed 30s then accepted | RPKI validation callback missing or unresponsive | Check process bindings and plugin logs; an empty or expired cache returns NotFound without this delay |
-| All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki roa` output, verify VRP coverage |
-| No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
-| Routes accepted without validation | `bgp-rpki` endpoint not loaded or peer excluded by a `bus` filter override | Ensure `bgp-rpki` is loaded under `bus { endpoint rpki { internal bgp-rpki; } }` and no `bus` block excludes it from receiving `bgp:update-received` and `bgp:state`. Widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet. A peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
+| Invalid routes are still used | `action { invalid }` is `accept`, the default | Set `rpki { action { invalid reject; } }` |
+| All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki \| roas` output, verify VRP coverage |
+| No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki \| status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
+| Routes accepted without validation | No `cache-server` is configured, or a `bus` filter excludes the peer | Configure a cache under `bgp { rpki { } }`, and ensure no `bus` block excludes `bgp-rpki` from receiving `bgp:update` and `bgp:state`. Widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet. A peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
 
 ## See also
 

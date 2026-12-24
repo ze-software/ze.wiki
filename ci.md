@@ -8,13 +8,15 @@ This page covers what actually runs when you push a branch, what to expect, and 
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `verify.yml` | Every push and pull request | The stages of `./le verify list full`, split over six shards. The merge gate. |
+| `verify.yml` | Every push and pull request, plus manual | The stages of `./le verify list full`, split over thirteen shards. The merge gate. A branch push is skipped when its open pull request already has a run for the same commit. |
 | `govulncheck.yml` | Nightly, plus manual | `./le verify deps vulnerability`. Dependency vulnerability scan. |
-| `evidence-nightly.yml` | Nightly, plus manual | Fuzz, kernel integration, BGP interop, and IPsec interop. Advisory. |
+| `evidence-nightly.yml` | Nightly, plus manual | Fuzz, Docker peers, live RPKI, kernel integration, and the BGP, IPsec, RADIUS, L2TP and PPPoE interop suites. Advisory. |
 | `qemu-nightly.yml` | Nightly, plus manual | The Linux-only functional surface, inside a QEMU VM. Advisory. |
-| `perf-nightly.yml` | Nightly, plus manual | Performance benchmarks. |
-| `codeql.yml` | Scheduled and on push | CodeQL static analysis across the shipped build-tag combinations. |
-| `dependabot-vendor-patches.yml` | Dependabot pull requests | Re-applies Ze's patches to vendored third-party modules, which a plain `go mod vendor` from Dependabot drops, and pushes the result to Dependabot's branch. |
+| `perf-nightly.yml` | Nightly, plus manual | Checks the committed performance history for a regression. It measures nothing itself. |
+| `codeql.yml` | Push and pull request on `main`, plus weekly | CodeQL static analysis across the shipped build-tag combinations. |
+| `dependabot-vendor-patches.yml` | Pushes to Dependabot's Go module branches | Re-applies Ze's patches to vendored third-party modules, which a plain `go mod vendor` from Dependabot drops, and pushes the result to Dependabot's branch. |
+| `preview.yml` | Manual | Prepares and checks an unpublished preview build. |
+| `release-rebuild.yml` | A release tag | Rebuilds the unsigned release artifacts and their hash list from the tag. |
 
 ### What the verify runner needs
 
@@ -26,7 +28,7 @@ Two of the merge gate's requirements are easy to miss when reading the workflow.
 
 ## What gates a merge
 
-`verify.yml` reads the ordered stage list, splits it round-robin over six shards, and runs each stage as its own `./le` action. The list is deliberately not duplicated in the workflow: it lives in `StagesForMode` (`internal/le/verify/engine/stages.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `./le verify list full`. It holds 57 stages today: lint, the architecture, plugin, config, doc and rule gates, six Staticcheck feature-matrix pieces (one per shard), the tracked-tree compile check, the generated-artifact checks, the dependency and vulnerability stages, the unit and race passes, ExaBGP, and the gating functional suites.
+`verify.yml` reads the ordered stage list, splits it round-robin over thirteen shards, and runs each stage as its own `./le` action. Each shard gets one heavy stage: lint, six Staticcheck pieces, two cached unit passes, three race passes, and the gating functional suites. A red shard does not cancel the others. The list is deliberately not duplicated in the workflow: it lives in `StagesForMode` (`internal/le/verify/engine/stages.go`) and nowhere else, so a gate missing from that function runs nowhere. Read the live list with `./le verify list full`. Besides the heavy stages it holds the architecture, plugin, config, doc and rule gates, the tracked-tree compile check, the generated-artifact checks, the dependency and vulnerability stages, the unit and race passes, ExaBGP, and the gating functional suites.
 
 That single-source arrangement is the point. Registering a new `./le` action is not enough; it has to be in the stage list to actually gate anything.
 
@@ -53,7 +55,7 @@ Ask the maintainer to run these if your change touches the relevant area.
 
 ## How to read a failing CI run
 
-The first thing to look at is whether the failure happened before or after `./le go lint run`. If lint failed, the run did not get far enough to run tests, and the fix is in the lint output.
+The first thing to look at is which stage failed, since every shard runs to its end whatever the others do. Several shards can be red for one cause: fix a lint or compile failure first, because it often explains the test failures beside it.
 
 If the failure is in a unit test, the test output names the package and the test. `go test` output is not the friendliest, but the structure is predictable. Look for the `--- FAIL:` lines.
 

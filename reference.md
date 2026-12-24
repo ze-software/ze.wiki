@@ -5,10 +5,11 @@ The reference section is where you look when you need an exact answer. Not "how 
 ## Pages
 
 - [Command reference](command-reference). Every shell and runtime command. The long one.
+- [Command catalog](command-catalog). The generated list: every command with its arguments, answer shape and pipe operators.
 - [Feature inventory](feature-inventory). The list of what Ze does today, grouped by area.
 - [Comparison](comparison). Ze against FRR, BIRD, GoBGP, OpenBGPd, ExaBGP, and the rest of the open-source BGP daemons.
 - [Configuration reference](configuration-reference). Pointers to `ze schema show` and the in-tree YANG schemas for per-field detail.
-- [Deprecated options](deprecated-options). Legacy v2 syntax and what it maps to today.
+- [Deprecated options](deprecated-options). Retired keywords and command forms, and what to write instead.
 - [Glossary](glossary). BGP terms, Ze-specific terms, and ExaBGP terms.
 
 ## See also

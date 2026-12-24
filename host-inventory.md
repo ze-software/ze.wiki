@@ -5,20 +5,26 @@ The host inventory provides hardware detection, SMART health data for block devi
 ## CLI
 
 ```
-show host                  # Full hardware inventory
-show host cpu              # CPU details (model, cores, frequency)
-show host nic              # Network interface hardware (speed, carrier, firmware)
-show host memory           # DIMM layout, ECC status
-show host dmi              # DMI/SMBIOS data (vendor, model, serial)
-show host thermal          # Temperature sensors
-show host storage          # Disk capacity, SMART health, wear level
-show host kernel           # Kernel version, loaded modules
-show host platform         # Runtime platform type and capability flags (read-only root, systemd, gokrazy, reboot-allowed, FD limits)
-show host all              # All inventory sections combined (excludes trend)
+show host                  # Overview: host, platform, kernel, CPU and memory
+show host | recursive      # Every section in full (excludes trend)
+show host | status         # Host health, platform and memory status
+show host | cpu            # CPU details (model, cores, frequency)
+show host | nics           # Physical network interfaces (driver, speed, carrier, firmware)
+show host | memory         # Installed memory, hugepages, ECC counters
+show host | dmi            # DMI/SMBIOS data (vendor, model, serial)
+show host | thermal        # Temperature sensors and throttle counters
+show host | storage        # Disk capacity, SMART health, persistent storage
+show host | kernel         # Kernel release, command line, architecture flags
+show host | platform       # Runtime platform type and capability flags (read-only root, systemd, gokrazy, reboot-allowed, FD limits)
 show host trend            # Host resource trend rules (daemon-only, experimental)
-show system kernel-log [level <level>] [count <n>]   # Kernel log from /dev/kmsg (default: every level, 50 messages)
-set system file-descriptors limit <n|max>             # Raise the daemon's file descriptor limit
+show system kernel-log | limit level err | first 20   # Kernel log from /dev/kmsg (default: every level, 50 messages)
+set system file-descriptors <n|max>                   # Raise the daemon's file descriptor limit
+request system storage grow                           # Grow an appliance's persistent storage to the size of its disk
 ```
+
+Type these in `ze cli`. In your own shell, quote the pipe (`ze show host '|' cpu`), or the shell takes it for itself. You can also type a view straight after the command, as in `show host kernel`. The network interface view is called `nics`, and `show host all` no longer exists: use `| recursive`.
+
+On an [appliance](appliance#persistent-storage), `show host | storage` also reports whether the persistent storage fills its disk (`growth`) and whether project quotas are enforced (`project-quota`).
 
 ## Prometheus metrics
 
@@ -38,7 +44,7 @@ When the telemetry Prometheus exporter starts, Ze registers the host gauges, col
 | `ze_host_storage_size_bytes` | `name` | Block device size |
 | `ze_host_thermal_temp_mc` | `name`, `device` | Sensor reading in millicelsius |
 
-SMART health and NIC firmware are reported by `show host storage` and `show host nic`, not as metrics.
+SMART health and NIC firmware are reported by `show host | storage` and `show host | nics`, not as metrics.
 
 ## Hardware tuning
 
@@ -75,7 +81,7 @@ The daemon runs a built-in host resource trend monitor automatically at startup 
 
 Run `show host trend` to view every rule with its state, observed duration, current level and limit, measured growth, projected exhaustion time, and active warning. Fields the rule does not have yet are omitted rather than shown as zero.
 
-`show host trend` is not part of `show host all`, and it is daemon-only. When no daemon is reachable, the offline fallback refuses the command, explains why the daemon did not answer, and prints the matching fix. When the daemon runs without an active trend monitor, the command refuses and prints the daemon restart remedy.
+`show host trend` is not part of `show host | recursive`, and it is daemon-only. When no daemon is reachable, the offline fallback refuses the command, explains why the daemon did not answer, and prints the matching fix. When the daemon runs without an active trend monitor, the command refuses and prints the daemon restart remedy.
 
 ### Built-in `kernel-memory` rule
 
@@ -114,3 +120,11 @@ File descriptor, conntrack, and disk rules, kernel slab cache names, fill-patter
 ## Source
 
 `internal/component/host/` (detection and tuning), `internal/component/host/trend/` (trend monitor and `kernel-memory` rule), `internal/plugins/host-cmd/` (the `show host` and `set system` commands), `internal/plugins/host/` (the offline fallback).
+
+## See also
+
+- [Appliance](appliance) for growing the persistent storage and installing on hardware.
+- [System](system) for the `system` configuration block.
+- [Health Checks](health-checks) for the doctor checks.
+
+> Adapted from [main/docs/guide/command-reference.md](https://github.com/ze-software/ze/blob/main/docs/guide/command-reference.md) and [main/docs/architecture/host/inventory.md](https://github.com/ze-software/ze/blob/main/docs/architecture/host/inventory.md).

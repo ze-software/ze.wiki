@@ -46,13 +46,15 @@ The kernel runs duplicate address detection on each leased address. When an addr
 
 On stop the client removes its addresses, then sends a Release and waits at most 3 s. A delegated prefix a LAN unit took a /64 from is left out of the Release (RFC 9915 Section 6.3).
 
-Bus events are published for every lease lifecycle change: `interface/dhcp/lease-acquired`, `interface/dhcp/lease-renewed`, `interface/dhcp/lease-expired`. Each event carries the name, unit, address, prefix length, router, DNS servers, and lease time.
+Bus events are published for every lease lifecycle change: `interface/dhcp-acquired`, `interface/dhcp-renewed`, `interface/dhcp-expired`. Each event carries the name, unit, address, prefix length, router, DNS servers, and lease time.
 
 A `disable` on the interface or on the unit stops the client, and the address and default route its lease installed are removed. See [Disabling an interface or a unit](configuration-interfaces#disabling-an-interface-or-a-unit).
 
 Concurrent v4 and v6 on the same unit is supported.
 
-When every valid lifetime has run out, the DHCPv6 client removes the addresses, publishes one `lease-expired` per lease (a delegated prefix included), and solicits again.
+On a unit with a `vlan-id`, both clients, the leased address and the default route are on the VLAN subinterface (`uplink.100`), not on its parent.
+
+When every valid lifetime has run out, the DHCPv6 client removes the addresses, publishes one `interface/dhcp-expired` per lease (a delegated prefix included), and solicits again.
 
 The DNS servers each lease carries become a learned record that the router's resolver selection, the [LAN resolver](dns#lan-dns-resolver), the [DHCP server](dhcp-server) and RA RDNSS can take through their `dns-source` lists (see [DNS](dns#where-the-routers-servers-come-from)).
 
@@ -72,3 +74,13 @@ operator static default that shares the rest of the kernel key. See
 ## Source
 
 `main/internal/plugins/iface/dhcp/`
+
+## See also
+
+- [Interfaces configuration](configuration-interfaces#dhcp)
+- [Interface component](interface)
+- [iface-netlink](iface-netlink)
+- [DNS](dns) for what Ze does with the learned resolvers
+- [Plugin index](plugins)
+
+> Adapted from [main/docs/features/interfaces.md](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md).

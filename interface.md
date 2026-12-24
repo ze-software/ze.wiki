@@ -30,11 +30,11 @@ interface {
 }
 ```
 
-The YANG schema supports ethernet, dummy, veth, bridge, bond, and loopback interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
+The YANG schema supports ethernet, dummy, veth, bridge, bond, loopback, tunnel, wireguard, pppoe-client, and xfrm interface types. Each interface carries physical properties (MTU, MAC address, disable) and a list of logical units with addresses, VLAN IDs, sysctl overrides, and traffic mirroring configuration.
 
 ## Behaviour
 
-On startup the plugin loads the configured backend (`kernel` on Linux by default, renamed from `netlink` with no alias; `vpp` is available behind `ze_vpp` post-release), applies the declared interface configuration, and starts a monitor that watches for OS-level interface changes. See [Features by Data Plane](dataplane-features) for the full backend matrix. The monitor publishes events to the bus:
+On startup the plugin loads the configured backend (`kernel` on Linux by default; `vpp` works behind `ze_vpp`, but it is not supported in the first release), applies the declared interface configuration, and starts a monitor that watches for OS-level interface changes. See [Features by Data Plane](dataplane-features) for the full backend matrix. The monitor publishes events to the bus:
 
 - `interface/created` for a new link.
 - `interface/up` and `interface/down` for link state transitions. A deleted link publishes `interface/down`, carrying its type and MTU.
@@ -48,6 +48,8 @@ An address the kernel announces before its link (an interface created and addres
 Configuration reloads use a journaled transaction. The apply phase records a rollback closure that re-applies the previous config, and emits an `interface/rollback` event if the transaction is rolled back. The interface journals survive the inner operation commit: a later owner failure or a failed publication of the outer candidate replays their original inverses, and only acceptance of the whole reload releases them. Restoring a config also restores the active interface configuration and reconciles its DHCP, PPPoE and Router Advertisement workers.
 
 Each apply reads current link, bond, and WireGuard state before writing and skips settings that already match (bridge STP, MTU, MAC address, admin state, bridge membership, VLAN QoS maps, `dhcp-auto` admin up, and existing WireGuard keys/peers). A failed read before apply writes the configured state and raises `doctor-iface-state-unread`, cleared when a later read succeeds. Each apply also reconciles the addresses of every enabled unit to what the config names (leases, SLAAC and kernel link-locals stay), keeps unnumbered /32s in step with their donor, and hands the backend the complete reverse-path check set. A bare `ethernet <name> { }` entry claims only admin state without removing existing addresses. See [Interfaces configuration](configuration-interfaces#which-addresses-the-config-owns).
+
+Deleting `mtu` or `mac { address }` from a device puts back the value it had before Ze changed it. See [Which addresses the config owns](configuration-interfaces#which-addresses-the-config-owns).
 
 The plugin answers read-only drift checks (`OnDriftCheck`, subsystem `interface`) by comparing last applied desired state, configured non-zero MTUs, and desired addresses against `Backend.ListInterfaces()` without mutating links, addresses, or warnings.
 
@@ -82,3 +84,5 @@ Every route this component installs in the kernel carries `rtm_protocol` 253, wh
 - [iface-netlink](iface-netlink)
 - [iface-dhcp](iface-dhcp)
 - [Plugin index](plugins)
+
+> Adapted from [main/docs/features/interfaces.md](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md).

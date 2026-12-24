@@ -8,7 +8,7 @@ This is the long version of "what is this for, should I care". It covers what Ze
 
 This is the core use case. If your problem is "receive BGP events in my Python, Go, or Rust program and inject routes back", Ze was built for you. JSON events out, text commands in, any language that reads and writes lines. ExaBGP pioneered this model and is deployed worldwide for DDoS mitigation, traffic engineering, and SDN integration. Ze is its successor. Same programmable model, multithreaded, broader protocol coverage, and a typed plugin SDK for deeper integration than the line protocol allows.
 
-The other open-source daemons in this space either do not offer programmatic BGP at all (BIRD) or limit you to the operations their API exposes (GoBGP through gRPC). Ze gives you structured events, raw wire access, and the `bgp cache forward` path in one compiled multithreaded daemon.
+Your controller stays a separate program, in a language you choose, and it can run beside the rest of what Ze does for the device: interfaces, route installation, firewall, IPsec, L2TP and PPPoE. You can use the BGP functions without configuring any of those. The [comparison page](comparison) shows what other daemons offer for the same job.
 
 ### BGP monitoring and analysis
 
@@ -16,9 +16,9 @@ Ze decodes every common address family and every common path attribute. `ze bgp 
 
 ### Route server with custom policy
 
-Ze separates the engine from policy. The engine handles the FSM, the wire parsing, and message forwarding. Plugins handle RIB storage, best-path selection, route-server forwarding, and Graceful Restart. Policy decisions are not constrained by a built-in filter language: you write policy in Go as a plugin, in Python as an external process, or in anything else that speaks the line protocol.
+Ze separates the engine from policy. The engine handles the FSM, the wire parsing, and message forwarding. Plugins handle RIB storage, best-path selection, route-server forwarding, and Graceful Restart. Everyday policy is configuration: named filters and `statement` chains under `policy { }`, applied per peer and per direction. See [Route policy](route-policy). When that is not enough, you write policy in Go as a plugin, in Python as an external process, or in anything else that speaks the line protocol.
 
-For IX operators who need policy that goes beyond prefix lists and AS-path regex (integration with member databases, real-time RPKI feeds, custom business rules), Ze's plugin model is more flexible than any built-in filter language.
+For IX operators who need policy that goes beyond prefix lists and AS-path regex (integration with member databases, real-time RPKI feeds, custom business rules), a plugin can call out to whatever holds the answer.
 
 ### ExaBGP migration
 
@@ -32,15 +32,15 @@ Some of Ze is useful without running a daemon at all. `ze bgp decode` and `ze bg
 
 ### You need a production-proven router
 
-Ze now has a FIB pipeline, static routes, connected and kernel route redistribution, policy routing, MPLS FIB programming, firewall, interface management, and VPP forwarding in tree. Those pieces are still pre-release. If you need a router with years of production mileage, use FRR, BIRD, OpenBGPd, or a vendor NOS. Treat Ze's dataplane features according to the status labels on the [status page](status).
+Ze has a FIB pipeline, static routes, connected and kernel route redistribution, policy routing, MPLS FIB programming, firewall, and interface management in tree. Those pieces are still pre-release. VPP forwarding works too, but it is not supported in the first release. If you need an established release and a support process, use an implementation that already has them. Treat Ze's dataplane features according to the status labels on the [status page](status).
 
 ### You need a full routing suite
 
-Ze does BGP, OSPFv2/OSPFv3, IS-IS, BFD, LDP, RSVP-TE, static routes, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. Its OSPF and IS-IS are still partial, and it does not implement PIM. If you need a mature multi-protocol routing suite, FRR is the open-source option with the broadest coverage.
+Ze does BGP, OSPFv2/OSPFv3, IS-IS, BFD, LDP, RSVP-TE, static routes, VRRP, route redistribution, IPsec/IKE, L2TP/PPP, and PPPoE. Its OSPF, IS-IS and PPPoE are experimental and partial, and it does not implement PIM. That a protocol is in the binary is a reason to try it in a lab, not a reason to assume the whole suite is ready for your network.
 
 ### You need proven production stability
 
-Ze has never been released. The test coverage is extensive (thousands of unit tests, hundreds of functional tests, fuzz testing, chaos testing, and interop tests against FRR, BIRD, GoBGP, OpenBGPd, FreeRtr, and Rust implementations), but no Ze instance has ever carried production traffic. BIRD has been running IXP route servers since 1998. FRR runs in commercial products. OpenBGPd operates at LINX and Netnod. Production stability comes from production use, and Ze has none.
+Ze has never been released. The test coverage is extensive (unit tests, functional tests, fuzz testing, chaos testing, and interop tests against other implementations such as FRR, BIRD and GoBGP). Those tests are evidence about specific behaviour. They do not establish a history of production operation. Production stability comes from production use, and Ze has none.
 
 ### You need features Ze does not have
 
@@ -49,22 +49,23 @@ See the [comparison page](comparison) for the full matrix.
 | Missing feature | Impact | Alternative |
 |---|---|---|
 | Mature OSPF / IS-IS | Ze ships native OSPFv2/OSPFv3 and IS-IS, but both are young and still partial. | FRR, BIRD. |
-| Full BGP confederation behavior | AS path segment parsing exists, but full confederation deployment is not listed as supported. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD 3, FRR, GoBGP. |
+| BGP confederations | Ze has no confederation support. It parses the AS path segments and no more. IETF [draft-ietf-idr-deprecate-as-set-confed-set](https://datatracker.ietf.org/doc/draft-ietf-idr-deprecate-as-set-confed-set/) deprecates the `AS_CONFED_SET` segment type. | BIRD, FRR, GoBGP. |
 | PIM multicast routing | Not implemented. | FRR. |
 | Embeddable library | Ze is not importable as a Go library. | GoBGP. |
-| TCP-AO (RFC 5925) | No modern session authentication. | Nobody has this yet. |
+| TCP-AO (RFC 5925) | Ze authenticates a session with TCP MD5 only. | BIRD, GoBGP, ExaBGP, rustbgpd, freeRtr. |
+| VRFs | Ze runs one network instance and refuses a configuration that names another. | See the [comparison](comparison). |
 
 ### You need gRPC for every operation
 
-Ze includes gNMI and REST/gRPC API components, but its native operational surface is still the Ze command grammar, the YANG RPC model, and plugin IPC. If your infrastructure expects GoBGP-style protobuf APIs for every BGP operation, GoBGP or rustbgpd may fit with less translation. If your infrastructure is built around gNMI and YANG-modeled config, check the Ze gNMI guide and current API status before deciding.
+Ze has REST and gRPC transports that expose command discovery and execution, with streaming for the commands that stream, and the gRPC service adds configuration sessions. The service uses Ze's own command model, so an integration written for another daemon's protobuf service needs an adapter. API completion is not implemented, and the feature is experimental. If your infrastructure is built around gNMI and YANG-modeled config, check the Ze gNMI guide and current API status before deciding.
 
-### You need vendor adoption or a permissive licence
+### You need a permissive licence
 
-Ze is AGPL-3.0. Network equipment vendors (Cisco, Arista, Cumulus, SONiC) will not ship AGPL code. FRR (GPL-2.0), GoBGP (Apache-2.0), BIRD (GPL-2.0+), and OpenBGPd (ISC) are all more permissive. If commercial adoption or vendor integration matters to your use case, AGPL is a blocker.
+Ze is AGPL-3.0-only. If your project requires a permissive licence, Ze does not meet that requirement.
 
 ### You need a large contributor community
 
-Ze is primarily developed by one person, with AI-assisted implementation. ExaBGP had the same single-maintainer dynamic. For infrastructure you depend on, the bus factor matters. FRR has dozens of active contributors across multiple organisations. BIRD is maintained by CZ.NIC. GoBGP has the OSRG team. OpenBGPd has the OpenBSD community. Ze has the author and the occasional contributor.
+Ze is developed with AI coding assistants, with Thomas Mangin directing the architecture and the development decisions. Specifications, tests and independent review constrain that process. For infrastructure you depend on, the bus factor matters. If your organisation requires a larger maintainer team or a contracted support arrangement, weigh that separately from the feature list.
 
 ## Honest trade-offs
 
@@ -74,32 +75,28 @@ Ze's most distinctive design choice is also its most controversial: the RIB, bes
 
 **The upside.** Any of them can be replaced, extended, or written in another language. The engine stays a minimal BGP speaker. New behaviour lands without touching the engine. External plugins run as separate processes, so a plugin crash does not kill the daemon.
 
-**The downside.** Correctness is distributed across process boundaries. A GR bug could be in the plugin, in the IPC encoding, in the event dispatch, or in the cache forwarding path. Every other BGP daemon keeps the RIB in-process because centralised state is easier to reason about.
+**The downside.** Correctness is distributed across process boundaries. A GR bug could be in the plugin, in the IPC encoding, in the event dispatch, or in the cache forwarding path.
 
-**The mitigation.** The shipped plugins all run in-process via DirectBridge, which bypasses IPC serialisation entirely. The plugin boundary is a logical separation with near-zero runtime cost for internal plugins. The IPC overhead only applies to external plugins, which are out-of-process by design for isolation.
+**The mitigation.** The shipped plugins all run in-process via DirectBridge, which bypasses IPC serialisation entirely. Internal plugins share the daemon's address space, so they get no isolation from it. The IPC overhead only applies to external plugins, which are out-of-process by design for isolation.
 
-### Performance against C and Rust
+### Performance depends on the workload
 
-Ze is written in Go. Compared to C (BIRD, FRR) and Rust (rustbgpd) implementations, there are four things that cost you.
+Ze is written in Go. These are the costs that come with it, and what Ze does about each.
 
 | Factor | Mitigation |
 |---|---|
 | Garbage collection | Pool-based dedup, `sync.Pool` for hot-path structs, stack-allocated caches. |
 | Goroutine scheduling | Long-lived workers on channels; no per-event goroutines. |
-| Bounds checking | Unavoidable in Go, but modern CPUs branch-predict it away. |
+| Bounds checking | Unavoidable in Go. |
 | Interface dispatch | Concrete types in hot paths where possible. |
 
-The estimated composite overhead with internal plugins is roughly 10 to 15 percent against an optimal C/Rust monolith. Most of that is Go's runtime; a smaller slice is the plugin architecture itself. For external plugins, JSON serialisation adds an estimated 40 to 50 percent, which is the price of language-agnostic programmability and is comparable to ExaBGP's numbers.
-
-BGP CPU performance is rarely the bottleneck in operations: for most deployments the control plane is idle once converged. The scenarios where 10 to 15 percent actually matters are large IXP route servers with 1000 or more peers during a full reconvergence event. There, BIRD 3 and rustbgpd have the edge.
-
-These overhead figures are estimates from code-path analysis, not measured benchmarks. Ze has not been benchmarked at DFZ scale. The chaos framework validates correctness under fault injection with small route counts, not performance at scale.
+These techniques reduce particular costs, and their effect on throughput depends on the workload. There is no honest single percentage for "the cost of Go" or "the cost of a plugin boundary". The [performance page](performance) describes measured scenarios with their dates and environments. For a deployment decision, measure your own route counts, policies and peer topology, and check that every expected route arrives.
 
 ### Zero-copy claims
 
 Ze's `WireUpdate` holds a byte-slice reference into the TCP read buffer. Lazy parsing avoids decoding into intermediate structs. When source and destination peers share the same encoding context, UPDATE messages are forwarded as cached wire bytes with no parsing at all.
 
-This is not zero-copy in the strictest sense. Go's TCP layer copies bytes from the kernel into a Go slice. True zero-copy (kernel buffer to userspace without copying) requires `io_uring` or `mmap`, which Go does not expose. "Zero-copy" in Ze means no additional copies within the application, after the initial TCP read. The practical impact of the TCP read copy is small: a single `memcpy` per message, dwarfed by the cost of parsing, policy evaluation, and re-encoding.
+This is not zero-copy in the strictest sense. Go's TCP layer copies bytes from the kernel into a Go slice. True zero-copy (kernel buffer to userspace without copying) requires `io_uring` or `mmap`, which Go does not expose. "Zero-copy" in Ze means no additional copies within the application, after the initial TCP read. The TCP read copy is a single `memcpy` per message.
 
 ### Custom IPC instead of gRPC
 

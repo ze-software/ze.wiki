@@ -4,7 +4,7 @@ Building Ze from source is a single command if you have Go and a working toolcha
 
 ## Prerequisites
 
-`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.4 today, the release that carries the `net/http` security fix). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
+`go.mod` names the Go release Ze builds with on its `go` line (Go 1.27.5 today). Install that release from <https://go.dev/dl/>, or any Go 1.21 or newer, which downloads it on first use. The repo and the module path are both `github.com/ze-software/ze`.
 
 `./le` builds Ze against a patched copy of that standard library, which it prepares itself under the per-user cache (`$XDG_CACHE_HOME/ze`, else `~/.cache/ze`). Put the Go toolchain's `bin` and the `go install` directory (`$(go env GOPATH)/bin`) on PATH, then run `./le setup install`, which installs `golangci-lint`, `staticcheck`, `goimports`, `gopls` and `govulncheck` and writes the editor shims. `./le setup check` reports what is still missing.
 
@@ -18,8 +18,9 @@ For a daemon from this checkout, use its launcher. It selects the feature gates 
 
 ```bash
 ./ze version
-sudo ./ze install
 ```
+
+`sudo ./ze install` from a checkout is refused, because the installer copies no program. To install what you built, see [Install from source](install#install-from-source).
 
 ## The shortest path
 
@@ -43,7 +44,7 @@ CGO_ENABLED=0 go build \
 ./ze-custom version
 ```
 
-The separate `ze-test`, `ze-chaos`, `ze-perf` and `ze-analyse` programs are gone. Their work now lives in `le`, the development launcher, which is the same `cmd/ze` source built with the `ze_le` tag: `./le test <suite>` runs the functional tests, `./le chaos run` the chaos orchestrator, `./le perf` the benchmarks, and `./le mrt` the MRT and RIB analysis. Every le-driven build injects the version via `ldflags` from the current date, in the form `YY.MM.DD`.
+The separate `ze-test`, `ze-chaos`, `ze-perf` and `ze-analyse` programs are gone. Their work now lives in `le`, the development launcher, which is the same `cmd/ze` source built with the `ze_le` tag: `./le test <suite>` runs the functional tests, `./le chaos run` the chaos orchestrator, `./le perf` the benchmarks, and `./le mrt` the MRT and RIB analysis. Every le-driven build injects the version via `ldflags` from the current date, in the form `YY.WW.DR` (ISO week-year, ISO week, ISO weekday, release within the day).
 
 ## Protocol buffer toolchain
 
@@ -58,9 +59,9 @@ Regenerating the gRPC API stubs requires `protoc` on the PATH. It is only needed
 
 ## Gokrazy VM appliance
 
-`./ze-host appliance build <name>` assembles the bootable image: it builds the ZeFS database, runs `gok`, and formats and injects the `/perm` ext4 partition. `./ze-host appliance run <name>` boots it in QEMU. Build the native host driver with `./le build host-driver` and select the patched Go environment described on the [appliance](appliance#prepare-the-build-host-command) page.
+`./bin/ze-host appliance build <name>` assembles the bootable image: it builds the ZeFS database, runs `gok`, and formats and injects the `/perm` ext4 partition. `./bin/ze-host appliance run <name>` boots it in QEMU. Build the native host driver with `./le build host-driver` and select the patched Go environment described on the [appliance](appliance#prepare-the-build-host-command) page.
 
-`./ze-host appliance kernel` selects the installer target by default; `--target runtime` selects the appliance runtime tree. The durable cache distinguishes target, architecture, profile, configuration and version. A matching request reuses the verified artifact. Cold-cache builds need a host of the selected architecture.
+`./bin/ze-host appliance kernel` selects the installer target by default; `--target runtime` selects the appliance runtime tree. The durable cache distinguishes target, architecture, profile, configuration and version. A matching request reuses the verified artifact. Cold-cache builds need a host of the selected architecture.
 
 ## Build tags
 
@@ -94,15 +95,16 @@ go build -tags 'ze_core maprib' ./cmd/ze   # or name it directly
 
 Beyond the personality tags above, Ze can compile whole subsystems out at build time. Each optional subsystem is guarded by a `ze_<feature>` build tag. Leaving the tag off drops that subsystem's code from the binary, for a smaller image and less attack surface. A build with a subsystem compiled out does not link it and rejects its config block as unknown.
 
-The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: `internal/le/gotoolchain` for every native build and test, the functional-test build tags, the plugin-import generator, the tier check, and the generated tag lists in `.golangci.yml`, `gokrazy/ze/config.json`, the quickstart `go install` line, and the CodeQL workflow. Adding a gate is a one-line edit to that file plus `./le repo update`. Every native build carries every default-on feature (except opt-in tags like `ze_fleet_ui`, which stay outside `feature-gates.txt`); `ze-stripped` is built with `ze_core ze_ssh` alone and drops the rest; a bare `go build -tags ze_core` drops all of them.
+The default-on set lives in one place, `feature-gates.txt`, and every consumer derives from it: `internal/le/gotoolchain` for every native build and test, the functional-test build tags, the plugin-import generator, the tier check, and the generated tag lists in `.golangci.yml`, `deploy/appliance/ze/config.json`, the quickstart `go install` line, and the CodeQL workflow. Adding a gate is a one-line edit to that file plus `./le repo update`. Every native build carries every default-on feature (except opt-in tags like `ze_fleet_ui`, which stay outside `feature-gates.txt`); `ze-stripped` is built with `ze_core ze_ssh` alone and drops the rest; a bare `go build -tags ze_core` drops all of them.
 
-Thirty-six subsystems gate today. MRT is no longer a separate tag: it compiles with `ze_bgp`.
+Thirty-seven subsystems gate today. MRT is no longer a separate tag: it compiles with `ze_bgp`.
 
 **Management and API surfaces**
 
 | Tag | Subsystem |
 |---|---|
 | `ze_ssh` | SSH server (the base operator management plane). |
+| `ze_ai` | AI assistant forwarded over SSH. Requires `ze_ssh`. |
 | `ze_web` | Web interface. |
 | `ze_lg` | Looking Glass. |
 | `ze_gnmi` | gNMI server. |
@@ -227,14 +229,14 @@ These paths are fixed, because they are the launcher and the release artifacts r
 ```text
 bin/builds/<UTC commit time>-<sha>/le   # the launcher builds, one per commit that changed le's inputs
 bin/le-<name>/le                        # a private launcher build of your working tree (./le --name <name>)
-ze-host                                 # the `ze appliance ...` driver for the BUILD host, from `./le build host-driver run`
+bin/ze-host                             # the appliance and PXE driver for the BUILD host, from `./le build host-driver`
 bin/ze-installer-amd64                  # the installer initrd PID 1, from `./le build installer amd64`
 bin/ze-installer-arm64                  # the same for arm64
 ```
 
 ## The launcher follows HEAD
 
-`./le` is a dispatcher, and `bin/le` is an identical copy of it. Both run the newest build in `bin/builds/`. Builds follow HEAD, never your working tree, so a peer session's half-written source cannot break every call. When a commit changes le's inputs, the next `./le` call starts one build of HEAD in the background and keeps running the newest good build; the new one is smoke-tested and renamed into place only when it passes. A HEAD that fails to build is reported once on stderr, with its log at `bin/builds/.failed-<commit>.log`.
+`./le` is a dispatcher, and `bin/le` is an identical copy of it. Both run the newest build in `bin/builds/`. Builds follow HEAD, never your working tree, so a peer session's half-written source cannot break every call. When a commit changes le's inputs, the first `./le` call made 15 minutes or more after the newest build landed starts one build of HEAD in the background and keeps running the newest good build; the new one is smoke-tested and renamed into place only when it passes. A HEAD that fails to build is reported once on stderr, with its log at `bin/builds/.failed-<commit>.log`.
 
 | Command | Effect |
 |---|---|
@@ -248,10 +250,10 @@ bin/ze-installer-arm64                  # the same for arm64
 ## Docker
 
 ```bash
-docker build -f docker/Dockerfile -t ze:local .                               # Build ze:local
-docker build -f docker/Dockerfile -t myregistry/ze:latest .                   # Custom image name
-docker build -f docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:maprib .   # With extra build tags
-docker build -f docker/Dockerfile.lab -t netlab/ze:latest .                   # Build netlab/ze:latest
+docker build -f deploy/docker/Dockerfile -t ze:local .                               # Build ze:local
+docker build -f deploy/docker/Dockerfile -t myregistry/ze:latest .                   # Custom image name
+docker build -f deploy/docker/Dockerfile --build-arg ZE_TAGS=maprib -t ze:maprib .   # With extra build tags
+docker build -f deploy/docker/Dockerfile.lab -t netlab/ze:latest .                   # Build netlab/ze:latest
 ```
 
 There are two local images. `ze:local` is a static binary on a scratch base for deployments. `netlab/ze:latest` adds a shell, `tini` and `iproute2` for netlab and containerlab. Both derive their feature tags from `feature-gates.txt`; `ZE_TAGS` adds to that set. Version and build-date arguments stamp the selected build; without them it reports `dev`. Public registry downloads are not available. See [Docker](docker) for persistent Compose setup and [netlab](netlab) for the exported lab workflow.
@@ -265,23 +267,31 @@ A preview lets a reviewer evaluate one source tree before a signed release exist
 ./le --name preview build preview check path /absolute/path/to/new-preview
 ```
 
-`run` builds static Linux amd64 and arm64 daemon binaries with the default features and Ze's patched Go toolchain. Each archive holds `ze`, its licence and installation instructions. `manifest.json` records the targets, the source identity (preview version, commit, dirty flag and input hashes, captured when preparation starts) and the artifact hashes, and `SHA256SUMS` covers the manifest too. An existing output directory is refused, and so is a bundle whose selected inputs changed while the binaries and archives were built: the refusal names the first differing input. Both commands print the bundle directory, the manifest and checksum paths, the identity and the artifact inventory.
+`run` builds static Linux amd64 and arm64 daemon binaries with the default features and Ze's patched Go toolchain. Each target has a tar archive, with the launcher, `ze`, its licence and installation instructions at their installed paths, and a Debian package with the same binary. The version is `nightly-YY.WW.DR`, with `-dirty` added when the checkout had uncommitted changes. `manifest.json` records the targets, the source identity (preview version, commit, dirty flag and input hashes, captured when preparation starts) and the artifact hashes, and `SHA256SUMS` covers the manifest too. An existing output directory is refused, and so is a bundle whose selected inputs changed while the binaries and archives were built: the refusal names the first differing input. Both commands print the bundle directory, the manifest and checksum paths, the identity and the artifact inventory.
 
-The optional `images` keyword packages the already checked binary for the Docker daemon's architecture into deployment and lab images, through `docker/Dockerfile.runtime`, with no Go compile and no source checkout sent. The preview images carry the binary's exact tags, `ze_distro` and its native installation commands included, so their command inventory differs from images built by `docker/Dockerfile` and `docker/Dockerfile.lab`. Each image is exported as a Docker archive, and `check` binds each archive to its manifest record: identity, OS and architecture, blob hashes and sizes, and layer hashes. These checks do not authenticate an unsigned bundle's sender, so transfer the bundle and its identity over a trusted channel.
+The optional `images` keyword packages the already checked binary for the Docker daemon's architecture into deployment and lab images, through `deploy/docker/Dockerfile.runtime`, with no Go compile and no source checkout sent. The preview images carry the binary's exact tags, `ze_distro` and its native installation commands included, so their command inventory differs from images built by `deploy/docker/Dockerfile` and `deploy/docker/Dockerfile.lab`. Each image is exported as a Docker archive, and `check` binds each archive to its manifest record: identity, OS and architecture, blob hashes and sizes, and layer hashes. These checks do not authenticate an unsigned bundle's sender, so transfer the bundle and its identity over a trusted channel.
 
-To use a received bundle, verify it, then install the archive for the machine's architecture:
+To use a received bundle, verify it, then install the package for the machine's architecture on Debian or Ubuntu:
 
 ```bash
 sha256sum --check SHA256SUMS
-tar -xzf ze-preview-<identity>-linux-amd64.tar.gz
-./ze version
-sudo ./ze install
+sudo apt install "./ze-nightly-<YY.WW.DR>-linux-$(dpkg --print-architecture).deb"
 ```
+
+On another distribution, install the archive:
+
+```bash
+sha256sum --check SHA256SUMS &&
+sudo tar -C / -xzf ze-nightly-<YY.WW.DR>-linux-amd64.tar.gz &&
+sudo /usr/local/bin/ze install
+```
+
+The public [nightly builds](https://nightly.ze-software.net/ze/) are made the same way, under fixed file names. [Install](install#install-a-nightly-build) covers them.
 
 Load an exported image and tag it by the immutable ID the manifest records, `sha256:` prefix included:
 
 ```bash
-docker load --input ze-preview-<identity>-deployment-linux-amd64.docker.tar
+docker load --input ze-nightly-<YY.WW.DR>-deployment-linux-amd64.docker.tar
 docker tag '<image-id-from-manifest>' ze-local:preview
 ```
 
@@ -295,7 +305,7 @@ Then follow [Docker](docker) for the deployment image, or [netlab](netlab) for t
 - `.deb` and GPG-signed `.rpm` packages (installing under `/usr` with locked `ze:ze`, `ze init --automatic`, `sysusers.d`, `tmpfiles.d`, vendor bash/zsh/fish completions, and RPM `50-ze.preset` + `%license`)
 - Pure-Go SPDX 2.3 binary SBOMs (`ze_<version>_linux_<arch>.spdx.json`), `release-manifest.json`, `SHA256SUMS`, `checksums.txt` / `checksums.txt.asc`, per-target signed update statements, Homebrew `ze.rb`, and `CHANGELOG.md`
 
-No prebuilt public packages are published yet until the first release is cut; operators can build their own packages from source with `./le build release`.
+No signed release packages are published until the first release is cut. Until then, use the unsigned [nightly builds](install#install-a-nightly-build). Operators can also build their own packages from source with `./le build release`.
 
 ## Build-time code generation
 

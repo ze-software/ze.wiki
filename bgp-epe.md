@@ -27,20 +27,35 @@ bgp {
         }
     }
 
+    router-id 192.0.2.1;
+
     peer transit-a {
         connection {
             remote {
                 ip 198.51.100.1;
             }
+            local {
+                ip 198.51.100.2;
+            }
         }
         session {
             asn {
+                local 65000;
                 remote 64500;
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
             }
         }
     }
 }
 ```
+
+The plugin runs inside the daemon only: `ze plugin bgp-epe` exits with the reason and the endpoint to write.
 
 | Leaf | Type | Default | Meaning |
 |---|---|---|---|

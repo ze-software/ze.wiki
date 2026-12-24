@@ -13,6 +13,13 @@ PPPoE and L2TP run concurrently on the same daemon. Both share the same PPP driv
 ## Configuration
 
 ```text
+interface {
+    ethernet eth0 {
+        unit 100 {
+            vlan-id 100;
+        }
+    }
+}
 pppoe {
     enabled true;
     ac-name "my-bng";
@@ -45,10 +52,10 @@ A subscriber's LCP Terminate-Request is answered with a Terminate-Ack, and one c
 ```text
 pppoe {
     lcp {
-        restart-timer 3000      // milliseconds, 100..60000
-        max-terminate 2         // transmissions, including the first
-        max-configure 10        // transmissions without a valid reply
-        max-failure 5           // Naks before rejecting unacceptable options
+        restart-timer 3000;      # milliseconds, 100..60000
+        max-terminate 2;         # transmissions, including the first
+        max-configure 10;        # transmissions without a valid reply
+        max-failure 5;           # Naks before rejecting unacceptable options
     }
 }
 ```
@@ -127,7 +134,7 @@ redistribute {
 }
 ```
 
-When IPCP assigns an IPv4 address, Ze installs and publishes the subscriber `/32` and the session's RADIUS `Framed-Route` and `Framed-IPv6-Route` entries (up to 64 combined). A `0.0.0.0` IPv4 gateway uses the subscriber IP, a `::` IPv6 gateway uses the subscriber link-local address, and any other gateway installs as a device route on the point-to-point PPP interface. Exceeding 64 valid framed routes refuses the whole route update, takes the session down, and raises `doctor-pppoe-framed-route-limit`.
+When IPCP assigns an IPv4 address, Ze installs and publishes the subscriber `/32` and the session's RADIUS `Framed-Route` and `Framed-IPv6-Route` entries (up to 64 combined). A `0.0.0.0` IPv4 gateway uses the subscriber IP, a `::` IPv6 gateway uses the subscriber link-local address, and any other gateway installs as a device route on the point-to-point PPP interface. If the RADIUS profile has more than 64 valid framed routes, Ze ends the session with a PADT before it is up, publishes none of the routes, and raises `doctor-pppoe-framed-route-limit`, which names the subscriber and the route count. Correct the profile, then let the subscriber reconnect.
 
 ## Interoperability
 
@@ -148,10 +155,12 @@ The client image pins the official ppp 2.5.5 tag archive by SHA256 and uses upst
 | Command | Description |
 |---|---|
 | `show pppoe` | Subsystem summary |
-| `show pppoe sessions` | List active sessions |
-| `show pppoe session <sid>` | Show one session |
-| `show pppoe statistics` | Per-interface counters |
+| `show pppoe session` | List active sessions |
+| `show pppoe session \| limit id <sid>` | Show one session |
+| `show pppoe \| statistics` | Per-interface counters |
 | `show pppoe interfaces` | Configured access interfaces |
+
+`show pppoe session 7` is a short form of `show pppoe session | limit id 7`, and `show pppoe statistics` of `show pppoe | statistics`.
 
 ## Security
 
@@ -183,7 +192,7 @@ l2tp {
         address 203.0.113.10;
         shared-secret <secret>;
     }
-    relay internet {            // PPPoE Service-Name to relay
+    relay internet {            # PPPoE Service-Name to relay
         remote lns-retail;
     }
 }

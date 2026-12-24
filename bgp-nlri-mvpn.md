@@ -8,16 +8,16 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-mvpn { use bgp-nlri-mvpn }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            ipv4/mvpn { prefix { maximum 10000; } }
-            ipv6/mvpn { prefix { maximum 10000; } }
+        session {
+            family {
+                ipv4/mvpn { prefix { maximum 10000; } }
+                ipv6/mvpn { prefix { maximum 10000; } }
+            }
         }
     }
 }

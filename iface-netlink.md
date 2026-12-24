@@ -54,7 +54,7 @@ The monitor asks for a 1 MiB receive buffer on each of its netlink sockets (link
 
 ## Interactions
 
-- Loaded by the `iface` component when the `backend` leaf is `netlink` (the default on Linux).
+- Loaded by the `iface` component when the `backend` leaf is `kernel` (the default on Linux).
 - `iface-dhcp` uses this plugin's address operations to install DHCP leases.
 - The BGP reactor subscribes to the monitor's bus events.
 
@@ -76,3 +76,13 @@ earlier.
 ## Source
 
 `main/internal/plugins/iface/netlink/`
+
+## See also
+
+- [Interfaces configuration](configuration-interfaces)
+- [Interface component](interface)
+- [iface-dhcp](iface-dhcp)
+- [Features by Data Plane](dataplane-features)
+- [Plugin index](plugins)
+
+> Adapted from [main/docs/features/interfaces.md](https://github.com/ze-software/ze/blob/main/docs/features/interfaces.md).

@@ -82,7 +82,7 @@ flow-export {
 }
 ```
 
-The agent address is how a collector tells this router from every other agent, and sFlow v5 asks a router with several routed interfaces to use a loopback address. When the plugin applies the config it logs a warning naming the fix when the address is on a routed interface rather than a loopback, or on no interface at all. A dummy interface counts as a loopback, so `create interface dummy name agent0 address 198.51.100.1/32` silences both. The warning never refuses the config.
+The agent address is how a collector tells this router from every other agent, and sFlow v5 asks a router with several routed interfaces to use a loopback address. When the plugin applies the config it logs a warning naming the fix when no interface holds the address, or when the router has more than one routed interface and the address is not on a loopback. A dummy interface counts as a loopback, so `create interface dummy name agent0 address 198.51.100.1/32` silences both. The warning never refuses the config.
 
 NetFlow v9 `sysUpTime` (with flow `FIRST_SWITCHED` and `LAST_SWITCHED`) and sFlow v5 datagram `uptime` report milliseconds since boot from the Linux boot clock (`CLOCK_BOOTTIME`). Config reloads and daemon restarts do not reset them. Both 32-bit fields wrap after about 49.7 days, as defined by the protocols. IPFIX carries absolute timestamps instead. When the boot clock cannot be read (off Linux), the exporter counts from its own start, logs `doctor-flowexport-boot-clock-unread`, and reports the same warning in `ze doctor`.
 
@@ -97,7 +97,7 @@ Because packet sampling installs a Linux kernel traffic-control filter, configur
 | `name` | - | Interface to sample (list key) |
 | `rate` | - | Sampling rate, 1-in-N packets (1-1000000) |
 | `trunc-size` | 128 | Bytes of each sampled packet header to capture (64-1500) |
-| `group` | 1 | psample group ID (1-2147483647) |
+| `group` | 1 | psample group ID (1-2147483647). Give each interface its own group to count its drops |
 
 ```text
 flow-export {
@@ -110,6 +110,20 @@ flow-export {
     }
 }
 ```
+
+What a collector receives for a sampled packet:
+
+| Case | What the sample says |
+|------|----------------------|
+| Ethernet interface | The Ethernet frame |
+| WireGuard, tun, PPP, IPIP, SIT or GRE interface | The IP packet. Any other packet there, such as MPLS, is not exported |
+| Another link type, such as InfiniBand | Nothing. `ze show errors` lists `doctor-flowexport-sampling-setup-failed` |
+| Frame with a VLAN tag | The frame without its outer tag, because Linux removes it first |
+| Receive offload (GRO) is on | One packet as long as all the frames Linux merged, so the rate counts merged packets. Set `offload { gro false; }` on the interface to sample frames as they arrived, at a cost in CPU time |
+
+**Give each sampled interface its own `group`.** Linux numbers the samples of a group and not of an interface, so Ze can count lost samples (`drops`) only for an interface that is alone in its group. Interfaces that share one, as they do with the default, report 0. Use a group no other program on the host samples into.
+
+An interface that appears later is sampled with no reload, and so is one that is deleted and created again, such as a PPP session that reconnects. Ze also exports samples that another program on the host takes, such as Open vSwitch, when it can tell their interface. Samples Ze cannot read are reported under `doctor-flowexport-sample-read-failed` in `ze show errors`.
 
 ### Conntrack
 
@@ -157,29 +171,31 @@ The BGP RIB is the `bgp-rib` plugin, which only a build with the `ze_bgp` tag ca
 
 ## Operational commands
 
-`show flow export [name <collector>]` reports per-collector export statistics. With no argument it lists every collector. With `name <collector>` it returns that one collector, or an error if the name is not configured. When no `flow-export` section is configured, the command returns `{"status": "not-configured"}`.
+`show flow export` reports per-collector export statistics. Without a pipe it lists every collector. With `| limit name <collector>` it returns that one collector, or an error listing the configured names. When no `flow-export` section is configured, the command returns `{"status": "not-configured"}`.
 
 ```bash
 ze cli -c 'show flow export'
-ze cli -c 'show flow export name edge-sflow | json'
+ze cli -c 'show flow export | limit name edge-sflow | json'
 ```
 
-Output follows `environment cli format default`, whose registered value is `text`. Append `| json` for JSON output, or use any other pipe operator.
+Output follows `environment cli format default`, whose registered value is `text`. Append `| json` for JSON output, or use any other pipe operator. The rows are under `collectors`:
 
 ```json
-[
-  {
-    "name": "edge-sflow",
-    "address": "192.0.2.10",
-    "port": 6343,
-    "protocol": "sflow",
-    "datagrams-sent": 1842,
-    "bytes-sent": 1325760,
-    "errors": 0,
-    "sequence": 1842,
-    "last-export-time": 1748430000
-  }
-]
+{
+  "collectors": [
+    {
+      "name": "edge-sflow",
+      "address": "192.0.2.10",
+      "port": 6343,
+      "protocol": "sflow",
+      "datagrams-sent": 1842,
+      "bytes-sent": 1325760,
+      "errors": 0,
+      "sequence": 1842,
+      "last-export-time": 1748430000
+    }
+  ]
+}
 ```
 
 | Field | Description |
@@ -198,11 +214,11 @@ The datagram and byte totals include templates that were sent, and any packets t
 
 ### Recent flows
 
-`show flow recent [dst <prefix>]` returns recent conntrack flow records from the bounded recent-flow ring, ordered oldest to newest up to `recent-flow-ring`. Without arguments it lists all records in the ring. With `dst <prefix>` it filters to flows whose destination falls inside that CIDR prefix or bare IP address (treated as `/32` or `/128`).
+`show flow recent` returns recent conntrack flow records from the bounded recent-flow ring, under `flows`, ordered oldest to newest up to `recent-flow-ring`. Without a pipe it lists all records in the ring. With `| limit dst <prefix>` it filters to flows whose destination falls inside that CIDR prefix or bare IP address (treated as `/32` or `/128`).
 
 ```bash
 ze cli -c 'show flow recent'
-ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+ze cli -c 'show flow recent | limit dst 203.0.113.0/24 | json'
 ```
 
 When no `flow-export` section is configured, it returns `{"status": "not-configured"}`. The ring is populated only while `flow-export conntrack enabled true` is active. Each record carries `src-addr`, `dst-addr`, `src-port`, `dst-port`, `protocol`, `bytes`, `packets`, `tcp-state`, `first-ms`, and `last-ms`, plus `src-as` and `dst-as` when non-zero.
@@ -223,6 +239,7 @@ The component registers the following metrics.
 
 ## Limitations
 
+- sFlow, NetFlow v9 and IPFIX are unencrypted UDP and carry no authentication. Send them over a dedicated management network.
 - Packet sampling requires Linux with `CAP_NET_ADMIN` and the kernel `psample` module. On platforms without these, the sampling worker degrades and no flow samples are produced.
 - sFlow counter samples carry `0xFFFFFFFF`, the value sFlow uses for a counter that is not available, for outbound multicast, inbound and outbound broadcast, and inbound unknown-protocol packets. Linux does not expose these counters. IPFIX packet totals use the full 64-bit receive and transmit counts and are not affected.
 - BGP enrichment looks up the source address and the destination address separately. A flow whose source or destination has no matching RIB prefix gets a zero value for that side only.

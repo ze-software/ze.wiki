@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-[netlab](https://netlab.tools) builds a lab from a short YAML topology and starts each node under containerlab. Ze runs as one of those nodes. You write the topology, netlab renders a configuration for every node and starts the containers, and `netlab validate` reads each node back through its CLI. The ze side of the integration lives in `contrib/netlab/` in the main repository.
+[netlab](https://netlab.tools) builds a lab from a short YAML topology and starts each node under containerlab. Ze runs as one of those nodes. You write the topology, netlab renders a configuration for every node and starts the containers, and `netlab validate` reads each node back through its CLI. The ze side of the integration lives in `deploy/netlab/` in the main repository.
 
 ## Two integration tiers
 
@@ -26,13 +26,13 @@ The manual steps below run on a Linux Docker host with netlab, containerlab and 
 
 ## Build the lab image
 
-netlab daemons usually build their own image. Ze does not: `contrib/netlab/ze.yml` sets `clab.build: False` and `image: netlab/ze:latest`, so netlab starts an image you build first.
+netlab daemons usually build their own image. Ze does not: `deploy/netlab/ze.yml` sets `clab.build: False` and `image: netlab/ze:latest`, so netlab starts an image you build first.
 
 ```bash
-docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
+docker build -f deploy/docker/Dockerfile.lab -t netlab/ze:latest .
 ```
 
-This is a **second** image, not a replacement for the deployment image. `docker/Dockerfile` stays a static binary on a scratch base. The lab image adds a shell and `iproute2`, because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares. Both images derive their feature tags from `feature-gates.txt`, so a defect cannot reproduce in a lab and disappear in production. See [Docker](docker) for the two images.
+This is a **second** image, not a replacement for the deployment image. `deploy/docker/Dockerfile` stays a static binary on a scratch base. The lab image adds a shell and `iproute2`, because containerlab and netlab drive a node from the outside: they run `sh` and `ip` inside the container to assign the addresses the topology declares. Both images derive their feature tags from `feature-gates.txt`, so a defect cannot reproduce in a lab and disappear in production. See [Docker](docker) for the two images.
 
 Change the `-t` argument to give the image another name or tag, and change `image:` in `ze.yml` to match. No image is published, so there is nothing to pull.
 
@@ -49,10 +49,10 @@ The destination must be new. Once the lab image is in the target Docker daemon, 
 The other route copies the daemon definition and the templates into the netlab package. It creates no lab directory, so make one and copy the reference topology into it:
 
 ```bash
-cp contrib/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
-cp -R contrib/netlab/ze   <netlab>/netsim/daemons/ze
+cp deploy/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
+cp -R deploy/netlab/ze   <netlab>/netsim/daemons/ze
 mkdir /tmp/ze-lab
-cp contrib/netlab/topology.yml /tmp/ze-lab/topology.yml
+cp deploy/netlab/topology.yml /tmp/ze-lab/topology.yml
 ```
 
 Either route leaves `topology.yml` in `/tmp/ze-lab`. Build or load `netlab/ze:latest` into that host's Docker daemon first.
@@ -64,7 +64,7 @@ cd /tmp/ze-lab
 netlab up topology.yml
 ```
 
-`contrib/netlab/topology.yml` has three ze nodes:
+`deploy/netlab/topology.yml` has three ze nodes:
 
 ```
 r1 ---- internal ---- r2      AS 65001, iBGP + OSPF + IS-IS + BFD
@@ -93,12 +93,12 @@ A running node keeps the image it started from. To run a new build, stop the lab
 cd /tmp/ze-lab
 netlab down --cleanup
 cd <ze-checkout>
-docker build -t netlab/ze:latest -f docker/Dockerfile.lab .
+docker build -t netlab/ze:latest -f deploy/docker/Dockerfile.lab .
 cd /tmp/ze-lab
 netlab up topology.yml
 ```
 
-When the checkout changes `contrib/netlab/`, give netlab the new daemon definition again: copy it over the netlab package, or export a new directory, because `package directory` needs a destination that does not exist. `./le test netlab run` builds its node image from the checkout on each run, so it needs no manual rebuild. To change a running node's configuration without a rebuild, send SIGHUP (see below).
+When the checkout changes `deploy/netlab/`, give netlab the new daemon definition again: copy it over the netlab package, or export a new directory, because `package directory` needs a destination that does not exist. `./le test netlab run` builds its node image from the checkout on each run, so it needs no manual rebuild. To change a running node's configuration without a rebuild, send SIGHUP (see below).
 
 ## Stop and remove the lab
 
@@ -138,11 +138,11 @@ containerlab bind-mounts the rendered file into the node, and the node starts wi
 
 When `connected` starts or restarts, it subscribes before requesting the active interface provider's retained address inventory. Addresses already installed by netlab can therefore reach the local RIB and redistribution without another address change. The request uses the same event path for internal and external plugins and does not start an absent provider.
 
-Each BGP peer's `redistribute-orchestrator` attachment receives `state` and can send `update`. All four peer attachments in the reference topology carry these grants, so a peer that establishes later can receive the current connected prefixes.
+The template declares its plugins as `bus` endpoints, and no peer attaches a process. `bgp-rib` receives from and sends to every BGP peer by default, so r1 passes routes between r2 and r3, whichever session comes up first. The local prefixes reach BGP through a `redistribute` block, and a peer that establishes later still receives them.
 
-Each BGP peer attaches four processes. `bgp-rib` stores the peer's routes and elects the best one, and re-advertises nothing. `bgp-rs` sends what one peer announced to the node's other peers: without it a node passes on only its own connected, OSPF and IS-IS prefixes, and a lab with a node between two BGP sessions cannot reach across it. `bgp-adj-rib-in` is what `bgp-rs` reads to replay those routes to a peer whose session comes up later. `redistribute-orchestrator` carries the local prefixes into BGP.
+The template sets an accepting export policy on every peer, because Ze requires an explicit export policy for learned routes. It also sets an accepting import policy on external peers, which RFC 8212 requires.
 
-Toward an external peer the render sets `next-hop self`. That is the default RFC 4271 Section 5.1.3 describes, written out because Ze's own default leaves a forwarded route's next hop as it arrived, and an external peer refuses a next hop that is another node's loopback.
+Toward an external peer, Ze rewrites a forwarded route's next hop to its own connected address by itself (RFC 4271 Section 5.1.3). On an internal session where the topology asks for `next_hop_self`, the template adds `filters [ next-hop:self ];` to the peer's `filter { export { } }` block.
 
 Redistributed routes choose their default next hop for each destination BGP session. External peers use Ze's session address. Internal peers retain a gateway unless it is that peer's own address or an IPv6 link-local address; those cases also use Ze's session address. Connected routes have no gateway and use the session address. An explicit peer next-hop policy can override these defaults; the selected address still has to satisfy the wire-format and negotiated-capability checks.
 
@@ -178,7 +178,7 @@ The live command passed on 2026-11-14 on arm64, in Ze's QEMU Docker host under H
 | Statement | Evidence |
 |-----------|----------|
 | netlab accepts the daemon definition and finds a template for each module | `netlab create` exits 0 on the reference topology |
-| The render is valid ze configuration | `ze config validate` exits 0 on each file under `contrib/netlab/golden/` |
+| The render is valid ze configuration | `ze config validate` exits 0 on each file under `deploy/netlab/golden/` |
 | A daemon runs one of those renders and answers the show command with JSON | `test/plugin/netlab-lab-profile.ci` |
 | Every declared protocol reaches its healthy state, both static routes reach the kernel FIB, and all six directed sourced loopback pings pass | `./le test netlab run` exits 0 after teardown (passed on arm64, 2026-11-14) |
 | Each declared module passes netlab's own upstream integration suite | Not verified: no run here executes that suite |
@@ -209,14 +209,14 @@ Ze sends and receives no LLDP frame, so a netlab validation that reads an LLDP t
 ./le test netlab check
 ```
 
-It renders the templates with a real netlab, compares the result against `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `./le test netlab update` rewrites the golden files, and you review the diff.
+It renders the templates with a real netlab, compares the result against `deploy/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error, never a skip. `./le test netlab update` rewrites the golden files, and you review the diff.
 
 `test/plugin/netlab-lab-profile.ci` is the other half and needs no netlab. It starts a daemon from a golden file, logs in as the user the render declared, and parses the output of the show command netlab runs. The render check proves the templates emit what ze accepts. The functional test proves ze runs what they emitted.
 
 ## See also
 
 - [In-tree netlab guide](https://github.com/ze-software/ze/blob/main/docs/guide/netlab.md) for the full reference.
-- [contrib/netlab/README.md](https://github.com/ze-software/ze/blob/main/contrib/netlab/README.md), the source of truth for the artifacts.
+- [deploy/netlab/README.md](https://github.com/ze-software/ze/blob/main/deploy/netlab/README.md), the source of truth for the artifacts.
 - [Docker](docker) for the two container images.
 - [Testing](testing) for the test targets.
 

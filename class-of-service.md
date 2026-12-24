@@ -29,7 +29,7 @@ Unmapped PCP values keep priority 0 on ingress. Unmapped priorities are sent wit
 
 ## Interface binding
 
-The `class-of-service` leaf, and the inline maps below, are available on `ethernet`, `dummy`, `veth`, and `bridge` interfaces and on their units. Reference a profile on an interface to apply it to all VLAN units on that interface:
+The `class-of-service` leaf, and the inline maps below, are available on `ethernet`, `dummy`, `veth`, `bridge`, and `bond` interfaces and on their units. Reference a profile on an interface to apply it to all VLAN units on that interface. The profile must exist: this example uses the `voip` profile above, and a commit that names an unknown one is refused.
 
 ```text
 interface {
@@ -64,7 +64,7 @@ interface {
 }
 ```
 
-Inline maps belong to the interface schema, on Ethernet, dummy, veth and bridge units, so they keep working in a build without the `cos` plugin. Named profiles need the plugin: in a build without it, a unit that references a profile is refused at verify, naming the profile and the missing plugin. A unit with no reference, or with `class-of-service none` overriding its parent's reference, still works without the plugin.
+Inline maps belong to the interface schema, on Ethernet, dummy, veth, bridge and bond units, so they keep working in a build without the `cos` plugin. Named profiles need the plugin: in a build without it, a unit that references a profile is refused at verify, naming the profile and the missing plugin. A unit with no reference, or with `class-of-service none` overriding its parent's reference, still works without the plugin.
 
 ## Dynamic per-subscriber CoS via RADIUS
 
@@ -102,10 +102,10 @@ When the VPP interface backend is active, CoS maps are applied through the VPP `
 ## CLI
 
 ```bash
-show class-of-service               # List all registered profiles with their maps
-show subscriber                     # Brief listing includes the CoS profile when the cos plugin is loaded
-show subscriber detail <id>         # Detail includes the CoS profile and its maps
-request class-of-service cleanup    # Retry retained failed per-subscriber CoS cleanup once
+show class-of-service                         # List all registered profiles with their maps
+show subscriber                               # Brief listing includes the CoS profile when the cos plugin is loaded
+show subscriber | limit id <id> | extensive   # Detail includes the CoS profile and its maps
+request class-of-service cleanup              # Retry retained failed per-subscriber CoS cleanup once
 ```
 
 `request class-of-service cleanup` takes no arguments and retries retained failed per-subscriber CoS cleanup once using each original access owner. It returns `attempted` and `recovered` counts, and it leaves live subscribers and active transaction tokens untouched. If any cleanup fails, the command reports the counts and an operator error with the fix command, while keeping confirmed native work from repeating.
@@ -117,4 +117,4 @@ request class-of-service cleanup    # Retry retained failed per-subscriber CoS c
 - [Plugins](plugins) for the plugin catalogue.
 - [Traffic Control](traffic-control) for per-interface queueing disciplines.
 
-> Adapted from the cos plugin YANG schema and source code.
+> Adapted from [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

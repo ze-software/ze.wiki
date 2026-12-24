@@ -21,6 +21,8 @@ BGP reactor -> protocol RIB -> sysRIB
 
 With no `fib` block under `interface backend vpp`, Ze loads `fib-vpp` automatically and does not load `fib-kernel`. To keep Linux host routes programmed beside VPP's forwarding table (for SSH, the web UI, and BGP TCP sessions), configure both `fib { kernel { } }` and `fib { vpp { } }` together. Writing `fib kernel` alone under `interface backend vpp` is refused at validation, commit, reload, and startup (`doctor-dataplane-mismatch`, fix: `set fib vpp`). See [Features by Data Plane](dataplane-features).
 
+Ze does not install VPP: it starts the program at `/usr/bin/vpp`, which you install yourself. The appliance image holds no VPP program, so a managed VPP cannot start there yet.
+
 ## Configuration
 
 Minimal example:
@@ -40,7 +42,7 @@ Full reference:
 | Path | Type | Default | Description |
 |------|------|---------|-------------|
 | `vpp.enabled` | boolean | false | Master switch. |
-| `vpp.external` | boolean | false | Connect to an existing VPP (skip `startup.conf`, NIC bind, exec). Deprecated: unmanaged external VPP mode is scheduled for removal post-release. |
+| `vpp.external` | boolean | false | Connect to an existing VPP (skip `startup.conf`, NIC bind, exec). This mode will change after the first release: see External mode. |
 | `vpp.api-socket` | string | `/run/vpp/api.sock` | GoVPP Unix socket path. |
 | `vpp.startup-cli-file` | absolute path | unset | Optional VPP CLI command file executed synchronously via native `exec <path>` on the matched supervised API generation before statistics and service readiness. Checked as a readable regular file before startup (`doctor-vpp-startup-cli-file`). Ignored in external mode. |
 | `vpp.cpu.main-core` | uint8 | auto | CPU core for VPP main thread. |
@@ -68,15 +70,20 @@ The generated `startup.conf` targets upstream VPP v26.06 grammar (unix, api-segm
 ### FIB programming
 
 ```
+interface { backend vpp; }
+vpp { enabled true; }
 fib {
     vpp {
-        enabled true;
         table-id 0;
     }
 }
 ```
 
-### External mode (deprecated)
+There is no `enabled` setting under `fib vpp`: the block being present is the switch.
+
+`fib.vpp.table-id` (default 0) is the VPP table that holds the routes of the main table. Values `1000` to `1999` are refused, because the routes of each network instance go in the VPP table of the instance's number. A commit that changes `table-id` moves no route: the new table takes effect when VPP next connects or Ze restarts, and until then `ze show doctor` reports `doctor-fib-vpp-table-id-pending`. `batch-size` and `batch-interval-ms` are not implemented, and a configuration that writes either is refused.
+
+### External mode
 
 When something else owns VPP (systemd, container sidecar):
 
@@ -88,7 +95,7 @@ vpp {
 }
 ```
 
-Ze connects to the API socket, runs telemetry, and programs the FIB, but does not start VPP, run `startup-cli-file`, or bind NICs. Unmanaged external VPP mode is deprecated and scheduled for removal post-release.
+Ze connects to the API socket, runs telemetry, and programs the FIB, but does not start VPP, run `startup-cli-file`, or bind NICs. This mode will change: the design is that Ze refuses to run VPP unmanaged, so with an external VPP you will accept that Ze may stop and restart it. That is not built yet.
 
 ## What ze manages
 
@@ -102,7 +109,7 @@ When VPP is ze-owned (not external):
 6. Connects GoVPP to the API socket.
 7. Starts the stats poller.
 8. On crash: backoff (1s to 30s), restart, replay RIB.
-9. On shutdown: SIGTERM VPP, PCI rescan, restore original NIC drivers.
+9. On shutdown: stops the VPP process it started, then restores each NIC's original driver and driver override.
 
 ## System prerequisites
 
@@ -116,14 +123,16 @@ When VPP is ze-owned (not external):
 ## Observability
 
 - **Prometheus metrics:** per-interface rx/tx packets/bytes/drops/errors, per-node clocks, system vector rates.
-- **`show fib vpp`:** JSON dump of routes `fib-vpp` believes it has installed (returns an explicit error while VPP is disconnected rather than an empty list).
+- **`show fib vpp`:** JSON dump of routes `fib-vpp` believes it has installed, each with its VPP `table-id` (returns an explicit error while VPP is disconnected rather than an empty list).
+- **`show vpp runtime`:** statistics for each VPP graph node.
+- **`show vpp trace start [node <node>] [packets <n>]`:** traces the next packets that enter at a node (1 to 10000, 100 by default, at `dpdk-input` by default). `show vpp trace show` prints them and `show vpp trace clear` discards them.
 - **`vppctl`:** Direct VPP introspection via `/run/vpp/cli.sock`.
 
 ## MPLS label programming
 
 The fib-vpp plugin programs MPLS labels from BGP labeled unicast routes. When a best-path route carries MPLS labels, fib-vpp installs the corresponding label push operation in VPP's FIB. Labels flow from the BGP wire through the RIB to VPP without manual configuration. Every label is pushed in uniform mode, so the label TTL is copied from the IP TTL.
 
-Transit swap and pop entries from LDP, RSVP-TE and OSPF Segment Routing arrive on the `mpls-fib` bus, as they do for `fib-kernel`. fib-vpp creates MPLS table 0 and installs each entry as two MPLS routes, one per value of the S bit (so `vppctl show mpls fib` lists `eos` and `neos`), never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so an entry's path MTU is not installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enable true; }` on an interface unit enables MPLS input on the VPP interface. `show mpls forwarding` reads VPP's tables under `backend vpp`. See [MPLS](mpls#on-vpp).
+Transit swap and pop entries from LDP, RSVP-TE and OSPF Segment Routing arrive on the `mpls-fib` bus, as they do for `fib-kernel`. fib-vpp creates MPLS table 0 and installs each entry as two MPLS routes, one per value of the S bit (so `vppctl show mpls fib` lists `eos` and `neos`), never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so an entry's path MTU is not installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enabled true; }` on an interface unit enables MPLS input on the VPP interface. `show mpls forwarding` reads VPP's tables under `backend vpp`. See [MPLS](mpls#on-vpp).
 
 ## Routes a previous run left in VPP
 
@@ -143,7 +152,7 @@ The [firewall](firewall) plugin supports a VPP backend (`backend vpp`) that uses
 
 When an interface selects `backend vpp`, ze manages it directly through the GoVPP binary API instead of the kernel. The backend reports what it changed the same way the `kernel` backend does: an interface-created event after each create succeeds, and address-added and address-removed events after VPP confirms an address change. A reload that adds a VPP interface or address therefore completes instead of timing out and rolling back.
 
-Alongside plain interfaces (create, delete, address, admin state, MTU, bridge ports, monitor), the backend supports:
+The `interface bridge` list is accepted under the `kernel` backend only. Alongside plain interfaces (create, delete, address, admin state, MTU, monitor), the backend supports:
 
 - **Tunnels:** GRE, GRETAP, IPIP, and VXLAN, under `interface { tunnel <name> { encapsulation { <kind> { ... } } } }` with a `local { ip ... }` source and `remote { ip ... }` destination. VXLAN adds a mandatory `vni` and an optional `port` (default 4789). VPP terminates tunnels on an address, so a local-interface source is not accepted on this backend, and the GRE `key` field is not carried (the VPP GRE API has none). The VPP tunnel API has no outer TTL either, so a commit that sets `ttl` on a tunnel using the vpp backend is refused.
 - **Port mirroring (SPAN):** a `mirror` block copies a port's traffic to another. `ingress <port>` mirrors received traffic, `egress <port>` mirrors transmitted traffic; setting both gives RX+TX. Removing a mirror attempts every destination even if one fails to resolve, so a source mirrored to two destinations does not keep copying to the second one just because the first could not be torn down.
@@ -175,7 +184,18 @@ interface {
 }
 ```
 
-GRE tunnels and WireGuard interfaces are proven against real VPP 25.10; LCP pairs are unit- and wiring-tested and need a VPP build shipping the linux-cp / linux-nl plugins for a full real-VPP proof.
+GRE tunnels and WireGuard interfaces are proven against real VPP 25.10. LACP bonds, and an LCP pair on a bond, are proven against real VPP 26.06.
+
+### One interface, conflicting uses
+
+`ze config validate`, commit and reload refuse a configuration that gives one VPP interface two uses VPP cannot combine:
+
+| Use | Refused beside |
+|---|---|
+| Bond or bridge member | a feature such as PPPoE access or traffic control, a mirror destination, an LCP pair, or membership of a second bond or bridge |
+| Mirror destination | a feature, a membership, or an LCP pair |
+
+An LCP pair and a feature on one interface are compatible. Removing an interface or a VLAN unit that another part of the configuration still names is refused too. A daemon start is not blocked: `ze doctor` reports the conflict under `doctor-vpp-interface-in-use`.
 
 ## Traffic control VPP backend
 
@@ -209,7 +229,9 @@ Two knobs tune VPP's host footprint:
 | `doctor-vpp-lacp` | An `802.3ad` `bond` interface uses `backend vpp` but `vpp.plugins.lacp` is off or `lacp_plugin.so` is not loaded. |
 | `doctor-vpp-startup-cli-file` | `vpp.startup-cli-file` names an invalid, missing, unreadable, or non-regular file. |
 | `vpp-dpdk` | Inspects original PCI driver and `driver_override_raw` state for configured DPDK devices without binding them. |
-| `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
+| `doctor-vpp-interface-in-use` | One interface has uses VPP cannot combine. |
+| `doctor-fib-vpp-table-id-pending` | A committed `fib vpp table-id` is not in use yet. Restart Ze to use it now. |
+| `doctor-fib-vpp-srv6-refused` | An SRv6 service route was refused (for example because its VPP table does not exist or no persistent store is initialized) or durable SRv6 ownership restore failed (blocking further route mutations to preserve forwarding). Plain IP and MPLS routes continue to program when no persistent store exists and no SRv6 route is requested. |
 
 `doctor-vpp-lcp-plugin` exists because a VPP built without the plugin accepts the
 config and then fails the *whole* apply at the binary-API layer, with a raw VPP
@@ -235,14 +257,14 @@ If VPP exits unexpectedly, the component emits `("vpp", "disconnected")`, backs 
 |-------|-------|--------|
 | vpp-3 | MPLS label stacks on IP routes | In tree: label push on IP route installs and replacements, and transit swap and pop from LDP, RSVP-TE and OSPF-SR in MPLS table 0. A facility-backup push into a private table is refused. |
 | vpp-4 | VPP-native interface backend (`interface { backend vpp; }`) | In tree: interfaces, addressing, tunnels, mirror, WireGuard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`, proven on VPP v26.06), LCP pairs. |
-| vpp-5 | L2 cross-connect, bridge domains, policers, ACLs, sFlow | Not in tree. VXLAN tunnels landed with the interface backend; SRv6 service routes are below. |
+| vpp-5 | Other forwarding features: policers, ACLs, SRv6, sampling | Each has its own state: see [Features by Data Plane](dataplane-features). SRv6 service routes are below. |
 | netns | BGP listening inside a named network namespace | Not in tree: BGP binds in whatever namespace the ze process runs in, hence the `vpp.lcp.netns` advice above. |
 
 ## SRv6 service routes
 
 The FIB plugin installs a BGP SRv6 service route as a single-Service-SID encapsulation policy, then prefix steering onto it. The received egress Service SID is the policy's segment; Ze allocates a separate local BSID for steering and shares one policy across every prefix using that SID. Replacement installs the new steering before releasing the old policy, and withdrawal releases a policy only after its last reference. Ze does not allocate egress Service SIDs or install remote endpoint behaviors.
 
-You provide the IPv6 underlay route, the encapsulation source and the tables. `fib.vpp.table-id` selects the policy and outer IPv6 lookup table; a nonzero per-route table override selects destination steering, not the underlay table. The Service SID must still resolve.
+You provide the IPv6 underlay route, the encapsulation source and the tables. `fib.vpp.table-id` selects the policy and outer IPv6 lookup table, for a route of any table. A main route is steered in that same table, and a route of a network instance in the VPP table of the instance's number. A route whose VPP table does not exist is refused: create it with `vppctl ip table add <n>` (IPv4) or `vppctl ip6 table add <n>` (IPv6), then restart Ze. The Service SID must still resolve.
 
 Ownership is kept under durable keys in `meta/fib-vpp/srv6/`, at most 4,096 keys in total (policy, steering and fallback records all count). Restore validates confirmed policy contents and live steering references before changing anything; an unconfirmed creation found live fails closed with its BSID in the error, for the operator to reconcile. Matching live state is never adopted as proof of ownership, and other writers must not race Ze on the same steering entries, because VPP has no conditional steering replacement.
 
@@ -253,4 +275,4 @@ Ownership is kept under durable keys in `meta/fib-vpp/srv6/`, at most 4,096 keys
 - [Traffic Control](traffic-control) for the VPP traffic control backend.
 - [FIB](fib) for how routes reach the forwarding table.
 
-> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md).
+> Adapted from [main/docs/guide/vpp.md](https://github.com/ze-software/ze/blob/main/docs/guide/vpp.md) and [main/docs/research/vpp-deployment-reference.md](https://github.com/ze-software/ze/blob/main/docs/research/vpp-deployment-reference.md).

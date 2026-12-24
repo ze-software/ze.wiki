@@ -81,9 +81,9 @@ The kernel keeps exactly one filter instance per (parent, priority) pair, and th
 Ze reads live queueing discipline and per-class statistics from the Linux kernel over netlink (`RTM_GETQDISC` and `RTM_GETTCLASS`):
 
 ```bash
-ze show traffic control                      # Summary across all interfaces
-ze show traffic control eth0 | json          # Root and per-class counters for eth0
-ze traffic control show interface eth0       # Offline human-readable QoS and stats view
+ze show traffic control                             # Summary across all interfaces
+ze show traffic control | limit name eth0 | json    # Root and per-class counters for eth0
+ze traffic control show interface eth0              # Offline human-readable QoS and stats view
 ```
 
 Each view reports live Linux netlink counters (`bytes`, `packets`, `qlen`, `backlog`, `drops`, `overlimits`, and `requeues`), real kernel qdisc kinds (`noqueue`, `pfifo_fast`, `mq`, `htb`, and others), handles, and configured Ze class names. Unmanaged classes fall back to their kernel handle (such as `1:1`).
@@ -107,7 +107,7 @@ Cumulative kernel counters use `GaugeVec` because Linux traffic control counters
 
 VPP works, but it is post-release and is not supported in the first release. The first release supports the `kernel` data plane.
 
-The VPP backend rejects qdisc and filter types that cannot be represented faithfully in VPP. Rejection fires at `ze config commit` with a descriptive error.
+The VPP backend rejects qdisc and filter types that cannot be represented faithfully in VPP. Rejection fires at commit with a descriptive error. See [Features by Data Plane](dataplane-features) for the other subsystems.
 
 | qdisc type | vpp | Notes |
 |-----------|-----|-------|

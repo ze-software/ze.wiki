@@ -9,3 +9,5 @@ This section is the starting point if you have never heard of Ze, or if you have
 - [Architecture](architecture). The mental model: a content-agnostic supervisor, a pub/sub bus, a config provider, a plugin manager, and a BGP subsystem that is itself a plugin.
 - [History](history). Where Ze came from: ExaBGP, the AI-assisted rewrite, and what changed.
 - [Status](status). What works and what does not. Read this before you try to use Ze for anything real.
+
+> Adapted from [main/README.md](https://github.com/ze-software/ze/blob/main/README.md).

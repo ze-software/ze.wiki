@@ -4,9 +4,13 @@ Ze gives you three different ways to watch a running daemon: an auto-refreshing 
 
 ## The live peer dashboard
 
-```bash
-ze cli -c "monitor bgp"
+Start an interactive session with `ze cli`, or SSH to the router, and type:
+
+```text
+monitor bgp
 ```
+
+Only the bare command opens the dashboard. With a filter after it (`monitor bgp | limit peer 192.0.2.1`), or outside an interactive session (`ze cli -c "monitor bgp"`), Ze streams BGP events instead. A user whose profile denies `monitor bgp` gets the refusal and no dashboard.
 
 Auto-refreshing once a second. Sortable, color-coded peer table with router identity, state, uptime, and update rates. Navigate with `j` and `k`, sort with `s` or `S`, hit Enter to drop into a peer's detail page, and Esc to exit.
 
@@ -29,12 +33,12 @@ ze cli -c "monitor event"
 The raw firehose. Filter it before it overwhelms you.
 
 ```bash
-ze cli -c "monitor event peer upstream include update direction received"
-ze cli -c "monitor event include state"       # Just up and down
-ze cli -c "monitor event exclude keepalive"   # Everything except keepalives
+ze cli -c "monitor event | limit peer upstream | limit event update | limit direction received"
+ze cli -c "monitor event | limit event state"        # Just up and down
+ze cli -c "monitor event | limit event !keepalive"   # Everything except keepalives
 ```
 
-The filters compose. `peer <selector>` narrows to one peer, `include <type>[,<type>]` selects which event types to show, `exclude <type>[,<type>]` hides listed event types, and `direction received` or `direction sent` narrows to one side of the conversation. `include` and `exclude` are mutually exclusive. The recognized BGP event types are `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, and `rpki`.
+The filters compose. Each `| limit` key is given at most once. `limit peer <selector>` takes an address, a name, a glob or a remote AS (`as65001`), and a `!` in front of a name or address excludes it. `limit event <type>[,<type>]` keeps the listed event types, and `limit event !<type>` leaves them out. `limit direction received` or `limit direction sent` narrows to one side of the conversation. One word after `monitor event` is the event selection, so `monitor event update` streams updates only. The recognized BGP event types are `update`, `open`, `notification`, `keepalive`, `refresh`, `state`, `negotiated`, `eor`, and `rpki`.
 
 In an interactive CLI session, command output and log-style monitors retain the most recent 512 KiB of display text. When older output is trimmed, the view begins with `[earlier output omitted]`. `clear` empties the scrollback and removes the notice. Ping and traceroute log views share the same 512 KiB limit. Streaming output from `ze cli -c` and supported `| save` pipes keep complete output.
 
@@ -72,16 +76,19 @@ Each of these counts an action Ze took that nothing else reports to an operator.
 | `ze_bgp_wellknown_community_suppressed_total` | `community` | A route carrying NO_EXPORT, NO_ADVERTISE, or NO_EXPORT_SUBCONFED was withheld from one destination peer. One observation is one destination, so a route withheld from 20 peers counts 20. The suppression is not configurable and is never logged per route. |
 | `ze_bgp_update_modify_failed_total` | `reason` | A configured egress modification (a next-hop rewrite, a community strip, a private-ASN removal) did not fit the route it applied to. Treat any increment as a policy that did not take effect. |
 | `ze_bus_send_refused_total` | `participant`, `message` | A bus send was refused by the compiled bus filter. For BGP sends, `participant` is the endpoint (`unset` if unnamed) and `message` is `bgp:update`, `bgp:refresh`, or `bgp:raw`. Operator commands authorize through AAA and bypass the plugin send filter. |
-| `ze_bgp_open_in_established_total` | `peer` | A peer tried to re-negotiate mid-session. Ze answers with a Cease and closes the connection. |
+| `ze_bgp_open_in_established_total` | `peer` | A peer tried to re-negotiate mid-session. Ze answers with a Finite State Machine Error NOTIFICATION (code 5) and closes the connection. |
 | `ze_bgp_update_span_spill_total` | `peer` | A received UPDATE carried more path attributes than the inline span capacity of 8, so the remainder went on the heap. A public-internet corpus of 112M routes has 99.9% at 8 or fewer. The count is taken after publication-time repairs: an ordinary session first drops unrecognized non-transitive attributes, while a route-server client session retains them, so the same UPDATE can stay under the limit on one and spill on the other. It never measures the untouched wire attribute set. |
-| `ze_bgp_open_rejected_bad_peer_as_total` | `peer` | An OPEN was refused with NOTIFICATION 2/2 Bad Peer AS: AS 0 (RFC 7607 Section 2), or an AS that is neither the configured `remote { as }` nor, with `session { asn { migration } }`, the other AS of the migration pair (RFC 7705 Section 4.2). Usually a mistyped `remote { as }` on one side. |
+| `ze_bgp_open_rejected_bad_peer_as_total` | `peer` | An OPEN was refused with NOTIFICATION 2/2 Bad Peer AS: AS 0 (RFC 7607 Section 2), or an AS that is neither the configured `session asn remote` nor, with `migration` under `session asn`, the other AS of the migration pair (RFC 7705 Section 4.2). Usually a mistyped `session { asn { remote <asn>; } }` on one side. |
 | `ze_bgp_update_nlri_malformed_total` | `peer`, `action` | A received typed NLRI (BGP-MUP) had a malformed body: `withdrawn` when treated as withdrawn, `discarded` when no route key forms to withdraw it by. |
 | `ze_bgp_as_set_withdrawn_total` | | A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET (RFC 9774 Section 3), whatever produced it. A warning line, at most one a second per peer, names the peer. |
-| `ze_rib_policy_hidden_paths` | `source` | Paths the Loc-RIB holds but an import chain (`<protocol> filter import`, `rib filter import`) hid. `show rib candidates prefix <prefix>` shows each one and the chain that hid it. |
+| `ze_rib_policy_hidden_paths` | `source` | Paths the Loc-RIB holds but an import chain (`<protocol> filter import`, `rib filter import`) hid. `show rib <prefix>` shows each one and the chain that hid it. |
 | `ze_plugin_delivery_failures_total` | `plugin` | An event batch sent with no caller waiting failed to reach the plugin. `show doctor` reports it under `doctor-plugin-delivery-failed`. |
 | `ze_plugin_delivery_slow_batches_total` | `plugin` | An event batch took over 500 ms to reach the plugin, on any transport. |
 | `ze_rib_policy_rejected_total` | `source`, `chain` | Rejections by an import chain (`chain` is `source` or `central`). A reload counts a stored path again only when its verdict changes. |
 | `ze_rib_srv6_sid_unresolvable_exclusions_total` | `family` | SRv6 service paths excluded before best-path selection because their extracted Service SID has no covering route in the Loc-RIB (`srv6-sid-resolvability`). |
+| `ze_bgp_adj_rib_out_suppressed_total` | `peer` | A route was not sent to the peer because the peer already held it with the same attributes. Normal, and it tells a duplicate from a drop. |
+| `ze_bgp_adj_rib_out_withheld_total` | `peer` | A withdrawal was not sent to the peer because the session had advertised nothing for it to name. |
+| `ze_bgp_adj_rib_out_held_for_rib_total` | `peer` | A direct withdrawal was held back because the RIB's selected route holds that prefix on the peer. |
 | `ze_adjribin_routes_filtered` | `peer` | Routes retained in `bgp-adj-rib-in` as import-filtered for `rs-client true` peers (RFC 7947 Section 2.1). |
 
 ### Contained panics
@@ -114,7 +121,7 @@ An alert on `ze_pppoe_client_ipv6cp_opened == 1 and ze_iface_delegated_prefixes_
 
 `ze_bgp_connect_retry_counter` is RFC 4271 Section 8.1.1 mandatory session attribute 2: the number of times this peer has tried to establish a session. The FSM raises it by one on each teardown that Section 8.2.2 gives an increment clause. Two events set it back to zero, and only these two: the operator starts the peer, and the operator stops it. A reconnect does not.
 
-It is a **gauge, not a counter**, because those operator resets make the value go down, and a Prometheus counter that goes down reads as a counter reset to `rate()`. Use the value directly. The same number is on `show bgp peer | limit peer <address> | extensive` as `connect-retry-counter`.
+It is a **gauge, not a counter**, because those operator resets make the value go down, and a Prometheus counter that goes down reads as a counter reset to `rate()`. Use the value directly. The same number is on `show bgp peer | limit ip <address>` as `connect-retry-counter`.
 
 ### Selected BGP RIB and SysRIB view
 
@@ -185,11 +192,31 @@ Fleet management is an experimental, post-release capability. A hub serving mana
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system authorization login-service` (`ssh`, `web`, `rest`, `grpc`, `mcp`, or `unknown`) |
+| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system authorization login-service` (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`, or `unknown`) |
+| `ze_gnmi_login_refused_total` | counter | `reason` | gNMI logins refused: `credential`, or `limit` for a client past 10 refused logins in a minute |
+| `ze_lg_login_refused_total` | counter | `reason` | Looking glass logins refused, with the same two reasons |
 | `ze_ipsec_malformed_inbound_total` | gauge | | Cumulative inbound IKE packets dropped on wire parse errors |
 | `ze_ipsec_send_failures_total` | gauge | `peer`, `kind` | Cumulative IKE datagram send failures (`kind`: `ike`, `path-probe-df-clear`) |
 | `ze_ppp_malformed_frames_total` | counter | `protocol`, `reason` | Malformed PPP frames or control packets (`protocol`: `frame`, `lcp`, `ipcp`, `ipv6cp`, `reason`: `parse-error`, `echo-missing-magic`) |
 | `ze_pppoe_discovery_parse_errors_total` | counter | | Malformed PPPoE discovery frames discarded before server handling |
+
+### Service source access refusals
+
+Every service with `allow-from` and `deny-from` counts the connections or datagrams it refuses in `ze_<service>_source_refused_total{reason}`, where `<service>` is one of `ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, `plugin_hub`, `bmp`, `image_server`, `tftp_server`, `l2tp`, `radius_coa`, `as112`, `geodns` or `dns_resolver`. The reason is `denied` when a `deny-from` prefix decides, and `not-allowed` when no `allow-from` prefix matches. WireGuard refusals are counted in the firewall: `show firewall ruleset | limit name wireguard_source_access`. See [source access lists](source-access-lists).
+
+### Container metrics
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `ze_container_instances` | gauge | `state` | Configured containers in each state (`running`, `waiting-image`, `restarting`, `stopped`, `disabled`, `failed`) |
+| `ze_container_instance_running` | gauge | `name` | 1 while the container runs |
+| `ze_container_instance_restarts_total` | counter | `name` | Automatic restarts after the first start |
+| `ze_container_instance_last_exit_status` | gauge | `name` | Last exit code, or 128 plus the signal number |
+| `ze_container_instance_oom_kills_total` | counter | `name` | Out-of-memory kills |
+| `ze_container_instance_healthy` | gauge | `name` | 1 when the configured `health-check` passes |
+| `ze_container_instance_health_checks_total` | counter | `name`, `result` | Health checks by outcome (`healthy`, `unhealthy`, `timeout`, `error`) |
+
+See [Containers](containers).
 
 ## Plugin event subscription
 
@@ -244,7 +271,7 @@ On Linux, when the Prometheus exporter is active, Ze registers 11 `ze_host_*` ga
 | `ze_host_storage_size_bytes` | `name` | Block device size in bytes |
 | `ze_host_thermal_temp_mc` | `name`, `device` | Thermal sensor reading in millicelsius |
 
-SMART disk health and NIC firmware versions are CLI-only (`show host storage`, `show storage smart`, and `show host nic`), not Prometheus metrics.
+SMART disk health and NIC firmware versions are CLI-only (`show host | storage`, `show storage smart`, and `show host | nics`), not Prometheus metrics.
 
 ## Continuous monitoring commands
 
@@ -281,6 +308,7 @@ Streams live kernel events as JSON. Replaces `ip monitor`. Useful for observing 
 
 ```bash
 monitor interface rate
+monitor interface rate | limit name eth0
 ```
 
 Live per-interface rate tracking (rx/tx bytes, packets, errors, drops).
@@ -288,11 +316,11 @@ Live per-interface rate tracking (rx/tx bytes, packets, errors, drops).
 ## Live packet capture
 
 ```bash
-show capture interface eth0 tcp port 179 count 10 format text
-show capture interface eth0 tcp port 179 duration 10s format pcap
+show capture interface eth0 format text tcp port 179 | first 10
+show capture interface eth0 duration 10s format pcap tcp port 179
 ```
 
-Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format.
+Replaces `tcpdump`. Uses AF_PACKET with BPF filters. Output in text or pcap format. The filter (`tcp port 179`) goes last.
 
 ## Diagnostics
 
@@ -310,8 +338,8 @@ Ze includes runtime diagnostics for production debugging. See [Production Diagno
 | Kernel log | `show system kernel-log` replaces `dmesg`. |
 | Goroutine dump | `show system goroutines` for leak detection. |
 | FD monitoring | `show system file-descriptors` for exhaustion detection. |
-| Profiling | `show system profile cpu/heap` for pprof profiles. |
-| DNS diagnostics | `show dns lookup/cache` for DNS resolution and cache inspection. |
+| Profiling | `show system profile cpu` or `show system profile heap` for pprof profiles. |
+| DNS diagnostics | `show dns lookup <name>` and `show dns cache list` for DNS resolution and cache inspection. |
 | Crash capture | `show crashes` for enriched panic reports (build/runtime metadata, ring-buffer context). |
 | SMART disk health | `show storage smart` for per-device health, temperature, and self-test schedule. |
 | Host resource trends | `show host trend` for built-in resource growth and exhaustion tracking (experimental). |

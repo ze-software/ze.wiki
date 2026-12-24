@@ -27,27 +27,27 @@ environment {
         backend      stderr;
         bgp.reactor  debug;
         bgp.routes   info;
-        plugin.relay warn;
+        relay        warn;
     }
 }
 ```
 
-The `level` leaf is the base. Every subsystem starts there. The other leaves are per-subsystem overrides. Subsystem names are hierarchical (`bgp.reactor`, `bgp.reactor.session`): setting a parent applies to every child. `ze.log.bgp=debug` turns debug on for every `bgp.*` subsystem at once.
+The `level` leaf is the base. Every subsystem starts there. `relay` sets which [plugin stderr lines](#plugin-stderr-relay) Ze relays. The other leaves are per-subsystem overrides. Subsystem names are hierarchical (`bgp.reactor`, `bgp.reactor.session`): setting a parent applies to every child. `ze.log.bgp=debug` turns debug on for every `bgp.*` subsystem at once.
 
 ### From the environment
 
 ```bash
 export ZE_LOG=debug
-export ZE_LOG_BGP_FSM=debug
+export ZE_LOG_BGP_REACTOR_PEER=debug
 export ZE_LOG_PLUGIN=info
 ```
 
-Environment beats config file. Every notation is equivalent: `ze.log.bgp.fsm`, `ZE_LOG_BGP_FSM`, `ze_log_bgp_fsm`.
+Environment beats config file. Every notation is equivalent: `ze.log.bgp.reactor.peer`, `ZE_LOG_BGP_REACTOR_PEER`, `ze_log_bgp_reactor_peer`.
 
 ### At runtime
 
 ```bash
-ze cli -c "request log level bgp.fsm debug"
+ze cli -c "request log level bgp.reactor.peer debug"
 ze cli -c "request log level bgp.reactor info"
 ze cli -c "request log level bgp.reactor disabled"   # silence one subsystem
 ze cli -c "show log levels"                          # show current levels
@@ -59,18 +59,23 @@ Runtime changes are the highest precedence. They last for the life of the proces
 
 ### Recent entries
 
-`show log recent` reads the daemon's in-memory severity-split log ring. Debug and info entries rotate in a 512-entry general ring, while warn and error entries rotate in a dedicated 256-entry fault ring so high-volume info or debug bursts cannot evict earlier faults queried with `level err` or `level warn`. `level <debug|info|warn|err>`, `component <name>`, and `count <n>` narrow the result.
+`show log recent` reads the daemon's in-memory severity-split log ring. Debug and info entries rotate in a 512-entry general ring, while warn and error entries rotate in a dedicated 256-entry fault ring so high-volume info or debug bursts cannot evict earlier faults. `| limit level <debug|info|warn|err>`, `| limit component <name>`, and `| first <n>` narrow the result.
 
 ```bash
-ze show log recent level err count 50
-ze show log recent | operation <id>
-ze show log recent | plugin <name>
-ze show log recent level warn | plugin <name> | operation <id>
+ze show log recent '|' limit level err '|' first 50
+ze show log recent '|' limit component bgp.reactor
+ze show log recent '|' limit operation <id>
+ze show log recent '|' limit plugin <name>
+ze show log recent '|' limit level warn '|' limit plugin <name> '|' limit operation <id>
 ```
 
-Use `| operation <id>` to filter entries for one reload or command transaction, and `| plugin <name>` to read a running plugin's own log ring. Both pipes compose on the same command line. If an external plugin RPC fails or times out, `| plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) without signaling the child process.
+Use `| limit operation <id>` to filter entries for one reload or command transaction, and `| limit plugin <name>` to read a running plugin's own log ring. The pipes compose on the same command line. If an external plugin RPC fails or times out, `| limit plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) without signaling the child process.
 
 Each entry carries `timestamp`, `level`, `component`, and `message`, with optional `operation-id` and the record's structured fields in `attributes` (an object, or null when there are none). Logger-bound attributes, nested groups, and resolved values are kept, JSON scalars stay typed, and redaction is preserved, so the reason for an error or a protocol rejection is in the same entry as its message rather than inferred from another line.
+
+### Repeated warnings and errors
+
+A `warn` or `err` record that repeats with the same message and attributes does not flood the log. The first one is written at once. Later repeats back off from 2 seconds up to 15 minutes, and the next one written carries `suppressed=<N>` with the number Ze skipped. After a quiet period the backoff resets, so a later outage logs immediately. `info` records are not throttled, and the `debug` level turns the backoff off for that subsystem.
 
 ### Credentials stay out of the log
 
@@ -121,11 +126,12 @@ Override facilities from the environment with `ze.log.syslog.facility` and `ze.l
 External plugins (separate processes) write to their own stderr. Ze captures that output and relays it through the same logging system, tagged with the subsystem `plugin.relay`. The relay has its own level, separate from the engine's base level.
 
 ```bash
-export ZE_LOG_PLUGIN_RELAY=debug       # see everything
-export ZE_LOG_PLUGIN_RELAY=disabled    # silence the plugin
+export ZE_LOG_RELAY=debug              # relay everything the plugin writes
+export ZE_LOG_PLUGIN_RELAY=debug       # and let the plugin.relay subsystem log it
+export ZE_LOG_RELAY=disabled           # or silence the plugin
 ```
 
-The default relay level is `warn`, so plugins that write to stderr at `info` or below do not clutter the engine log.
+The default of `ze.log.relay` (config leaf `relay`) is `warn`, so plugins that write to stderr at `info` or below do not clutter the engine log.
 
 The relay keeps the LAST line a plugin wrote. Ze attaches its own pipe to the child and drains it after reaping the process, with a bounded grace period, so a verdict written immediately before the plugin exits still reaches the log. A grandchild that holds the descriptor open cannot hold the drain open forever.
 

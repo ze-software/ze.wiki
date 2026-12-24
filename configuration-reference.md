@@ -33,7 +33,7 @@ Ze accepts one spelling for each field and rewrites no file for you. A keyword Z
 | `admin-distance` | `distance`, inside `rib { distance { ... } }`, which declares every protocol |
 | `certificate-fingerprint` | `ca <pki-ca-name>` on `bus { hub { client ... } }`, naming the certificate authority root exported from the hub |
 
-`session { next-hop }` is also removed. Rewrite BGP egress next hops in the export filter chain with `policy { modify <name> { set { next-hop self|unchanged|auto|<ip>; } } }`.
+`session { next-hop }` is also removed. Rewrite BGP next hops with a policy statement that the export filter chain names: `policy { statement <name> { rule <rule> { set { next-hop self; } action continue; } } }`. The values are `self`, `unchanged`, `auto` or an IP address.
 
 `ze config migrate` does not convert old syntax either. It rewrites a current config between the set form (the default) and the hierarchical form (`ze config migrate format hierarchical <file>`), hashing plaintext passwords. ExaBGP configs go through `ze exabgp migrate`.
 
@@ -51,13 +51,16 @@ bus {
         external {
             run "/path/to/binary";
             respawn true;
-            timeout 30;
+            timeout 30s;
             on-exit withdraw;
         }
         encoding json;
         delivery-queue-max 4096;
         receive {
-            allow [ bgp:update-received bgp:state ];
+            allow [ bgp:update bgp:state ];
+            message bgp:update {
+                tag direction { value [ received ]; }
+            }
         }
         send {
             allow [ bgp:update ];
@@ -84,9 +87,20 @@ bus {
 }
 ```
 
-`internal <plugin>` runs a compiled-in plugin in-process by default (`process in-daemon;`), or forked over TLS connect-back (`process separate;`). `internal` and `external` are mutually exclusive. Fleet hub `history`, `alarms`, and `audit` blocks are Experimental and post-release.
+`internal <plugin>` runs a compiled-in plugin in-process by default (`process in-daemon;`), or forked over TLS connect-back (`process separate;`). `internal` and `external` are mutually exclusive. Message names have no direction in them: `bgp:update-received` is refused, and the `direction` tag above keeps only the UPDATEs a peer sent. Fleet hub `history`, `alarms`, and `audit` blocks are Experimental and post-release.
 
 Run `show | implied` in the config editor or `show config running | implied` to display registered bus defaults and auto-inserted filters beside written configuration.
+
+## Policy, routing tables, containers and instances
+
+| Block | What it holds |
+|-------|---------------|
+| `policy { address-group \| port-group \| interface-group \| mark-group \| mac-group <name> { ... } }` | Named lists, written `@<name>` where a firewall term, a policy route or a service access list accepts one. See [Address Groups](address-groups) |
+| `policy { statement <name> { rule <rule> { when { ... } set { ... } action accept; } default continue; } }` | A route filter that a `filter` chain names. Every rule needs an `action`: `accept`, `deny`, `next` or `continue`. See [Route Policy](route-policy) |
+| `routing { table <name> { id <n>; static { ... } } }` | A named kernel routing table and its static routes. `id` is mandatory. See [Static Routes](static-routes) |
+| `routing { rule <name> { priority; family; mark; table; } }` | A rule that sends packets with a firewall mark to a named table. The four leaves are mandatory. Kernel data plane only |
+| `container { instance <name> { image <ref>; } network <name> { ... } }` | OCI containers that Ze runs, and their bridge networks. Linux only, and Ze must run as root. See [Containers](containers) |
+| `network { instance <name> { ... } }` | Network instances (VRFs). The schema has the block, but this version refuses every entry: only the built-in `default` instance runs |
 
 ## Data-plane backend selectors
 
@@ -122,10 +136,10 @@ A few BGP and subsystem leaves whose shape is easy to get wrong. The BGP YANG so
 | `add-path { ... limit { receive N; } }` | 1 to 65535 | PATHS-LIMIT for received paths |
 | `session { accept-origin-validation-state; send-origin-validation-state; }` | boolean, default `false` | RFC 8097 Origin Validation State extended community (0x43/0x00) on EBGP peers. Always active on IBGP |
 | `srv6-sid-resolvability { ignore; family <afi/safi> { ignore; } }` | boolean, default strict (`false`) | RFC 9252 SRv6 Service SID reachability check before best-path selection at `bgp`, `group`, or `peer` level |
-| `bgp { pre-policy-rib { maximum-paths; maximum-wire-bytes; peer <name> { family [ ... ]; } } }` | defaults 32768 paths, 33554432 bytes | Opt-in pre-import Adj-RIB-In retention inspected by `show bgp adj-rib-in pre-policy` |
+| `bgp { pre-policy-rib { maximum-paths; maximum-wire-bytes; peer <name> { family [ ... ]; } } }` | defaults 32768 paths, 33554432 bytes | Opt-in pre-import Adj-RIB-In retention inspected by `show rib bgp \| pre-policy` |
 | `bgp { epe { ... } }` and `bgp { ls-export { ... } }` | containers under `bgp` | Replace retired top-level `bgp-epe` and `bgp-ls-export` blocks |
-| `policy { modify <name> { set { next-hop self\|unchanged\|auto\|<ip>; } } }` | IPv4/IPv6 address or export-only `self`, `unchanged`, `auto` | Replaces `session { next-hop }`. On import chains, active `set { as-path-prepend }` is refused for `rs-client` peers (RFC 7947) and peers with `session { asn { local-options } }` `no-prepend` |
-| `filter { import { filters [ ... ]; final accept; } }` | per direction, at bgp, group or peer level | Each configured direction needs its own `final accept` or `final reject`. Filters live in top-level `policy { }`. An EBGP peer with no policy in a direction rejects announcements (RFC 8212) |
+| `policy { statement <name> { rule <rule> { set { next-hop self\|unchanged\|auto\|<ip>; } action <action>; } } }` | IPv4/IPv6 address or export-only `self`, `unchanged`, `auto` | Replaces `session { next-hop }`. On import chains, active `set { as-path-prepend }` is refused for `rs-client` peers (RFC 7947) and peers with `session { asn { local-options } }` `no-prepend` |
+| `filter { import { filters [ ... ]; final accept; } }` | per direction, at bgp, group or peer level | Each configured direction needs its own `final accept` or `final deny`. Filters live in top-level `policy { }`. An EBGP peer with no policy in a direction rejects announcements (RFC 8212) |
 | `fib { dummy { } }` | presence container | Holds selected system RIB routes in memory and programs no forwarding table (`show fib dummy`) |
 | `system { authorization { login-service <name> { service [ ... ]; } } }` | named set of login doors | Restricts which login surfaces (SSH, web, REST, gRPC, MCP) a user account or RADIUS user may access |
 | `vpn { ipsec { esp-group <name> { life-bytes; life-packets; } } }` | `life-bytes` 0 or >=65536, `life-packets` 0 or >=100 | Child SA volume rekey and expiry ceilings per direction (kernel dataplane only) |
@@ -142,3 +156,5 @@ In the editor, a bare `commit` is refused: write `commit now`, `commit now force
 - [BGP peers](peers) for the per-peer reference.
 - [Introspection](introspection) for the schema discovery commands.
 - [In-tree configuration guide](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md) for the hand-written long form.
+
+> Adapted from [main/docs/config-reference.md](https://github.com/ze-software/ze/blob/main/docs/config-reference.md) and [main/docs/guide/configuration.md](https://github.com/ze-software/ze/blob/main/docs/guide/configuration.md).

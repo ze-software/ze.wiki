@@ -4,7 +4,7 @@ Ze supports static routes with ECMP, weighted load balancing, BFD-tracked failov
 
 ## Configuration
 
-Routes live under named tables. The `default` table maps to the kernel main routing table.
+Main-table routes live under `static { table default { ... } }`, which is the kernel main routing table. Routes for any other table live with that table, under `routing { table <name> { static { ... } } }` (see [Routing tables](#routing-tables)).
 
 ```text
 static {
@@ -61,8 +61,8 @@ Reference a BFD profile on each next-hop. When the BFD session goes down, that n
 bfd {
     profile wan-fast {
         detect-multiplier 3;
-        desired-min-tx-us 100000;
-        required-min-rx-us 100000;
+        desired-min-tx 100000;     # microseconds
+        required-min-rx 100000;
     }
 }
 
@@ -159,32 +159,32 @@ static {
 
 BFD profiles are not supported on interface-only next-hops (there is no peer address to probe).
 
-**PPPoE next-hops follow the session.** When the interface is a `pppoe-client` the configuration declares, the route waits for the session rather than failing. It is committed while the session is down (at boot, before the access concentrator answers, or in the same commit that adds the client), and `show static` lists it with the next-hop inactive and not skipped. Once the session's device is up, the route is installed through it; when the session drops it is removed, and when it comes back it is installed again, with no reload. This holds in the main table and in a named table. In a mixed group like the one above, the route goes through `10.0.0.1` alone while the session is down and through both once it is up: it is never withdrawn while one member is active.
+**PPPoE next-hops follow the session.** When the interface is a `pppoe-client` the configuration declares, the route waits for the session rather than failing. It is committed while the session is down (at boot, before the access concentrator answers, or in the same commit that adds the client), and `show rib static` lists it with the next-hop inactive and not skipped. Once the session's device is up, the route is installed through it; when the session drops it is removed, and when it comes back it is installed again, with no reload. This holds in the main table and in a named table. In a mixed group like the one above, the route goes through `10.0.0.1` alone while the session is down and through both once it is up: it is never withdrawn while one member is active.
 
 An interface the configuration does not declare is resolved at commit: if no such device exists, the route is skipped with its reason and retried on the next commit.
 
 ### Routing tables
 
-Routes are grouped under named tables for policy-based routing. The `default` table maps to the kernel main table. Non-default tables require a routing-table registry entry mapping names to kernel table IDs.
+Named tables are for policy-based routing. Declare each one under `routing { table <name> { ... } }`, with its kernel table ID and its own `static` block. `static` at the top level accepts `table default` only: the former `routing-table { }` block and a named table under `static` are refused.
 
 `static filter import` and `rib filter import` apply only to main-table routes. A named-table route bypasses the Loc-RIB and goes straight to its configured backend, so neither import chain filters it. Use a main-table route when it must take part in Loc-RIB policy or compete with another protocol.
 
 ```text
-routing-table {
-    table custom {
-        id 100;
-    }
-}
-
 static {
     table default {
         route 0.0.0.0/0 {
             next { hop 10.0.0.1 { } }
         }
     }
+}
+
+routing {
     table custom {
-        route 192.168.0.0/16 {
-            next { hop 10.0.1.1 { } }
+        id 100;
+        static {
+            route 192.168.0.0/16 {
+                next { hop 10.0.1.1 { } }
+            }
         }
     }
 }
@@ -192,9 +192,24 @@ static {
 
 | Path | Type | Description |
 |---|---|---|
-| `routing-table/table/<name>/id` | uint32 | Kernel table ID. Range: 1-252, 256+. IDs 0, 253-255 are reserved. |
+| `routing/table/<name>/id` | uint32 | Kernel table ID: 1-252, 256-999, or 4000 and above. IDs 0, 253-255 and 1000-3999 are reserved. |
 
 Non-default table routes skip BGP redistribution (they are for policy routing only, not for advertisement).
+
+A `routing { rule <name> { ... } }` entry sends marked packets to a named table. `priority` (1 to 32765), `family`, `mark` and `table` are mandatory; `mark-mask` and `input-interface` narrow the match. Rules work on the kernel data plane only:
+
+```text
+routing {
+    rule marked-web {
+        priority 100;
+        family ipv4;
+        mark 0x1;
+        table custom;
+    }
+}
+```
+
+A route in a named table can also use the action `local { interface lo; }`, which delivers the matching packets to a program on the router itself, as a transparent proxy needs. It works on the kernel data plane only and is never redistributed. To steer traffic by its addresses, ports or protocol, use [Policy Routing](policy-routing).
 
 ### Route attributes
 
@@ -214,19 +229,21 @@ static {
 - `description`: operator note (not programmed to kernel).
 - `metric`: kernel route priority (lower is preferred).
 - `tag`: not programmed to the kernel (Linux has no route tag). It is matched by route policy, in three places:
-  - **Redistribution.** A `redistribute { destination <proto> { import static { filters [ T ]; final accept; } } }` rule whose `policy { match T { tag [ N ]; } }` instance reads the tag imports only the routes carrying `N`.
-  - **OSPF.** A tagged route reaching OSPF writes its tag into the External Route Tag of the AS-external LSA (RFC 2328 Appendix A.4.5), unless a `modify` instance on the `ospf filter export` chain sets another tag with `set tag`.
-  - **Loc-RIB.** The tag rides on the path the route installs in the Loc-RIB, so a `static filter import` or `rib filter import` chain can match it: a `match` instance with `action reject; tag [ 4242 ];` hides every static route tagged 4242 and leaves the others selected.
+  - **Redistribution.** A `redistribute { destination <proto> { import static { filters [ T ]; final accept; } } }` rule imports only the routes carrying `N` when `T` is a policy statement that accepts them and denies the rest: `policy { statement T { rule tagged { when { tag [ N ]; } action accept; } default deny; } }`.
+  - **OSPF.** A tagged route reaching OSPF writes its tag into the External Route Tag of the AS-external LSA (RFC 2328 Appendix A.4.5), unless a statement rule on the `ospf filter export` chain sets another tag with `set { tag ...; }`.
+  - **Loc-RIB.** The tag rides on the path the route installs in the Loc-RIB, so a `static filter import` or `rib filter import` chain can match it: a rule with `when { tag [ 4242 ]; }` and `action deny;` hides every static route tagged 4242 and leaves the others selected. See [Policies](policies).
 
   A route with no `tag` leaf carries no tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 
 ## CLI
 
 ```
-ze> show static
+ze> show rib static
+ze> show rib static | limit table custom
+ze> show rib static | skipped
 ```
 
-Shows all configured static routes with their prefixes, next-hops, weights, and BFD status in JSON format.
+`show rib static` lists every configured static route, the routes of named tables and the skipped ones included. Each row carries the columns every `show rib` row has, and the static fields (`weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes`. A bare `show rib` leaves out the named-table and the skipped routes, and `show rib | best` gives the winner per prefix. There is no `show static` command.
 
 ## Route programming
 
@@ -236,7 +253,7 @@ A pending change is scoped to the transaction that produced it. If another plugi
 
 Kernel ECMP uses `RTA_MULTIPATH` with per-next-hop weight mapped from the `weight` field (kernel weight = weight - 1). The kernel carries the share in one octet, so a `weight` above 255 is capped at 255.
 
-**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` block you write always wins.
+**A main-table route needs a FIB plugin, and Ze loads one for you.** With no `fib { ... }` block, Ze loads the writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. A `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` block you write always wins, but it must agree with the data plane: `fib vpp` alone with the `kernel` backend, or `fib kernel` alone with the `vpp` backend, is refused, and `ze doctor` reports it as `doctor-dataplane-mismatch`. VPP works, but it is not supported in the first release.
 
 A configuration whose static routes are all in named tables needs no FIB plugin. Named-table static routes program the active data plane selected by `interface backend` (`kernel` or `vpp`) directly and never fall back to the kernel when `vpp` is selected. Because named-table static routes bypass `sysrib`, they also stay outside the scope of `fib dummy` and continue programming the active data plane when `fib dummy` is configured (see [fib-dummy](fib-dummy) and [Features by Data Plane](dataplane-features)).
 
@@ -244,7 +261,7 @@ When the config selects a data plane no plugin programs, or one this build was c
 
 ### Administrative distance
 
-`rib { distance { static N } }` decides which route the kernel forwards on when a static route and a dynamic protocol offer the same prefix. Lower wins; the default 10 beats eBGP (20) and every IGP. At `static 250` an eBGP route at 20 takes the prefix. The RIB looks the number up each time it ranks, so a commit or reload that changes only the distance re-ranks the routes already installed, and the kernel moves to the new winner. The number applies only to main-table routes: a named-table route has nothing to be ranked against. `show rib` reports the winner per prefix.
+`rib { distance { static N } }` decides which route the kernel forwards on when a static route and a dynamic protocol offer the same prefix. Lower wins; the default 10 beats eBGP (20) and every IGP. At `static 250` an eBGP route at 20 takes the prefix. The RIB looks the number up each time it ranks, so a commit or reload that changes only the distance re-ranks the routes already installed, and the kernel moves to the new winner. The number applies only to main-table routes: a named-table route has nothing to be ranked against. `show rib | best` reports the winner per prefix.
 
 One route can carry its own distance, which wins over `static N` for that route alone, and a reload that changes `rib { distance { static } }` leaves it at its own number:
 
@@ -265,11 +282,11 @@ A route the backend cannot program, typically because its next-hop does not reso
 
 When the skipped route was replacing an existing one, the old route is withdrawn rather than left behind, both from the FIB and from redistribution. Leaving the stale entry programmed would blackhole traffic against a route the operator has already replaced.
 
-The isolation is visible, not silent. Skipped routes appear in `show static` marked `skipped` with a `skip-reason`, and `ze doctor` reports them under `doctor-static-route-skipped`.
+The isolation is visible, not silent. `show rib static | skipped` lists the skipped routes, each with its `skip-reason`, and `ze doctor` reports them under `doctor-static-route-skipped`.
 
 ```bash
-ze cli -c "show static"        # skipped routes carry skipped + skip-reason
-ze doctor --json               # doctor-static-route-skipped when any are held back
+ze cli -c "show rib static | skipped"   # the routes held back, with skip-reason
+ze doctor                               # doctor-static-route-skipped when any are held back
 ze show diagnostic doctor-static-route-skipped
 ```
 

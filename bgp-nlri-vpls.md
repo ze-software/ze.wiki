@@ -8,15 +8,15 @@ Address families.
 
 ## Configuration
 
-```text
-plugin {
-    internal nlri-vpls { use bgp-nlri-vpls }
-}
+Ze loads the plugin when a peer configures one of its families, so you do not declare it. This excerpt shows the family block of a peer:
 
+```text
 bgp {
     peer upstream {
-        family {
-            l2vpn/vpls { prefix { maximum 10000; } }
+        session {
+            family {
+                l2vpn/vpls { prefix { maximum 10000; } }
+            }
         }
     }
 }

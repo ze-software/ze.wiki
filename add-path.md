@@ -1,16 +1,17 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixing each NLRI with a 4-byte Path Identifier. The usual reason you turn it on is a route server: without ADD-PATH, the route server can only send one path per prefix to each client, and downstream routers cannot make their own best-path decisions. With ADD-PATH, every received path is forwarded, and downstream picks.
+ADD-PATH (RFC 7911) lets BGP advertise more than one path per prefix by prefixing each NLRI with a 4-byte Path Identifier. The usual reason you turn it on is a route server: without ADD-PATH, the route server can only send one path per prefix to each client, and downstream routers cannot make their own best-path decisions. With ADD-PATH, every received path is forwarded, up to the limit the client asked for, and downstream picks.
 
 ## Enabling ADD-PATH
 
-### Global
+Everything lives under `session { capability { add-path { } } }`, on a peer or a group.
+
+### Every family
 
 ```text
 capability {
     add-path {
-        send true;
-        receive true;
+        direction send/receive;
     }
 }
 ```
@@ -20,19 +21,24 @@ That enables ADD-PATH for every family configured on the peer.
 ### Per family
 
 ```text
-add-path {
-    ipv4/unicast  send;
-    ipv6/unicast  send/receive;
-    ipv4/mpls-vpn receive;
+capability {
+    add-path {
+        family {
+            ipv4/unicast  { direction send; }
+            ipv6/unicast  { direction send/receive; }
+            ipv4/mpls-vpn { direction receive; }
+        }
+    }
 }
 ```
 
-Per-family settings override the global `capability { add-path }`. Use this when you want ADD-PATH on IPv4 unicast but not on the VPN family, or any other asymmetric setup.
+A family entry overrides the container's `direction`. Use this when you want ADD-PATH on IPv4 unicast but not on the VPN family, or any other asymmetric setup. An entry with no block, `family { ipv4/unicast; }`, takes the container's direction, and adds nothing when the container states none.
 
 ### A complete peer
 
 ```text
 bgp {
+    router-id 192.0.2.1;
     peer client-a {
         connection {
             remote { ip 10.0.0.1; }
@@ -42,10 +48,7 @@ bgp {
             asn { local 65000; remote 65001; }
 
             capability {
-                add-path {
-                    send true;
-                    receive true;
-                }
+                add-path { direction send/receive; }
             }
 
             family {
@@ -53,13 +56,17 @@ bgp {
                 ipv6/unicast { prefix { maximum 200000; } }
             }
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
 
 ## Direction and mode
 
-Each family can be configured with a direction (`send`, `receive`, or `send/receive`) and a mode (`enable`, `require`, or `disable`).
+Each family can be configured with a direction (`send`, `receive`, or `send/receive`) and a mode (`enable`, `require`, `refuse`, or `disable`).
 
 | Direction | Meaning |
 |---|---|
@@ -76,8 +83,10 @@ Each family can be configured with a direction (`send`, `receive`, or `send/rece
 
 ```text
 add-path {
-    ipv4/unicast send         require;
-    ipv6/unicast send/receive enable;
+    family {
+        ipv4/unicast { direction send; mode require; }
+        ipv6/unicast { direction send/receive; }
+    }
 }
 ```
 
@@ -105,15 +114,15 @@ A withdrawal with ADD-PATH must include the same path ID used in the announcemen
 
 RFC 7911 Section 2 requires a speaker that re-advertises a route to generate its own Path Identifier, and to assign it so that (prefix, identifier) uniquely names a path advertised to a neighbor. Ze does that on both forward rails, rather than relaying the identifier the source chose.
 
-The reason is a route server. Each client picks its identifiers alone, so two clients that both pick `1` for one prefix would reach a third client as one (prefix, identifier) pair, and RFC 7911 Section 5 makes the receiver treat the second as a replacement for the first. One path is lost. A source that negotiated no ADD-PATH at all sends every path under identifier `0`, so without regeneration every path from every ordinary client reached an ADD-PATH client as (prefix, 0).
+The reason is a route server. Each client picks its identifiers alone, so two clients that both pick `1` for one prefix would reach a third client as one (prefix, identifier) pair, and RFC 7911 Section 5 makes the receiver treat the second as a replacement for the first. One path is lost. A source that negotiated no ADD-PATH at all sends every path under identifier `0`, so without regeneration every path from every ordinary client would reach an ADD-PATH client as (prefix, 0).
 
 | Property | Behaviour |
 |---|---|
-| Key | The path at ingress: the source that sent it and the identifier that source used. Never the message and never the attributes. |
+| Key | The path at ingress, never the message and never the attributes. A source that negotiated no ADD-PATH gets one identifier for its whole session. A source that negotiated it gets one per family, received identifier and prefix. |
 | Withdrawal | A withdrawn route carries no path attributes, so the ingress key is the only one that can be recomputed when the path leaves. The withdrawal names the identifier Ze advertised. |
 | Re-announcement | A source that re-announces one path with changed attributes keeps the identifier it already has, so the destination sees a replacement rather than a duplicate. |
-| Release | Identifiers are released when the peer is removed, not when the session goes down. A peer that reconnects re-announces the same paths, and reusing its identifiers is the replacement its destinations expect. |
-| Zero | `0` is minted and accepted like any other value, which RFC 7911 Section 3 requires. |
+| Release | A source without ADD-PATH holds its one identifier until the peer is removed. A source with ADD-PATH has each one freed when Ze has relayed that path's withdrawal. Neither is released when the session goes down: a peer that reconnects re-announces under the identifiers its destinations already hold. |
+| Zero | A received `0` is accepted like any other value: RFC 7911 Section 3 reserves none. |
 
 Regeneration runs whenever either side of the forward frames identifiers. A session where neither side negotiated ADD-PATH keeps its zero-copy forward.
 
@@ -127,9 +136,9 @@ Mixing ADD-PATH peers with non-ADD-PATH peers means you have two encoding contex
 
 ## ADD-PATH with the route server
 
-ADD-PATH is particularly useful with the `bgp-rs` plugin. Without ADD-PATH, the route server can only forward one path per prefix to each client. With ADD-PATH, every received path is forwarded, which is what you want when the downstream routers should be making their own policy decisions.
+ADD-PATH is particularly useful with the `bgp-rs` plugin. Without ADD-PATH, the route server can only forward one path per prefix to each client. With ADD-PATH, it forwards every received path within the client's PATHS-LIMIT, which is what you want when the downstream routers should be making their own policy decisions.
 
-The combination is documented in the [route reflection page](route-reflection) and the [route server blueprint](route-server-at-an-ixp) when that lands.
+The combination is documented in the [route reflection page](route-reflection) and the [route server blueprint](route-server-at-an-ixp).
 
 ## PATHS-LIMIT
 
@@ -178,11 +187,13 @@ When configured:
 - Ze, as receiver, enforces its own advertised limit on what arrives (below).
 - A `receive` limit on a family whose ADD-PATH direction does not include receive, or under `mode disable`, is neither advertised nor enforced. A family Ze holds no NLRI decoder for cannot be counted path by path, so a `receive` limit that would reach it is refused at load, naming the family and the fix.
 
+The diagnostic command `send bgp <selector> raw` writes exact bytes, and the limit does not filter it.
+
 ### Best paths under the peer's limit
 
 Arrival order fills the slots first, but it does not decide what the peer keeps. When a path is suppressed at the limit, or a slot of a contested prefix is released, Ze asks `bgp-rib` to rank the prefix's paths and sends the best ones in place of the first arrivals. A held path the RIB no longer ranks among the best is withdrawn, then the better path is announced under its own path ID, so the peer never holds more paths than its limit, not even for one UPDATE. A path Ze originates itself, and a path graceful restart retains, keep their slots.
 
-The election needs `bgp-rib` attached to every source peer with `receive [ update-received ]`, which a route server or reflector configuration already has. Without it, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family.
+For the election, `bgp-rib` must see the UPDATEs Ze receives from every source peer. It does by default. If you narrow the [message bus](peers#programs-and-the-message-bus), keep `bgp:update` in the received direction from each source to `bgp-rib`. Otherwise the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family naming the fix.
 
 ### Inbound enforcement
 
@@ -203,8 +214,6 @@ The check runs after RFC 7606 error handling and before the prefix limits. Selec
 ### Mode enforcement
 
 Per-family ADD-PATH mode is enforced during OPEN negotiation. A family configured with `mode require` rejects the peer if ADD-PATH cannot be negotiated for that family. A family configured with `mode refuse` rejects the peer if the remote side advertises ADD-PATH for that family. This enforcement is per-family, not global.
-
-**The limit is enforced.** When a peer advertises a limit for a family, Ze sends it at most that many paths per prefix and drops the rest. Before this, the capability was negotiated and displayed but nothing enforced it, so the peer received every path.
 
 ## See also
 

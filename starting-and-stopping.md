@@ -68,6 +68,16 @@ During the drop, Ze retains the retainable subset of four Linux daemon capabilit
 
 On bare `ze start` as root without `ZE_USER`, Ze refuses to switch users under an already-open root-owned database and prints ownership guidance. An unwritable PID directory fails startup with guidance to use a daemon-writable path such as `/run/ze/ze.pid`.
 
+### Starting from an earlier configuration
+
+When `ze start` refuses the startup configuration text (a parse error, a registered value validator refusal, a missing mandatory field, or a post-parse refusal inside a policy route), and an earlier configuration version has run on this router and still validates, Ze executes itself once in place and runs that earlier configuration instead of exiting `1`.
+
+- The refused text is left untouched on disk or in the store.
+- Ze reports `doctor-config-rescue` on the terminal, in the log, in `ze show doctor`, and at each SSH login. The notice names the running version timestamp, the refused setting (and line when the parser refused it), that no change made after that version is in force, and the fix command, without printing any refused value.
+- Ze exits `1` when no earlier version is recorded, when reading from stdin (`ze -`), or when the earlier version is refused too. A plugin that fails while starting still stops startup as before.
+- Commits stay refused until a corrected configuration is accepted: for an explicit file, correct the file and run `ze signal reload`; for a stored configuration, inspect the refused text with `ze config cat file/active/<name>` (note that `ze config cat` and `show config cat` include secrets in plain text), correct a copy, and run `ze config import --name <name> <file>`. When the earlier version runs whole, the startup notice also prints the `ze config rollback <rev> <name>` command that keeps it; when a block or data-plane feature was left out, correct and import that version or stop Ze for an offline rollback.
+- On shutdown or return from the hub, the launcher cancels `HealthRevert` before releasing the store, so single-exec earlier-configuration restarts run immediately without waiting for the health monitor.
+
 ## Stopping
 
 ```bash
@@ -215,7 +225,7 @@ The `sh -c 'trap "" HUP; exec ...'` wrapper is there because systemd has no dire
 
 `LimitNOFILE` matters: Ze can hold a lot of file descriptors under load. Letting the systemd default cap you at 1024 is a common reason a large deployment drops sessions.
 
-The daemon socket is `/run/ze/ze.socket`. Local commands that read the stored credentials run as the service account:
+The CLI reaches the daemon over SSH. To use the stored credentials for a local connection, run it as the service account:
 
 ```bash
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
@@ -226,14 +236,14 @@ Offline maintenance (`ze data backup`, `ze data restore <file> config`) needs th
 ## Health checks
 
 ```bash
-ze status                         # Liveness, 0 = running, 1 = not
+ze status                         # Is the SSH port reachable?
 ```
 
-`ze status` dials the SSH port without completing the handshake. It is cheap enough to run from a systemd watchdog or a load-balancer TCP probe. For a deeper check, go through the CLI.
+`ze status` dials the SSH port without completing the handshake. It exits 0 when the port accepted the connection, 1 when the connection failed or Ze refused the command line, and 2 when Ze could not read the stored address. Exit 1 does not prove that Ze stopped: check the service on the host first. Pass both `--host` and `--port` to skip the stored address. For a deeper check, go through the CLI.
 
 ```bash
-ze cli -c "show bgp peer"         # Brief peer list
-ze cli -c "show bgp"              # Per-peer state and uptime
+ze cli -c "show bgp peer"         # Peers with state, uptime and prefix counts
+ze show doctor                    # Problems the running daemon reports, with a fix for each
 ```
 
 If you want a dedicated service healthcheck that drives route announcement and withdrawal from a shell command, that is a different feature. See [healthcheck](healthcheck).

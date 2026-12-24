@@ -7,11 +7,11 @@ Every committed configuration in Ze is kept. Rollback is not a best-effort undo 
 ```bash
 ze config history config.conf           # List revisions
 ze config diff 3 config.conf            # Diff revision 3 against the current file
-ze config diff 3 7                      # Diff two revisions
+ze config diff old.conf new.conf        # Diff two files
 ze config rollback 3 config.conf        # Restore revision 3
 ```
 
-Inside the editor, `rollback 1` is "undo the last commit". `rollback 5` jumps back five commits. `show archive` lists what is available.
+Inside the editor, `show | history` lists the revisions and `rollback <N>` takes a number from that list. In an editing session it loads that revision into your draft: check it with `show | compare`, then `commit now`. The first entry can be the configuration that already runs, so read the list before you pick a number.
 
 ## Transaction pointers
 
@@ -22,9 +22,11 @@ Each commit is transactional. Ze stores every committed config as an immutable, 
 | `active` | The config version that boot and the running daemon consider live. |
 | `candidate` | The version staged for the current commit attempt (transient). |
 | `rollback` | The previous active version, set after a successful promotion. |
-| `recovery` | An operator-selected known-good version for future recovery commands. |
+| `recovery` | Operator-selected known-good version for recovery commands. Ze also records the last configuration that really ran on this router for startup rescue. |
 
 A commit stages the proposed config as `candidate`, runs the verify and apply phases across the subsystems, and promotes `candidate` to `active` only after the runtime reload succeeds. On success, the old `active` becomes `rollback`. On failure, `candidate` is cleared and `active` is left unchanged, so the running config never reflects a partially applied change. The transaction is gated on the store: if the versioned config cannot be persisted, the commit does not proceed. On boot, a stale `candidate` left by a crash is ignored and cleaned up, and the daemon loads `active`.
+
+When `ze start` refuses the startup configuration text and runs an earlier configuration instead (`doctor-config-rescue`), commits stay refused and the refused text is left untouched until a corrected configuration is accepted by `ze signal reload`, stored `ze config import`, `ze config rollback`, restore, or fleet hub push. See [Starting and stopping](starting-and-stopping#starting-from-an-earlier-configuration).
 
 Shutting the daemon down while a transaction runs cancels the transaction first and waits for it to unwind, up to 3 seconds, before any plugin connection closes. A closed connection is indistinguishable from a crashed plugin, so closing first made the orchestrator elect a rollback and restart plugins the same shutdown was about to kill. That path emitted a burst of WARN lines saying plugins had crashed when none had. A transaction cancelled for shutdown emits no abort and no rollback, because there is no running system left to restore. Every other cancellation still rolls back, including a reload that exceeds its own 30-second deadline.
 
@@ -32,11 +34,17 @@ A version's timestamp is its storage key, and that key has millisecond resolutio
 
 ## Schema evolution
 
-Committed config versions carry a schema version stamp tied to the Ze release that wrote them. When the daemon loads a config written by a newer release, downgrade recovery prunes fields the running schema does not recognize rather than rejecting the whole file, so an older binary can still come up on a config that a newer binary produced.
+Committed config versions carry a stamp that names the Ze release that wrote them. After a downgrade, the active config can hold settings the older binary does not know, and it then fails to load. Ze never drops the unknown fields. When a stored config stamped by a newer release fails to load at boot, Ze recovers an older version instead:
+
+1. It walks the stored history from the newest version and skips every version a newer release wrote.
+2. It takes the first version that parses and keeps the router's current local certificate authority.
+3. It backs up the config that failed, then makes the accepted version the active one. If you started Ze with an explicit configuration file, it updates that file too.
+
+So a router that comes up after a downgrade runs an older configuration, without the changes you committed on the newer release. Check it with `show config running`. When Ze cannot confirm that the certificate authority is preserved, it reports the cause, leaves the active config in place and does not start: restore the matching CA pair, use the newer binary, or start Ze with a compatible configuration file. A config refused because a value breaks a validation rule is reported, never recovered.
 
 ## Archive destinations
 
-Named archive blocks under `system { archive { } }` copy every committed config to an external destination. Each block has its own trigger, filename format, and timeout.
+Named blocks, written `system { archive <name> { } }`, copy every committed config to an external destination. Each block has its own trigger, filename format, and timeout.
 
 ```text
 system {
@@ -163,6 +171,8 @@ The `<name>` must match a named block under `system { archive { } }` in the runn
 ze config archive local-backup
 ze config archive offsite
 ```
+
+The command takes the destination name alone. A config file named after it is refused with exit code 2.
 
 If the named block does not exist, the command prints the available valid archive names and exits with code 2. If the named block is invalid or was excluded at startup, it reports its redacted validation error.
 

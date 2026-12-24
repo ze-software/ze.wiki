@@ -1,6 +1,6 @@
 > **Pre-Alpha.** This page describes behavior that may change.
 
-The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Three FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, `fib-vpp` programs VPP's FIB via the GoVPP binary API (post-release, behind `ze_vpp`), and `fib-dummy` holds selected routes in memory without programming any forwarding table (see [fib-dummy](fib-dummy)). `fib-kernel` and `fib-vpp` can run side by side under `interface backend vpp`.
+The FIB pipeline in Ze takes BGP best-path output and programs the forwarding table. The pipeline is three plugins in a line: `bgp-rib` does per-protocol best-path tracking, `sysrib` (with unified Loc-RIB) does cross-protocol admin-distance selection, and a FIB backend programs the forwarding plane. Three FIB backends are available: `fib-kernel` programs the Linux kernel via netlink, `fib-vpp` programs VPP's FIB via the GoVPP binary API (it works but is not supported in the first release, and is built behind `ze_vpp`), and `fib-dummy` holds selected routes in memory without programming any forwarding table (see [fib-dummy](fib-dummy)). `fib-kernel` and `fib-vpp` can run side by side under `interface backend vpp`.
 
 This page covers the operational and configuration side. The deep architecture lives in [route-selection](https://github.com/ze-software/ze/blob/main/docs/architecture/route-selection.md) in the main repo.
 
@@ -8,7 +8,7 @@ This page covers the operational and configuration side. The deep architecture l
 
 **`bgp-rib`.** The BGP RIB plugin runs best-path selection per prefix per family. When the best-path changes, it publishes a change event that the downstream plugins consume. This is also the plugin responsible for the BGP half of Graceful Restart: holding stale routes during a session restart, clearing them when EOR arrives.
 
-**`sysrib`.** The system RIB is a cross-protocol selector. For a given prefix, it receives best-path changes from every source (BGP, OSPF, IS-IS, main-table static routes and connected interface prefixes) and picks the winner by admin distance. Selection itself happens once, in the daemon's Loc-RIB, and the system RIB plugin (registered as `rib`, internal or external) consumes that selection, resolves next hops and publishes the forwarding changes. See [sysrib](sysrib) for placement, connected-prefix handling and `fib-withhold`.
+**`sysrib`.** The system RIB is a cross-protocol selector. For a given prefix, it receives best-path changes from every source (BGP, OSPF, IS-IS, main-table static routes and connected interface prefixes) and picks the winner by admin distance. Selection itself happens once, in the daemon's Loc-RIB, and the system RIB plugin (registered as `rib`) consumes that selection, resolves next hops and publishes the forwarding changes. See [sysrib](sysrib) for placement, connected-prefix handling and `fib-withhold`.
 
 **`fib-kernel`.** The kernel programmer. It consumes sysrib selections and installs, updates, or withdraws routes in the kernel forwarding table via netlink. Routes are tagged with protocol `RTPROT_ZE=250` so Ze's routes are distinguishable from static routes, DHCP routes, and other daemons' routes.
 
@@ -16,13 +16,16 @@ This page covers the operational and configuration side. The deep architecture l
 
 ```text
 bgp {
+    router-id 10.0.0.100;
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
+        connection {
+            remote { ip 10.0.0.1; }
+            local  { ip 10.0.0.100; }
+        }
         session {
-            asn { remote 65001; }
+            asn { local 65000; remote 65001; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
-        attach process rib { receive [ update state ]; send [ update ]; }
         filter {
             import { final accept; }
         }
@@ -32,7 +35,7 @@ bgp {
 
 The `filter { import { final accept; } }` block matters: `upstream` is an eBGP peer, and with no import policy Ze accepts no routes from an eBGP peer (RFC 8212), so nothing would reach the RIB or the kernel.
 
-`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` to set that plugin's leaves or choose another writer; your block always wins.
+`fib-kernel`, `sysrib`, and `bgp-rib` are internal plugins loaded automatically, and none of them needs a declaration or a per-peer setting. With no `fib { ... }` block, Ze loads the FIB writer for the data plane `interface { backend }` selects: `fib-kernel` for `kernel` (the default) and `fib-vpp` for `vpp`. Write `fib { kernel { } }`, `fib { vpp { } }`, or `fib { dummy { } }` to set that plugin's leaves or choose another writer; your block always wins.
 
 Data-plane writer rules are enforced across `ze config validate`, commits, live reloads, startup, and `ze doctor` (`doctor-dataplane-mismatch`):
 
@@ -44,7 +47,11 @@ Live reloads add, stop, and swap FIB plugins without restarting the daemon. Addi
 
 The `connected` plugin automatically pulls the `interface` component ahead of itself so the address monitor and replay handler are active before `connected` requests the initial address inventory.
 
-`bgp-rib` is the only plugin you bind to peers. `sysrib` and FIB writers consume events from the bus rather than from peers directly, so they do not appear in `attach process` bindings.
+## Route tables
+
+The system RIB selects one route per prefix in each route table, and every change it publishes names the table. The main table is 254. A FIB writer owns a route by its prefix and its table together, so the same prefix in two tables is two routes, and withdrawing one leaves the other. A writer refuses a change that names no table.
+
+`show rib` lists the main table and counts the rest in `other-tables-total`; `| limit table <name>` or `| limit table-id <n>` shows another one. BGP looks its next hops up in the main table alone. Static routes written in a named table are programmed by the static plugin itself: see [static routes](static-routes).
 
 ## Best-path selection
 
@@ -72,19 +79,19 @@ Step 1 runs before the rest so stale routes always lose to fresh routes, except 
 
 **Selection reruns without an UPDATE.** The RIB subscribes to Loc-RIB changes and reruns selection over the retained routes after each change, so a change of interior cost alone moves the best path. A config reload that changes a selection rule (`maximum-paths`, `relax-as-path`, the blackhole honoring rules) reselects in the commit's apply phase, and a rollback reselects again. A re-announcement that changes only an attribute (a COMMUNITY, a LOCAL_PREF) publishes a best change, so BMP's Loc-RIB follows it.
 
-A route that loses gets tagged with the step that eliminated it (`lost-local-pref`, `lost-as-path-length`, ...) so the operator can see why it was not selected.
+A route that loses gets tagged with the step that eliminated it (`lost-local-pref`, `lost-as-path-length`, ...) so the operator can see why it was not selected: `show rib bgp | best | reason`.
 
 ## Recursive next-hop resolution
 
-After admin-distance selection, `sysrib` resolves next-hops that are not directly connected. It walks the unified Loc-RIB by longest-prefix-match, up to a maximum depth of 8 levels, accumulating the IGP metric along the chain. The resolver tracks the dependents of each next-hop, so when a covering route changes (reachability or metric) every dependent prefix is re-evaluated by cascade. The accumulated IGP metric feeds best-path step 7.
+After admin-distance selection, `sysrib` resolves next-hops that are not directly connected. It walks the unified Loc-RIB by longest-prefix-match, up to a maximum depth of 8 levels, accumulating the IGP metric along the chain. A next hop resolves in the route's own table, or in the table the next hop names. The resolver tracks the dependents of each next-hop, so when a covering route changes (reachability or metric) every dependent prefix is re-evaluated by cascade. The accumulated IGP metric feeds best-path step 7.
 
-Inspect the resolver tracking table with `show nexthop-table`. Each entry reports `next-hop`, `resolved` (bool), `direct-nh` (the directly-connected next-hop the chain resolves to), `igp-metric`, and the list of `dependents` prefixes.
+Inspect the resolver with `show rib nexthop`. Each entry reports `next-hop`, `table-id` (the table it is looked up in), `resolved` (bool), `direct-next-hop` (the directly-connected next-hop the chain resolves to), `igp-metric`, and the `dependents`, each with its `prefix` and `table-id`.
 
 ## ECMP
 
 When multiple best paths share the winner's effective priority and admin distance and metric, `sysrib` collects them into a single nexthop group rather than emitting separate single-path events. A group holds up to 128 members. FIB backends receive one event per prefix carrying the full `ECMPPaths[]` set, and program it as a multi-path forwarding entry.
 
-Inspect the active groups with `show ecmp-groups`. Each entry reports `prefix`, `family`, and a `paths` array; each path carries `next-hop`, optional `weight`, and optional MPLS `labels`. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
+Inspect the active groups with `show rib | ecmp`. It prints one row per group member, and `ecmp-paths` is the number of members in the group. Full ECMP tuning (hash policy, per-flow vs per-packet) is not implemented.
 
 ## Rich route programming
 
@@ -93,8 +100,8 @@ Beyond a plain destination and next-hop, the FIB pipeline carries richer route a
 | Attribute | Meaning |
 |---|---|
 | Route type | The forwarding action: `unicast`, `blackhole`, `unreachable`, or `prohibit`. |
-| Metric | Route metric / priority. |
-| VRF table ID | Target routing table for policy-based and per-VRF installation. |
+| Metric | Route metric / priority. `fib-kernel` writes the route's resolved admin distance as the kernel metric. |
+| Table | The route table the route belongs to. The main table is 254. |
 | MPLS labels | Label stack for labeled-unicast forwarding. |
 | SRv6 SID | Segment Routing over IPv6 segment identifier. |
 
@@ -108,13 +115,13 @@ The action never decides the winner: best-path arbitration and admin distance ig
 
 On Linux, `fib-kernel` drops the gateway, the output device, the multipath set and the encap when the action discards. The kernel refuses a `blackhole`, `unreachable` or `prohibit` route that carries any of them (`fib_create_info` returns `EINVAL`), and every BGP path resolves a next-hop, so the whole netlink message would be rejected and nothing programmed. The next-hop stays on the selection, where `show rib` and the VPP backend both read it.
 
-`show rib` reports the action in a `route-type` key, by name and not as the Linux `RTN_` number. The key is omitted for an ordinary route.
+`show rib` reports the action as `forwarding-action` under a row's `attributes`, by name and not as the Linux `RTN_` number. The `route-type` column is something else: the OSPF path type.
 
 ## The `fib-kernel` plugin
 
 `fib-kernel` is a Linux-only netlink backend that installs, updates, and withdraws routes in the kernel forwarding table. A few operational notes worth knowing:
 
-- Routes are tagged with `RTPROT_ZE=250`. You can see them with `ip route show proto 250`.
+- Routes are tagged with `RTPROT_ZE=250`. You can see them with `ip route show proto 250`, or with `show fib kernel`.
 - Stale-mark-sweep on startup: `fib-kernel` marks every pre-existing `RTPROT_ZE` route as stale when it starts, then sweeps any routes that were not re-programmed within a timeout. This is the crash recovery path: if Ze dies and restarts, the kernel routes that Ze owned and that BGP has not re-computed are cleared. The sweep and the stop flush cover every routing table; a delete the kernel refuses is reported as `doctor-fib-sweep-incomplete` or `doctor-fib-flush-incomplete` (see [fib-kernel](fib-kernel)).
 - `fib-vpp` does the same in VPP: it installs under a FIB source of its own, `ze-fib-vpp`, lists that source's routes when it opens, and removes those nobody announced again after 30 seconds (see [VPP](vpp#routes-a-previous-run-left-in-vpp)).
 - Fast-reroute backups are computed but not programmed into the kernel; `doctor-fib-backup-not-programmed` counts the routes that hold one.
@@ -123,51 +130,53 @@ On Linux, `fib-kernel` drops the gateway, the output device, the multipath set a
 
 ## The `fib-p4` plugin (experimental)
 
-`fib-p4` is an experimental P4 dataplane backend. It consumes the same sysrib output as `fib-kernel` but programs a P4 target instead of the Linux kernel. Experimental means you should not deploy it today.
+`fib-p4` consumes the same sysrib output as `fib-kernel` and programs nothing today: it has no connection to a P4 switch, keeps each route in memory and writes it to the log. Do not deploy it. See [fib-p4](fib-p4).
 
 ## CLI and verification
 
 ```bash
-ze cli -c "show bgp rib status"         # bgp-rib state and counters
-ze cli -c "show bgp rib received"       # per-peer Adj-RIB-In
-ze cli -c "show bgp rib sent"           # per-peer Adj-RIB-Out
-ze cli -c "show bgp rib best"           # BGP best paths
+ze cli -c "show rib bgp | status"       # bgp-rib state and counters
+ze cli -c "show rib bgp | received"     # per-peer Adj-RIB-In
+ze cli -c "show rib bgp | advertised"   # per-peer Adj-RIB-Out
+ze cli -c "show rib bgp | best"         # BGP best paths
 ```
 
 For the sysrib side:
 
 ```bash
-ze cli -c "show rib"                # cross-protocol selected routes
-ze cli -c "show rib candidates"     # every offered path, hidden ones included
-ze cli -c "show nexthop-table"      # recursive next-hop resolver tracking
-ze cli -c "show ecmp-groups"        # active equal-cost multipath groups
+ze cli -c "show rib"                # every offered path, hidden ones included
+ze cli -c "show rib | best"         # the selected route of each prefix
+ze cli -c "show rib nexthop"        # recursive next-hop resolver tracking
+ze cli -c "show rib | ecmp"         # active equal-cost multipath groups
 ```
 
-For the kernel side:
+For the forwarding side:
 
 ```bash
-ip route show proto 250             # Routes installed by fib-kernel
+ze cli -c "show fib kernel"         # what fib-kernel programmed (vpp, p4 and dummy have their own)
+ip route show proto 250             # the same, asked of the kernel
 ```
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Routes in `show bgp rib status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show plugin list` lists `fib-kernel`. |
+| Routes in `show rib bgp \| status` but not in the kernel | `fib-kernel` not loaded, or not receiving the events. | Check `show fib kernel`, and `show config running \| implied` for the endpoints Ze loaded. |
 | Routes in the kernel that should not be there | Another daemon is writing to `RTPROT_ZE`. | Check the output of `ip route show proto 250` and correlate with peer state. |
-| Route selection unexpected | An earlier best-path step eliminated the route. | `show bgp rib best` for the BGP winner, `show rib candidates prefix <prefix>` for every path the Loc-RIB was offered. |
-| A prefix is missing from `show rib` | A Loc-RIB import chain hid it, or an eBGP peer has no import policy (RFC 8212). | `show rib candidates prefix <prefix>` shows `hidden-by` and `chain`; add `filter { import { ... final accept; } }` to the eBGP peer. |
+| Route selection unexpected | An earlier best-path step eliminated the route. | `show rib bgp \| best \| reason` for the BGP winner, `show rib <prefix>` for every path the Loc-RIB was offered. |
+| A prefix has no selected route | A Loc-RIB import chain hid it, or an eBGP peer has no import policy (RFC 8212). | `show rib <prefix>` shows `hidden` and `hidden-reason`, and `show rib bgp \| hidden` the BGP paths held back; add `filter { import { ... final accept; } }` to the eBGP peer. |
 
 ## Admin distance (`rib { distance }`)
 
-The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. A commit or reload that changes a distance re-ranks the installed routes at once. The defaults match the industry-standard Cisco/Junos values, and apply with no `rib` block. `rib { distance }` is the only place any protocol's distance is declared.
+The `sysrib` plugin selects the winning route across protocols using administrative distance. Lower values win. A commit or reload that changes a distance re-ranks the installed routes at once. The defaults apply with no `rib` block. `rib { distance }` is the only place any protocol's distance is declared.
 
 ```text
 rib {
     distance {
-        connected 0;
+        connected 5;
         static    10;
         ebgp      20;
+        rsvp-te   100;
         ospf      110;
         isis      115;
         ibgp      200;
@@ -177,9 +186,10 @@ rib {
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `connected` | uint8 | `0` | Directly connected networks. |
+| `connected` | uint8 | `5` | Directly connected networks. The only leaf that accepts 0. |
 | `static` | uint8 | `10` | Static routes. |
 | `ebgp` | uint8 | `20` | External BGP routes. |
+| `rsvp-te` | uint8 | `100` | RSVP-TE LSP routes. |
 | `ospf` | uint8 | `110` | OSPF routes. |
 | `isis` | uint8 | `115` | IS-IS routes. |
 | `ibgp` | uint8 | `200` | Internal BGP routes. |
@@ -216,15 +226,13 @@ fib {
 | `flush-on-stop` | boolean | `false` | Remove all Ze-installed routes when the plugin stops. When `false`, routes persist in the kernel after shutdown for graceful restart support. |
 | `sweep-delay` | uint16 (seconds) | `30` | Time to wait after startup before sweeping stale routes. Allows BGP reconvergence to refresh matching routes before orphans are removed. |
 
-Before 2026-09, `fib-kernel` never read these two leaves, so both kept their defaults whatever was configured. They are honoured now.
-
 ## Dummy FIB configuration (`fib { dummy { } }`) (experimental)
 
 `fib { dummy { } }` holds selected `sysrib` routes in memory and writes them to no forwarding table, refusing MPLS label batches so label protocols never advertise unforwarded labels. See [fib-dummy](fib-dummy) for commands, metrics, scope boundaries, and doctor codes.
 
 ## P4 FIB configuration (`fib { p4 { } }`) (experimental)
 
-The `fib { p4 { } }` block configures the experimental P4 dataplane backend. It augments the same `fib` container and consumes sysrib output, but programs a P4 target via gRPC/P4Runtime instead of the Linux kernel.
+The `fib { p4 { } }` block loads the experimental P4 backend. Ze accepts the leaves below, and no value reaches a switch: the backend opens no P4Runtime session.
 
 ```text
 fib {
@@ -238,9 +246,9 @@ fib {
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `target` | string | — | P4Runtime gRPC target address (`host:port`). |
+| `target` | string | none | P4Runtime gRPC target address (`host:port`). |
 | `device-id` | uint64 | `1` | P4Runtime device ID. |
-| `flush-on-stop` | boolean | `false` | Remove all forwarding entries when the plugin stops. |
+| `flush-on-stop` | boolean | `false` | Remove all entries when the plugin stops. |
 
 ## See also
 

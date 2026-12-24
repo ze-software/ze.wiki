@@ -6,17 +6,25 @@ Under the hood, ze uses nftables packet marking with kernel ip rules. Each match
 
 Policy routing is **Linux `kernel` data plane only**. Configuring `policy route` under `interface backend vpp` is refused at `ze config validate`, commit, reload, and daemon startup, and reported by `ze doctor` under `doctor-dataplane-mismatch` (fix: `set interface backend kernel`). See [Features by Data Plane](dataplane-features).
 
+The match block of a rule is `when`. It was `from` in earlier builds, and Ze refuses the old keyword, so rename it in saved configurations and in `set` commands before you upgrade. Keep the conditions: a rule without them matches everything.
+
 ## Configuration
 
 ```text
 policy {
+    address-group bypass {
+        cidr [ 192.0.2.10 192.0.2.20 ];
+    }
+    port-group web {
+        port [ 80 443 ];
+    }
     route surfprotect {
-        interface "l2tp*";
+        interface "ppp*";
 
         rule bypass-dst {
-            from {
-                destination-address @DstBypass;
-                destination-port 80,443;
+            when {
+                destination-address @bypass;
+                destination-port @web;
                 protocol tcp;
             }
             then {
@@ -25,7 +33,7 @@ policy {
         }
         rule block-quic {
             order 20;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol udp;
@@ -36,7 +44,7 @@ policy {
         }
         rule surfprotect-syn {
             order 30;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -49,7 +57,7 @@ policy {
         }
         rule surfprotect-tcp {
             order 40;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -62,20 +70,24 @@ policy {
 }
 ```
 
-Table 100 must be populated separately via static routes:
+Table 100 must be populated separately. Define a named routing table with that kernel ID, and write the static route inside it:
 
 ```text
-static {
-    route 0.0.0.0/0 {
-        table 100;
-        next-hop tun100 { }
+routing {
+    table pbr {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                next { interface tun100 { } }
+            }
+        }
     }
 }
 ```
 
 ## Interface binding
 
-Each policy route binds to one or more ingress interfaces. The list is an OR: the policy matches a packet arriving on any one of them. A trailing `*` enables wildcard matching (e.g., `l2tp*` matches all L2TP interfaces), and each entry keeps its own wildcard state, so one list can mix `eth1` and `l2tp*`. A policy that names no interface matches every ingress interface.
+Each policy route binds to one or more ingress interfaces. The list is an OR: the policy matches a packet arriving on any one of them. A trailing `*` enables wildcard matching: `ppp*` matches every PPP session interface, which is how the kernel names Ze's L2TP LNS sessions. Each entry keeps its own wildcard state, so one list can mix `eth1` and `ppp*`. A policy that names no interface matches every ingress interface. Do not write a bare `*` for that: it prevents the shared firewall ruleset from being applied.
 
 Ze installs one nftables rule per named interface for each rule of the policy, with the interface match first, so two interfaces and two rules install four nftables rules. (Earlier builds put every interface into one rule, which nftables ANDs, so a multi-interface policy matched nothing.) The `order` leaf still decides which rule runs first, and the nftables rules of one policy rule stay together in interface-list order.
 
@@ -84,28 +96,37 @@ Ze installs one nftables rule per named interface for each rule of the policy, w
 ```text
 policy {
     route example {
-        interface "l2tp*";
+        interface "ppp*";
         interface eth1;
+        rule steer-web {
+            when {
+                protocol tcp;
+                destination-port 80,443;
+            }
+            then { table 100; }
+        }
     }
 }
 ```
 
 ## Match criteria
 
-The `from` block specifies what traffic to match.
+The `when` block specifies what traffic to match.
 
 | Keyword | Description | Example |
 |---|---|---|
-| `source-address` | Source IP prefix or `@set` reference | `10.0.0.0/8`, `@AllowedSrc` |
-| `destination-address` | Destination IP prefix or `@set` reference | `0.0.0.0/0`, `@DstBypass` |
-| `source-port` | Source port or port range | `1024-65535` |
-| `destination-port` | Destination port, range, or list | `80,443` |
-| `protocol` | L4 protocol | `tcp`, `udp`, `icmp` |
-| `tcp-flags` | Comma-separated TCP flags | `syn`, `syn,ack` |
+| `source-address` | List of IP prefixes, bare hosts and `@address-group` references, or `none` alone | `10.0.0.0/8`, `[ @allowed-src 192.0.2.1 ]` |
+| `destination-address` | List of IP prefixes, bare hosts and `@address-group` references, or `none` alone | `0.0.0.0/0`, `@bypass` |
+| `source-port` | Port, range, comma-list, or `@port-group` | `1024-65535`, `@ephemeral` |
+| `destination-port` | Port, range, comma-list, or `@port-group` | `80,443`, `@web` |
+| `protocol` | L4 protocol: `tcp`, `udp`, `icmp`, `icmpv6`, `gre`, `esp`, `ah`, `ospf`, `vrrp` or `sctp` | `tcp` |
+| `tcp-flags` | TCP flags with an optional mask | `syn`, `syn,ack`, `syn/syn,rst`, `none/syn,rst` |
 
-Set references (`@name`) resolve against firewall sets defined in the [firewall](firewall) config section.
+Group references (`@name`) resolve against the [groups under `policy`](address-groups), not against sets inside a firewall table. Policy routes read members only from the committed configuration, so a group with static `cidr` members works, and a `url`, `dns`, `country`, `dynamic` or `external` group is refused at commit. Editing a referenced group updates the policy routes in the same commit.
 
-TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
+TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`. `syn` requires SYN and ignores the other flags. `syn/syn,rst` also requires RST to be clear. `none/syn,rst` requires both to be clear.
+
+Ze builds the referenced groups as sets inside its own table `ze_pr`, which `show firewall ruleset | limit name pr` lists. A rule whose addresses resolve to both families becomes two nftables rules, `<policy>-<rule>` for IPv4 and `<policy>-<rule>_v6` for IPv6.
 
 ## Actions
 
@@ -125,7 +146,7 @@ The policy-routes plugin loads only when the config holds at least one `policy r
 
 The `table` action internally allocates an fwmark from the reserved range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and creates a kernel ip rule mapping that fwmark to the table. The user must populate the target table (e.g., via [static routes](static-routes)).
 
-The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table.
+The `next-hop` action works like `table` but also auto-manages the kernel routing table. Ze allocates a table from range 2000-2999, adds a default route via the specified next-hop, and creates the fwmark and ip rule. Multiple rules targeting the same next-hop share a single auto-allocated table. The table and routes are removed on reload or shutdown. With `firewall flush-on-shutdown false`, a shutdown leaves them, the nftables table and the ip rules in place, and the next start reconciles them.
 
 ### The base chain
 
@@ -141,33 +162,97 @@ Rules are evaluated in `order` value order (lower first). Rules with equal order
 
 | Range | Owner | Purpose |
 |---|---|---|
-| Tables 1-999 | user | Explicit table IDs in config |
+| Tables 1-252 and 256-999 | user | Explicit table IDs in config |
 | Tables 253-255 | kernel | default (253), main (254), local (255) |
-| Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
+| Tables 1000-1999 | ze VRF | Reserved for VRFs |
 | Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
-| Tables 3000 and above | user | Explicit table IDs in config |
+| Tables 3000-3999 | ze IPsec | IPv6 tunnel-source guard tables |
+| Tables 4000 and above | user | Explicit table IDs in config |
+| Rule priority 30000 | ze IPsec | IPsec source-guard `ip rule` |
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
 
-User-specified table IDs in the 1000-2999 range are rejected at config validation time, as are 0 and the kernel tables 253-255.
+User-specified table IDs in the 1000-3999 range are rejected at config validation time, as are 0 and the kernel tables 253-255.
 
 The upper bound is the kernel's own: table IDs run to 4294967295. A 32-bit build cannot program an ID above 2147483647, because the netlink bindings carry a table ID in a machine int, and it rejects a larger one at config validation rather than installing a rule that would silently select no table. Ze's released targets are 64-bit, where the whole range is available.
+
+### Routing rule priorities
+
+Linux reads its routing rules from the lowest priority to the highest, and uses the first matching rule whose table has a route for the packet:
+
+| Priority | Owner | What the rule does |
+|---|---|---|
+| 0 | kernel | Delivers packets for the router's own addresses |
+| 1 and 2 | ze MPLS | Sends marked packets into a label-switched path, once Ze needs one |
+| From 100 upward | ze policy-routing | One number for each rule with a `table` or `next-hop` action |
+| 30000 | ze IPsec | Keeps traffic from an IPv6 tunnel address inside its tunnel |
+| 32766 and 32767 | kernel | The main table, then the default table |
+
+## Standalone routing rules
+
+When a firewall rule already marks the packets, as with [`tproxy`](firewall#transparent-proxy), you need only the kernel `ip rule` that sends the mark to a table. Write it as a `rule` in the top-level `routing` block. It needs neither `policy route` nor `firewall`:
+
+```text
+routing {
+    table tproxy {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                local { interface lo }
+            }
+            route ::/0 {
+                local { interface lo }
+            }
+        }
+    }
+    rule tproxy-v4 {
+        priority 20000
+        family ipv4
+        mark 0x1
+        mark-mask 0x1
+        table tproxy
+    }
+    rule tproxy-v6 {
+        priority 20000
+        family ipv6
+        mark 0x1
+        mark-mask 0x1
+        table tproxy
+    }
+}
+```
+
+| Leaf | Meaning |
+|---|---|
+| `priority` | 1 to 32765, unique within a family. Ze refuses 30000 alone, so avoid the other numbers in the table above yourself: 20000 to 29999 runs after the policies |
+| `family` | `ipv4` or `ipv6` |
+| `mark` | Non-zero mark, hexadecimal or decimal, outside 0x50000-0x5FFFF |
+| `mark-mask` | Optional, all bits by default. It must share at least one set bit with `mark` |
+| `input-interface` | Optional ingress interface name |
+| `table` | A configured `routing table`. Ze refuses to delete a table a rule still names |
+
+These rules are `kernel` only: `interface backend vpp` refuses them.
 
 ## CLI
 
 ```
 ze> show policy routes
+ze> show routing rule
+ze> show routing rule | limit family ipv6
+ze> show routing rule | limit table tproxy
+ze> show routing rule | limit name tproxy-v4
 ```
 
-Returns JSON with all configured policy routes, their interface bindings, rules, and actions.
+`show policy routes` returns JSON with all configured policy routes, their interface bindings, rules, and actions. `show routing rule` lists the standalone rules, and refuses a rule or table name Ze does not hold, listing the ones it does.
 
 ## Dependencies
 
-The policy-routes plugin depends on the firewall plugin. Both must be available for policy routing to function. Auto-managed routes use protocol `ze-policy-route` (RTPROT 252).
+The policy-routes plugin depends on the firewall plugin. Both must be available for policy routing to function. It runs inside the daemon only, so a commit refuses `process separate;` for it. Auto-managed routes use protocol `ze-policy-route` (RTPROT 252).
 
 ## See also
 
+- [Address Groups](address-groups) for the groups referenced by `@name` in match criteria.
 - [Features by Data Plane](dataplane-features) for kernel-only data-plane rules.
-- [Firewall](firewall) for firewall sets referenced by `@name` in match criteria.
+- [Firewall](firewall) for the packet filter that shares the same backend.
 - [Static Routes](static-routes) for populating target routing tables.
 - [Traffic Control](traffic-control) for QoS on the same interfaces.
 

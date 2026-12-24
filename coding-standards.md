@@ -8,7 +8,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 **Specs drive the work.** No code without a spec. The spec is written under `plan/` before any code is written, and it defines what "done" looks like. The maintainer reviews specs before implementation starts.
 
-**`./le verify current mode full` must pass before submission.** That command runs the linter, the unit suite, the functional suite, and the ExaBGP suite. If any of them fails, the patch is not ready.
+**The tests your change reaches must pass before submission.** Run the tests of the packages and the functional suites the change touches, and report the exact commands and results. GitHub CI verifies each pushed commit. Contributors and AI agents do not run `./le verify current`: it is the maintainer's release check.
 
 **No partial deliveries.** Code, tests, and documentation land in one piece. A change without tests is not a change. A change without documentation is not a change.
 
@@ -44,7 +44,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 ./le go lint run
 ```
 
-27 linters and two formatters (`gofmt`, `goimports`) run on every commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
+CI runs the linters and two formatters (`gofmt`, `goimports`) on every pushed commit. The `.golangci.yml` at the root is the authoritative list. Do not disable linters in your PR to make it green. Fix the finding, or if the finding is wrong, fix the linter rule separately.
 
 `./le go lint run changed` is the one to run while you work: it lints only the packages your change set reaches. `./le go lint run scope <packages>` names the packages yourself.
 
@@ -56,9 +56,9 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 **Fuzz every external-input parser.** If your code reads bytes from a peer, a script, or the network, it has a fuzz harness in the same package.
 
-**No flaky tests.** A flake is a bug. `ze-test bgp encode --count 10 <test>` is the stress-test mode that catches flakes.
+**No flaky tests.** A flake is a bug. `./le test bgp encode --count 10 <test>` repeats one test, and `./le test stress-repro run` repeats it under load.
 
-**`./le verify current mode changed` first.** Runs the full verification on the packages your branch touched. Fast enough to run on every save.
+**Run the scoped tests as you go.** `./le test unit pkg changed` tests the packages your change reaches, and `./le repo changed scope print both` names the tests that cover it.
 
 ## Commit rules
 
@@ -74,7 +74,7 @@ Ze has a set of coding rules that apply to every contribution, whether you write
 
 ## Review rules
 
-The maintainer reviews contributions through Claude Code's `/ze-review-deep` workflow, which runs nine specialised review agents in parallel. Running the same workflow on your own branch before submission catches most of what the maintainer would have asked you to fix.
+The maintainer reviews contributions through Claude Code's `/ze-review-deep` workflow, which runs up to eleven specialised review agents in parallel. Running the same workflow on your own branch before submission catches most of what the maintainer would have asked you to fix.
 
 ```text
 /ze-review-deep                    # Full branch review
@@ -87,7 +87,7 @@ The [Claude Code cheat sheet](claude-code) lists every command.
 
 ## The rules in `ai/rules/`
 
-28 rules, one file per topic. Start at `ai/rules/INDEX.md`, which is one line per rule, or at the generated `ai/rules/TRIGGERS.md`, which names the situation that makes each rule apply. These are the ones most contributors reach for.
+One file per topic. Start at the generated `ai/rules/TRIGGERS.md`, which names every rule with the situation that makes it apply. `ai/rules/CORE.md` carries in full the rules that always apply. These are the ones most contributors reach for.
 
 | Rule file | Covers |
 |---|---|
@@ -111,8 +111,8 @@ Recurring defects are counted rather than narrated. `plan/journal/<class>.md` ho
 ## See also
 
 - [Contributing](contributing) for the contribution workflow.
-- [Building](building) for `./le verify current mode full` and the rest of the `./le` commands.
+- [Building](building) for the `./le` commands.
 - [Claude Code](claude-code) for the project-specific slash commands.
-- [`ai/rules/INDEX.md`](https://github.com/ze-software/ze/blob/main/ai/rules/INDEX.md) for the rule dispatch, one line per rule.
+- [`ai/rules/TRIGGERS.md`](https://github.com/ze-software/ze/blob/main/ai/rules/TRIGGERS.md) for the rule dispatch.
 
 > Adapted from [main/ai/rules/](https://github.com/ze-software/ze/tree/main/ai/rules) and [main/CONTRIBUTING.md](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md).

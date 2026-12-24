@@ -17,7 +17,7 @@ RFC 9568 Section 6.4.3 Priority 0 shutdown advertisement makes possible; and Ze
 returns, preempts, and keepalived releases. Split brain is asserted separately: two
 owners is what a scenario watching only its own side would call a pass.
 
-A second scenario, `vrrp-v2-owner-keepalived`, runs Ze as a VRRPv2 address owner while keepalived claims the same address at priority 255 from a greater source address. Ze keeps the address and counts each discarded advertisement as `owner` under `packet-errors` in `show vrrp statistics`.
+A second scenario, `vrrp-v2-owner-keepalived`, runs Ze as a VRRPv2 address owner while keepalived claims the same address at priority 255 from a greater source address. Ze keeps the address and counts each discarded advertisement as `owner` under `packet-errors` in `show vrrp | statistics`.
 
 VRRP is a compile-time feature (`ze_vrrp` build tag) and a plugin: remove the plugin and every VRRP feature (config surface, `show vrrp`, metrics, doctor checks) vanishes with it.
 
@@ -99,7 +99,9 @@ Ze reads only the tracked interface's operational state. `show vrrp` reports `ef
 
 ### Choosing a version
 
-VRRPv3 is the default and is what you want unless something else on the segment cannot speak it. Set `version 2` per group for legacy peers:
+Both routers must use the same version. If the versions differ, each router ignores the other's advertisements and both claim the virtual address.
+
+VRRPv3 is Ze's default. VyOS and keepalived use version 2 for IPv4 unless you set them to version 3. Beside such a router, set version 3 on it, or set `version 2` on Ze's group (this block, like the ones below, goes under the unit's `ipv4` or `ipv6`):
 
 ```
 vrrp {
@@ -137,7 +139,7 @@ vrrp {
 }
 ```
 
-A group accepts only the form it is configured for, so every router in the group needs the same choice. A mismatch shows as a rising `checksum` count in `show vrrp statistics` and in `ze_vrrp_packet_errors_total`. The leaf exists only for IPv4, since IPv6 covers a pseudo-header in both RFCs. Version 2 always sums the message alone and refuses `rfc5798-compatible`.
+A group accepts only the form it is configured for, so every router in the group needs the same choice. A mismatch shows as a rising `checksum` count in `show vrrp | statistics` and in `ze_vrrp_packet_errors_total`, and `ze doctor` reports `doctor-vrrp-checksum-mismatch`. The leaf exists only for IPv4, since IPv6 covers a pseudo-header in both RFCs. Version 2 always sums the message alone and refuses `rfc5798-compatible`.
 
 ### IPv6
 
@@ -171,7 +173,7 @@ When two routers advertise the same priority, the higher source address wins (RF
 
 ## Proxy ARP is refused
 
-RFC 9568 Section 8.1.3 requires a VRRP router using Proxy ARP to advertise the virtual MAC in the reply. Linux answers proxy ARP with the receiving device's own MAC, so hosts would keep a MAC that does not move on failover. `ze config verify` and commit therefore refuse proxy ARP on any unit that carries an IPv4 VRRP group, whatever turns it on:
+RFC 9568 Section 8.1.3 requires a VRRP router using Proxy ARP to advertise the virtual MAC in the reply. Linux answers proxy ARP with the receiving device's own MAC, so hosts would keep a MAC that does not move on failover. `ze config validate` and commit therefore refuse proxy ARP on any unit that carries an IPv4 VRRP group, whatever turns it on:
 
 - `ipv4 proxy-arp true` on the unit
 - a `sysctl-profile` on the unit that sets `proxy_arp` (the builtin `proxy` profile or one of your own)
@@ -212,11 +214,13 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp interface \| limit name eth0` | Only the groups on one interface. |
-| `show vrrp statistics` | Per-group counters, including rejected packets and why. |
+| `show vrrp \| limit name eth0` | Only the groups on one interface. `show vrrp eth0` is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do. |
+| `show vrrp \| statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 
 State changes are logged as `vrrp: state change` with `from`, `to`, and a `reason`, so a failover leaves a record of what triggered it.
+
+`show vrrp` lists `filters-waiting` for a group when the firewall did not take the last change of one of its filters: `backup-discard`, `accept-mode` or `address-owner`. The group stays in the election, Ze tries again at least every 30 seconds, and `ze doctor` says what the group does wrong until then.
 
 For Prometheus:
 
@@ -229,9 +233,11 @@ For Prometheus:
 
 **A ping to the virtual IP gets no reply unless you ask for one.** RFC 9568 Section 6.4.3 says a non-owner Active must not accept packets addressed to the virtual IP, and `accept-mode` defaults to false, so ze installs a drop rule for the virtual addresses while the group is Active. Forwarding, ARP and Neighbor Discovery are unaffected. Set `accept-mode true` if you monitor the gateway by pinging its virtual IP. The address owner accepts whatever the leaf says. The rules appear in `show firewall ruleset` under the `vrrp` table.
 
-**Tracking watches an interface, not a route or a script.** Route tracking and health-check-script tracking are not implemented. Apart from tracking, failover is driven by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
+**Tracking watches an interface, not a route or a script.** `track interface` lowers the advertised priority. VyOS differs: there, a tracked interface that goes down puts the group in the FAULT state and the router leaves the election. Route tracking and health-check-script tracking are not implemented. Apart from tracking, failover is driven by VRRP's own triggers: loss of the Active router's adverts, carrier loss on the VRRP interface, or a graceful stop.
 
 **Kernel backend only.** VRRP needs macvlan devices and raw sockets, which the VPP backend does not provide. A VPP-backed config carrying a VRRP group is rejected at validation rather than started in a degraded state.
+
+**Default network instance only.** Ze refuses a VRRP group on an interface that a named network instance lists. `track interface` can name such an interface.
 
 **Raw socket privileges.** Ze needs `CAP_NET_RAW` and `CAP_NET_ADMIN` to send adverts (IP protocol 112) and to manage the macvlan.
 
@@ -245,6 +251,8 @@ For Prometheus:
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
 | `doctor-dataplane-mismatch` | The tree configures VRRP under a data-plane backend (`vpp`) that cannot run it. |
+| `doctor-vrrp-checksum-mismatch` | A group discarded advertisements whose checksum is right under the other `checksum` form, for instance from keepalived or VyOS. |
+| `doctor-vrrp-filter-waiting` | The firewall did not add or remove one of a group's filters. The message gives the effect and the firewall's answer. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
 
 Run `ze show diagnostic <code>` for the remediation.

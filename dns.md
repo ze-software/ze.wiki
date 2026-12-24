@@ -98,7 +98,8 @@ service {
 | `default-ttl` | 300 | Record TTL when a host omits its own, 1 to 2147483647 (RFC 2181 Section 8). Zero is not allowed. |
 | `soa` | | Synthesized SOA. `serial-mode` is `auto-epoch` (default), `auto-datetime` (YYYYMMDDnn, RFC 1912) or `fixed`. `contact` defaults to `hostmaster`, and `mname` to `ns1.<first-zone>`. GeoDNS serves no AXFR. |
 | `host-set <name>` | | Reusable set of host records, each with addresses or SRV fields. |
-| `source <prefix>` | | Maps a client prefix to a host set. |
+| `source <prefix>` | | Maps a client prefix, one address, or a `@group` from `policy address-group` to a host set. |
+| `allow-from` / `deny-from` | (absent) | Clients answered or refused, judged on the packet source. A refused client gets REFUSED. See [Source access lists](source-access-lists). |
 | `tls` / `doh` | off | DNS-over-TLS (RFC 7858) and DNS-over-HTTPS (RFC 8484) listeners, same answer policy as cleartext. |
 
 `show geodns` reports enabled state, bind addresses and port, client-IP source mode, zones, nameserver / host-set / source counts, and the current SOA serial.
@@ -136,7 +137,8 @@ Each listener binds UDP and TCP. The address need not be up yet: on Linux the re
 |---|---|---|
 | `enabled` | false | `true` needs a `listener`, an `allow-from` prefix, and a `forward server` or a `forward dns-source` that can take learned servers. |
 | `listener <name> ip` / `port` | port 53 | A LAN or loopback address. A wildcard (`0.0.0.0`, `::`, `::ffff:0:0`) is refused: it would answer on the WAN side too. |
-| `allow-from` | (none) | Source prefixes answered. Any other source gets REFUSED, so Ze is never an open resolver. |
+| `allow-from` | (none) | Clients answered: hosts, prefixes, or a `@group` from `policy address-group`. Any other source gets REFUSED, so Ze is never an open resolver. |
+| `deny-from` | (none) | Clients refused inside what `allow-from` admits. The longest prefix across both lists wins, and a tie denies. See [Source access lists](source-access-lists). |
 | `mode` | `forward` | The only mode. Recursion from the root is not implemented. |
 | `forward server <ip>` / `port` | port 53 | Up to 8 upstreams, tried in the order written. |
 | `forward dns-source` | `source [ configured received ]` | `configured` is `forward server`, `received` is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA. `mode` (`first-usable` or `merge`) and `received-interface` work as for the router. `self` and `radius` are refused. With no `forward server` written, the resolver passes through the learned WAN resolvers. |
@@ -146,9 +148,9 @@ Each listener binds UDP and TCP. The address need not be up yet: on Linux the re
 | `limit outstanding` | 2048 | Resolutions in progress at once; a query past it is dropped. |
 | `limit per-client-rate` | 0 | Queries per second answered per source address; over it, one in ten is answered. 0 is no limit. |
 
-A query from outside `allow-from` gets REFUSED, a query with RD clear gets REFUSED (cached name included), more or fewer than one question gets FORMERR. More than one OPT RR (FORMERR), an EDNS version other than 0 (BADVERS) and an opcode other than QUERY (Not Implemented) are checked before `allow-from`, and that reply is never larger than the query. Every reply the resolver builds has RA set, AA and AD clear, and copies CD. An upstream that times out, fails, or answers with an RCODE other than NOERROR or NXDOMAIN is passed over for the next; a truncated upstream reply is retried over TCP; a reply that does not match the query is ignored. DNSSEC validation and DNS over TLS or HTTPS are not implemented.
+A query from a source the access lists refuse gets REFUSED, a query with RD clear gets REFUSED (cached name included), more or fewer than one question gets FORMERR. More than one OPT RR (FORMERR), an EDNS version other than 0 (BADVERS) and an opcode other than QUERY (Not Implemented) are checked before `allow-from`, and that reply is never larger than the query. Every reply the resolver builds has RA set, AA and AD clear, and copies CD. An upstream that times out, fails, or answers with an RCODE other than NOERROR or NXDOMAIN is passed over for the next; a truncated upstream reply is retried over TCP; a reply that does not match the query is ignored. DNSSEC validation and DNS over TLS or HTTPS are not implemented.
 
-A reload that changes only `allow-from`, `forward`, `cache`, `timeout` or `limit` keeps the listeners bound and the cache warm.
+A reload that changes only `allow-from`, `deny-from`, their address groups, `forward`, `cache`, `timeout` or `limit` keeps the listeners bound and the cache warm.
 
 ```text
 show dns resolver                 # config in force, listener state, cache and counters
@@ -165,7 +167,6 @@ The resolver serves every Ze component that needs a name looked up. It is built 
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
-        resolv-conf-path /tmp/resolv.conf
         timeout 5
         cache-size 10000
         cache-ttl 86400
@@ -175,8 +176,8 @@ system {
 
 | Option | Default | Notes |
 |---|---|---|
-| `name-server` | (none) | Static upstream servers, the `configured` source. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and resolv.conf lists them all. |
-| `resolv-conf-path` | `/tmp/resolv.conf` | Suits gokrazy's read-only rootfs. Empty disables writing. Any other value must be an absolute path in clean form (no `..`, no repeated `/`); validate and commit refuse it otherwise. |
+| `name-server` | (none) | Static upstream servers, the `configured` source. Under the default list, when set, they are the router's servers: the internal resolver asks them in order. Ze ships no public resolver as a default: with no server configured or learned, a query fails with `no DNS server configured`. |
+| `resolv-conf-path` | (empty) | A `resolv.conf` file Ze writes the servers to for other programs on the host, `/etc/resolv.conf` for example. Empty writes none. Not available on the appliance. A value must be an absolute path in clean form (no `..`, no repeated `/`); validate and commit refuse it otherwise. |
 | `timeout` | 5 | Query timeout in seconds for each server asked, 1 to 60. |
 | `cache-size` | 10000 | Maximum cached entries. 0 disables caching. |
 | `cache-ttl` | 86400 | Maximum cache TTL in seconds. 0 uses the response TTL only. |
@@ -184,7 +185,7 @@ system {
 
 ### Where the router's servers come from
 
-Ze keeps the static `name-server` list and, beside it, one learned record per source: one per DHCPv4 or DHCPv6 client (per interface and unit), one per PPPoE client session (IPCP, RFC 1877), one per unit that accepts Router Advertisements (RDNSS, RFC 8106, only where `ipv6 accept-ra` is above 0), and one for the host's own `/etc/resolv.conf`. Each record lasts as long as its lease, binding or RDNSS Lifetime, and Ze withdraws it the moment that ends. The host's file is a fallback inside `received`: its servers are listed only while no other learned record lists one.
+Ze keeps the static `name-server` list and, beside it, one learned record per source: one per DHCPv4 or DHCPv6 client (per interface and unit), one per PPPoE client session (IPCP, RFC 1877), and one per unit that accepts Router Advertisements (RDNSS, RFC 8106, only where `ipv6 accept-ra` is above 0). Each record lasts as long as its lease, binding or RDNSS Lifetime, and Ze withdraws it the moment that ends. Ze itself never reads `/etc/resolv.conf`, and `ze resolve dns` on the host asks only the server its `--server` option names.
 
 `system { dns-source { ... } }` picks the router's servers from two classes: `configured` (the `name-server` list) and `received` (every learned record: DHCPv4, then DHCPv6, then PPPoE, then RA). With nothing written the default is `source [ configured received ]` with `mode first-usable`: static servers when there are any (a learned server never overrides them, RFC 3646 Section 6), learned ones otherwise.
 
@@ -203,7 +204,7 @@ system {
 }
 ```
 
-`received-interface [ eth1 ]` narrows `received` to the named interfaces, in that order. Validate, commit, boot and reload refuse two sources with no `mode`, `received-interface` without `received`, `source self`, `source radius`, a `dns-source` with no `source`, and one class named twice. When every source is withdrawn, queries fail closed and resolv.conf keeps the ze header with no `nameserver` line.
+`received-interface [ eth1 ]` narrows `received` to the named interfaces, in that order. A unit with a `vlan-id` learns on its VLAN, so name it `eth1.100`. Validate, commit, boot and reload refuse two sources with no `mode`, `received-interface` without `received`, `source self`, `source radius`, a `dns-source` with no `source`, and one class named twice. When every source is withdrawn, queries fail closed, and a `resolv.conf` Ze wrote keeps the ze header with no `nameserver` line.
 
 The same `dns-source` shape feeds the [LAN resolver](#lan-dns-resolver)'s upstreams, the [DHCP server](dhcp-server)'s option 6 and the router advertisement RDNSS option. `show system dns` reports every learned record and every consumer's selection, the router's under `system`. `show doctor` warns on a list that selected no server (`doctor-dns-source-empty`), a `received-interface` that holds no learned record (`doctor-dns-source-interface-silent`), and a `self` server no `dns-resolver` listener answers on (`doctor-dns-source-self-unserved`). Metrics: `ze_dns_source_records{origin}` and `ze_dns_source_selection_changes_total{consumer}`.
 
@@ -212,7 +213,7 @@ A reload that changes `name-server` or `dns-source` re-runs the selection at onc
 ### Cache
 
 ```text
-show dns cache stats
+show dns cache list | statistics
 show dns cache list
 show dns cache record | limit name example.com
 
@@ -246,11 +247,15 @@ system {
         delegation-source ripencc {
             url https://mirror.example.net/ripencc/delegated-ripencc-extended-latest;
         }
+        delegation-source arin {
+            file delegated-arin-extended-latest;   # in <config-dir>/rir-import/
+            verify-md5 false;
+        }
     }
 }
 ```
 
-The registry is one of `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. The URL is HTTPS, or plain HTTP only when its host is the router itself; the commit refuses anything else. The sources are read when the command runs, so a change applies to the next `update resolve rir` without a restart.
+The registry is one of `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. The URL is HTTPS, or plain HTTP only when its host is the router itself; the commit refuses anything else. An entry takes `url` or `file`, not both. `verify-md5` (default `true`) checks the companion `.md5` file: set it to `false` only for a trusted copy that has none. `file` and `verify-md5` come with the `address-group` plugin. The sources are read when the command runs, so a change applies to the next `update resolve rir` without a restart.
 
 ## See also
 

@@ -101,15 +101,15 @@ The orchestrator injects chaos from the peer side. Its actions are `tcp-disconne
 
 ## Fault categories inside the daemon
 
-Separately, the daemon itself can inject faults: `ze --chaos-seed <N> --chaos-rate <f> <config>` wraps its own operations, and the same seed gives the same fault sequence. Seed `0` disables it, `-1` uses the current time. Those faults are grouped into five categories.
+Separately, the daemon itself can inject faults: `ze --chaos-seed <N> --chaos-rate <f> start <config>` wraps its own operations. The same seed gives the same random choices, but on a real clock and network they can land on different operations in each run. Seed `0` disables it, `-1` uses the current time. They touch three things.
 
-| Category | Examples |
+| What | Fault |
 |---|---|
-| Network I/O | Connection failures, partial writes, read timeouts. |
-| Wire parsing | Malformed messages, truncated packets. |
-| FSM | Invalid state transitions, unexpected messages. |
-| Route processing | Dropped updates, corrupted NLRI. |
-| Event delivery | Lost messages, out-of-order events. |
+| Clock and timers | The time read is off by up to 50 ms, a timer runs for 0.8 to 1.2 times its duration, a sleep lasts up to twice as long. |
+| Outgoing connections | Refused, delayed by 1 to 5 seconds, or closed after the first bytes are written. |
+| Listeners | The bind fails, or a connection is accepted late. |
+
+It does not corrupt messages or drop routes. The simulated peers of `./le chaos run` send malformed updates.
 
 The daemon's `--chaos-rate` controls how often any of these trigger. `0.0` means never. `1.0` means every operation. `0.1` (the default) is the one you want for a reasonable balance between stress and progress.
 

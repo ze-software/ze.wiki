@@ -55,7 +55,7 @@ The leaves can also be set on a group. The `bgp-aigp` plugin supplies the attrib
 
 ## Interactions
 
-- `bgp-rib` compares AIGP in best-path. AIGP delivery to the RIB is derived for every peer, and an explicit binding that omits it is refused. Adding or removing that derived delivery on reload does not restart running sessions.
+- `bgp-rib` compares AIGP in best-path. AIGP delivery to the RIB is derived for every peer, and a `bus` block that takes it away is refused. Adding or removing that derived delivery on reload does not restart running sessions.
 - Recursive static routes follow their next hop without adding the static route's preference; terminal IGP or directly attached static routes contribute their interior metric once.
 
 ## Source

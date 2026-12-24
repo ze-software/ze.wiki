@@ -24,7 +24,7 @@ system {
 
 If the environment variable is empty or unset, the literal string is kept. When `host` is not configured, it defaults to `os.Hostname()`.
 
-On the appliance build, Ze also sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host`, at start and on every reload that changes it, after checking it is an RFC 1123 host name. A refused `sethostname` logs one warning and `ze doctor` reports `doctor-system-host-not-applied`; the commit is not refused. With `system host` unset the kernel keeps the image's name. A distro build never calls `sethostname`: the operating system owns the name there.
+On the appliance build, Ze also sets the kernel host name (what `uname -n`, syslog and the shell prompt show) from `system host`, at start and on every reload that changes it, after checking it is an RFC 1123 host name. A refused `sethostname` logs one warning and `ze doctor` reports `doctor-system-host-not-applied`; the commit is not refused. With `system host` unset the kernel keeps the image's name. After expansion, `host` must be a valid RFC 1123 host name, or the commit is refused. A distro build never calls `sethostname`: the operating system owns the name there.
 
 ## Users and SSH
 
@@ -74,7 +74,7 @@ environment {
 
 When no TLS certificate is configured, Ze generates an ECDSA P-384 self-signed certificate on first start with SANs for `localhost`, `127.0.0.1`, `::1`, and the listen address (existing stored P-256 certificates continue to load unchanged). Management and bus TLS listeners enforce TLS 1.2 minimum and prefer `X25519MLKEM768`, P-384, P-521, X25519, and P-256 key-exchange groups.
 
-To serve your own chain instead, name a `pki { }` store entry with the `certificate` leaf:
+To serve your own chain instead, name a `pki { }` store entry with the `certificate` leaf. Here the store holds an entry called `lan`:
 
 ```text
 environment {
@@ -159,13 +159,13 @@ Offline `ze config validate`, offline `ze doctor`, and live configuration reload
 
 Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard addresses (`0.0.0.0`, `::`, `:port`), empty addresses, DNS names, and the name `localhost` all count as non-loopback, because the guard fails closed when it cannot prove an address is local. A surface whose feature gate is compiled out of the binary never declares, because it cannot bind.
 
-`ze doctor --json` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for an invalid or unprotected gNMI listener, `config-lg-invalid` for a missing `auth-mode` or plaintext non-loopback `secret`/`user` looking glass, and `config-mcp-invalid` for an MCP block that asks for a remote bind without authentication or TLS. Neither command can read another process's environment, so a listener published only by an environment variable is isolated at boot under `doctor-service-not-started`.
+`ze doctor` and `ze config validate` report the same exposure offline: `config-gnmi-invalid` for an invalid or unprotected gNMI listener, `config-lg-invalid` for a missing `auth-mode` or plaintext non-loopback `secret`/`user` looking glass, and `config-mcp-invalid` for an MCP block that asks for a remote bind without authentication or TLS. Neither command can read another process's environment, so a listener published only by an environment variable is isolated at boot under `doctor-service-not-started`.
 
 ### A dormant block still names the listener it authenticates
 
 `enabled` answers "start a listener". It never answers "how does this service authenticate". A block without `enabled true` still supplies the authentication settings (`auth-mode`, `secret`, or API `token`), the TLS material, and the address of a service that `ze.web.enabled`, `ze.gnmi.enabled`, `ze.looking-glass.enabled`, `ze.api-server.rest.enabled`, or `ze.api-server.grpc.enabled` starts.
 
-Two upgrade consequences follow. A service you reached from off-box through the `0.0.0.0` default now answers only where its block says, so delete the `server` entry or name the address you want in order to publish on every interface again. And a boot that used to be refused for a missing credential now finds the credential the operator had already written in the dormant block.
+Two upgrade consequences follow. A service you reached from off-box through the `0.0.0.0` default now answers only where its block says, so name the address you want in its `server` entry to publish it off-box again. The REST API is the exception: it answers on loopback only, whatever its block names. And a boot that used to be refused for a missing credential now finds the credential the operator had already written in the dormant block.
 
 ## Logging
 
@@ -176,7 +176,7 @@ environment {
         backend      stderr;
         bgp.reactor  debug;
         bgp.routes   info;
-        plugin.relay warn;
+        relay        warn;
         syslog {
             facility daemon;
             bgp      local7;
@@ -204,7 +204,7 @@ system {
 
 | Field | Default | Description |
 |---|---|---|
-| `resolv-conf-path` | `/tmp/resolv.conf` | Where Ze writes the selected servers. Empty disables writing. |
+| `resolv-conf-path` | (empty) | Off the appliance, a `resolv.conf` file Ze writes the selected servers to for other programs on the host. Empty writes none. Ze itself never reads `resolv.conf`. |
 | `timeout` | `5` | Query timeout in seconds for each server asked (1 to 60). |
 | `cache-size` | `10000` | Maximum cache entries. `0` disables caching. |
 | `cache-ttl` | `86400` | Maximum cache TTL in seconds. `0` uses only the response TTL. |
@@ -212,21 +212,17 @@ system {
 
 The `dns` settings apply at startup, so changing them needs a restart. The cache respects DNS response TTLs: entries expire at `min(response TTL, cache-ttl)`. Records with TTL 0 are never cached (RFC 1035).
 
-## TCP and reactor settings
+## Reactor settings
 
 ```text
 environment {
-    tcp {
-        attempts 3;
-    }
-
     reactor {
         update-groups true;
     }
 }
 ```
 
-`tcp/attempts` controls the connection retry count. `reactor/update-groups` toggles the cross-peer UPDATE grouping optimisation: when enabled (the default), peers that share the same encoding context share a single UPDATE build, and the wire bytes are fanned out to every group member. Disable it for ExaBGP-compatibility or when debugging per-peer encoding issues.
+`reactor/update-groups` toggles the cross-peer UPDATE grouping optimisation: when enabled (the default), peers that share the same encoding context share a single UPDATE build, and the wire bytes are fanned out to every group member. Disable it for ExaBGP-compatibility or when debugging per-peer encoding issues.
 
 ## PeeringDB integration
 
@@ -246,9 +242,9 @@ Used by `ze resolve peeringdb max-prefix <ASN>`, which queries PeeringDB for eac
 ```text
 system {
     irr {
-        server           whois.radb.net;   // hostname or host:port, port 43 by default
-        source-address   192.0.2.1;        // optional; the kernel picks one when absent
-        refresh-interval 3600;             // seconds; 0 = manual only, else 60..86400
+        server           whois.radb.net;   # hostname or host:port, port 43 by default
+        source-address   192.0.2.1;        # optional; the kernel picks one when absent
+        refresh-interval 3600;             # seconds; 0 = manual only, else 60..86400
     }
 }
 ```
@@ -257,7 +253,7 @@ The `irr` plugin fetches, schedules and stores the IRR prefix lists every consum
 
 ## RIR delegation sources
 
-Override the HTTP or HTTPS URL used to fetch any Regional Internet Registry delegation file (`ripencc`, `arin`, `apnic`, `afrinic`, or `lacnic`) under `system { rir { } }`:
+Override where Ze reads any Regional Internet Registry delegation file from (`ripencc`, `arin`, `apnic`, `afrinic`, or `lacnic`) under `system { rir { } }`:
 
 ```text
 system {
@@ -266,13 +262,14 @@ system {
             url "https://mirror.example.com/rir/delegated-ripencc-extended-latest";
         }
         delegation-source arin {
-            url "https://mirror.example.com/rir/delegated-arin-extended-latest";
+            file "delegated-arin-extended-latest";
+            verify-md5 false;
         }
     }
 }
 ```
 
-Any registry without a `delegation-source` block uses its official upstream URL. Inspect stored RIR delegations with `show resolve rir` and refresh them with `update resolve rir`.
+`url` takes HTTPS, or plain HTTP to loopback only. `file` names one file inside `<config-dir>/rir-import/` for a router with no way out, and an entry takes `url` or `file`, not both. `verify-md5` (default `true`) checks the companion `.md5` file. `file` and `verify-md5` come with the `address-group` plugin. Any registry without a `delegation-source` block uses its official upstream URL. Inspect stored RIR delegations with `show resolve rir` and refresh them with `update resolve rir`.
 
 ## SSH server
 
@@ -297,10 +294,19 @@ environment {
 |---|---|---|---|
 | `enabled` | boolean | `false` | Enable the SSH server. |
 | `host-key` | string | config dir + `ssh_host_ecdsa_key` | Path to the host key file. Generates ECDSA P-384 if missing; existing `ssh_host_ed25519_key` files continue to load unchanged. |
-| `idle-timeout` | uint32 | `600` | Idle timeout in seconds before a session is closed. |
+| `host-certificate` | string | -- | Path to an SSH host certificate signed by a CA, so a client that trusts the CA verifies the host on its first connection. |
+| `idle-timeout` | uint32 | `600` | Seconds without traffic before a session is closed. `ze.ssh.idle-timeout=0` in the environment disables it. |
 | `max-sessions` | uint16 | `8` | Maximum concurrent SSH sessions. |
+| `login-mode` | enum | `operational` | Where a plain `ssh` login opens: `operational` or `configuration`. |
+| `allow-from`, `deny-from` | leaf-list | -- | Clients admitted or refused. See [Source access lists](source-access-lists). |
 
 The `server` list works the same as the web and looking-glass listeners: each entry has a `name`, an `ip` (default `0.0.0.0`), and a `port` (default `2222`). You can define more than one listener if you need to bind to multiple addresses.
+
+## Who can reach a service
+
+Every service Ze runs for clients, from SSH and the web UI to the DNS servers and the plugin hub, accepts `allow-from` and `deny-from` in its own block. Ze checks the source address before the login, and an edit applies to the running listener. See [Source access lists](source-access-lists).
+
+SSH, the web UI, gRPC, MCP, gNMI, the looking glass and Prometheus also limit refused logins to 10 a minute for each client. See [Authorization](authorization#refused-login-limits).
 
 ## Message bus and plugin configuration
 
@@ -369,20 +375,17 @@ See [External plugins](external-plugins) for the full development guide covering
 
 ## Environment tuning
 
-The `environment { }` block contains several sub-containers that control process management, plugin API behaviour, debug toggles, and protocol-level knobs. All leaves have sensible defaults; you only need to set them when tuning or troubleshooting.
+The `environment { }` block contains several sub-containers that control process management, profiling, fault injection and protocol-level knobs. All leaves have sensible defaults; you only need to set them when tuning or troubleshooting.
 
 ### daemon
 
-Process management. Controls privilege dropping, daemonisation, and vendor-kernel module loading.
+Process management. Controls the PID file, privilege dropping, and vendor-kernel module loading. Ze has no leaf that sends it to the background: run it under a service manager.
 
 ```text
 environment {
     daemon {
         pid                 /run/ze/ze.pid;
-        user                ze;
-        daemonize           true;
-        drop                true;
-        umask               0137;
+        user                zeuser;
         load-kernel-modules true;
     }
 }
@@ -392,42 +395,18 @@ environment {
 |---|---|---|---|
 | `pid` | string | -- | PID file path (must live in a daemon-writable directory such as `/run/ze/ze.pid` when dropping privileges). |
 | `user` | string | `zeuser` | System user for privilege drop (`ze.user` / `ZE_USER`). |
-| `daemonize` | boolean | -- | Run as a background daemon. |
-| `drop` | boolean | `true` | Drop privileges at startup. |
-| `umask` | string | `0137` | File creation mask (octal). |
 | `load-kernel-modules` | boolean | `true` | Automatically load missing kernel modules via `modprobe` on vendor Linux kernels (`ze.daemon.load-kernel-modules`). No-op on Ze's `-ze` kernel. |
 
 When `ze start <file>` or `ze -` starts as root on Linux with `ze.user` configured, Ze drops root privileges **early** -- before crashlog initialization, store open or creation, external plugin forks, engine startup, and PID file creation -- while retaining the retainable subset of four Linux daemon capabilities (`CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`) across every OS thread and forked external plugin. Bare `ze start` as root without `ZE_USER` refuses to switch users under an already-open root-owned database. See [Starting and stopping](starting-and-stopping#privilege-drop-and-linux-capabilities-zeuser) for privilege drop details and opt-in `drain-on-shutdown` routing protocol drains (`bgp`, `ospf`, `isis`, bounded at 60 seconds).
 
-### api
+### Process-wide leaves
 
-Plugin API tuning. Affects how Ze communicates with external processes.
+These leaves sit directly under `environment { }`.
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `ack` | boolean | `true` | Acknowledge API commands. |
-| `chunk` | int32 | `1` | Maximum lines before yield. |
-| `encoder` | enum: `json`, `text` | `json` | Default encoder for the plugin API. |
-| `compact` | boolean | -- | Compact JSON encoding for INET. |
-| `respawn` | boolean | `true` | Respawn dead plugin processes. |
-| `terminate` | boolean | -- | Terminate Ze if a plugin process dies. |
-| `cli` | boolean | `true` | Create the CLI named pipe. |
-
-### debug
-
-Debug toggles. All are off by default unless noted.
-
-| Leaf | Type | Description |
-|---|---|---|
-| `pdb` | boolean | Enable Python debugger (legacy). |
-| `memory` | boolean | Track memory usage. |
-| `configuration` | boolean | Debug configuration parsing. |
-| `selfcheck` | boolean | Run internal consistency checks. |
-| `route` | string | Debug a specific route prefix. |
-| `defensive` | boolean | Enable defensive checks. |
-| `rotate` | boolean | Rotate debug output files. |
-| `timing` | boolean | Log operation timing. |
-| `pprof` | string | pprof HTTP server address (e.g. `:6060`). |
+| `pprof` | string | -- | Address of the Go pprof HTTP server, for example `127.0.0.1:6060`. It must be a loopback address: Ze stops at start on any other, `:6060` included. |
+| `hide-version` | boolean | `false` | Leave the `X-Ze-Version` header out of the web UI and looking-glass responses. |
 
 ### chaos
 
@@ -438,21 +417,14 @@ Fault injection for testing. Disabled unless `seed` is set to a non-zero value.
 | `seed` | int64 | -- | PRNG seed. `0` disables fault injection. |
 | `rate` | string | `0.1` | Fault probability per operation (`0.0`-`1.0`). |
 
-### cache
-
-Attribute deduplication cache. Reduces memory when many peers share identical path attributes.
-
-| Leaf | Type | Default | Description |
-|---|---|---|---|
-| `attributes` | boolean | `true` | Cache path attributes for deduplication. |
-
 ### bgp
 
-Protocol-level BGP environment knob.
+Protocol-level BGP environment knobs.
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
-| `openwait` | int32 | `120` | Seconds to wait for OPEN after TCP connect. |
+| `openwait` | int32 | `120` | Seconds to wait for OPEN after TCP connect (1 to 3600). |
+| `announce-delay` | string | `0s` | Time to wait between the daemon being ready and its first UPDATE. |
 
 ## Serial console
 
@@ -544,7 +516,7 @@ show system conntrack       # Live state from /proc/sys
 
 ## Storage SMART management
 
-YANG-modeled disk health monitoring under `storage { }`. SMART auto-enables on detected ATA and NVMe devices and polls health periodically. Temperature alerting is three-tier: an informational warning, a rate-of-change warning, and a critical error, all raised on the report bus. Scheduled self-tests run short daily and extended weekly (with a day-of-week constraint), and an in-progress test is detected so duplicate tests are skipped. It is pure ioctl, with no `smartctl` binary, so it is gokrazy-safe. `ze doctor` verifies SMART accessibility when enabled.
+YANG-modeled disk health monitoring under `storage { }`. It is off by default: set `enabled true`. Ze then turns SMART on for every detected ATA and NVMe device and polls health periodically. Temperature alerting is three-tier: an informational warning, a rate-of-change warning, and a critical error, all raised on the report bus. Scheduled self-tests run short daily and extended weekly (with a day-of-week constraint), and an in-progress test is detected so duplicate tests are skipped. It is pure ioctl, with no `smartctl` binary, so it is gokrazy-safe. `ze doctor` verifies SMART accessibility when enabled.
 
 ```bash
 show storage smart
@@ -607,8 +579,9 @@ Ze can periodically check for updates, and optionally download, verify, and inst
 ```text
 system {
     update-check {
-        url      "https://updates.example.com/ze/version.json";
-        interval 86400;
+        url         "https://updates.example.com/ze/version.json";
+        trusted-key "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ... ops@example.com";
+        interval    86400;
     }
 }
 ```
@@ -617,6 +590,8 @@ system {
 |---|---|---|---|
 | `url` | string | -- | HTTPS URL serving the version manifest. |
 | `interval` | uint32 | `86400` | Check interval in seconds (range 60..604800, default daily). |
+
+Configure at least one `trusted-key`, the public key your update server signs with. Current builds contain no Ze release key, so without one Ze refuses every update. In the examples, replace the whole quoted value with your own key line.
 
 ### Automated updates
 
@@ -641,7 +616,7 @@ system {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `trusted-key` | leaf-list | compiled-in keys | Up to 16 `ecdsa-sha2-nistp384` or `ssh-mldsa-87` OpenSSH public key lines (replaces compiled-in release keys when set). |
+| `trusted-key` | leaf-list | -- | Up to 16 `ecdsa-sha2-nistp384` or `ssh-mldsa-87` OpenSSH public key lines. |
 | `auto-apply` | boolean | `false` | Enable automated signed download, verify, and version-directory staging (direct `/usr/local` installs only). |
 | `spread` | uint32 | `3600` | Maximum random delay before download (deterministic per device+version). |
 | `maintenance-window/start` | string | -- | Start of version-directory staging window (HH:MM). |
@@ -667,13 +642,14 @@ Offline pre-start checks to verify the environment is ready.
 
 ```bash
 ze doctor
-ze doctor --json config config.conf
+ze doctor config config.conf
+ze doctor '|' json
 ze show diagnostic <code>
 ```
 
 `ze doctor` detects the runtime platform (gokrazy, systemd, container, plain-linux, darwin) and probes its capabilities, then runs platform-aware coherence checks (gokrazy `/perm` writability, container read-only root, machine-id presence). It is config-driven: it verifies the runtime dependencies the config declares, including BGP MD5 support, the IPsec path, NTP/RPKI/BMP reachability, writable destinations, random-seed persistence, and (post-release) VPP API sockets.
 
-Checks: config syntax, YANG validation, TLS certs, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew, and VPP socket and version (post-release). `--json` emits stable diagnostic codes. `ze show diagnostic <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
+Checks: config syntax, YANG validation, TLS certs, kernel modules, interfaces, SSH host key, listener conflicts, plugins, storage integrity, dangling config references, disk space, DNS resolver, clock skew, and VPP socket and version (post-release). `| json` emits stable diagnostic codes. `ze show diagnostic <code>` gives remediation guidance. Exit code 0 means ready. See [Health Checks](health-checks) for the full check list.
 
 **Config nobody receives.** `doctor-config-root-unclaimed` reports a configured subtree that Ze stores and delivers to no plugin and no hub handler, so it has no effect. It fires when the owning plugin is not built into this binary, when it did not load, or when its config root is missing. The check fails closed: when no plugin in the build declares a config root at all, it reports `doctor-config-claims-unavailable` rather than flagging every root in the tree.
 
@@ -689,7 +665,7 @@ ze request support archive --module config,routes,log-ring,watchdog
 ze request support archive --exclude crashes
 ze request support archive --since 1h
 ze request support archive --sensitive --reason "ticket-1234"
-ze request support archive --json
+ze request support archive '|' json
 ```
 
 Privacy-by-default keeps secrets out unless `--sensitive` is given. Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` and return `archive-path`. Remote callers over SSH, MCP, REST, or gRPC receive an `archive-key` stored in the daemon database and read it with `show data cat | limit key <key>`. See [Health Checks](health-checks) for the module list.
@@ -706,25 +682,29 @@ The health registry aggregates status from running components (`bgp`, `fib`, `fi
 
 Automatic stderr redirect captures panic stack traces from any goroutine. Forwarded to syslog and persisted to crash files on disk. Crash reports are enriched with build and runtime metadata (version, build date, uptime) and ring buffer context (last 64 log entries before the panic). Panics caught by the bubbletea TUI produce a full crash report rather than a bare stack trace.
 
-Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in `show system bad-packets`, and raise `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system triage` surface them.
+Recovered panics at network-input boundaries (`taskguard`) end only the affected unit while Ze keeps running, write a crash record, capture a flight-recorder trace snapshot, store any attached wire frame in `show system bad-packets`, and raise `doctor-internal-defect` on the report bus so `show errors`, `show doctor` and `show system diagnostics` surface them.
 
 ```bash
 show crashes
-show crashes latest
-show system triage
+show crashes | latest
 ```
 
 Crash directory: `/perm/ze/crash/` on gokrazy, fallback chain for other platforms. Configurable via `ze.crash.dir` and `ze.crash.keep` environment variables.
 
 ## Debug flags
 
-Persistent per-subsystem debug flags are stored in ZeFS and survive daemon restarts. They are applied after the config-driven log levels during startup. Resolution is three-tier: a global override wins, then a per-subsystem key, then the default (off). Hierarchical prefixes work, so enabling `bgp` covers all `bgp.*` subsystems.
+Ze keeps per-subsystem debug state in named profiles in `debug.zefs`. Hierarchical prefixes work, so enabling `bgp` covers all `bgp.*` subsystems. Each command sets one option. After a restart, load the profile you want with `set debug active name`.
 
 ```bash
-ze debug enable bgp
-ze debug enable all
-ze debug disable bgp.reactor
-ze debug show
+ze set debug module bgp                      # enable
+ze set debug module bgp.reactor level info   # set one subsystem's level
+ze delete debug module bgp.reactor           # disable
+ze set debug timeout 30m                     # turn debug off by itself
+ze set debug profile name deep-trace         # save the current state
+ze set debug active name deep-trace          # load it
+ze show debug profile                        # stored profiles
+ze cli -c "show debug"                       # what the daemon runs now
+ze clear debug                               # clear the default profile
 ```
 
 ## Config schema stamp
@@ -751,6 +731,7 @@ The management listener guard runs again over the pair each service holds once t
 - [Overview](overview) for the surrounding config model.
 - [Editor workflow](editor-workflow) for the commit workflow.
 - [Logging](logging) for the log surface.
+- [Source access lists](source-access-lists) for who can reach each service.
 - [Looking Glass](looking-glass), [Web UI](web-ui), [MCP](mcp) for the operator surfaces these blocks configure.
 - [Health Checks](health-checks) for the health registry and report bus.
 - [Self-Update](self-update) for the full self-update guide.

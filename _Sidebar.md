@@ -37,6 +37,7 @@
 - [Static Routes](static-routes)
 - [Policy Routing](policy-routing)
 - [Firewall](firewall)
+- [Address Groups](address-groups)
 - [Traffic Control](traffic-control)
 - [Class of Service](class-of-service)
 - [L2TP/PPP](l2tp)
@@ -51,8 +52,10 @@
 - [AS112 DNS](as112)
 - [DNS](dns)
 - [Authorization](authorization)
+- [Source Access Lists](source-access-lists)
 - [Fleet](fleet)
-- [Containers (Future)](containers)
+- [Containers](containers)
+- [Container Shell](container-shell)
 - [BGP](configuration-bgp)
     - [Peers](peers)
     - [Policies](policies)
@@ -88,6 +91,7 @@
 
 **[Interfaces](interfaces)**
 - [CLI](cli)
+- [SSH AI Assistant](ssh-ai-assistant)
 - [Web UI](web-ui)
 - [Looking Glass](looking-glass)
 - [MCP](mcp)

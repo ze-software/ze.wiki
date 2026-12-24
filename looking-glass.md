@@ -8,7 +8,7 @@ It serves an HTMX web UI under `/lg/`, a Birdwatcher-compatible JSON API under `
 
 ## Configuration
 
-Enabling the looking glass requires an explicit `auth-mode` (`open`, `secret`, or `user`; there is no default):
+Enabling the looking glass requires an explicit `auth-mode` (`open`, `secret`, or `user`; there is no default). This example names a certificate, so `lg-cert` must exist under `pki { certificate lg-cert { ... } }`. Leave the `certificate` line out to serve a self-signed one:
 
 ```text
 environment {
@@ -40,7 +40,8 @@ environment {
 | `server <name> { tls }` | `true` | Serve HTTPS on this endpoint. Set `false` for plain HTTP where permitted (`open` mode, or loopback endpoints in `secret`/`user` modes). Non-loopback endpoints in `secret` or `user` mode require TLS. |
 | `certificate` | (empty) | Name of a `pki { certificate <name> }` entry served on every HTTPS endpoint. Empty selects a self-signed ECDSA P-384 certificate in the live store. |
 | `secret` | (empty) | Shared secret checked on `/api/`, `/lg/`, and `/.well-known/looking-glass/` when `auth-mode` is `secret`. Must be non-empty in `secret` mode and unset in `open` or `user` mode. |
-| `next-hop-range <prefix> { name }` | (none) | Operator name for a next-hop address range, shown beside matching next hops in tables and graphs. |
+| `allow-from`, `deny-from` | (none) | Source access lists: addresses, prefixes, `@<address-group>` references, or `none`. A refused client is closed before any reply and counted in `ze_lg_source_refused_total`. |
+| `next-hop-range <range> { name }` | (none) | Operator name for a next-hop address range, shown beside matching next hops in tables and graphs. |
 
 When the `looking-glass` block is absent, the server does not start and no resources are consumed. Environment overrides exist for ad-hoc starts: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.auth-mode=open|secret|user`, `ze.looking-glass.secret=<secret>`, and `ze.looking-glass.certificate=<name>`. No environment variable selects HTTP or HTTPS. Write `tls` inside each `server` entry.
 
@@ -58,10 +59,10 @@ Set `certificate <name>` to serve a `pki { certificate <name> }` entry (leaf and
 
 ### Next-hop range names
 
-Define up to 256 `next-hop-range <prefix> { name <name>; }` entries to label next-hop IP addresses in route tables, route details, and next-hop or trace graphs (including `name=<name>` in text graph output).
+Define up to 256 `next-hop-range <range> { name <name>; }` entries to label next-hop IP addresses in route tables, route details, and next-hop or trace graphs (including `name=<name>` in text graph output). The range is a prefix (`198.51.100.0/24`), one address (`198.51.100.1`), or `@<name>` for every range of a `policy { address-group <name> }`. The entries may expand to at most 256 ranges.
 
 - **Longest-prefix match.** When multiple nested ranges contain a next hop, the longest prefix wins.
-- **Validation and reload.** Duplicate canonical ranges and IPv4-mapped IPv6 prefixes are refused at commit. Names allow 1 to 64 characters from `A-Z a-z 0-9 . _ -` starting with a letter or digit. Reload replaces the list live without rebinding the listener. Invalid ranges at startup start the looking glass without range names and report `doctor-service-not-started`.
+- **Validation and reload.** Duplicate ranges, a prefix with host bits set, and IPv4-mapped IPv6 prefixes are refused at commit. Names allow 1 to 64 characters from `A-Z a-z 0-9 . _ -` starting with a letter or digit. Reload replaces the list live without rebinding the listener. Invalid ranges at startup start the looking glass without range names and report `doctor-service-not-started`.
 
 ### Authentication modes
 
@@ -72,7 +73,7 @@ Define up to 256 `next-hop-range <prefix> { name <name>; }` entries to label nex
   - **API and Basic Auth**: `/api/looking-glass/*`, `/.well-known/looking-glass/*`, and `/lg/*` accept either a valid `ze-lg-session` cookie or per-request HTTP Basic Auth. Missing or wrong credentials answer HTTP `401` with `WWW-Authenticate: Basic realm="looking glass"`.
   - **Per-command RBAC**: Every dispatched command is checked against the caller's authorization profile; denied commands return HTTP `403`. If `resolve cymru asn-name` is denied, the looking glass degrades cleanly to bare AS numbers.
   - **SSE revocation (`/lg/events`)**: Open streams for local users are re-checked continuously and close promptly when a user is removed, rotated, or excluded from `login-service`.
-- **Refused-login rate limiting and audit**: In `secret` and `user` modes, failures write `auth-fail` audit entries under surface `looking-glass` (never logging secrets) and increment `ze_lg_login_refused_total`. After 10 failures per minute from one client IP, excess attempts return HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store`.
+- **Refused-login rate limiting and audit**: In `secret` and `user` modes, failures write `auth-fail` audit entries under surface `looking-glass` (never logging secrets) and increment `ze_lg_login_refused_total`. After 10 failures per minute from one client, excess attempts return HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store`, and Ze reports `doctor-login-limited`. A client is one IPv4 address or one IPv6 `/64`. Logins still in progress count, and loopback is limited too.
 
 ## The web UI
 
@@ -99,8 +100,8 @@ Every route table (search results, per-peer routes, and expanded route detail) i
 
 Prefix lookup distinguishes exact prefixes from bare IP addresses:
 
-- **Prefix with length** (such as `10.0.0.0/8`) queries exact routes for that prefix (`show bgp rib | received | exact 10.0.0.0/8`), clearing host bits first.
-- **Bare IP address** (such as `10.1.2.3` or `2001:db8::1`) lists every covering route, most specific first per peer (`show bgp rib | received | covering 10.1.2.3`).
+- **Prefix with length** (such as `10.0.0.0/8`) queries exact routes for that prefix (`show rib | limit protocol bgp | limit exact 10.0.0.0/8 | received`), clearing host bits first.
+- **Bare IP address** (such as `10.1.2.3` or `2001:db8::1`) lists every covering route, most specific first per peer (`show rib | limit protocol bgp | limit covering 10.1.2.3 | received`).
 
 AS-path search takes space-separated (or comma-separated) AS numbers in `[^] <asn> [<asn> ...] [$]` form:
 
@@ -122,7 +123,7 @@ A page says so rather than showing an empty result. The peers and search pages s
 ```text
 show bgp: engine error
 the engine failed or refused this command, so there is no answer to show
-fix: ze show log recent level warn component lg.server
+fix: ze show log recent | limit level warn | limit component lg.server
 ```
 
 ## Topology graphs
@@ -151,7 +152,7 @@ The surface has a written specification: [Birdwatcher compatibility](https://git
 | `GET /api/looking-glass/routes/bmp/{name}` | Routes from a specific BMP-monitored peer. |
 | `GET /api/looking-glass/routes/peer/{peer}` | Routes by peer address. |
 | `GET /api/looking-glass/routes/table/{family}` | Best routes by address family. URL-encode the `/` in the family. |
-| `GET /api/looking-glass/routes/filtered/{name}` | Filtered routes per peer. |
+| `GET /api/looking-glass/routes/filtered/{name}` | Always an empty list (see `routes_filtered` below). |
 | `GET /api/looking-glass/routes/export/{name}` | Exported routes per peer. |
 | `GET /api/looking-glass/routes/noexport/{name}` | Non-exported routes per peer. |
 | `GET /api/looking-glass/routes/count/protocol/{name}` | Route count per protocol. |
@@ -160,15 +161,15 @@ The surface has a written specification: [Birdwatcher compatibility](https://git
 
 ### Per-peer and route fields
 
-`/protocols/bgp` reports each peer's `description` (from the peer's own `description` leaf), `state_changed`, `last_error`, `routes_counts_available`, and per-peer route counts from `bgp-rib`:
+`/protocols/bgp` reports each peer's `description` (from the peer's own `description` leaf), `state_changed`, `last_error`, `routes_counts_available`, and per-peer route counts:
 
 | Field | Meaning |
 |---|---|
-| `routes_received` | Adj-RIB-In size. Ze retains only accepted routes, so there is no distinct pre-policy received count. |
-| `routes_imported` | Same as `routes_received` (the Adj-RIB-In size). |
+| `routes_received` | Routes the peer sent, counted by the session before import policy. |
+| `routes_imported` | Routes accepted after import policy, so it can be lower than `routes_received`. |
 | `routes_exported` | Adj-RIB-Out size (routes sent to the peer). |
-| `routes_filtered` | Always `0`. Ze does not retain import-filtered routes, so `/routes/filtered/{name}` returns an empty list. |
-| `routes_counts_available` | `true` when `bgp-rib` supplied counts, `false` when `bgp-rib` is absent or for BMP peers. Clients check this flag before treating `0` as zero routes. |
+| `routes_filtered` | Always `0`, and `/routes/filtered/{name}` returns an empty list. The rejected routes Ze retains for route-server clients are not reported here: read them with `show rib bgp \| adj-rib-in`. |
+| `routes_counts_available` | `true` when the counts were supplied. `false` when `bgp-rib` is absent, when the peer has no session, or for BMP peers. Clients check this flag before treating `0` as zero routes. |
 
 Every route object includes `age` (whole seconds since last change) and `age_available`. Received routes (`routes/protocol/{name}`, `routes/peer/{peer}`, `routes/prefix`, `routes/search`) return `age_available: true` when a change time exists. Exported routes and best-path table routes return `age: 0` and `age_available: false`.
 
@@ -200,10 +201,10 @@ The looking glass implements the [RFC 8522](https://www.rfc-editor.org/info/rfc8
 |---|---|---|
 | `GET /.well-known/looking-glass/v1/ping/{host}` | Mandatory | Runs `show ping` from the router and returns RTT statistics and output. |
 | `GET /.well-known/looking-glass/v1/traceroute/{host}` | Optional | Runs `show traceroute` from the router. |
-| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route <cidr>` or `show route lookup <ip>`. |
+| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries the routing table for a prefix (`show route \| limit prefix <cidr>`) or for the route an address uses. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
-| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit peer <addr> \| extensive`). |
+| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit ip <addr>`). |
 | `GET /.well-known/looking-glass/v1/routers` | Mandatory | Lists the router available on this looking glass. |
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |
@@ -214,13 +215,13 @@ By default every looking-glass entry serves `/.well-known/looking-glass/` over H
 
 When the [BMP receiver](bmp) is enabled, monitored routes from external routers appear in the looking glass under a separate "bmp" protocol namespace. These routes are visible through the `/api/looking-glass/protocols/bmp` and `/api/looking-glass/routes/bmp/{name}` endpoints but never enter best-path selection or the FIB.
 
-BMP routes are kept separate from real BGP routes. `ze show bgp rib` excludes BMP-monitored routes; `ze show bmp rib` shows only BMP routes, and `ze cli -c "show bgp rib protocol bmp | limit peer <key>"` shows one monitored peer's routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
+BMP routes are kept separate from real BGP routes. `ze show rib bgp` excludes BMP-monitored routes; `ze show rib bmp` shows only BMP routes, and `ze cli -c "show rib bmp | limit peer <key>"` shows one monitored peer's routes. The `{name}` parameter is the composite peer key in `<router>:<peer-address>` format.
 
 The route lifecycle follows BMP protocol events: routes are injected from Route Monitoring messages, withdrawn on Peer Down, and fully cleared when a BMP session disconnects.
 
 ## Security
 
-The looking glass is always read-only and requires an explicit `auth-mode` (`open`, `secret`, or `user`). Non-loopback endpoints in `secret` and `user` modes require TLS, refused logins are audited and rate-limited (10 failures/min per IP with HTTP `429`, `Retry-After`, and `Cache-Control: no-store`), and `auth-mode user` enforces per-command RBAC and live `/lg/events` SSE revocation.
+The looking glass is always read-only and requires an explicit `auth-mode` (`open`, `secret`, or `user`). Non-loopback endpoints in `secret` and `user` modes require TLS, refused logins are audited and rate-limited (10 failures per minute per client with HTTP `429`, `Retry-After`, and `Cache-Control: no-store`), and `auth-mode user` enforces per-command RBAC and live `/lg/events` SSE revocation. Use `allow-from` and `deny-from` to limit which addresses can connect at all.
 
 Input validation uses character allowlists and length limits on every query parameter. The server emits restrictive headers (`Content-Security-Policy: default-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`). HTML is rendered through templ, which escapes every interpolated value; the two SVG graph builders escape their labels themselves. The SSE connection limit is 100 concurrent clients. There are no direct RIB or plugin imports: all data is fetched through the command dispatcher, the same one the CLI uses.
 

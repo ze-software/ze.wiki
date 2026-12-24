@@ -24,9 +24,15 @@ bgp {
             asn { remote 65001; }
             family { ipv4/unicast { prefix { maximum 1000000; } } }
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
+
+The `filter` block is what lets routes pass: an EBGP session exchanges none in a direction that has no explicit policy (RFC 8212).
 
 The `bgp` config root triggers loading. `FatalOnConfigError` is set, so the daemon exits if the BGP configuration is invalid. For the full peer surface (session policy, capabilities, filters, address families, authentication) see [Peers](peers).
 
@@ -48,18 +54,31 @@ bgp {
 | `maximum-paths` | uint16 (1–256) | `1` | Maximum number of equal-cost paths installed in the FIB for the same prefix. `1` disables multipath. |
 | `relax-as-path` | boolean | `false` | When `true`, AS-path length must match but the content does not have to. Equivalent to `bgp bestpath as-path multipath-relax` on other vendors. When `false`, multipath requires identical AS-path length and content. |
 
-Multipath operates on the post-best-path selection output: after best-path picks one winner, any additional paths that tie on the usual comparison attributes (up to `maximum-paths`) are also installed for forwarding.
+Multipath operates on the post-best-path selection output: after best-path picks one winner, any additional paths that tie on the usual comparison attributes (up to `maximum-paths`) are also installed for forwarding. `show rib | ecmp` lists the prefixes that have more than one.
+
+## Aggregation
+
+`bgp { aggregate <prefix> { } }` makes `bgp-rib` build one IPv4 or IPv6 aggregate while selected routes more specific than the prefix exist (RFC 4271 Section 9.2.2.2). Ze installs it in the Loc-RIB and announces it.
+
+| Leaf | Default | Meaning |
+|---|---|---|
+| `next-hop` | a local address of the family | The local address to use when the next hops of the contributors differ. An address that is not local suppresses the aggregate. |
+| `aggregator` | `true` | Attach an AGGREGATOR attribute with the local AS and router ID. |
+| `brief-origin-as` | none | End the AS_PATH after the right-most instance of this AS (RFC 9774 Section 5.2). |
+
+The AS_PATH is the leading sequence that all contributors share and never holds an AS_SET. ORIGIN is the worst of the contributors. Routes whose MULTI_EXIT_DISC differs are not aggregated: Ze suppresses the aggregate and logs a warning that names the prefix. Unit tests cover the feature, and no functional or interoperability test does yet.
 
 ## Global settings
 
 | Leaf | Default | Meaning |
 |---|---|---|
 | `as-notation` | `asplain` | How Ze prints AS numbers: `asplain`, `asdot`, or `asdot+` (RFC 5396). Input is accepted in any of the three. |
+| `session/allow-shared-router-id` | absent | What Ze does when a second peer of one AS presents a router-id already in use: accept with a warning (absent), accept (`true`), or refuse (`false`). See [Peers](peers#bgp-identifier-uniqueness-rfc-6286). |
 | `update-delay/max-delay` | 0 (off) | Seconds to hold the first advertisement at startup. See [Peers](peers#holding-the-first-advertisement-at-startup). |
 | `update-delay/establish-wait` | none | Optional early end to that hold. |
 | `behavior/op-queue-size` | max(10000, largest family prefix maximum), up to 2000000 | Per-peer or per-group limit (`1..2000000`) on queued outbound operations (announces, withdrawals, refresh markers, teardowns). Live-reloadable on running peers. Lowering the limit keeps queued items and refuses new ones until the backlog drops below it. Full queues raise `doctor-bgp-op-queue-full`. |
 
-Administrative distance is no longer a BGP setting. The `bgp { admin-distance }` container is deleted, and distance is declared once under `rib { distance { ... } }`.
+Administrative distance is not a BGP setting. It is declared once under `rib { distance { ... } }`.
 
 ## Behaviour
 
@@ -89,7 +108,7 @@ A received UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET is 
 
 ## Attribute rules on egress
 
-Several rails write an UPDATE: the announce rails that encode a route Ze produced, the forward rail that relays another speaker's UPDATE, and the route-server rail. Each rule below is answered at one site that every rail asks, rather than re-derived per rail, because the rails that re-derived a rule disagreed about it.
+Several rails write an UPDATE: the announce rails that encode a route Ze produced, the forward rail that relays another speaker's UPDATE, and the route-server rail. Each rule below is answered at one site that every rail asks, rather than re-derived per rail.
 
 | Rule | RFC | What Ze does |
 |---|---|---|
@@ -104,15 +123,15 @@ Several rails write an UPDATE: the announce rails that encode a route Ze produce
 | Withdrawals are applied before announces | 4271 Section 4.3 | One UPDATE that names the same prefix in WITHDRAWN ROUTES and in NLRI leaves that prefix reachable, and relays as announce-only with zero withdrawal frame across both same-context and cross-context forwarding paths. All withdrawals run before all announces, in the legacy sections and in the multiprotocol ones. |
 | A relayed withdrawal carries no path attributes | 4271 Sections 4.3 and 6.3 | An UPDATE that advertises no reachable NLRI leaves Ze with no attribute created on it. A next-hop rewrite, an RFC 4456 reflection stamp, a community tag, a policy delta and an AS_PATH prepend are all held back. An attribute the source already carries is still rewritten, so the RFC 6793 Section 4.2.2 width transcode holds. |
 | One attribute order for every builder | 4271 Section 5 | Path attributes are inserted by type code in ascending order, on every rail. MP_UNREACH_NLRI stays first, out of type-code order, so a withdrawal precedes an announcement in the same message. |
-| The next-hop wire form matches its length octet | 4760, 2545 Section 3 | The MP_REACH Next Hop length and the bytes written come from one value, so the field can no longer promise 16 octets it does not write. The IPv6 link-local address is appended after the global one only when this speaker shares a locally connected subnet with the peer and with the entity the global next hop names (and on relay, only when the destination shares the receiving interface's common subnet per RFC 2545 Section 3), and it is always that entity's own link-local. After this speaker's own global it is the configured `link-local`. A next hop Ze writes that names another router on the shared link (from an export `statement` `set { next-hop }`, a static route, or an API route) carries that router's link-local, read from the kernel neighbor table: the global's entry gives a link-layer address on a device, and the one resolved `fe80::/10` entry with the same pair is that router's link-local. When the table names none, or more than one, or cannot be read, the global goes alone and Ze logs a warning naming the next hop and the reason. Whenever a kernel interface address or neighbor-table change later flips a peer's effective IPv6 link-local next-hop answer, Ze re-advertises affected IPv6-capable candidate families (IPv6 unicast/multicast/labeled, RFC 8950 IPv4-with-IPv6, VPN-IPv6, SR Policy, and BGP-LS/LS-VPN) in place on the surviving session via a per-peer coalescing worker (immediate first pass, 1 s cooldown for bursts, using BoRR/EoRR when negotiated on ordinary peers and a bounded 2 s hold/replay on RS/RR peers). Degraded passes surface under `ze show doctor` as `bgp-next-hop-readvertise` (`doctor-bgp-next-hop-readvertise`) and clear automatically on recovery or session reset. The `link-local` leaf supplies the address; it does not decide that the address is sent. |
-| An egress rebuild keeps the ADD-PATH source | 7911 Section 5 | A filter that modifies a route makes the forward rail rebuild its wire bytes. The rebuild carries the RFC 7911 Path Identifier of the peer that sent the route forward, so two ADD-PATH sources that both chose identifier 1 for different prefixes stay on separate keys at one ADD-PATH destination. Dropping the source id collapsed both onto one key, and the second announcement silently replaced the first. |
+| The next-hop wire form matches its length octet | 4760, 2545 Section 3 | The MP_REACH Next Hop length and the bytes written come from one value. The IPv6 link-local address is appended after the global one only when this speaker shares a locally connected subnet with the peer and with the entity the global next hop names (and on relay, only when the destination shares the receiving interface's common subnet per RFC 2545 Section 3), and it is always that entity's own link-local. After this speaker's own global it is the configured `link-local`. A next hop Ze writes that names another router on the shared link (from an export `statement` `set { next-hop }`, a static route, or an API route) carries that router's link-local, read from the kernel neighbor table: the global's entry gives a link-layer address on a device, and the one resolved `fe80::/10` entry with the same pair is that router's link-local. When the table names none, or more than one, or cannot be read, the global goes alone and Ze logs a warning naming the next hop and the reason. Whenever a kernel interface address or neighbor-table change later flips a peer's effective IPv6 link-local next-hop answer, Ze re-advertises affected IPv6-capable candidate families (IPv6 unicast/multicast/labeled, RFC 8950 IPv4-with-IPv6, VPN-IPv6, SR Policy, and BGP-LS/LS-VPN) in place on the surviving session via a per-peer coalescing worker (immediate first pass, 1 s cooldown for bursts, using BoRR/EoRR when negotiated on ordinary peers and a bounded 2 s hold/replay on RS/RR peers). Degraded passes surface under `ze show doctor` as `bgp-next-hop-readvertise` (`doctor-bgp-next-hop-readvertise`) and clear automatically on recovery or session reset. The `link-local` leaf supplies the address; it does not decide that the address is sent. |
+| An egress rebuild keeps the ADD-PATH source | 7911 Section 5 | A filter that modifies a route makes the forward rail rebuild its wire bytes. The rebuild carries the RFC 7911 Path Identifier of the peer that sent the route forward, so two ADD-PATH sources that both chose identifier 1 for different prefixes stay on separate keys at one ADD-PATH destination. |
 | A fixed-width IP address field never overruns | 4271 Section 5.1.7, 6793 Section 6, 4456 Section 8 | AGGREGATOR, AS4_AGGREGATOR, and ORIGINATOR_ID each carry an address the RFC fixes at four octets. The write is bounded to that width: an address with no 4-octet form fills the field with zeros instead of writing past it into the next attribute, and the octet count a size query reports always matches what the write returns. |
 | IPv4 NLRI behind an IPv6 next hop needs Extended Next Hop | 8950 Section 4 | A relayed route with IPv4 or VPN-IPv4 NLRI and an IPv6 next hop is withheld from a peer that did not negotiate the Extended Next Hop pair for that AFI/SAFI, and logged. An announce with an explicit IPv6 next hop is refused for such a peer. Withdrawals in the same UPDATE still reach the peer. |
 | A 16-octet link-local next hop needs capability 77 | draft-ietf-idr-linklocal-capability Sections 2, 3 and 5 | The Link-Local-only form is sent only where the session negotiated the capability, and for IPv4 NLRI only where Extended Next Hop was negotiated too. Otherwise the route is left out of the announcement and logged, for originated and forwarded routes alike, `next-hop self` over a link-local session included. A received 32-octet Next Hop on a capability-77 session that is not a Global (or `::`) plus a Link-Local, or two Link-Locals, makes the UPDATE treat-as-withdraw. |
 | Redundant Large Community values are removed | 8092 Section 3 | Removed at ingest, keeping the first occurrence of each value in received order, and again by the final session writer whichever producer added the repeat. Silent: no RFC 7606 action. An attribute with no repeat is published unchanged. |
 | No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body on every rail except raw injection and verified `ze exabgp plugin` endpoints carrying the RFC 9774 Section 3 operator transition grant, after the export chain: an UPDATE whose AS_PATH or AS4_PATH holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning naming the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Ze's own CLI, API, config, relayed routes, and arbitrary external plugins remain refused naming RFC 9774 Section 3. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
 | No AS zero is advertised | 7607 Section 2 | Asked of the final post-policy UPDATE bytes on ordinary origination, explicit raw injection and both forwarding rails: an announcement carrying AS 0 in AS_PATH, AS4_PATH, AGGREGATOR or AS4_AGGREGATOR leaves as the withdrawal of its prefixes, and the UPDATE's own withdrawals still go. The session is not reset. The refusal appears in `ze show doctor` and `ze show errors` under `doctor-bgp-as-zero-outbound`, rate limited per session; remove AS zero from the route source, plugin or export policy, then send the corrected route. |
-| A VPN MP_REACH split never exceeds its cap | 4760 Section 3, 4364 Section 4.3.2, 4659 Section 3.2.1.1 | When an UPDATE splits across several MP_REACH_NLRI attributes, the per-chunk overhead is read from the attribute's own encoded length rather than re-derived from the next hop's address family. The re-derivation used to miss the 8-octet Route Distinguisher a VPN-IPv4 or VPN-IPv6 next hop carries, so a chunk could come out larger than the cap it exists to respect. |
+| A VPN MP_REACH split never exceeds its cap | 4760 Section 3, 4364 Section 4.3.2, 4659 Section 3.2.1.1 | When an UPDATE splits across several MP_REACH_NLRI attributes, the per-chunk overhead is read from the attribute's own encoded length rather than re-derived from the next hop's address family. The 8-octet Route Distinguisher of a VPN-IPv4 or VPN-IPv6 next hop is therefore counted. |
 
 A route whose egress modification cannot be applied is suppressed for that destination rather than forwarded unmodified, and the failure is counted by reason on `ze_bgp_update_modify_failed_total`. See [monitoring](monitoring).
 
@@ -167,3 +186,5 @@ The capture holds the peer's routing data. It holds no local secret: TCP-MD5 key
 - [bgp-healthcheck](bgp-healthcheck)
 - [bgp-rib](bgp-rib)
 - [bgp-gr](bgp-gr)
+
+> Adapted from [main/docs/features/bgp-protocol.md](https://github.com/ze-software/ze/blob/main/docs/features/bgp-protocol.md).

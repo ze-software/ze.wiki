@@ -9,7 +9,7 @@ The shortest path to a route on the wire is an on-demand announcement under `sen
 ```text
 send bgp <selector> unicast <prefix> [next-hop <address>] [community <value>] [tag <key> <value>] [for <duration>]
 send bgp <selector> blackhole <prefix> [tag <key> <value>] [for <duration>]
-send bgp <selector> flowspec <components...> (community <value> | rate-limit <bps> | discard) [tag <key> <value>] [for <duration>]
+send bgp <selector> flowspec <components...> (community <value> | rate-limit <bytes-per-second> | discard) [tag <key> <value>] [for <duration>]
 ```
 
 ```bash
@@ -83,7 +83,7 @@ Two cases keep the path verbatim: an iBGP peer, where nothing is prepended, and 
 
 ### Well-known communities
 
-`no-export`, `no-advertise`, `no-export-subconfed`, and `nopeer` are recognised by name. Any other community uses the numeric `high:low` form.
+Every well-known community that IANA registers is accepted by name: `no-export`, `no-advertise`, `no-export-subconfed`, `nopeer`, `graceful-shutdown` (or `gshut`), `accept-own`, `accept-own-nexthop`, `llgr-stale`, `no-llgr`, `standby-pe`, `blackhole`, and the four `route-filter` names. Any other community uses the numeric `high:low` form.
 
 ### Four-byte ASN in `target:`
 
@@ -132,9 +132,17 @@ RFC 4271 Section 5.1.3 states that a route originated by a speaker shall not be 
 
 The route is withheld from that one peer and the refusal is logged with the peer, the next hop and the section. Ze does not rewrite the address, because rewriting would invent a next hop nobody configured. Other peers in the same selector still receive the route, and withdrawals in the same UPDATE still reach the withheld peer.
 
+### A link-local next hop needs the capability
+
+A next hop in `fe80::/10` is sent only to a peer whose session negotiated the link-local next hop capability. IPv4 routes also need the extended next hop capability. On any other session the route is left out for that peer and the skip is logged. Enable it on the peer or its group with `session { capability { link-local-nexthop enable; } }` together with `session { link-local <fe80::...>; }`: Ze refuses the capability without that address.
+
+### A withdrawal needs a session that advertised something
+
+A session that has advertised no route has nothing for a withdrawal to name (RFC 4271 Section 4.3). Ze sends no withdrawal to such a peer. The command still answers `done`, with a warning that names the peers. Once the session has carried one announcement, configured and relayed routes included, every later withdrawal is sent.
+
 ### NLRI operations
 
-The section keyword names the UPDATE section the routes travel in. `nlri` takes no family: it is IPv4 unicast in the NLRI and Withdrawn Routes fields. `mp <family>` is every other family, in MP_REACH_NLRI and MP_UNREACH_NLRI. `add` announces and `del` withdraws. IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. The removed form `nlri <family>` is refused, and the error names the form to write. The hex and base64 formats below keep the family after `nlri`.
+The section keyword names the UPDATE section the routes travel in. `nlri` takes no family: it is IPv4 unicast in the NLRI and Withdrawn Routes fields. `mp <family>` is every other family, in MP_REACH_NLRI and MP_UNREACH_NLRI. `add` announces and `del` withdraws. IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. A family typed after `nlri` is refused as a word before `add` or `del`. The hex and base64 formats below keep the family after `nlri`.
 
 ```text
 nlri add 10.0.0.0/24 10.0.1.0/24                 # Announce IPv4 unicast prefixes
@@ -177,16 +185,16 @@ ze cli -c "send bgp upstream update b64 \
 
 ## Peer selectors
 
-Routes are sent to peers matching a selector. Every selector that applies to a route command is the same shape as the one `peer list` takes.
+Routes are sent to the peers that match the selector, which comes right after `send bgp`.
 
 | Selector | Example | Effect |
 |---|---|---|
-| `*` | `peer *` | Every peer. |
-| Name | `peer upstream` | One peer by its configured name. |
-| IP | `peer 10.0.0.1` | One peer by IP. |
-| Glob | `peer 192.168.*.*` | Every peer matching the pattern. |
-| Exclusion | `peer !10.0.0.1` | Every peer except this one. |
-| ASN | `peer as65001` | Every peer with this remote ASN. |
+| `*` | `send bgp * ...` | Every peer. |
+| Name | `send bgp upstream ...` | One peer by its configured name. |
+| IP | `send bgp 10.0.0.1 ...` | One peer by IP. |
+| Glob | `send bgp 192.168.*.* ...` | Every peer matching the pattern. |
+| Exclusion | `send bgp !10.0.0.1 ...` | Every peer except this one. |
+| ASN | `send bgp as65001 ...` | Every peer with this remote ASN. |
 
 `send bgp * update text ...` announces the route to every established session. `send bgp !upstream update text ...` announces it to every session except the one named `upstream`.
 
@@ -196,48 +204,45 @@ The commands above announce a route to peers. A separate command, `request bgp r
 
 ```bash
 ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
-ze cli -c "show bgp rib best prefix 198.51.100.0/24"
-ze cli -c "show rib"
+ze cli -c "show rib bgp | limit prefix 198.51.100.0/24 | best"
+ze cli -c "show rib | best"
 ```
 
 Withdraw the same candidate with the matching synthetic peer, family, and prefix:
 
 ```bash
-ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 ```
 
-An injected IPv4 route may carry an IPv6 next-hop (RFC 5549 extended next-hop). The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection; on Linux, `fib-kernel` programs the selected route through netlink.
+The peer address only labels the candidate. A route learned from a real peer at the same address is a separate route, and withdrawing the injected one leaves it in place. Injecting a candidate does not by itself announce it to BGP peers: use `send bgp` for that.
 
-## Commit workflow for atomic batches
+An injected IPv4 route may carry an IPv6 next hop (RFC 8950 extended next hop). The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection; on Linux, `fib-kernel` programs the selected route through netlink.
 
-When you need to announce several routes as one transaction, the commit workflow is what you want. Start a named window, add routes, end the window. Every route in the window is sent together.
+## Commit workflow
+
+A named commit holds announcements and withdrawals, so you can prepare and check a group of changes before any of it is sent. Nothing goes out until you end the commit.
 
 ```bash
 ze cli -c "request commit start my-batch"
-ze cli -c "send bgp * update text nhop 10.0.0.1 nlri add 10.0.0.0/24"
-ze cli -c "send bgp * update text nhop 10.0.0.1 nlri add 10.0.1.0/24"
+ze cli -c "request commit announce my-batch peer upstream text nhop 192.168.1.1 nlri add 10.0.2.0/24"
+ze cli -c "request commit withdraw my-batch route 10.0.0.0/24"
+ze cli -c "request commit show my-batch"
 ze cli -c "request commit end my-batch"
 ```
 
-`request commit end` is the point at which the updates actually go out on the wire. `request commit rollback <name>` discards the window without sending anything, `request commit eor <name>` sends an End-of-RIB marker for the window, and `request commit withdraw <name> route <prefix>` queues a withdrawal in it.
+`request commit announce <name> peer <selector> text ...` takes the same text as `send bgp <selector> update text`. `request commit withdraw <name> route <prefix>` applies to every peer. A bad line of either kind is refused when you type it. A withdrawal cancels an announcement of the same prefix that the commit already holds.
 
-The commit workflow is the right tool for announcing a group of routes together, for draining and re-announcing a customer's routes, and for any operation where the "many routes in flight, some sent, some not" state is unacceptable.
+**`send bgp` always sends at once, even while a commit is open.** Only `request commit announce` and `request commit withdraw` put a change in the commit.
+
+`request commit end` sends the withdrawals first, then the announcements in the order you typed them. They go out one after another, not as one atomic change, so a peer can briefly hold some of them and not the rest. `request commit eor <name>` does the same and adds an End-of-RIB after the last route. `request commit rollback <name>` discards everything and sends nothing. `request commit list` names the open commits, and a daemon restart loses them.
+
+A peer whose session is down at `end` receives its changes once the session establishes. If no configured peer is left for one of the routes, `end` sends nothing and the commit stays open. When an announcement or a withdrawal fails while it is sent, the command answers `error`. Run `show rib bgp | advertised` to see what the peers were sent.
 
 ## From plugins
 
-External plugins send routes through the SDK `UpdateRoute` call. The command string is the same text command you would type at the CLI.
+External plugins send the same commands over the plugin hub, and the protocol does not depend on the language. See [External plugins](external-plugins).
 
-Python, through the `ze_api` SDK:
-
-```python
-from ze_api import API
-
-api = API()
-# ... 5-stage startup ...
-api.send("send bgp * update text nhop 10.0.0.1 nlri add 10.0.0.0/24")
-```
-
-Go, through the SDK:
+In Go, the SDK call is `UpdateRoute`:
 
 ```go
 p.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 10.0.0.0/24")
@@ -247,7 +252,7 @@ The selector in the SDK is the second argument (`"*"` here). The command string 
 
 ## From the MCP server
 
-The MCP server exposes a typed `ze_announce` tool that is the same mechanism with a structured API. An AI assistant calls `ze_announce` with `origin`, `next-hop`, `communities`, `prefixes`, and the peer selector, and the server translates the call into the same text command internally.
+An AI assistant announces a route through the `ze_execute` tool, which runs a Ze command. The command is the one you would type, for example `send bgp * update text nhop 10.0.0.1 nlri add 10.0.0.0/24`.
 
 See [MCP](mcp) for the full tool surface.
 

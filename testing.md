@@ -31,30 +31,47 @@ FUZZ=<name> PKG=<path> TIME=<duration> ./le test fuzz run   # A single fuzz targ
 ./le test integration interop        # Docker interop against FRR, BIRD, GoBGP
 ./le test integration live-rpki      # Live RPKI tests
 ./le test integration stress         # Stress suite
+./le test smoke run                  # Start each plugin the change reaches, under the race detector
+./le test smoke check                # Every shipped plugin has a valid smoke fixture
 ./le repo compiles check             # Compile what git holds, not the working tree
 ```
 
 `./le repo compiles check` is described on the [building](building) page. It is the only action that compiles the committed population; everything else on this page builds your working tree.
 
-Test what your change reaches: its packages, the feature tags they build under, and the functional suites that exercise them. To test one package while you develop it, `./le job run label unit-pkg command go test -race -tags "$tags" ./internal/...` takes a job slot and carries the tags. The full verification (`./le verify current`) is the release check: it takes hours, refuses to start without a terminal, and GitHub CI runs it on every push.
+Test what your change reaches: its packages, the feature tags they build under, and the functional suites that exercise them. For one package while you develop it:
+
+```bash
+./le test unit pkg path ./internal/core/textbuf/                # One package, race detector and feature tags on
+./le test unit pkg path ./internal/core/textbuf/ run TestName   # One test in it
+./le test unit pkg changed                                      # The packages your change reaches
+./le repo changed scope print both                              # Name the tests that cover the change
+```
+
+It refuses `./...`, and a run in which no test ran exits 1. For a flag it does not take (`-v`, `-count`, `-bench`), use `./le job run label unit-pkg command go test -race -tags "$tags" ...`.
+
+The full verification, `./le verify current`, is the maintainer's release check: it takes hours and refuses to start without a terminal. GitHub CI runs the same stages on every push. Contributors do not run it, and no AI agent runs any `./le verify` command: the evidence for a change is the scoped tests above.
 
 ## Running specific tests
 
-The runner inside `le` drives the functional suite. Listing and running individual tests is a handful of flags.
+The runner inside `le` drives the functional suite. Listing and running individual tests is a handful of flags. Test ids start at 1, and a test can also be given by its exact name.
 
 ```bash
-./le test bgp encode --list               # List the encode tests
-./le test bgp encode 4 5 6                # Run specific tests by index
+./le test bgp encode --list               # List the encode tests: position, id and name
+./le test bgp encode 4 5 6                # Run specific tests by id
+./le test bgp parse simple-v4             # Run one test by exact name
 ./le test bgp encode --all                # Run all encode tests
-./le test bgp plugin --list
-./le test bgp plugin --all
+./le test bgp plugin --pattern lg- --list # List the tests whose name contains "lg-"
+./le test bgp plugin --start 42           # Resume at id 42 and run every later test
 ./le test bgp reload --all
 ```
+
+These selectors belong to the suite's own runner. `./le test functional <suite>` always runs a whole suite and refuses them.
 
 Stress-testing a flaky test:
 
 ```bash
-./le test bgp encode --count 10 0 1       # Run tests 0 and 1, ten times each
+./le test bgp encode --count 10 1 2       # Run tests 1 and 2, ten times each
+./le test stress-repro run suite plugin test 42   # Repeat one test under CPU, GC and process pressure
 ```
 
 If a test passes nine times and fails once, it is flaky and it is a bug. Do not land a PR that introduces a flake.
@@ -68,24 +85,34 @@ A minimal parse test:
 ```text
 stdin=config:terminator=EOF_CONF
 bgp {
-    peer test-peer {
-        remote {
-            ip 127.0.0.1;
-            as 65533;
+    peer peer1 {
+        connection {
+            remote { ip 127.0.0.1; }
+            local { ip 127.0.0.1; }
         }
-        router-id 10.0.0.2;
-        local-as  65533;
+        session {
+            asn { local 65533; remote 65533; }
+            router-id 10.0.0.2;
+        }
     }
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze bgp validate -:stdin=config
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=0
 ```
 
 The runner parses the file, executes the commands in order, and asserts the expectations. If an expectation fails, the runner prints a diff showing what it expected and what it saw.
 
 The existing `.ci` files under `test/` are the best reference for how to write a new one. Start with the closest existing test, copy it, and edit.
+
+Write a new test as a draft first. Files under `test/draft/<suite>/` are ignored by git and skipped by every gate, and `--draft` runs them:
+
+```bash
+./le test bgp plugin --draft --all        # Run only the drafts of the plugin suite
+```
+
+Move the file to `test/<suite>/` once it passes under load.
 
 ### Exit code 0 is not an assertion
 
@@ -118,7 +145,7 @@ Every QEMU target boots the runtime kernel this tree builds, never the stock Alp
 
 The guard fails closed and never falls back. It compares the staged `tmp/kernel/vmlinuz` against the durable cache entry for this host's architecture, so a kernel of the wrong architecture, or one staged before a config fragment changed, is refused by name rather than dying mid-boot.
 
-The switch is why the firewall suite runs at all. Its 23 tests were skipped by default because `nft` set-element timeouts crashed the stock Alpine kernel, and the in-tree 7.1.4 kernel has no separate Kconfig symbol for that surface: `NFT_RBTREE`, `NFT_PAYLOAD`, `NFT_META`, `NFT_COUNTER`, and `NFT_OBJREF` are folded into `nf_tables`. The switch also exposed that `CONFIG_NF_TABLES_INET` was never requested, so the `inet` family Ze's own config offers made the firewall plugin fail startup and the daemon exit.
+This is why the firewall suite can run there: `nft` set-element timeouts crash the stock Alpine kernel.
 
 `./le test qemu guest-binaries` builds the daemons a guest tests against, and `./le test qemu all` runs the whole suite inside the VM. `./le test qemu run` boots the same guest and runs one command in it, sharing the tree. Other `./le test qemu` actions boot targeted scenarios: the installer and its ISO, crash capture, VRRP against keepalived, MOBIKE, PPPoE against accel-ppp, and a Docker lab on Ze's image.
 
@@ -199,7 +226,7 @@ A test file nothing runs and a test that cannot fail both read as coverage while
 
 Before you submit a patch:
 
-1. The tests your change reaches are green: its packages under `./le test unit` or `./le job run`, and the functional suites that exercise it.
+1. The tests your change reaches are green: its packages under `./le test unit pkg`, and the functional suites that exercise it.
 2. `./le repo compiles check` is green once the commit lands.
 3. Any new code has unit tests.
 4. Any new user-facing behaviour has a functional test.

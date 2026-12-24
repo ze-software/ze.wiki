@@ -34,11 +34,11 @@ The detailed ledger breakdown below comes from an earlier snapshot (2026-11-09) 
 
 | Question | Answer | Where to check |
 |---|---|---|
-| Which documents are held to this? | 204 enrolled of 242 summaries: 196 RFCs, 7 IETF drafts, and the sFlow v5 specification | `rfc/enrolled.txt`, generated from each summary's `Meta` table |
+| Which documents are held to this? | 204 enrolled of 242 summaries: 196 RFCs, 7 IETF drafts, and the sFlow v5 specification | `standards/rfc/enrolled.txt`, generated from each summary's `Meta` table |
 | Held to what? | 4,817 gated MUST-level requirements, one per extracted obligation, out of 5,382 MUST-level requirements across all summaries | header of `ai/RFC-REQUIREMENTS.md` |
 | What counts as proof? | a positive **and** a negative test, each naming the requirement identifier | `RFC requirement:` tags in the tests |
 | How many are proven that way? | about half. The rest each carry a written annotation, and the `{single-polarity}` ones are proven in the one direction that exists | `Both` and `Annotated` columns of the index, per document |
-| What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `rfc/short/<stem>.md`, [`rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) |
+| What happens when an obligation is not met? | a `{gap}` annotation saying so, and a matching disclosure on the public status page | `standards/rfc/short/<stem>.md`, [the RFC compliance pages](https://ze-software.net/release/master/quality/rfc-compliance/) |
 | What enforces it? | 45 check functions in `./le rfc check` | `grep -h '^func check' internal/le/rfc/check*.go` |
 | Is any enforced requirement unaccounted for? | one, in RFC 9234, proven in one direction only. The other 374 requirements that still owe work sit in summaries that are not enrolled | `Outstanding` column of the index |
 
@@ -46,19 +46,20 @@ Three files are worth opening before the rest of this page makes sense.
 
 | File | What it holds |
 |---|---|
-| [`ai/RFC-REQUIREMENTS.md`](https://github.com/ze-software/ze/blob/main/ai/RFC-REQUIREMENTS.md) | The index. Coverage per RFC, the audit, discrimination and extraction rollups, and the declared remainder. About 100 KB. |
-| `rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. 231 files. |
-| [`docs/features/rfc-status.md`](https://github.com/ze-software/ze/blob/main/docs/features/rfc-status.md) | The plain-English view: one row per RFC, with the named gaps written out in prose. |
+| `ai/RFC-REQUIREMENTS.md` | The index. Coverage per RFC, the audit, discrimination and extraction rollups, and the declared remainder. |
+| `standards/rfc/requirements/<stem>.md` | One file per document, holding that document's requirement rows with the tests that prove each one. |
+| `docs/features/rfc-status.md` | The public support claim: one row per RFC, with its unmet requirements named. |
 
-The split is recent. The ledger used to be one generated file of 1,073,168 bytes, so reading one RFC's coverage meant opening a megabyte, and moving one tagged test rewrote the whole file. Read one document without opening the index:
+All three are generated from the summaries and the test tags, and none is kept in git, so you will not find them on GitHub. The same goes for `standards/rfc/enrolled.txt` and `standards/rfc/not-enrolled.txt`. In a checkout, write them and read one document:
 
 ```bash
-cat rfc/requirements/rfc7606.md
+./le rfc update
+cat standards/rfc/requirements/rfc7606.md
 ```
 
 ## Requirements have identifiers, and tests bind to them
 
-A tracked document gets a summary under `rfc/short/<stem>.md`. The summary is a compression of the normative text, not a paraphrase of it: each MUST-level line quotes the obligation and carries a permanent identifier of the form `RFC7606-7.1-1`, meaning RFC 7606, section 7.1, first obligation.
+A tracked document gets a summary under `standards/rfc/short/<stem>.md`. The summary is a compression of the normative text, not a paraphrase of it: each MUST-level line quotes the obligation and carries a permanent identifier of the form `RFC7606-7.1-1`, meaning RFC 7606, section 7.1, first obligation.
 
 That identifier is the contract. A test claims a requirement by naming it in a comment:
 
@@ -71,7 +72,7 @@ That identifier is the contract. A test claims a requirement by naming it in a c
 
 Both directions are required. A test that only proves the accept case still passes when the code accepts everything, and a test that only proves the reject case still passes when the code rejects everything. Demanding both means the pair fails on a blanket answer in either direction.
 
-The links in `rfc/requirements/` are derived from those tags, never written by hand. Nobody maintains a table of which test covers which requirement, so nobody can quietly fix the table instead of the code. Identifiers are also allocated on a ratchet, which here means a check that only lets a number move one way: a new identifier cannot reuse one a section has already issued.
+The links in `standards/rfc/requirements/` are derived from those tags, never written by hand. Nobody maintains a table of which test covers which requirement, so nobody can quietly fix the table instead of the code. Identifiers are also allocated on a ratchet, which here means a check that only lets a number move one way: a new identifier cannot reuse one a section has already issued.
 
 ## What a green build actually proves
 
@@ -114,7 +115,7 @@ Further one-way checks cover public disclosure, the audit verdicts described bel
 
 The fourth one exists for an unglamorous reason. Without it, deleting a checklist line would be the cheapest route from red to green, cheaper than declaring a gap, because a gap costs a public disclosure row. The check would then be pressuring contributors to hide obligations rather than declare them. Correcting a misquote is still allowed: you edit the text under the same identifier.
 
-A separate check closes the matching hole on the public side: a newly enrolled RFC needs a row on the public status page, and an existing row cannot be deleted while its RFC stays enrolled. A gap admitted privately in a summary must be disclosed publicly. When a status row spells out how many requirements are missing, that number must equal the real count of gap annotations. And every summary in the tree is either enrolled or carries a recorded reason in `rfc/not-enrolled.txt`. Four properties of the public page are machine-checked. The rest of it, including the `Status` word itself, is a human judgement, and the page says so at the top.
+A separate check closes the matching hole on the public side: a newly enrolled RFC needs a row on the public status page, and an existing row cannot be deleted while its RFC stays enrolled. A gap admitted privately in a summary must be disclosed publicly. When a status row spells out how many requirements are missing, that number must equal the real count of gap annotations. And every summary in the tree is either enrolled or carries a recorded reason in `standards/rfc/not-enrolled.txt`. Four properties of the public page are machine-checked. The rest of it, including the `Status` word itself, is a human judgement, and the page says so at the top.
 
 ## The honest part
 
@@ -132,23 +133,20 @@ The annotations plus the requirements proven in both directions account for ever
 
 A bare annotation is rejected: the checker requires a reason on every one. The convention is to name the function and file that fail the obligation, which most do, though the checker cannot enforce that the anchor stays current.
 
-Three real gaps from `rfc/short/rfc4271.md`, chosen because the base BGP specification is the least comfortable place to have any:
+On 2026-12-23 the base BGP specification carries two gaps, both in `standards/rfc/short/rfc4271.md` and both for the same missing timer:
 
 | Requirement | What Ze does instead |
 |---|---|
 | `RFC4271-9.2.1.1-2` | there is no MinRouteAdvertisementIntervalTimer, so successive UPDATEs to one set of destinations are not spaced |
-| `RFC4271-9.1.2-1` | an unresolvable NEXT_HOP does not exclude the route from the decision process |
-| `RFC4271-8.2.1-3` | an incoming connection does not get its own state machine. The accepted connection is handed to the peer's existing session |
+| `RFC4271-9.2.1.1-3` | with no such timer, a route is advertised as soon as it is selected, not at the end of an interval |
 
-RFC 4271 carries 19 `{gap}` annotations today, and each is named in prose on the public status page, most with the source location. Somebody deciding whether Ze suits their network can find out what it does not do without reading the code.
-
-Two gaps this page listed on 2026-08-01 are closed. `RFC4271-5-3` (the Partial bit on a re-advertised unrecognized transitive attribute) and `RFC4271-5.1.4-1` (MULTI_EXIT_DISC leaking to a second neighbouring AS) each now carry a test pair, and the MED one carries an interop scenario as well.
+Each gap is written out in the summary, most with the source location, and published on the website. Somebody deciding whether Ze suits their network can find out what it does not do without reading the code.
 
 ## What the checks cannot see
 
 The checker can only judge requirements somebody wrote down. An obligation never extracted from the RFC is invisible to it, and silence is not conformance.
 
-That hole has its own artifact. Enrolling a document now requires an extraction sign-off under `rfc/extraction/<stem>.json`, in which a reviewer classifies every normative site and every section of the full text. Only the classifications are written by hand: the sites, the sections, the quotes and every published count are derived from the source text when the check runs, and an artifact that edits a derived field is refused. A generated skeleton can never pass, because every site starts unclassified and an unclassified site fails. Mass-producing sign-offs makes the tree redder, not greener.
+That hole has its own artifact. Enrolling a document now requires an extraction sign-off under `standards/rfc/extraction/<stem>.json`, in which a reviewer classifies every normative site and every section of the full text. Only the classifications are written by hand: the sites, the sections, the quotes and every published count are derived from the source text when the check runs, and an artifact that edits a derived field is refused. A generated skeleton can never pass, because every site starts unclassified and an unclassified site fails. Mass-producing sign-offs makes the tree redder, not greener.
 
 Two patterns are worth naming, because both were caught this way:
 
@@ -157,7 +155,7 @@ Two patterns are worth naming, because both were caught this way:
 
 The sign-off also records which register the walk could use, and that grade is derived from the source text rather than claimed: `rfc2119` when the document uses capitalised keywords, `prose` when it states obligations in indicative modals, and `manual-walk` when no mechanical inventory exists at all. An artifact claiming a stronger grade than the derivation supports is refused.
 
-That backlog has been drained. **All 204 enrolled documents carry a sign-off** (123 `rfc2119`, 78 `prose`, 3 `manual-walk`), and none is left exempt. `./le rfc extraction report` prints the counts. The drain schedule in `rfc/drain-budget.txt` still ships at rate 0.
+That backlog has been drained. **All 204 enrolled documents carry a sign-off** (123 `rfc2119`, 78 `prose`, 3 `manual-walk`), and none is left exempt. `./le rfc extraction report` prints the counts. The drain schedule in `standards/rfc/drain-budget.txt` still ships at rate 0.
 
 The largest is RFC 7296 (IKEv2): 261 normative sites, 240 mapped to a requirement, 21 excluded with a reason, against 234 gated rows. Two of those exclusions are relocated to a named spec that owes the obligation, and the check refuses the sign-off once that spec stops naming it.
 
@@ -177,19 +175,19 @@ The fingerprint is keyed on the tagged unit, which is the enclosing top-level te
 
 The audit is **sampled, not total**: 2,241 of the 3,005 requirements it could judge carry a verdict, across 159 of the 204 enrolled documents. Of the 2,404 recorded verdicts, 2,294 are fresh `enforced` verdicts and 110 are audited but not proven, each named in the index. The mechanical checks cover the rest.
 
-A second proof reads what a tag claims rather than the test's verdict. A discrimination record under `rfc/discrimination/` stores a break of the producing code under which the tagged test went red, then green again once restored, and `./le rfc check` replays it on every run. 6,742 tagged units carry such a proof and 11 carry a checked escape (no break exists); 2,720 of the 8,933 tagged units on gated requirements are a grandfathered backlog, and any newly tagged test owes its record in the same change.
+A second proof reads what a tag claims rather than the test's verdict. A discrimination record under `standards/rfc/discrimination/` stores a break of the producing code under which the tagged test went red, then green again once restored, and `./le rfc check` replays it on every run. 6,742 tagged units carry such a proof and 11 carry a checked escape (no break exists); 2,720 of the 8,933 tagged units on gated requirements are a grandfathered backlog, and any newly tagged test owes its record in the same change.
 
 ## Adding a document
 
 The workflow, in order:
 
-1. **Summarise first.** Write `rfc/short/<stem>.md` before any spec, giving every MUST-level line a permanent identifier. This forces "is this document worth implementing here" to be answered against a real list rather than an impression.
+1. **Summarise first.** Write `standards/rfc/short/<stem>.md` before any spec, giving every MUST-level line a permanent identifier. This forces "is this document worth implementing here" to be answered against a real list rather than an impression.
 2. **Spec it.** A spec under `plan/` names the sections in scope, the acceptance criteria, and what is out of scope.
 3. **Write the tests first,** tagged with the requirement identifiers, in both directions.
 4. **Write the code,** citing the section in a comment at each non-trivial decision.
-5. **Enrol it** in `rfc/enrolled.txt` once every requirement is proven or reasoned. Writing a summary does not enrol anything: enrolment is a separate, deliberate act, and it is the moment the checks start holding you to the document permanently. It also needs the source text under `rfc/full/` or `rfc/drafts/`, and, for a new enrolment, a public status row and an extraction sign-off.
+5. **Enrol it** in `standards/rfc/enrolled.txt` once every requirement is proven or reasoned. Writing a summary does not enrol anything: enrolment is a separate, deliberate act, and it is the moment the checks start holding you to the document permanently. It also needs the source text under `standards/rfc/full/` or `standards/rfc/drafts/`, and, for a new enrolment, a public status row and an extraction sign-off.
 
-A new summary cannot sit there unenrolled: once written, it must be enrolled in the same change. An older summary can sit in the declared remainder instead, recorded in `rfc/not-enrolled.txt` with a reason, and those two files between them account for all 242 summaries in the tree. 38 sit in that remainder today:
+A new summary cannot sit there unenrolled: once written, it must be enrolled in the same change. An older summary can sit in the declared remainder instead, recorded in `standards/rfc/not-enrolled.txt` with a reason, and those two files between them account for all 242 summaries in the tree. 38 sit in that remainder today:
 
 | Kind | Count | What it means |
 |---|---|---|
@@ -219,7 +217,7 @@ Worth stating plainly, since the rest of the page is a list of things that are c
 
 ```bash
 ./le rfc check                          # the checks themselves, also a stage of the full verification CI runs
-./le rfc update                         # regenerate the index and every rfc/requirements/ file
+./le rfc update                         # regenerate the index and every standards/rfc/requirements/ file
 ./le rfc extraction report              # extraction sign-off counts
 ./le rfc extraction create stem rfc7296 # write an unclassified extraction skeleton
 ./le rfc extraction classify            # apply authored decisions to a skeleton
@@ -239,4 +237,4 @@ Run them on a clean checkout. The check refuses to run against a stale index, so
 - [Coding standards](coding-standards) for the test-first rule this depends on.
 - [Contributing](contributing) for the spec-first workflow.
 - [Claude Code](claude-code) for `/ze-rfc` and `/ze-rfc-audit`.
-- `plan/records/rfc-counting-history.md`, `ai/rules/rfc-compliance.md`, `internal/le/rfc/` and `rfc/extraction/README.md` in the repo are the authoritative versions of everything above.
+- `plan/records/rfc-counting-history.md`, `ai/rules/rfc-compliance.md`, `internal/le/rfc/` and `standards/rfc/extraction/README.md` in the repo are the authoritative versions of everything above.

@@ -76,5 +76,7 @@ The mocks stand in for external services, but they do not generate FRR or BIRD c
 
 ## See also
 
-- [Testing](testing) for the full test suite overview and Make targets.
+- [Testing](testing) for the full test suite overview.
 - [Chaos testing](chaos-testing) for the chaos orchestrator and FRR/BIRD multi-daemon runs.
+
+> Adapted from [main/docs/functional-tests.md](https://github.com/ze-software/ze/blob/main/docs/functional-tests.md).

@@ -14,7 +14,7 @@ Ze renamed the Linux backend selector values to `kernel` across all three forwar
 | `firewall backend` | Secondary | `firewall`, `system conntrack` | `kernel` | `kernel`, `vpp` | `nft` |
 | `traffic control backend` | Secondary | `traffic control` | `kernel` | `kernel`, `vpp` | `tc` |
 
-When a secondary selector is active (set explicitly, governing a configured root, or followed by an active table producer), its value must match `interface backend`. An unused secondary selector left at its default refuses nothing. Setting any selector to a value that no backend in the build registers is refused with the schema default as the fix.
+When a secondary selector is active (set explicitly, governing a configured root, or followed by an active table producer), its value must match `interface backend`. An unused secondary selector left at its default refuses nothing. A selector whose value no backend in the build registers is refused, whether you wrote the value or it is the default. The fix is the schema default when the build registers it, otherwise the first backend the build does register. A build with no backend for the selector points you to `ze show plugin list` instead.
 
 A matching VPP configuration pairs the selectors:
 
@@ -69,6 +69,7 @@ These features program rules through a component backend selector. When any of t
 | `anomaly-shape` | `anomaly shape` | `firewall backend` | Config root present | Anomaly shaping registers firewall tables. |
 | `copp` | `control-plane-protection` | `firewall backend` | Config root present | Control-plane protection registers firewall tables. |
 | `ddos-local` | `ddos local` | `firewall backend` | Config root present | Local DDoS mitigation registers firewall tables. |
+| `firewall-wireguard` | `interface wireguard` | `firewall backend` | A WireGuard interface has `allow-from` or `deny-from` | WireGuard [source access lists](source-access-lists) register firewall tables. |
 | `flowspec-firewall` | `flowspec-firewall` | `firewall backend` | Plugin selected in config or `--plugin` | FlowSpec firewall bridge registers firewall tables. |
 
 ## Fixed-plane and host-side features
@@ -85,6 +86,7 @@ Host-side features (such as `sysctl`) stay accepted on every data plane. Keys th
 | `ike` | `vpn ipsec` | `kernel` | no | IPsec programs Linux kernel XFRM state only. |
 | `l2tp` | `environment l2tp server` | `kernel` | no | L2TP programs Linux PPP interfaces in the kernel only. |
 | `policy-routes` | `policy route` | `kernel` | no | Policy routing programs Linux kernel `ip rule` entries and nftables marks. |
+| `routing-table` | `routing rule` | `kernel` | no | Standalone routing rules program Linux kernel `ip rule` entries. |
 | `sysctl` | `sysctl` | `kernel` | yes | Sets Linux host kernel tunables on any data plane. |
 
 ## Interfaces: kernel vs VPP matrix
@@ -108,7 +110,7 @@ The config engine walks the written configuration before applying schema default
 
 In addition to YANG `ze:backend` gates, the VPP verifiers enforce per-rule and per-qdisc compatibility limits before apply:
 
-- **Firewall on VPP:** Filter chains translate to VPP ACL rules and NAT chains translate to VPP NAT44-ED. VPP refuses `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `tproxy`, `socket-transparent`, `destination-local`, `fib`, `dynamic` address groups, `external` address groups (`/policy/address-group/external`), `add-to-group`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set`, `control-plane-protection`, and `firewall irr interface` bindings. SNAT and masquerade refuse source-address matches on VPP, and DNAT requires both `protocol` and `destination-port`. See [Firewall](firewall) for the complete table.
+- **Firewall on VPP:** Filter chains translate to VPP ACL rules and NAT chains translate to VPP NAT44-ED. VPP refuses `connection-mark`, `connection-mark-set`, `notrack`, `tcp-mss-clamp-to-pmtu`, `flowtable`, `tproxy`, `socket-transparent`, `destination-local`, `fib`, `dynamic` address groups, `external` address groups (`/policy/address-group/external`), `add-to-group`, `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `hop-limit`, `tcp-mss`, `control-plane-protection`, and `firewall irr interface` bindings. SNAT and masquerade refuse source-address matches on VPP, and DNAT requires both `protocol` and `destination-port`. See [Firewall](firewall) for the complete table.
 - **Policy-routing local routes:** `/routing/table/static/route/local` (`RTN_LOCAL` routes used with TPROXY mark routing rules) is `kernel`-only and refused under `interface backend vpp`.
 - **Traffic control on VPP:** Supports `htb` and `tbf` qdiscs with `dscp` and `protocol` filters. Root qdisc `rate` (`traffic/control/interface/qdisc/rate`), `mark` filters, and other qdiscs are refused on VPP. See [Traffic Control](traffic-control) for the full matrix.
 

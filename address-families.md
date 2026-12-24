@@ -13,11 +13,11 @@ These four families work without any plugin.
 | IPv4 Multicast | `ipv4/multicast` | 1 / 2 |
 | IPv6 Multicast | `ipv6/multicast` | 2 / 2 |
 
-Enable them under `peer { family { } }`:
+Enable them under `peer { session { family { } } }`:
 
 ```text
 peer upstream {
-    connection { remote { ip 10.0.0.1; } }
+    connection { remote { ip 10.0.0.1; } local { ip auto; } }
     session {
         asn { remote 65001; }
         family {
@@ -64,12 +64,12 @@ BGP-LS has one exception: the [`bgp-ls-export`](bgp-ls-export) plugin originates
 
 ## Enabling a plugin-provided family
 
-All NLRI plugins are internal and loaded automatically. List the family under `peer { family { } }`.
+All NLRI plugins are internal and loaded automatically. List the family under `peer { session { family { } } }`.
 
 ```text
 bgp {
     peer upstream {
-        connection { remote { ip 10.0.0.1; } }
+        connection { remote { ip 10.0.0.1; } local { ip auto; } }
         session {
             asn { remote 65001; }
             family {
@@ -85,21 +85,15 @@ If the family is listed but the plugin is not loaded, Ze fails to start with an 
 
 ## Capability negotiation
 
-Ze advertises every enabled family in the Multiprotocol Extensions capability (RFC 4760) during OPEN. A peer configured without an explicit `family` block advertises only families decoded by plugins attached to that peer, falling back to RFC 4271 implicit `ipv4/unicast` when no decode plugin is attached. The session only negotiates the families both peers advertise. If the local side lists `ipv4/unicast` and `ipv6/unicast` and the peer lists only `ipv4/unicast`, only `ipv4/unicast` is active.
+Ze advertises every enabled family in the Multiprotocol Extensions capability (RFC 4760) during OPEN. A peer configured without an explicit `family` block falls back to the implicit `ipv4/unicast` of RFC 4271, unless a decode plugin is attached to that peer: Ze then advertises the families it decodes. The session only negotiates the families both peers advertise. If the local side lists `ipv4/unicast` and `ipv6/unicast` and the peer lists only `ipv4/unicast`, only `ipv4/unicast` is active.
 
-The `show bgp peer | limit peer <name> | capabilities` command shows the negotiated result after the session is up.
+The `show bgp peer | limit name <name> | capabilities` command shows the negotiated result after the session is up.
 
 ```text
-ze# show bgp peer | limit peer upstream | capabilities
-capabilities {
-    four-octet-asn       yes
-    route-refresh        yes
-    add-path             yes
-    graceful-restart     yes
-    extended-message     yes
-    families [ ipv4/unicast ipv6/unicast ]
-}
+ze# show bgp peer | limit name upstream | capabilities
 ```
+
+`families` lists the negotiated families. `add-path`, `asn4`, `route-refresh`, `extended-message` and `graceful-restart` report the capabilities.
 
 ## Prefix limits per family
 
@@ -114,7 +108,7 @@ family {
 }
 ```
 
-The `warning` defaults to 90% of `maximum` when not set. When the received prefix count crosses the warning threshold upward, the BGP reactor pushes a `bgp/prefix-threshold` warning onto the operational report bus, which shows up in `ze show warnings` and on the CLI login banner. When the count crosses the maximum, the session is torn down with NOTIFICATION Cease/MaxPrefixes (subcode 1) unless `teardown false` is set.
+The `warning` defaults to 90% of `maximum` when not set. When the received prefix count crosses the warning threshold upward, the BGP reactor pushes a `bgp/prefix-threshold` warning onto the operational report bus, which shows up in `ze show warnings` and on the CLI login banner. When the count crosses the maximum, the session is torn down with NOTIFICATION Cease/MaxPrefixes (subcode 1) unless `teardown false` is set. With `teardown false` the session stays up and Ze drops whole each UPDATE that crosses the maximum.
 
 ### What the count holds: `offered` or `installed`
 
@@ -134,7 +128,7 @@ family {
 | Value | The count holds | A peer re-announcing the same prefix |
 |---|---|---|
 | `offered` (default) | Every announcement the peer sends, the announcements of a dropped UPDATE included. It rises on an announcement and falls on a withdrawal, whatever prefix each one names | Raises the count again. The peer holds the same route, and the count says it holds two |
-| `installed` | The set of prefixes this family currently holds, keyed on each NLRI's whole wire encoding, path identifier included. The count is that set's size | Nothing. The prefix is already in the set |
+| `installed` | The set of prefixes this family currently holds, keyed on the identity of the route in its family: the Route Distinguisher and path identifier count, and labels do not. The count is that set's size | Nothing. The prefix is already in the set |
 
 A peer re-announces a prefix whenever it changes an attribute, which is ordinary BGP. `offered` reads that second announcement as a second prefix and `installed` reads it as the prefix it already has, so `offered` can sit above the maximum while the peer holds far fewer routes.
 
@@ -170,7 +164,6 @@ RFC 8950 Extended Next Hop lets you advertise IPv4 NLRI with an IPv6 next-hop or
 capability {
     nexthop {
         ipv4/unicast ipv6;
-        ipv4/unicast ipv4;
     }
 }
 ```

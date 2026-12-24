@@ -45,7 +45,7 @@ The former standalone `ze-chaos`, `ze-perf`, `ze-analyse`, and `ze-test` binarie
 
 ### Components
 
-`internal/component/` holds 47 subsystem directories. Core infrastructure and key subsystems include:
+`internal/component/` holds the subsystem directories. Core infrastructure and key subsystems include:
 
 | Directory | Subsystem |
 |---|---|
@@ -73,7 +73,7 @@ The EventBus interface is defined in `pkg/ze/eventbus.go`, not in a separate com
 
 ### BGP plugins
 
-`internal/component/bgp/plugins/` holds 31 BGP plugin directories. Each plugin is a self-contained directory with its `register.go`, handler code, built-in YANG schema under `yang/`, and tests.
+`internal/component/bgp/plugins/` holds the BGP plugin directories. Each plugin is a self-contained directory with its `register.go`, handler code, built-in YANG schema under `yang/`, and tests.
 
 ```text
 internal/component/bgp/plugins/
@@ -102,7 +102,7 @@ internal/component/bgp/plugins/
 
 ### System plugins
 
-`internal/plugins/` holds 71 non-BGP plugin directories handling domain policy outside the BGP engine and CLI verb providers (`*-cmd`). Examples include `fib/` (`fib/kernel`, `fib/dummy`, and post-release `fib/vpp`), `iface/`, `firewall/`, `ospf/`, `isis/`, `ldp/`, `rsvpte/`, `vrrp/`, `static/`, `irr/`, `flowexport/`, `trafficusage/`, `dhcpserver/`, `dnsresolver/`, `ntp/`, `exabgp/`, `init/`, `support/`, `thanks/`, and `container/` (Future / Pre-Alpha). Configuration binds plugins and external programs under the unified `bus { }` block.
+`internal/plugins/` holds the non-BGP plugin directories, handling domain policy outside the BGP engine and CLI verb providers (`*-cmd`). Examples include `fib/` (`fib/kernel`, `fib/dummy`, and post-release `fib/vpp`), `iface/`, `firewall/`, `ospf/`, `isis/`, `ldp/`, `rsvpte/`, `vrrp/`, `static/`, `irr/`, `flowexport/`, `trafficusage/`, `dhcpserver/`, `dnsresolver/`, `ntp/`, `exabgp/`, `init/`, `support/`, `thanks/`, and `container/`. Configuration binds plugins and external programs under the unified `bus { }` block.
 
 ### Core
 
@@ -147,7 +147,7 @@ The development entry point. `le` at the root is a `/bin/sh` dispatcher that bui
 
 ## standards
 
-Standards contracts and compliance indices. `standards/rfc/` holds the RFC indices, requirements, extraction sign-offs, and short extracts (moved from `rfc/`). Non-RFC publisher contracts live under `standards/<publisher>/` (`grub/`, `linux/`, `onie/`, `uefi/`).
+Standards contracts and compliance indices. `standards/rfc/` holds the RFC indices, requirements, extraction sign-offs, and short extracts (moved from `rfc/`). Non-RFC publisher contracts live under `standards/<publisher>/` (`grub/`, `linux/`, `onie/`, `uefi/` and others).
 
 ## plan
 
@@ -164,4 +164,4 @@ The spec directory. Every feature lands as a spec under `plan/` before any code 
 - [Coding standards](coding-standards) for the rules that land inside files.
 - `main/AGENTS.md` for the canonical repo map.
 
-> Adapted from [main/AGENTS.md](https://github.com/ze-software/ze/blob/main/AGENTS.md).
+> Adapted from [main/ai/INSTRUCTIONS.md](https://github.com/ze-software/ze/blob/main/ai/INSTRUCTIONS.md).

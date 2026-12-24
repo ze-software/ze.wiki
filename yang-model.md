@@ -62,12 +62,13 @@ Ze adds a small set of YANG extensions on top of the standard types. The ones yo
 
 Every place that touches the config tree runs the same validators. That includes commit on the SSH CLI, save in the web UI, a commit from the REST API, a commit from an MCP tool, `ze config validate` on a file, daemon startup, and SIGHUP reload. There is one set of rules, and it is enforced in one place: the YANG parser and the validators that sit behind it.
 
-**The registered `ze:validate` value validators run at daemon start and on reload.** Until recently they ran in `ze config validate`, in the API commit hook, and in the web editor, and nowhere else, so a config edited by hand and loaded with `ze start` reached the protocol encoders unchecked. One walk now serves both the offline check and the daemon, so the two cannot reach different verdicts on the same bytes.
+**The registered `ze:validate` value validators run at daemon start and on reload.** One walk serves both the offline check and the daemon, so `ze config validate` and `ze start` cannot reach different verdicts on the same file.
 
 A value a registered validator refuses stops the daemon, and fails a SIGHUP reload without touching the running config. There is no override and no force flag. The reload message names the section, the leaf, and the rule:
 
-```
-reload error: reload: parse config: config validation failed: ...
+```text
+reload error: reload: config validation failed:
+isis: isis/net: "49.0001.00" is not a valid IS-IS NET for isis/net: length 4 octets, want 8..20
 ```
 
 A refusal never rewrites the config file on disk. Rollback recovery is declined for a validator refusal and kept for a parse failure, so an operator's typo cannot start the daemon on a config they never wrote. A refusal on a leaf that holds a secret prints the error type and not the value.
@@ -137,18 +138,28 @@ The `backup` endpoint uses the `timeout` default of 30 because it does not set i
 
 ## When validation fails
 
+A value outside an enumeration, a range, a length or a format is refused with the setting's full path, what the leaf accepts, and the line that fixes it. `ze config validate` prints this for a mistyped value in a file:
+
 ```text
-ze# set bgp peer upstream timer receive-hold-time 2
-error: leaf 'receive-hold-time': value 2 out of range (expected 0 or 3..65535)
-
-ze# set bgp peer upstream remote ip 300.0.0.1
-error: leaf 'ip': '300.0.0.1' is not a valid IPv4 address
-
-ze# commit now
-error: bgp/peer[name='new-peer']: required field 'remote/as' is missing
+line 18: bgp peer peer1 session capability route-refresh: "requre" is not an accepted value (did you mean require?)
+route-refresh accepts only these values:
+  enable   Advertise the capability; no enforcement
+  disable  Do not advertise the capability; no enforcement
+  require  Advertise the capability; refuse the session when the peer does not offer it
+  refuse   Do not advertise the capability; refuse the session when the peer offers it
+fix: route-refresh require;
 ```
 
-Every validation error names the path and the specific rule that was violated. The CLI shows them inline; the web UI shows them as red toasts; `ze config validate` prints them with the file and line number; the REST API returns them as JSON with a structured error body.
+The problem and the reason read the same on every surface. Only the start of the first line and the `fix:` line change: a file gets the line to write, and the editor, the web UI, REST, gRPC and gNMI get a `set` command.
+
+A missing mandatory field names the field and the command that supplies it:
+
+```text
+error: load config: config validation failed:
+bgp: bgp/router-id: mandatory field "router-id" is missing: the YANG schema marks bgp/router-id mandatory (RFC 7950 Section 7.6.5); add it with `set bgp router-id <value>`
+```
+
+For scripts, `ze show config validation <file> '|' json` gives each refusal as a diagnostic with its code, path, accepted values and fix.
 
 ## See also
 

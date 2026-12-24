@@ -8,6 +8,7 @@ The rules do not wait for the peer to advertise the capability. RFC 9234 Section
 
 ```text
 bgp {
+    router-id 10.0.0.2;
     peer upstream {
         connection {
             remote { ip 10.0.0.1; }
@@ -37,7 +38,7 @@ bgp {
 
 Role can be set at the group level and overridden per peer, like any other inheritable setting. A role on a dynamic peer group reaches every member of that group.
 
-Ze resolves role configuration by peer ADDRESS. A peer that states no `connection/remote/ip`, and whose name is not itself an address, has its role configuration dropped with a warning naming the peer. The group placeholder `dynamic` on a peer is refused the same way. Both used to be stored under a key nothing could look up, so the role was inert and silent.
+Ze resolves role configuration by peer ADDRESS. A peer that states no `connection/remote/ip`, and whose name is not itself an address, has its role configuration dropped with a warning naming the peer. The group placeholder `dynamic` on a peer is refused the same way.
 
 ## The five roles
 
@@ -119,11 +120,13 @@ Four checks run in order. The first one that fires decides.
 | # | Check | Action |
 |---|---|---|
 | 1 | The route carries OTC and the destination is a Provider, Peer, or RS | Suppress. No source configuration is consulted. |
-| 2 | The destination is a Provider, Peer, or RS, and Ze's role toward the SOURCE is `customer`, `peer`, or `rs-client` | Suppress. This is the Gao-Rexford check. |
+| 2 | The destination is a Provider, Peer, or RS, and Ze's role toward the SOURCE is `customer`, `peer`, `rs-client`, or `rs` (the source is not a Customer) | Suppress. This is the Gao-Rexford check. |
 | 3 | The source states an `export` set and the destination's capability role is outside it | Suppress. Operator policy, not an RFC gate. |
 | 4 | The destination is a Customer, Peer, or RS-Client, the UPDATE advertises a route, and OTC is absent | Add OTC with Ze's local AS for that session. |
 
-Check 2 reads the ingress metadata when the route came through the ingress filter, and falls back to the source peer's own `import` role when it did not. A stored-route replay carries no ingress metadata, and a missing value used to select the permissive branch.
+Check 2 reads the ingress metadata when the route came through the ingress filter, and falls back to the source peer's own `import` role when it did not. A stored-route replay carries no ingress metadata, so the fallback covers it.
+
+On an external session between two public ASNs, a route whose OTC holds a Private Use ASN is withheld too, with the reason `private-otc`. Ze does not rewrite the attribute, and sessions that involve a private ASN, internal ones included, are not affected.
 
 Check 4 does not depend on the source at all. A route from an iBGP peer, a route reflector client, a locally originated route or an API-injected route reaches a Customer WITH OTC. The RFC conditions that rule on the destination only, and without OTC the customer could leak it upward with nothing for a compliant neighbour to catch.
 
@@ -156,9 +159,9 @@ Every drop is counted, and the first drop of each reason raises a warning naming
 | Metric | Reason labels |
 |---|---|
 | `ze_role_route_rejects_total` | `leak`, `malformed-otc` |
-| `ze_role_route_suppressions_total` | `otc-present`, `source-role`, `export-set`, `role-unrecorded` |
+| `ze_role_route_suppressions_total` | `otc-present`, `source-role`, `export-set`, `role-unrecorded`, `private-otc` |
 
-A suppression used to be logged at debug with no counter, so a peer whose role was never negotiated could have its advertisements withheld invisibly.
+That is seven series in all. Peer identity is in the log line, never in a label.
 
 ## Dynamic peer groups
 
@@ -220,17 +223,20 @@ When strict is off (the default), Ze proceeds even if the peer does not advertis
 
 When `role` is not configured for a peer, and that peer advertised no Role capability, no OTC rule fires for it. Routes it sends are not checked and routes sent to it are neither suppressed nor stamped. The engine does not invent a default role: you either declare one or you do not.
 
-Ze says so rather than passing in silence. The role plugin writes one warning naming how many peers and dynamic groups declare no role and the first few by name, each time it installs a config (at start and at every reload) and when `ze config validate` checks one. `ze doctor` reports every one of them under `doctor-bgp-peer-no-role`.
+Ze says so rather than passing in silence. The role plugin writes one warning naming how many peers and dynamic groups declare no role and the first few by name, each time it installs a config (at start and at every reload) and when `ze config validate` checks one. `ze doctor` reports every one of them under `doctor-bgp-peer-no-role`. An iBGP peer is left out, because a role describes an eBGP relationship.
+
+Do not configure a role on an EBGP session that mixes relationships, such as customer for some prefixes and peer for others: RFC 9234 Section 6 forbids it. Leave the `role` block out, or split the relationship over several sessions and give each its own role.
 
 The source side is different, and deliberately so. A route whose SOURCE has no role configuration still reaches a Customer, Peer or RS-Client destination with OTC, because check 4 above conditions the stamp on the destination alone. That covers an iBGP peer, a route reflector client, a locally originated route and an API-injected route.
 
 ## Verification
 
 ```bash
-ze cli -c "peer upstream capabilities"
+ze cli -c "show bgp peer | limit name upstream"
+ze doctor
 ```
 
-The capabilities block shows whether Role was negotiated, which role each side declared, and which side is strict. A session where Role did not negotiate shows `role: no` in the output.
+With `strict true`, an `established` session means that the peer advertised a Role that pairs with yours. A mismatch, or a missing capability under strict mode, ends the session with a Role Mismatch NOTIFICATION, which the row shows as the last notification (code 2, subcode 11). `ze doctor` names the peers that declare no role.
 
 ```bash
 ze show warnings            # Look for role-mismatch if the session bounces

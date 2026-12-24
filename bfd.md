@@ -9,8 +9,9 @@ Ze includes a full BFD implementation (RFC 5880/5881/5882/5883) as a plugin. BFD
 | eBGP transit session | Sub-second failure detection without waiting for BGP hold time (default 90 s). |
 | iBGP over a loopback | Multi-hop BFD can accelerate route reconvergence if the IGP alone is too slow. |
 | Static route to a gateway | Withdraw the route when the gateway stops forwarding, even if the physical link is up. |
+| OSPF adjacency | Detect a forwarding failure before the OSPF dead timer expires. |
 
-Do not use BFD between two routers where the IGP already runs fast BFD. The redundant sessions double the packet rate and can amplify instability.
+If an IGP already monitors the same path, the clients share one session. Read [Shared sessions](#shared-sessions) before you choose timers and authentication for another client.
 
 ## Configuration
 
@@ -21,24 +22,24 @@ Profiles are named bundles of timer and feature parameters. Sessions reference a
 ```
 bfd {
     profile fast-link {
-        desired-min-tx-us   50000;    # 50 ms
-        required-min-rx-us  50000;
+        desired-min-tx      50000;    # 50 ms
+        required-min-rx     50000;
         detect-multiplier   3;        # 150 ms detection time
     }
     profile ibgp-loopback {
-        desired-min-tx-us   300000;
-        required-min-rx-us  300000;
+        desired-min-tx      300000;
+        required-min-rx     300000;
         detect-multiplier   5;
     }
 }
 ```
 
-All interval fields are in **microseconds** (RFC 5880 convention).
+All interval leaves are in **microseconds**. Their names carry no unit: the former `desired-min-tx-us`, `required-min-rx-us` and `desired-min-echo-tx-us` are refused. The JSON answer of `show bfd profile` still names its fields with `-us`.
 
 | Leaf | Range | Default | Meaning |
 |------|-------|---------|---------|
-| `desired-min-tx-us` | 1 - 4294967295 | 300000 | Local target transmit rate. |
-| `required-min-rx-us` | 0 - 4294967295 | 300000 | Minimum inter-packet gap the local end can handle. |
+| `desired-min-tx` | 0 - 4294967295 | 300000 | Target interval between the packets Ze sends. Zero means one second. |
+| `required-min-rx` | 0 - 4294967295 | 300000 | Minimum interval Ze asks the peer to leave between packets. Zero means one second. |
 | `detect-multiplier` | 1 - 255 | 3 | Consecutive missed packets that trigger Down. |
 | `passive` | boolean | false | Wait for the peer's first packet instead of transmitting from creation. A single-hop session using a passive profile is refused (RFC 5881 Section 3 requires both ends to be Active): a configured session at load, a BGP peer or static next-hop naming the profile at commit. |
 
@@ -52,8 +53,8 @@ For `simple-password`, RFC 5880 Section 6.7.2 bounds the password at 1 to 16 byt
 bfd {
     persist-dir "/var/lib/ze/bfd";
     profile authenticated-fast {
-        desired-min-tx-us   50000;
-        required-min-rx-us  50000;
+        desired-min-tx      50000;
+        required-min-rx     50000;
         detect-multiplier   3;
         auth {
             type   meticulous-keyed-sha1;
@@ -86,15 +87,15 @@ When the state store refuses to save the TX sequence number, Ze logs the first r
 
 ### Echo mode
 
-Profiles may carry an `echo { desired-min-echo-tx-us N }` block for RFC 5880 S6.4 Echo mode. Echo mode is valid only on single-hop sessions (RFC 5883 Section 3). A configured multi-hop session using an echo profile is refused at load, and a multi-hop BGP peer naming one is refused at commit.
+Profiles may carry an `echo { desired-min-echo-tx N; }` block (default 50000) for RFC 5880 S6.4 Echo mode. Echo mode is valid only on single-hop sessions (RFC 5883 Section 3). A configured multi-hop session using an echo profile is refused at load, and a multi-hop BGP peer naming one is refused at commit.
 
 ```
 bfd {
     profile fast-echo {
-        desired-min-tx-us   100000;
-        required-min-rx-us  100000;
+        desired-min-tx      100000;
+        required-min-rx     100000;
         echo {
-            desired-min-echo-tx-us 50000;
+            desired-min-echo-tx 50000;
         }
     }
 }
@@ -102,7 +103,7 @@ bfd {
 
 ### Enabling BFD on a BGP peer
 
-Add a `bfd { }` container inside a BGP peer's `connection { }` block:
+Add a `bfd { }` container inside a BGP peer's `connection { }` block. The profile it names must exist under the top-level `bfd` block:
 
 ```
 bgp {
@@ -119,7 +120,7 @@ bgp {
         session {
             asn { local 65001; remote 65002; }
             router-id 192.0.2.1;
-            family { ipv4/unicast; }
+            family { ipv4/unicast { prefix { maximum 1000; } } }
         }
     }
 }
@@ -127,7 +128,7 @@ bgp {
 
 On session Established, the reactor opens a BFD session. When BFD reports Down, the reactor tears the BGP session with RFC 9384 Cease NOTIFICATION subcode 10 ("BFD Down") without waiting for the hold timer.
 
-A neighbour taking BFD to AdminDown (for maintenance, say) does NOT tear the BGP session down, in either mode. RFC 5882 Section 4.2 says a client "SHOULD NOT take any control protocol action" on that transition, because AdminDown says nothing about the data path.
+A neighbour taking BFD to AdminDown (for maintenance, say) does NOT tear the BGP session down, in either mode. RFC 5882 Section 4.2 says a client "SHOULD NOT take any control protocol action" on that transition, because AdminDown says nothing about the data path. The same holds when Ze's own side is AdminDown, and a strict-mode peer is not held back by it.
 
 OSPF and a BGP peer to the same neighbour over the same link share one BFD session (RFC 5882 Section 4.4), instead of opening two.
 
@@ -173,9 +174,9 @@ bfd {
 | `hold-down` | 0 ms | How long BFD must stay Up before BGP may establish. Zero establishes on the first Up. A non-zero value damps a flapping link. |
 | `hold-time` | 30 s (1..65535) | Maximum wait for BFD after the peer's OPEN, used only when the negotiated BGP hold time is zero. On expiry Ze sends Cease subcode 10 (BFD Down) and returns to Idle. |
 
-Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer` and `show bgp peer | limit peer <name> | extensive` carry a `bfd-sub-state` field. With `timer { delay-open 5; }` on the same peer, an early remote OPEN still makes Ze send its OPEN but not its KEEPALIVE while BFD is pending; the sub-state shows `CONNECT-DELAYOPEN-BFD-UP-PENDING` or `ACTIVE-DELAYOPEN-BFD-UP-PENDING`, and the same bounds apply.
+Both speakers must advertise capability 74. Against a peer that does not, Ze establishes normally and BFD stays a failure detector. With a non-zero BGP hold time, the ordinary hold timer ends a wait for a BFD session that never comes up. While held, `show bgp peer` and `show bgp peer | limit name <name> | extensive` carry a `bfd-sub-state` field. With `timer { delay-open 5; }` on the same peer, an early remote OPEN still makes Ze send its OPEN but not its KEEPALIVE while BFD is pending; the sub-state shows `CONNECT-DELAYOPEN-BFD-UP-PENDING` or `ACTIVE-DELAYOPEN-BFD-UP-PENDING`, and the same bounds apply.
 
-Set the BGP hold time long enough to cover the hold-down (draft Section 10), and authenticate BFD (Section 12): anything that stops BFD coming Up now stops BGP too.
+Ze refuses a `hold-down` that is not shorter than the configured BGP hold time. During the interval `show bgp peer` shows `state-reason` `bfd-wait` with `reason-detail` `hold-down`. Authenticate BFD (draft Section 12): anything that stops BFD coming Up now stops BGP too.
 
 ### Multi-hop
 
@@ -194,7 +195,7 @@ bfd {
 
 ### Standalone sessions
 
-Sessions without a protocol client. `local` is the source address of every Control packet the session sends and must be an address the host holds; on Linux a send from any other address is refused and logged. Two sessions to the same peer from two local addresses stay two sessions (RFC 5883 Section 4.1), each sending from its own address.
+Sessions without a protocol client. `local` is the source address of every Control packet the session sends and must be an address the host holds; on Linux a send from any other address is refused and logged. On a single-hop session it must also be in a subnet of the interface that holds the peer. A client that names no local address shares the peer's session. A neighbour that runs a session to each of two Ze addresses gets one of them only: the other stays Down, and `ze_bfd_first_packets_ignored_total` counts its packets. Two sessions to the same peer from two local addresses stay two sessions (RFC 5883 Section 4.1), each sending from its own address.
 
 ```
 bfd {
@@ -210,6 +211,8 @@ bfd {
     }
 }
 ```
+
+Set `shutdown true;` on a session to hold it in AdminDown without removing it from the config, and delete the line or set `shutdown false;` to run it again.
 
 ### IPv6 link-local peers
 
@@ -232,7 +235,7 @@ One session carries one authentication configuration. A client whose profile res
 
 OSPF BFD runs unauthenticated: an OSPF interface's `bfd` block takes timers only. OSPF shares a session with another client only when that session runs no authentication; otherwise take OSPF out of BFD on that interface with `bfd { enabled false; }`.
 
-A released session that has heard from its peer stays in `show bfd sessions` as `admin-down` for three Detection Times (RFC 5880 Sections 6.8.1 and 6.8.16). A client that asks for the same session inside that window revives it, discriminator included.
+A released session that has heard from its peer stays in `show bfd` as `admin-down` for three Detection Times (RFC 5880 Sections 6.8.1 and 6.8.16). A client that asks for the same session inside that window revives it, discriminator included.
 
 ## Editing live
 
@@ -254,8 +257,8 @@ Release BGP peers last: a non-strict peer reconnects by itself and can rejoin th
 
 | Command | Description |
 |---------|-------------|
-| `show bfd sessions` | All sessions with state, timers, packet counts. |
-| `show bfd session address <peer>` | Single session detail with transition history. |
+| `show bfd` | All sessions with state, timers, packet counts. |
+| `show bfd \| limit address <peer>` | The session of one peer, with its transition history. |
 | `show bfd profile` | Resolved profiles (add `\| limit name <name>` for one profile). |
 
 ## Prometheus metrics
@@ -267,6 +270,9 @@ Release BGP peers last: a non-strict peer reconnects by itself and can rejoin th
 | `ze_bfd_detection_expired_total` | counter | Detection-timer expirations. |
 | `ze_bfd_tx_packets_total` | counter | Control packets transmitted. |
 | `ze_bfd_rx_packets_total` | counter | Control packets received. |
+| `ze_bfd_auth_failures_total` | counter | Received packets dropped because they failed authentication. |
+| `ze_bfd_send_failures_total` | counter | Packets the host refused to send, by mode and packet kind. |
+| `ze_bfd_first_packets_ignored_total` | counter | Packets of a second session from the same neighbour. |
 
 ## Transport hardening
 

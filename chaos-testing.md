@@ -12,13 +12,13 @@ This section is the operator's view of chaos testing. The deeper architecture re
 
 There are two ways to enable chaos in Ze.
 
-The first is the in-process flag pair on `ze start`.
+The first is a flag pair on `ze` itself. The flags are global, so they go before `start`.
 
 ```bash
-ze start --chaos-seed 42 --chaos-rate 0.1 config.conf
+ze --chaos-seed 42 --chaos-rate 0.1 start config.conf
 ```
 
-`--chaos-seed` is the PRNG seed. `0` disables chaos entirely with zero overhead. `-1` is time-based (non-reproducible). Any other value seeds the PRNG and gives you a reproducible fault sequence. `--chaos-rate` is the per-operation fault probability between `0.0` and `1.0`.
+`--chaos-seed` is the PRNG seed. `0` disables chaos entirely with zero overhead. `-1` is time-based. Any other value seeds the PRNG, so the random choices repeat. `--chaos-rate` is the per-operation fault probability between `0.0` and `1.0`.
 
 The second is the orchestrator, run with `./le chaos run`. It used to be a separate `ze-chaos` program; it now lives inside `le`, which builds itself, so there is no separate binary to build. It runs a configurable number of mock peers, generates routes, validates that the route table converges, and injects faults along the way. It has both a real-network mode and an in-process mode with a virtual clock for fully deterministic runs.
 
@@ -45,7 +45,7 @@ Timed runs (`--duration`) pause automatic fault and route-churn scheduling durin
 In `--in-process` mode, `le chaos` supports deterministic wire-level TCP stream faults and online reactor invariant checks inspired by TigerBeetle's VOPR simulator:
 
 - **Wire-level stream faults**: `--stream-fragment-rate` splits BGP reads and writes into chunks up to 19 bytes (mid-header and mid-UPDATE), `--stream-blackhole-rate` stalls one direction on the virtual clock to simulate half-open blackholes, and `--stream-reset-rate` writes truncated frames before abruptly resetting the connection.
-- **Online `StateChecker`**: samples every live reactor peer on each virtual tick and at settle. It validates recorded FSM transitions (RFC 4271 Section 8.2.2), checks non-zero `RemoteRouterID` and legal negotiated `HoldTime`/`KeepaliveTime` bounds while Established, asserts monotonic per-peer lifetime counters, queries `show bgp rib status` at settle, computes a deterministic FNV-64a state hash, and checks `reactor.ReadPoolInUse()` for buffer leaks after teardown.
+- **Online `StateChecker`**: samples every live reactor peer on each virtual tick and at settle. It validates recorded FSM transitions (RFC 4271 Section 8.2.2), checks non-zero `RemoteRouterID` and legal negotiated `HoldTime`/`KeepaliveTime` bounds while Established, asserts monotonic per-peer lifetime counters, queries `show rib bgp | status` at settle, computes a deterministic FNV-64a state hash, and checks `reactor.ReadPoolInUse()` for buffer leaks after teardown.
 - **Multi-seed swarm runner (`./le chaos fuzz`)**: sweeps random seeds in fast in-process mode, randomizing peer topology, address families, Graceful Restart negotiation, BGP chaos actions (including RFC 7606 `malformed-update`), and stream fault rates per seed.
 
 ```bash
@@ -103,12 +103,13 @@ FRR and BIRD use a single BGP port and identify peers by source IP (`127.0.0.x`)
 
 ## Determinism is the point
 
-Every chaos run is reproducible from its seed. The same seed and the same rate produce the same fault sequence on every run. That is what makes chaos testing useful for debugging: when the dashboard shows convergence breaking on run 12, you take the seed and you reproduce the failure on demand.
+An in-process run is reproducible from its seed, because its network is simulated and its clock is virtual. The same seed and the same flags produce the same faults at the same points on every run. That is what makes chaos testing useful for debugging: when run 12 breaks convergence, you take the seed and you reproduce the failure on demand.
 
 ```bash
-ze start --chaos-seed 42 --chaos-rate 0.1 config.conf
-ze start --chaos-seed 42 --chaos-rate 0.1 config.conf       # identical fault sequence
+./le chaos run --in-process --seed 42 --duration 30s       # run it twice: identical fault sequence
 ```
+
+A real daemon and a real network keep their own timing. There the same seed gives the same random choices, but they can land on different operations in each run.
 
 Combined with event logging and replay, this is the part of the chaos surface that pays for itself. You record a failing run, you reduce it to its minimal reproduction with `--shrink`, and you put the smaller scenario in the test suite.
 
@@ -142,13 +143,13 @@ Ze-chaos v2 introduced 6 parameterized chaos action types, replacing the flat fa
 
 ## Fault categories
 
-| Category | Examples |
+What is injected depends on what you run.
+
+| Command | Faults |
 |---|---|
-| Network I/O | Connection failures, partial writes, read timeouts. |
-| Wire parsing | Malformed messages, truncated packets. |
-| FSM | State machine violations, invalid transitions. |
-| Route processing | Dropped updates, corrupted NLRI. |
-| Event delivery | Lost messages, out-of-order events. |
+| `ze --chaos-seed <N> start <config>` | In the daemon itself: clock readings and timers that drift, outgoing connections refused, delayed or closed early, listeners that fail to bind or accept late. |
+| `./le chaos run` | The actions of the simulated peers, described above. |
+| `./le chaos run --in-process` | The same peer actions, plus faults in the byte stream: split reads and writes, a stalled direction, a frame cut short by a reset. |
 
 ## When to use it
 

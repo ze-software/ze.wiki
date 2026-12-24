@@ -45,7 +45,8 @@ Then the daily work: [change a client's configuration](#change-a-clients-configu
 
 The hub is an ordinary Ze. It becomes a hub when one `server` block of its
 configuration lists the clients it accepts. You can assign optional labels to
-each client and select a `pki` certificate for the managed listener.
+each client and select a `pki` certificate for the managed listener. In this
+example `hub-managed` is a `pki certificate` entry of the same configuration.
 
 ```
 bus {
@@ -102,6 +103,8 @@ secrets, and labels apply on live reload (`commit` or SIGHUP) without
 restarting the hub:
 
 - Adding a client lists it immediately and admits it on first connection.
+- Changing `bus hub allow-from` or `deny-from` applies to new connections without
+  dropping the sessions already open. See [Source access lists](source-access-lists).
 - Removing a client closes its active session during the reload and keeps its
   device record marked `removed`, leaving its config file and any held
   divergence record intact.
@@ -147,15 +150,11 @@ bus {
             secret "local-secret-of-at-least-32-characters";
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
         }
     }
-}
-
-bgp {
-    ...
 }
 ```
 
@@ -320,12 +319,14 @@ configuration and pushes it to the client, as it pushes an import. The file
 must exist first. Give the hub the first version with `ze data import`. The hub
 refuses to open the editor for a client that no hub `server` block declares.
 
-The history and the archive of a client's configuration use the same name:
+The history of a client's configuration uses the same name:
 
 ```bash
 ze config history client-edge-01.conf
-ze config archive backup client-edge-01.conf
 ```
+
+`ze config archive <name>` is not per client. It archives the hub's own
+configuration.
 
 ## When the Hub Is Down
 
@@ -372,7 +373,7 @@ configuration has no `bus hub client` block.
 Check a client's managed state with:
 
 ```bash
-ze show fleet status
+ze cli -c "show fleet | status"
 ```
 
 | Field | Values | Meaning |
@@ -395,7 +396,7 @@ connected, refuses hub pushes, and uploads a copy of its running configuration
 (up to 1 MiB) to the hub for operator review.
 
 On the client, `ze doctor` reports `doctor-managed-diverged` and
-`ze show fleet status` reports `diverged`, `holding`, `held-by-hub`, and
+`show fleet | status` reports `diverged`, `holding`, `held-by-hub`, and
 `revert-offered`. On the hub, `show doctor` reports
 `doctor-managed-client-diverged` (or `doctor-managed-client-rejected` with a
 `holding:` reason if the hub holds no copy).
@@ -434,14 +435,14 @@ All hub fleet inspection commands work on every command surface (CLI, SSH, MCP,
 REST, gRPC, and web CLI) and enforce post-pipe per-device RBAC against
 `show fleet device | limit name <device>` before applying pipe filters or
 counts. Restricted operators only see devices their authorization profile
-permits; querying an unauthorized device returns an empty result identical to an
-unknown device.
+permits. Naming an unknown device, or one the operator may not read, is refused
+with the same error, which lists devices the operator can read.
 
 ### Device Registry
 
 ```text
 show fleet devices
-show fleet devices | label site=lon
+show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
 ```
 
@@ -449,7 +450,7 @@ show fleet device | limit name edge-01
 retained history), its connection state, configuration state (`in-sync`,
 `pending`, `rejected`, `diverged`, `never-fetched`), labels, hub and device
 versions, fetch timestamps, and remote address. Filter by declared label with
-`| label <key>=<value>`. `show fleet device | limit name <name>` returns full session,
+`| limit label <key>=<value>`. `show fleet device | limit name <name>` returns full session,
 fetch, and acknowledgement details for one device.
 
 ### Inventory and Health
@@ -505,9 +506,9 @@ Query metric history with:
 
 ```
 show fleet sample latest
-show fleet sample latest | rank cpu-used | first 10
-show fleet sample latest | label site=lon | reduce
-show fleet sample series | figure cpu-used | label site=lon | from 2026-11-24T00:00:00Z | until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample latest | limit rank cpu-used | first 10
+show fleet sample latest | limit label site=lon | reduce
+show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
 show fleet sample storage
 ```
 
@@ -547,10 +548,10 @@ Query open alarms and episode history with (page sizing uses `| first <N>`):
 
 ```text
 show fleet alarm
-show fleet alarm | hidden false
-show fleet alarm | hidden true
-show fleet alarm | severity critical | first 100
-show fleet alarm | kind device-offline | device edge-01
+show fleet alarm | limit hidden false
+show fleet alarm | limit hidden true
+show fleet alarm | limit severity critical | first 100
+show fleet alarm | limit kind device-offline | limit device edge-01
 show fleet alarm history | limit name edge-01
 show fleet alarm history | limit name edge-01 | first 50
 ```
@@ -586,8 +587,8 @@ Query the hub audit log with (requires both `show fleet audit` and `show fleet d
 
 ```text
 show fleet audit
-show fleet audit | device edge-01 | type config.fetch
-show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
+show fleet audit | limit device edge-01 | limit type config.fetch
+show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
 ```
 
 ## Troubleshooting
@@ -597,8 +598,9 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | What you see | Cause | Fix |
 |--------------|-------|-----|
 | The first start stops and names a missing value | `ze init` did not get the hub address, the name, or the token | Give it with `--server`, `--name`, or `--token` |
-| `doctor-hub-certificate-unverified` on the client | Client refused the hub certificate (unknown issuer, wrong host, expired) or its `pki ca` is undefined | Follow the doctor fix: update `pki ca`, run `ze init --managed --force --hub-ca <file>`, or set `bus hub server <block> certificate` on the hub |
-| `doctor-hub-handshake-failed` on the client | TCP succeeded but TLS handshake failed without a certificate verification error | Run `ze show doctor` on the hub (check handshake cap or unbound listener) or verify `host` and `port` |
+| The first start fails and names a CA certificate of the hub's chain | That certificate breaks a rule of RFC 5280, such as a CA that may not sign certificates | Follow the `fix:` line, which repairs the certificate. `ze init` does not help |
+| `doctor-hub-certificate-unverified` on the client | Client refused the hub certificate (unknown issuer, wrong host, expired, a chain that breaks RFC 5280) or its `pki ca` is undefined | Follow the doctor fix: update `pki ca`, run `ze init --managed --force --hub-ca <file>`, or set `bus hub server <block> certificate` on the hub |
+| `doctor-hub-handshake-failed` on the client | TCP succeeded but TLS handshake failed without a certificate verification error | Run `ze show doctor` on the hub (check handshake cap or unbound listener) or verify `address` and `port` |
 | `doctor-hub-auth-rejected` on the client | TLS succeeded but the hub refused the client's name or secret | Check `doctor-managed-client-rejected` on the hub and fix the client entry or secret |
 | `doctor-managed-certificate-refused` on the hub | A remote device rejected the hub's managed TLS certificate | Run `ze doctor` on the device or update `bus hub server <block> certificate` on the hub |
 | `doctor-managed-handshake-saturated` on the hub | All 32 unauthenticated handshake slots were occupied at once | Check `ze show fleet devices` and inspect the remote addresses holding slots |
@@ -606,6 +608,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-listener-unbound` on the hub | The hub cannot bind the address of a clients' `server` block | Correct the address or free the port |
 | `doctor-hub-managed-collision` on the hub | A clients' `server` block shares the address of the first `server` block | Give the clients' `server` block its own port |
 | `doctor-managed-client-rejected` on the hub | Wrong secret, unknown name, duplicate active name, oversize wire line, refused config, or holding client | Read the reason in the row, fix the entry or client config, or resolve the hold |
+| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the one it runs | Read the cause with `show log recent \| limit level warn \| limit component hub.managed` on the client, then correct the client's configuration on the hub |
 | `doctor-managed-client-notify-dropped` on the hub | A connected client did not accept a `config-changed` notice | Usually none. The hub drops that connection and the client refetches on reconnect |
 | `doctor-managed-config-fetch-undelivered` on the hub | Sending a built `config-fetch` answer failed over the live connection | Check network connectivity. The client retries or refetches on reconnect |
 | `doctor-managed-device-record-unwritable` / `unreadable` on the hub | Device registry history could not be written or decoded | Run `ze show data check`. The next device event retries or replaces the record |
@@ -615,10 +618,10 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-report-failed` on the client | Periodic `inventory-report` or `health-report` failed, exceeded 64 KiB, timed out, or was refused | Run `ze show doctor` and verify hub connectivity and version. Clears on next accepted report |
 | `doctor-managed-history-checkpoint-failed` / `capacity-pressure` / `corrupt` on the hub | Metric history checkpoint failed, hit its byte cap, or skipped a corrupt shard at startup | Run `ze show data check` and `ze show fleet sample storage`. Adjust budgets or retention if under pressure |
 | `doctor-managed-alarm-write-failed` / `corrupt` on the hub | Persisting an alarm shard failed or a corrupt shard was skipped at startup | Run `ze show data check` and `ze show fleet alarm`. The next transition replaces a damaged shard |
-| `doctor-managed-chain-drift` on the client or hub | Client and hub SHA-1 hash chains disagreed and both diff resync and full replay failed | Run `ze show fleet status` on the client and `ze show fleet alarm` on the hub, fix the cause, and let the client resync |
+| `doctor-managed-chain-drift` on the client or hub | Client and hub SHA-1 hash chains disagreed and both diff resync and full replay failed | Run `show fleet \| status` on the client and `ze show fleet alarm` on the hub, fix the cause, and let the client resync |
 | `doctor-managed-chain-unreadable` on the client or hub | Persisted chain key (`meta/managed/chain-state` or `meta/managed/client/<name>/chain`) failed read, write, or decode | Run `ze show data check`. The next confirmed full replay overwrites and heals the key |
 | `doctor-managed-audit-write-failed` / `dropped` / `corrupt` on the hub | Hub fleet audit persistence failed, queue dropped events or saw a device receipt gap, or startup skipped corrupt keys | Run `ze show data check`, review `ze show warnings`, and inspect `ze show fleet devices` |
-| `doctor-managed-audit-receipt-gap` on the client | Device offline mode-change receipt outbox (`meta/managed/audit-receipts`) overflowed 1,024 entries or failed decode | Run `ze show data check` and `ze show fleet status`. Reconnect to drain pending receipts |
+| `doctor-managed-audit-receipt-gap` on the client | Device offline mode-change receipt outbox (`meta/managed/audit-receipts`) overflowed 1,024 entries or failed decode | Run `ze show data check` and `show fleet \| status`. Reconnect to drain pending receipts |
 
 ## Reference
 
@@ -651,7 +654,7 @@ for a first start and for troubleshooting.
 
 | Leaf | Meaning |
 |------|---------|
-| `host`, `port` | The hub's address |
+| `address`, `port` | The hub's IP address or DNS name, and its TCP port |
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip>` | Optional. The local address the client connects from |

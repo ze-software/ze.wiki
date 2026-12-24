@@ -20,10 +20,10 @@ Errors are event-based. Each occurrence is a distinct entry with a timestamp. Er
 ```bash
 ze show warnings                    # Active warnings, newest-updated first
 ze show errors                      # Recent error events, newest first
-ze show errors | operation <id>     # Filter recent errors to one operation ID
+ze show errors '|' limit operation <id>   # Filter recent errors to one operation ID
 ```
 
-Both return JSON. Both take an optional `source <name>` filter (`ze show warnings source bgp`). `ze show errors` also takes `count <N>` to keep only the newest N events and `| operation <id>` to correlate errors with a specific reload or command operation.
+Both print text by default. Add `'|' json` for a script. The quotes keep the pipe for Ze, because your shell would run `json` as a program. Both take `| limit source <name>` (`ze show warnings '|' limit source bgp`). `ze show errors` also takes `| first <N>` to keep only the newest N events and `| limit operation <id>` to correlate errors with a specific reload or command operation. `ze show warnings '|' json` answers:
 
 ```json
 {
@@ -59,6 +59,7 @@ Every entry, regardless of severity or source, has the same shape.
 | `severity` | `"warning"` or `"error"`. Same as the verb used to query. |
 | `subject` | What the issue is about: peer address, file path, transaction id. |
 | `message` | One-line human-readable description. Safe for banners and dashboards. |
+| `operation-id` | Optional: the reload or command operation the entry belongs to. `\| limit operation <id>` on `show errors` matches it. Absent when there is none. |
 | `detail` | Optional structured context. Producer-dependent. Absent when empty. |
 | `fix` | Optional: the command that fixes the subject, when the producer knows one. Absent when empty. `show doctor` shows it as the fix line of the event's row; an entry with no `fix` is listed there with `show errors` or `show warnings` as its fix. |
 | `raised` | RFC 3339 UTC timestamp of the first observation. |
@@ -78,6 +79,7 @@ The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-
 | `doctor-bgp-session-stuck` | The peer has not reached Established for 5 minutes. | The peer reaches Established, stops, or is held down. |
 | `doctor-bgp-session-flap` | The session left Established 3 times within 5 minutes. | A later transition finds the last 3 older than 5 minutes, or the peer stops. |
 | `doctor-bgp-eor-timeout` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established. | The last End-of-RIB arrives, the session leaves Established, or the peer stops. |
+| `doctor-bgp-router-id-shared` | The peer opened with a router-id that another peer of the same AS already used, and `bgp { session { allow-shared-router-id } }` is absent. | The peer's session ends, or a reload sets the leaf to `true`. |
 | `doctor-bgp-op-queue-full` | The peer's route operation queue reached its cap and Ze dropped an operation. The fix names live-reloadable `behavior { op-queue-size }`. | The reactor holds no clear for this code today. |
 
 ### Errors
@@ -92,8 +94,10 @@ The tables below hold the BGP codes. Other subsystems push their own (`fib-sync-
 | `doctor-bgp-peer-not-reading` | Ze closed a session because the peer accepted no data for a whole write budget while it kept the TCP connection open. `detail.budget` is the budget that passed (such as `30s`). The event carries its fix and is raised in place of `doctor-bgp-session-dropped`. See [Debugging](debugging). |
 | `doctor-bgp-write-path-held` | Ze closed a session while another writer still held its write path (a route write blocked on a peer that stopped reading, or a writer waiting on a plugin). `detail.notification` is `not-sent` when a NOTIFICATION was due and could not go out, otherwise `detail.waited` says how long the close waited. |
 | `doctor-bgp-route-count-anomaly` | A peer's prefix count drops by more than half in a single UPDATE. |
+| `doctor-bgp-path-id-release` | Ze could not read the paths an ADD-PATH peer withdrew, so some path identifiers may stay allocated. Removing that peer from the configuration releases them. |
+| `doctor-bgp-forward-write-refused` | A forwarding worker could not start a write to the named peer. A later batch can succeed on the same connection. |
 
-`doctor-bgp-session-dropped` is suppressed when `doctor-bgp-notification-sent` or `doctor-bgp-notification-received` was already raised in the same session, or when the close was raised as `doctor-bgp-peer-not-reading` or `doctor-bgp-write-path-held`, so one close gives one event.
+`doctor-bgp-session-dropped` is suppressed when `doctor-bgp-notification-sent` or `doctor-bgp-notification-received` was already raised in the same session, when the close was raised as `doctor-bgp-peer-not-reading` or `doctor-bgp-write-path-held`, or when Ze refused the session as it reached Established, which is raised under the code of that refusal. One close gives one event.
 
 ## Cross-subsystem runtime faults
 
@@ -101,9 +105,11 @@ Core runtime guards also raise structured errors and warnings on the report bus:
 
 | Code | Source | Severity | Trigger |
 |---|---|---|---|
-| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. Fix names `ze show crashes name <record>` or `ze show log recent level err`. |
+| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. Fix names `ze show crashes '|' limit name <record>` or `ze show log recent '|' limit level err`. |
 | `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
-| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline without returning. Fix: `ze show system goroutines mode blocked`. |
+| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline without returning. Fix: `ze show system goroutines '|' limit mode blocked`. |
+
+A plugin that sends a malformed forwarding request raises the error `doctor-plugin-request-refused`, which names the plugin. Inspect it with `ze show system subsystem list`. Repeats from one plugin are limited to one event per minute.
 
 Two warning behaviors stay aligned across `show warnings` and `show doctor`:
 
@@ -125,7 +131,7 @@ If `count` is `0`, there are no active operational concerns. If not, look at eac
 ### "What happened to peer 10.0.0.1 in the last few minutes?"
 
 ```bash
-ze show errors | jq '.errors[] | select(.subject == "10.0.0.1")'
+ze show errors '|' json | jq '.errors[] | select(.subject == "10.0.0.1")'
 ```
 
 The ring buffer keeps the most recent 256 events by default. For a specific peer's event history, filter by subject.
@@ -135,7 +141,7 @@ The ring buffer keeps the most recent 256 events by default. For a specific peer
 If your alerting reads `ze_peer_notifications_received_total` or the login banner count, both sources come from this bus. Correlate with:
 
 ```bash
-ze show errors | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
+ze show errors '|' json | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
 ```
 
 ### "Clear a warning I already fixed"

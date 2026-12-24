@@ -16,14 +16,15 @@ The shared availability rule is [`AnswerSurface`](https://github.com/ze-software
 ## Generating the machine-readable reference
 
 ```bash
-ze help ai --json > ze-commands.json
+ze help ai '|' json > ze-reference.json       # the whole agent reference
+ze help command '|' json > ze-commands.json   # the command catalog alone
 ```
 
-`ze help ai --json` assembles a machine-readable reference from the binary's plugin registry, YANG schemas and command registrations. Without `--json`, `ze help ai` prints an AI-oriented summary; `ze help ai all` includes the detailed listings, recipes and guidance. Generation removes a separately maintained list of definitions, not the possibility of incorrect descriptions or stale hand-written examples.
+`ze help ai '|' json` assembles a machine-readable reference from the binary's plugin registry, YANG schemas and command registrations. Quote the pipe so that your shell passes it to Ze. Without `| json`, `ze help ai` prints an AI-oriented summary; `ze help ai all` includes the detailed listings, recipes and guidance. Generation removes a separately maintained list of definitions, not the possibility of incorrect descriptions or stale hand-written examples.
 <!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, renderAIHelpDocument -->
 <!-- source: internal/component/aihelp/aihelp.go -- Build -->
 
-`ai` is the canonical subcommand. The older `ze help --ai` flag form is still accepted. An assistant connected over [MCP](mcp) can call `ze_reference` for the same reference data. The MCP result is a `content` array containing a `type: "text"` item whose `text` is JSON, not a native structured result object.
+The flag forms `ze help --ai`, `ze help ai --json` and `ze help command --json` are refused. An assistant connected over [MCP](mcp) can call `ze_reference` for the same reference data. The MCP result is a `content` array containing a `type: "text"` item whose `text` is JSON, not a native structured result object.
 <!-- source: internal/plugins/help/help_ai.go -- renderAIHelpDocument -->
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
 
@@ -43,32 +44,31 @@ The discovery commands below inspect schemas, environment variables, plugins and
 | `ze env list -v` | The same, plus the current value of each. |
 | `ze env get <key>` | Full details of one environment variable. |
 | `show plugin list` | Every plugin compiled into this binary: what it does, its address families, RFCs and capability codes, and the setup outcome its own `init()` recorded (`succeeded`, `soft-failure`, `hard-failure` or `unknown`) with the reason it gave. A plugin that recorded nothing is listed as `unknown`, never omitted. `show plugins` is gone. |
-| `show plugin declarations [config <path>]` | What each plugin declares about its command surface: commands, pipe operations, and whether its code is in this binary or an external `bus { endpoint ... }` program. With `config <path>`, a running daemon queries external programs in declare mode (`ZE_PLUGIN_MODE=declare`, `ze.plugin.query.timeout` default 5s) and judges Stage 1 checks. Every row carries one of 7 states (`declared`, `declared-none`, `no-answer`, `unstartable`, `timeout`, `not-judged`, `not-available`). |
+| `show plugin declarations [config <path>]` | What each plugin declares about its command surface: commands, pipe operations, and whether its code is in this binary or an external `bus { endpoint ... }` program. With `config <path>`, Ze runs each external program the file names in declare mode (`ZE_PLUGIN_MODE=declare`, `ze.plugin.query.timeout` default 5s), reads its declaration and applies the Stage 1 checks. With no daemon running, `ze show plugin declarations config <path>` runs those programs in your own process, as your user, so name only a file whose programs you trust. Every row carries one of six states: `declared`, `declared-none`, `no-answer`, `unstartable`, `timeout` or `not-judged`. |
 | `show command catalog [filter <text>]` | Every command this binary carries, with grammar and summary (the daemon form of `ze help command`). |
 | `show command reference [cli\|api\|mcp\|dispatch\|all]` | The agent reference built from this binary's registries (the daemon form of `ze help ai`). |
 | `show event delivery` | Multi-namespace deduplicated bus delivery edges compiled from the running config, with each edge's origin (`written`, `inherited`, `registered`, `required`, or `dormant`). |
 | `show config running\|source\|dump \| implied` | Print registered bus and default settings alongside what you wrote in configuration. |
 | `ze thanks` / `show thanks list` | Third-party works compiled into this binary, scoped to active build tags, with version, license, copyright, reason, and source URL. |
-| `ze thanks licence` / `show thanks licence [\| name <work>]` | Full license texts for third-party works carried by this binary, optionally narrowed to one work with `\| name <work>`. |
-| `ze help ai` | AI-oriented summary. Use `all` for detailed authored guidance and registry listings, `--json` for the machine-readable reference, or `api` for daemon API endpoints. |
+| `ze thanks licence` / `show thanks licence` | Full license texts for third-party works carried by this binary, optionally narrowed to one work with `\| limit name "<work>"`. |
+| `ze help ai` | AI-oriented summary. Use `all` for detailed authored guidance and registry listings, `'\|' json` for the machine-readable reference, or `api` for daemon API endpoints. |
 
 The schema and environment commands above are registered by their [schema owner](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/cli/) and [environment owner](https://github.com/ze-software/ze/blob/main/internal/plugins/env/register.go). Their local producers determine the output shown here.
 <!-- source: internal/component/config/yang/cli/main.go -- cmdList, cmdShow, cmdMethods, cmdEvents, cmdHandlers, cmdProtocol -->
 <!-- source: internal/plugins/env/env.go -- Run, cmdList, showAll, showOne -->
 <!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, renderAIHelpDocument -->
 
-Inside a running `ze cli`, use `system command list` to query the daemon's command registry and `system command help name "<name>"` for a command's help.
+Inside a running `ze cli`, use `system command list` to list every command the daemon knows, builtin and plugin-declared, and `system command help name "<name>"` for a command's help.
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- container command -->
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, handleSystemCommandHelp -->
 
-`show command list` lists the dispatcher's builtin commands, while `show command help "<name>"` looks up a named command across both builtins and plugins. `show command help`, `ze help command --json`, and `./le cli list` publish each command's `short-help` (one-line summary), `description` (full explanation), and unified `pipe-operations` list. Each entry in `pipe-operations` names its `source` (`generic`, `override`, `command`, or `alias`), `argument`, `available`, and `description`, matching Tab completion.
+`show command help "<name>"` looks up a named command across both builtins and plugins. `show command help`, `ze help command '|' json`, and `./le cli list` publish each command's `short-help` (one-line summary), `description` (full explanation), and unified `pipe-operations` list. Each entry in `pipe-operations` names its `source` (`generic`, `override`, `command`, or `alias`), `argument`, `available`, and `description`, matching Tab completion.
 
 ### Third-Party Credits
 
-`ze thanks` lists every third-party work compiled into the running binary, and `ze thanks licence` prints their license texts. Both run locally without a daemon, and the daemon exposes the same data as `show thanks list` and `show thanks licence` (filterable with `| name <work>`) over CLI, SSH, Web, REST, gRPC, and MCP. Results are build-tag-scoped: Go modules appear when linked into the binary, and non-module assets (such as HTMX, Swagger UI, or ExaBGP encoders) appear only when their feature tags are compiled in. If a linked module lacks a credits record, it is listed as `not recorded` and the command exits non-zero.
+`ze thanks` lists every third-party work compiled into the running binary, and `ze thanks licence` prints their license texts. Both run locally without a daemon, and the daemon exposes the same data as `show thanks list` and `show thanks licence` (the licence command takes `| limit name "<work>"`) over CLI, SSH, Web, REST, gRPC, and MCP. Results are build-tag-scoped: Go modules appear when linked into the binary, and non-module assets (such as HTMX, Swagger UI, or ExaBGP encoders) appear only when their feature tags are compiled in. If a linked module lacks a credits record, it is listed as `not recorded` and the command exits non-zero.
 <!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- container command -->
-<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandList, handleBgpCommandHelp -->
-<!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- rpc command-list, rpc command-help -->
+<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandHelp -->
 
 A plugin command declared `Hidden: true` is not offered in the completion, help and command lists governed by `AnswerSurface`. This is a discovery rule, not access control: a hidden command can still run when typed in full. Registry inventories can include hidden declarations.
 <!-- source: internal/component/command/surface.go -- AnswerSurface, CommandRegistration -->

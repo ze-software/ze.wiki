@@ -17,9 +17,8 @@ ze start --web 3443 --insecure-web
 ```text
 environment {
     web {
-        enabled     true;
-        certificate web-cert;
-        ui-mode     finder;
+        enabled true;
+        ui-mode finder;
         server main {
             ip   0.0.0.0;
             port 3443;
@@ -30,7 +29,7 @@ environment {
 
 `ze start --web-only` launches only the web UI with no daemon (configuration editing and the offline backup workspace, default port `3443`). The `--insecure-web` flag turns off authentication and forces the listener back to `127.0.0.1` (requires `--web` or `--web-only`). Do not use it on a public interface.
 
-Set `certificate <name>` (or `ze.web.certificate=<name>`) to serve a `pki { certificate <name> }` entry (leaf and intermediates). When no certificate is configured, Ze generates an ECDSA P-256 self-signed certificate on first start, with SANs for localhost, `127.0.0.1`, `::1`, and the listen address.
+Set `certificate <name>` under `web` (or `ze.web.certificate=<name>`) to serve a `pki { certificate <name> }` entry (leaf and intermediates). The entry must exist: Ze refuses a commit that names an undefined one. When no certificate is configured, Ze generates an ECDSA P-256 self-signed certificate on first start, with SANs for localhost, `127.0.0.1`, `::1`, and the listen address.
 
 ### When the web server cannot start
 
@@ -40,7 +39,7 @@ Ze starts even when the web configuration cannot be served, so you can still rea
 |---|---|---|
 | `ze.web.listen` does not parse | The web server does not start, even when `environment web` names addresses | `doctor-service-not-started` |
 | `environment web certificate` is not defined in `pki` | `ze start` drops the `environment web` block in memory without rewriting the stored file, and the web server does not start | `doctor-service-not-started` (and `doctor-tls-reference` offline) |
-| Named `certificate` cannot be presented (missing `private { key }` or unresolved `ze.web.certificate`) | The web server does not start. Ze never falls back to a self-signed certificate | `doctor-tls-reference` |
+| Named `certificate` cannot be presented (missing `private-key` or unresolved `ze.web.certificate`) | The web server does not start. Ze never falls back to a self-signed certificate | `doctor-tls-reference` |
 | An insecure web listener binds a non-loopback address | Only the breaching address stays down while loopback addresses keep running | `doctor-service-not-started` |
 
 A reload carrying any of these problems is refused as a whole, and the running web server keeps its current configuration. `ze config validate` and commit also refuse an undefined `certificate` name.
@@ -53,6 +52,8 @@ Browser sessions go through `/login`. On success, Ze sets a `ze-session` cookie 
 
 API clients use HTTP Basic. Send `Accept: application/json` (or append `?format=json` to the URL) and Ze authenticates the request without creating a session.
 
+After 10 refused logins in a minute from one client, Ze answers HTTP `429` with `Retry-After`, even when the password is right. An open session keeps working. The clients of a reverse proxy on another host share one limit, so set a limit for each client on the proxy.
+
 Both login paths run through the same AAA chain as the SSH CLI, so RADIUS and TACACS+ administrators can sign in to the web UI. Local users remain the fallback, used when the remote servers are unreachable or do not recognise the account.
 
 ```bash
@@ -64,6 +65,10 @@ Every response carries the security headers you would expect: HSTS (`max-age=630
 `script-src 'self'` is load-bearing, not decoration. It refuses an inline script and it refuses `Function()`, so no page carries an inline event handler and no htmx attribute uses a bracketed trigger filter. Tests refuse both in any template source, after a filter that the CSP silently dropped turned an Enter-only trigger into a bare keyup and sent one POST per keystroke.
 
 A session lasts 24 hours, and ends earlier if a reload stops declaring the user or changes that user's own password, authorization profiles, or SSH keys. Remove a user or change their password, profiles, or SSH keys and reload, and their open browser tab is refused on its next request with no daemon restart. A reload that changes only other users leaves the session intact. A user authenticated by RADIUS or TACACS+ keeps their session, because the local user list did not grant it and does not end it.
+
+### Restricting client addresses
+
+Add `allow-from` and `deny-from` under `environment web` to choose which client addresses may reach the web UI. Ze closes a refused connection before TLS and counts it in `ze_web_source_refused_total`. A plain commit from the web UI that would exclude your own address is refused: use `commit confirmed`, which rolls back by itself if you lose access. See [source access lists](source-access-lists).
 
 ## Role-based access control
 
@@ -155,7 +160,7 @@ The graphical YANG editor supports structured editing and inspection beyond sing
 - **Inspect.** View the candidate, running configuration, or saved draft as a tree or `set` commands. Inspect candidate authorship, active or inactive settings, pending changes, and validation issues, or compare the candidate against the running config, saved draft, a saved revision, or another user's changes.
 - **Inspect supplied configuration.** Upload or paste configuration text (up to 195,840 bytes, including paired Before/After comparisons) to dump, validate, format, graph, or compare without touching your candidate. Secrets are masked.
 - **Import into candidate.** Merge or replace configuration text (up to 4 MiB) from a file or paste into either the configuration root or the selected item. Changes apply only to your candidate until you commit.
-- **Editing sessions and Display preferences.** View active sessions and pending change counts (edit-authorized accounts can disconnect other sessions), and adjust shared editor column and diagnostic display preferences for your account.
+- **Editing sessions and Display preferences.** View active sessions and pending change counts (an edit-authorized account can press **Discard session**, which drops only that session's pending changes), and adjust shared editor column and diagnostic display preferences for your account.
 
 ## Config download and upload
 
@@ -219,16 +224,9 @@ Open **Services → Backup workspace** or `/backups/` (requires configuration ed
 
 ## Admin command tree
 
-The `/admin/` tree exposes administrative RPCs through the same finder-style column navigation as the config tree. GET renders the navigation and command forms. POST executes the command. The tree is derived from the `ze-bgp-api` YANG RPCs.
+The `/admin/` tree offers administrative commands through the same finder-style column navigation as the config tree. GET renders the navigation and command forms. POST executes the command.
 
-| Group | Subcommands |
-|---|---|
-| `peer` | `list`, `show`, `summary`, `capabilities`, `statistics`, `add`, `remove`, `teardown`, `clear-soft`, `flush` |
-| `route` | `update`, `borr`, `eorr`, `raw` |
-| `cache` | `list`, `retain`, `release`, `expire`, `forward` |
-| `system` | `commit`, `subscribe`, `unsubscribe`, `events` |
-
-Leaf commands (those with no sub-commands) render a parameter form in the detail panel. The form opens with the command's one-line summary and its longer explanation, and each parameter carries its own, all read from the YANG `ze:help` and `description` statements. POST to `/admin/<group>/<command>` executes the command and returns the result.
+Leaf commands (those with no sub-commands) render a parameter form in the detail panel. The form opens with the command's one-line summary and its longer explanation, and each parameter carries its own, all read from the YANG `ze:help` and `description` statements. The **Execute** button runs the command and shows the result as a card.
 
 ## Choosing an interface
 

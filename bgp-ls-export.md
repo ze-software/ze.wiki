@@ -21,12 +21,16 @@ isis {
 }
 
 bgp {
+    router-id 192.0.2.1;
     ls-export { }
 
     peer collector {
         connection {
             remote {
                 ip 192.0.2.10;
+            }
+            local {
+                ip 192.0.2.1;
             }
         }
         session {

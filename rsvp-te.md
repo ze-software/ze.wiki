@@ -4,7 +4,7 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP t
 
 ## Status
 
-Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and under `interface { backend netlink; }` `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop; under `backend vpp` `fib-vpp` installs them in VPP, which has no form for a facility-backup push (see [VPP](vpp#mpls-label-programming)). A native Linux carrier exercises those paths end to end with three Ze daemons. Independent-peer coverage is freeRouter only, in the Docker suite `./le test integration interop-rsvpte` (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
+Experimental. The engine emits push/swap/pop entries on the `mpls-fib` event bus, and under `interface { backend kernel; }` `fib-kernel` installs IP routes with labels for push and AF_MPLS routes for swap/pop; under `backend vpp` (which works, but is not supported in the first release) `fib-vpp` installs them in VPP, which has no form for a facility-backup push (see [VPP](vpp#mpls-label-programming)). A native Linux carrier exercises those paths end to end with three Ze daemons. Independent-peer coverage is freeRouter only, in the Docker suite `./le test integration interop-rsvpte` (see Test carriers below). Neither establishes complete RFC conformance. Use for evaluation, not production forwarding.
 
 ## Configuration
 
@@ -55,6 +55,30 @@ rsvp-te {
 | `refresh-multiplier` | Missed refreshes before state expires, 1..255, default 3 (90 s at the defaults). Expiry releases the bandwidth, the MPLS forwarding entry and the label, then emits `lsp-down`. A reservation no RESV refreshed expires the same way while its PATH state stays: a transit then sends a ResvTear upstream. |
 | `setup-priority` / `hold-priority` (on a tunnel) | RSVP setup/hold priority (0 = highest, default 7). |
 
+### Reservation policy
+
+`reservation-policy` decides which reservations this router admits, by sender and endpoint IPv4 address. Ze reads the rules in ascending index order and the first match decides. When none matches, `default-action` applies, which is `permit` unless you change it.
+
+```text
+policy {
+    address-group pe {
+        cidr [ 10.0.0.0/30 ];
+    }
+}
+rsvp-te {
+    reservation-policy {
+        default-action permit;
+        rule 10 {
+            sender-prefix @pe;
+            endpoint-prefix 10.0.0.9/32;
+            action deny;
+        }
+    }
+}
+```
+
+`sender-prefix` and `endpoint-prefix` each take an IPv4 prefix, a host address, `@<name>` for a static `policy address-group`, or `none`. A side you leave out matches any address, and `none` matches nobody. A value with IPv6 members only is refused, and so is a group filled from a live source (`dns`, `url`, `country`, `dynamic`). An edit to a group the policy names takes effect on reload. A bad policy is refused at commit, reload and `ze config validate`; at start it leaves RSVP-TE alone off, reported as `doctor-service-not-started`.
+
 ## How signaling works
 
 1. **Ingress** sends a PATH along the ERO toward the egress.
@@ -63,11 +87,13 @@ rsvp-te {
 4. **Ingress** records the downstream label and the LSP comes up.
 5. Soft-state is maintained by periodic PATH refresh; `PathTear` removes it.
 
+A PATH, `PathTear` or `ResvConf` for another node whose IP TTL has run out is dropped and logged, and `ze doctor` reports `doctor-rsvpte-ttl-exhausted`: the path loops, or it is longer than the sender's TTL allows.
+
 Admission control reserves the requested bandwidth per interface. A RESV that exceeds the available bandwidth is answered with a `ResvErr` (admission-control failure).
 
 ### Message validation
 
-Every received message is checked against the RFC 2205 Section 3.1 grammar: an object written without brackets is mandatory. A PATH or RESV missing SESSION, RSVP_HOP or TIME_VALUES (or, for RESV, STYLE) is dropped and logged, with no PathErr or ResvErr sent, as RFC 2205 Appendix B directs. Before this, a PATH without TIME_VALUES was given the 30-second default, so a sender refreshing every 300 seconds had its state expired. A PATH with no SENDER_TSPEC is dropped rather than admitted at zero bandwidth (Section 3.1.3). A NULL object (Class-Num 0) is recognised and ignored rather than rejected. A RESV names its sender with FILTER_SPEC (Class-Num 10, C-Type 7), as RFC 2205 Section 3.1.4 and RFC 3209 Section 3 require; Ze still decodes both forms on receipt. Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT style) and tears the old one down only once the new one is up.
+Every received message is checked against the RFC 2205 Section 3.1 grammar: an object written without brackets is mandatory. A PATH or RESV missing SESSION, RSVP_HOP or TIME_VALUES (or, for RESV, STYLE) is dropped and logged, with no PathErr or ResvErr sent, as RFC 2205 Appendix B directs. A PATH with no SENDER_TSPEC is dropped rather than admitted at zero bandwidth (Section 3.1.3). A NULL object (Class-Num 0) is recognised and ignored rather than rejected. A RESV names its sender with FILTER_SPEC (Class-Num 10, C-Type 7), as RFC 2205 Section 3.1.4 and RFC 3209 Section 3 require; Ze still decodes both forms on receipt. Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT style) and tears the old one down only once the new one is up.
 
 ## Fast Reroute (RFC 4090)
 
@@ -106,7 +132,7 @@ The signaling engine does not touch the kernel directly. It emits push/swap/pop 
 |---|---|
 | `TestRSVPNativeProducer` | Three Ze daemons in private namespaces. Checks installed forwarding state when an LSP reports Up, then sends UDP through the push, swap and pop paths and matches labels on both captured links. Also covers rejected installs, strict and loose paths, two bypass contexts, link-down repair, RESV_CONFIRM, make-before-break, and label removal on withdrawal before soft-state expiry. |
 | `./le test integration interop-rsvpte` | Docker suite, no root needed. A Ze transit expands a loose ERO hop, forwards a strict hop and refuses an outside strict hop with PathErr 24/2, and freeRouter parses and relays the PATH, PathErr, ResvErr and ResvTear Ze originates to another Ze node. freeRouter routes each hop without reading the strict bit, so the strict-hop scenarios prove it relays what Ze sends, not that it agrees on strict-hop validation. Two scenarios use a knob of a test-only freeRouter patch. |
-| `TestRSVPFreeRouterInterop` | Manual Linux procedure: freeRouter as ingress, Ze as egress, for an IPv4 point-to-point LSP: captured PATH and matching RESV, labelled ICMP replies, and PathTear removing Ze's pop route. It has no recorded pass, and and covers no transit, Ze ingress, fast reroute, make-before-break or preemption. |
+| `TestRSVPFreeRouterInterop` | Manual Linux procedure: freeRouter as ingress, Ze as egress, for an IPv4 point-to-point LSP: captured PATH and matching RESV, labelled ICMP replies, and PathTear removing Ze's pop route. It has no recorded pass, and covers no transit, Ze ingress, fast reroute, make-before-break or preemption. |
 
 freeRouter cannot serve as a Ze-ingress oracle: it requires SESSION_ATTRIBUTE on PATH, which Ze sends only when protection is configured, and ADSPEC on PathTear, which Ze omits. freeRouter publishes no stable release, so its source pin (`ZE_SOURCE_COMMIT` in `test/interop-rsvpte/Dockerfile.freertr`) follows upstream master and moves at least monthly with `./le lab pin update dockerfile test/interop-rsvpte/Dockerfile.freertr`; the image build refuses a pin more than a month old. Build and run steps are in the in-tree guide.
 
@@ -116,7 +142,7 @@ The RSVP-TE component exposes four introspection commands that report LSP, inter
 
 | Command | Reports |
 |---------|---------|
-| `show rsvp-te lsp` (= `show rsvp-te session`) | All LSPs: state, role, bandwidth, in/out labels. |
+| `show rsvp-te lsp` | All LSPs: state, role, bandwidth, in/out labels. |
 | `show rsvp-te interface` | Per-interface reserved / available / max bandwidth. |
 | `show rsvp-te tunnel` | Configured tunnels and their state. |
 | `show rsvp-te fast-reroute` | RFC 4090 protection state: each configured bypass LSP and each protected LSP with its armed bypass and whether protection is available / in use. |

@@ -8,33 +8,7 @@ Policy.
 
 ## Configuration
 
-The RFC 4456 attribute handling is reactor logic and needs no plugin. It is enabled when any peer has `route-reflector-client` set to true.
-
-```text
-bgp {
-    peer client1 {
-        connection {
-            remote { ip 10.0.0.1; }
-        }
-        session {
-            asn { local 65000; remote 65000; }
-            route-reflector-client true;
-        }
-    }
-    peer client2 {
-        connection {
-            remote { ip 10.0.0.2; }
-        }
-        session {
-            asn { local 65000; remote 65000; }
-            route-reflector-client true;
-            cluster-id 1.2.3.4;
-        }
-    }
-}
-```
-
-The `bgp-rr` plugin itself is declared as an internal bus endpoint:
+Declare the plugin as an internal bus endpoint, because Ze does not load it by itself, and mark the clients with `route-reflector-client true`. The plugin forwards the routes, and the reactor applies the RFC 4456 attribute rules.
 
 ```text
 bus {
@@ -42,9 +16,28 @@ bus {
         internal bgp-rr;
     }
 }
+
+bgp {
+    router-id 10.0.0.254;
+    session { asn { local 65000; } }
+
+    group clients {
+        connection { local { ip 10.0.0.254; } }
+        session {
+            asn { remote 65000; }
+            route-reflector-client true;
+            cluster-id 1.2.3.4;
+            family { ipv4/unicast { prefix { maximum 1000000; } } }
+        }
+        peer client1 { connection { remote { ip 10.0.0.1; } } }
+        peer client2 { connection { remote { ip 10.0.0.2; } } }
+    }
+}
 ```
 
-By default, `bgp-rr` subscribes to `bgp:update-received`, `bgp:state`, and `bgp:open-received` and holds permission to send `bgp:update` across configured BGP peers, with no per-peer attachment block needed. To restrict which peers `bgp-rr` receives from or sends to, add `receive` or `send` blocks inside the endpoint definition (for example `send { message bgp:update { to [ /bgp/group/core ]; } }`). Never grant `bgp-rr` sent UPDATE events alongside received ones: receiving the UPDATEs Ze sends deadlocks the plugin because forwarding an UPDATE raises the sent event that the forward is waiting on.
+`cluster-id` belongs on a group or a peer: Ze refuses it directly under `bgp { session { } }`.
+
+By default, `bgp-rr` receives `bgp:state`, and `bgp:update` and `bgp:open` in the received direction, and holds permission to send `bgp:update` across configured BGP peers, with no per-peer attachment block needed. To restrict which peers `bgp-rr` receives from or sends to, add `receive` or `send` blocks inside the endpoint definition (for example `send { message bgp:update { to [ /bgp/group/core ]; } }`). Never grant `bgp-rr` sent UPDATE events alongside received ones: receiving the UPDATEs Ze sends deadlocks the plugin because forwarding an UPDATE raises the sent event that the forward is waiting on.
 
 | Leaf | Type | Default | Description |
 |---|---|---|---|
@@ -79,8 +72,8 @@ A peer that comes up gets the stored routes from `bgp-adj-rib-in`, then the auth
 
 | Command | Description |
 |---|---|
-| `show rr status` | Returns JSON with running state. |
-| `show rr peers` | Returns JSON array of peer addresses, remote AS, and up/down state. |
+| `show rr \| status` | The running state of the reflector. |
+| `show rr peers` | The address, remote AS and up/down state of each client peer. |
 
 ## Interactions
 
@@ -90,3 +83,10 @@ A peer that comes up gets the stored routes from `bgp-adj-rib-in`, then the auth
 ## Source
 
 `internal/component/bgp/plugins/rr/`
+
+## See also
+
+- [Route reflection](route-reflection) for the reflector and route server guide.
+- [Peers](peers#session-policy) for the session leaves.
+
+> Adapted from [main/docs/guide/route-reflection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md).

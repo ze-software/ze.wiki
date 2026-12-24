@@ -20,18 +20,11 @@ Running Ze as an IXP route server. The scenario is the one every IXP route serve
          +--------------+    +--------------+    +--------------+
 ```
 
-Every member has one session with the route server. The route server has no best-path selection: it forwards everything. ADD-PATH means every member gets every path it needs.
+Every member has one session with the route server. A member that negotiated ADD-PATH gets every path and chooses for itself. A member without ADD-PATH gets one path per prefix: the one the route server's own RIB elects.
 
 ## Configuration
 
 ```text
-plugin {
-    internal rs          { use bgp-rs }
-    internal adj-rib-in  { use bgp-adj-rib-in }
-    internal rpki        { use bgp-rpki }
-    internal role        { use bgp-role }
-}
-
 system {
     host ix-rs-01;
 }
@@ -47,11 +40,11 @@ bgp {
 
     group members {
         session {
+            rs-client true;
             capability {
-                asn4;
-                route-refresh;
-                add-path send/receive;
-                graceful-restart { restart-time 120; }
+                route-refresh enable;
+                add-path { direction send/receive; }
+                graceful-restart { short-lived { restart-time 120; } }
             }
             family {
                 ipv4/unicast { prefix { maximum 1000000; } }
@@ -66,40 +59,36 @@ bgp {
             import { final accept; }
             export { final accept; }
         }
-        attach process rs          { receive [ update ]; send [ update ]; }
-        attach process adj-rib-in  { receive [ update state ]; }
-        attach process rpki        { receive [ update ]; }
-    }
 
-    peer member-a {
-        inherit members;
-        connection { remote { ip 192.0.2.1; } local { ip 192.0.2.254; } }
-        session    { asn { remote 65001; } }
-    }
+        peer member-a {
+            connection { remote { ip 192.0.2.1; } local { ip 192.0.2.254; } }
+            session    { asn { remote 65001; } }
+        }
 
-    peer member-b {
-        inherit members;
-        connection { remote { ip 192.0.2.2; } local { ip 192.0.2.254; } }
-        session    { asn { remote 65002; } }
-    }
+        peer member-b {
+            connection { remote { ip 192.0.2.2; } local { ip 192.0.2.254; } }
+            session    { asn { remote 65002; } }
+        }
 
-    peer member-c {
-        inherit members;
-        connection { remote { ip 192.0.2.3; } local { ip 192.0.2.254; } }
-        session    { asn { remote 65003; } }
+        peer member-c {
+            connection { remote { ip 192.0.2.3; } local { ip 192.0.2.254; } }
+            session    { asn { remote 65003; } }
+        }
     }
 }
 ```
 
-The `members` group holds everything shared: capabilities, the role declaration, the family list, the filter policy, and the plugin bindings. The `filter` block matters: RFC 8212 lets an EBGP session establish without policy but exchange no routes, so each direction states an explicit `final`. The role inserts its OTC procedures and the RFC 7454 upstream check into these chains by itself (see [BGP role](configuration-bgp-role#filter-list-members-a-role-inserts)). Each peer inherits from the group and only overrides the remote IP and ASN.
+The `members` group holds everything shared: capabilities, the role declaration, the family list and the filter policy. `rs-client true` makes each member a route-server client: Ze passes its attributes through unchanged and reads its control communities. The `filter` block matters: RFC 8212 lets an EBGP session establish without policy but exchange no routes, so each direction states an explicit `final`. The role inserts its OTC procedures and the RFC 7454 upstream check into these chains by itself (see [BGP role](configuration-bgp-role#filter-list-members-a-role-inserts)). Each peer is written inside the group, inherits from it, and states only its addresses and ASN.
+
+No plugin is declared. The `bgp` section loads the route server, the received-route store it replays from, RPKI, BGP Role and Graceful Restart, and each one receives the messages it needs. Write a `bus` block only to narrow that. If you narrow a client's `bus` `send > to` list to one that names `bgp-rs`, name `bgp-adj-rib-in` too, or Ze refuses the commit.
 
 ## Verification
 
 After `ze signal reload`:
 
 ```bash
-ze cli -c "peer list"
-ze cli -c "bgp summary"
+ze cli -c "show bgp peer"
+ze cli -c "show bgp | summary"
 ```
 
 Every peer should reach ESTABLISHED. If any stays in ACTIVE, check connectivity (port 179) and the peer's ASN.
@@ -107,19 +96,19 @@ Every peer should reach ESTABLISHED. If any stays in ACTIVE, check connectivity 
 Check the negotiated capabilities on each session:
 
 ```bash
-ze cli -c "peer member-a capabilities"
+ze cli -c "show bgp peer member-a | capabilities"
 ```
 
-Every member must have ADD-PATH `send/receive`, Graceful Restart, and the RS role negotiated. If ADD-PATH is missing, the route server will silently fall back to single-path forwarding and your downstream best-path will be broken.
+Every member should have ADD-PATH `send/receive`, Graceful Restart, and the RS role negotiated. If ADD-PATH is missing, that member receives one elected path per prefix instead of all of them.
 
 Check the RIB is forwarding:
 
 ```bash
-ze cli -c "rib routes sent member-a ipv4/unicast | count"
-ze cli -c "rib routes sent member-b ipv4/unicast | count"
+ze cli -c "show rib bgp | limit peer member-a | limit family ipv4/unicast | received | count"
+ze cli -c "show rib bgp | limit peer member-b | limit family ipv4/unicast | advertised | count"
 ```
 
-The counts from member A's routes received should match member B's routes sent (modulo filters).
+The first command counts what member A sent, the second what member B was sent. Member B's count covers the routes of every other member, less what the filters removed.
 
 Expose the Looking Glass:
 
@@ -127,12 +116,13 @@ Expose the Looking Glass:
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server main { ip 0.0.0.0; port 8443; }
     }
 }
 ```
 
-Members use the Looking Glass to verify what the route server thinks it sees from them. `GET /lg/peers` gives the peer dashboard, `GET /lg/lookup?prefix=...` gives the route search.
+Members use the Looking Glass to verify what the route server thinks it sees from them. `GET /lg/peers` gives the peer dashboard, `GET /lg/search?prefix=...` gives the route search.
 
 ## Policy notes
 
@@ -143,11 +133,17 @@ This configuration does not show per-member filters. A real IX route server appl
 - **Community scrubbing.** Strip communities the IXP owns to prevent members from injecting control communities.
 - **RPKI Invalid dropping.** Already in this config via `action { invalid reject; }`.
 
-Community scrubbing is a built-in leaf rather than a filter you have to write. `scrub-own-ga true` under `filter { ingress { community { } } }` removes every inbound community whose Global Administrator is the IXP's own ASN, and `scrub-keep-function` lists the function numbers members are allowed to signal with. It is a keep-list, so an empty list keeps nothing. See [community filters](community-filters#the-scrub-is-a-keep-list).
+Community scrubbing is a built-in leaf rather than a filter you have to write. `scrub-own-ga true` under `filter { ingress { community { } } }` removes every inbound community whose Global Administrator is the IXP's own ASN, and `scrub-keep-function` lists the function numbers members are allowed to signal with. It is a keep-list, so an empty list keeps nothing. The route-server control communities are the exception: on an `rs-client` session the scrub leaves them in place, so members can still steer their routes. See [community filters](community-filters#the-scrub-is-a-keep-list).
+
+The scrub runs only where the import chain names `bgp-filter-community:ingress`. Ze refuses a peer that has the settings and not the filter.
 
 ```text
 group members {
     filter {
+        import {
+            filters [ bgp-filter-community:ingress ];
+            final accept;
+        }
         ingress {
             community {
                 scrub-own-ga        true;
@@ -164,7 +160,7 @@ The rest of the chain is implemented as policy plugins. The [redistribution](red
 
 ## Member control communities and blackholes
 
-A member steers its own routes with the control communities the route server reads and removes: `0:<asn>` to keep a route away from one member, `<rs-asn>:<asn>` to send it only to the listed members, `<rs-asn>:0` to send it to none. Every matched tag is removed before forwarding, so no member sees another member's steering. A member the announcement excludes still receives the WITHDRAWALS in the same UPDATE, so it never keeps a prefix the route server can no longer take back. See [bgp-rs](bgp-rs#control-communities).
+A member steers its own routes with the control communities the route server reads and removes: `0:<asn>` to keep a route away from one member, `<rs-asn>:<asn>` to send it only to the listed members, `<rs-asn>:0` to send it to none. The large communities `<rs-asn>:101:<asn>`, `<rs-asn>:102:<asn>` and `<rs-asn>:103:<asn>` prepend the route server's ASN one, two or three times toward that member. Every matched tag is removed before forwarding, so no member sees another member's steering. A member the announcement excludes still receives the WITHDRAWALS in the same UPDATE, so it never keeps a prefix the route server can no longer take back. See [bgp-rs](bgp-rs#control-communities).
 
 For RFC 7999 blackhole honoring, the listen-range group is where the agreement is written: a session the group accepts has no `peer` block of its own.
 
@@ -183,7 +179,7 @@ With `action { invalid reject; }` in this config, add `blackhole-exempt true` to
 
 **Forgotten prefix limits.** Every family on every peer needs a `prefix { maximum }`. Ze refuses to start without them. Pick a generous number for full-table peers and a tight one for leaf customers.
 
-**Missing ADD-PATH on a peer.** The route server silently forwards only the best path to a non-ADD-PATH peer, which is almost certainly not what you want. `strict` mode is not available on ADD-PATH negotiation; you enforce it with monitoring instead.
+**Missing ADD-PATH on a peer.** A member without ADD-PATH gets the one path the RIB elects for each prefix. When that path is withdrawn, the member is sent the best remaining path, or the withdrawal when none is left. If a member should see every path, check its negotiated capabilities.
 
 **Next-hop rewriting.** The RFC 7947 route server model does not rewrite the next hop. Routes from member A keep member A's IP as the next hop, which is what downstream members expect at the IX LAN.
 
@@ -201,3 +197,5 @@ With `action { invalid reject; }` in this config, add `blackhole-exempt true` to
 - [BGP Role](configuration-bgp-role) for the RFC 9234 rs role.
 - [RPKI](rpki) for origin validation.
 - [Looking Glass](looking-glass) for exposing the member-facing view.
+
+> Adapted from [main/docs/guide/route-reflection.md](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md).

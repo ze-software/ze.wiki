@@ -9,15 +9,6 @@ Resilience.
 ## Configuration
 
 ```text
-bus {
-    endpoint gr {
-        internal bgp-gr;
-    }
-    endpoint rib {
-        internal bgp-rib;
-    }
-}
-
 bgp {
     router-id 192.0.2.1;
     session {
@@ -29,6 +20,9 @@ bgp {
         connection {
             remote {
                 ip 10.0.0.1;
+            }
+            local {
+                ip 10.0.0.254;
             }
         }
         session {
@@ -65,13 +59,17 @@ bgp {
                 }
             }
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
 
-Both `bgp-gr` and `bgp-rib` automatically subscribe to the bus events they declare (`open`, `state`, and `eor` for `bgp-gr`; `update`, `state`, and `refresh` for `bgp-rib`). `bgp-gr` needs both received and sent OPENs because LLGR compares the peer's declaration with the families in Ze's own sent OPEN.
+The plugin and `bgp-rib` load with the `bgp` section, and they register the messages they need: `open`, `state`, and `eor` for `bgp-gr`; `update`, `state`, and `refresh` for `bgp-rib`. `bgp-gr` needs both received and sent OPENs because LLGR compares the peer's declaration with the families in Ze's own sent OPEN.
 
-The plugin may run in-daemon (`bus { endpoint gr { internal bgp-gr; } }`) or as a child process by adding `process separate;`. Both behave the same. The RFC 9494 decisions run in the plugin as filter-list members, and its retention verdict reaches `bgp-rr` and `bgp-rs` over the bus.
+By default the plugin runs inside the daemon. `bus { endpoint gr { internal bgp-gr; process separate; } }` runs it as a child process. Both behave the same. The RFC 9494 decisions run in the plugin as filter-list members, and its retention verdict reaches `bgp-rr` and `bgp-rs` over the bus.
 
 Full reference on the [Graceful Restart configuration page](graceful-restart).
 
@@ -81,7 +79,7 @@ Under `short-lived`, code 64 names every address family the session negotiates u
 
 When a peer session drops, the plugin sends `retain-routes` to the RIB for the families it retains, which marks the routes stale. A session that ended by a NOTIFICATION, sent or received, retains nothing (RFC 4724 Section 4). It starts a restart timer of the peer's received `restart-time`. When the peer reconnects, a family whose Forwarding State bit is clear or that the new OPEN omits is purged at once; fresh routes replace the stale ones and `purge-stale` removes what did not come back. If the timer expires without a reconnect, every stale route is released.
 
-On every DOWN the plugin emits a `bgp-gr/retention` event naming the families it retains, before `bgp-rr` and `bgp-rs` handle that DOWN, so the reflector and the route server withdraw only the families not retained.
+On every DOWN the plugin emits a `bgp-gr/retention` event naming the families it retains, before `bgp-rr` and `bgp-rs` handle that DOWN, so the reflector and the route server withdraw only the families not retained. When a commit or a new AS on a dynamic member ends a retention early, a `bgp-gr/retention-ended` event makes every plugin drop its copies. See [When a retention ends early](graceful-restart#when-a-retention-ends-early).
 
 When `long-lived { family { ... } }` is configured, Ze advertises LLGR (code 71) only for the listed families with their per-family `stale-time`, and the LLGR flow starts after the GR window expires for each family both OPENs list. Stale routes get the LLGR_STALE community and stale level 2 (deprioritized in best-path selection). Routes with NO_LLGR are deleted on entry. The LLST timer is per family and uses the stale time the peer advertised. A route received carrying LLGR_STALE from a neighbor Ze sent the LLGR capability is least preferred too.
 
@@ -93,9 +91,16 @@ When `bgp { update-delay { max-delay <seconds>; } }` is configured, `bgp-rib` al
 
 - Depends on `bgp-rib` for the stale route handling, and on `policy`, which holds the filter instances its chains name. The engine starts both first.
 - The RIB retains eligible sent history in process memory for peer reconnects, not across a daemon or RIB plugin restart. GR does not turn that history into durable storage.
-- The RIB has its own timeout as a fail-safe: for a nonzero Restart Time, stale routes are expired at `restart-time + 5s` even if the plugin never issues `purge-stale`.
-- Verify received stale routes with `ze cli -c "show bgp rib | received"`.
+- The RIB has its own timeout as a fail-safe: for a nonzero Restart Time, stale routes are expired at `restart-time + 5s` even if the plugin never issues `purge-stale`, and LLGR-stale routes at the end of their long-lived time.
+- `show rib bgp | received` shows the stale routes. `show rib bgp | limit stale gr` and `| limit stale llgr` select one kind.
 
 ## Source
 
 `main/internal/component/bgp/plugins/gr/`
+
+## See also
+
+- [Graceful Restart](graceful-restart) for the configuration reference.
+- [bgp-rib](bgp-rib) for the plugin that holds the retained routes.
+
+> Adapted from [main/docs/guide/graceful-restart.md](https://github.com/ze-software/ze/blob/main/docs/guide/graceful-restart.md).

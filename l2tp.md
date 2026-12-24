@@ -9,16 +9,17 @@ The reliable delivery engine supports control message priority: Hello keepalives
 ```text
 l2tp {
     enabled true;
-    shared-secret <secret>;       // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
-    auth-method chap-md5;          // PPP Auth-Protocol first advertised
-    allow-no-auth false;           // explicit opt-in required for no-auth
-    mru 1500;                     // session limit, 68 to 1500; IPv6 needs 1280
-    authentication { allow [ chap-md5 ]; } // explicit CHAP-only policy
-    proxy-lcp accept;              // LNS: accept the LAC's proxy LCP, or renegotiate
-    hello-interval 60;             // seconds of peer silence before HELLO
-    max-retransmit 5;              // retransmissions before an unacknowledged tunnel is cleared
-    max-tunnels 1024;              // 0 = unbounded (16-bit ceiling)
-    max-sessions 1024;             // per-tunnel, 0 = unbounded
+    shared-secret <secret>;       # CHAP-MD5 tunnel auth (RFC 2661 S4.2)
+    auth-method chap-md5;          # PPP Auth-Protocol first advertised
+    allow-no-auth false;           # explicit opt-in required for no-auth
+    mru 1500;                     # session limit, 68 to 1500; IPv6 needs 1280
+    authentication { allow [ chap-md5 ]; } # explicit CHAP-only policy
+    proxy-lcp accept;              # LNS: accept the LAC's proxy LCP, or renegotiate
+    hello-interval 60;             # seconds of peer silence before HELLO
+    hello-retries 2;               # unanswered HELLO intervals before teardown (0 disables)
+    max-retransmit 5;              # retransmissions before an unacknowledged tunnel is cleared
+    max-tunnels 1024;              # 0 = unbounded (16-bit ceiling)
+    max-sessions 1024;             # per-tunnel, 0 = unbounded
 }
 
 environment {
@@ -32,6 +33,8 @@ environment {
 ```
 
 Presence of `l2tp {}` with any content implies the subsystem is enabled. Set `enabled false` to disable explicitly.
+
+`environment l2tp` also takes `allow-from` and `deny-from`, which choose the sources that may open a tunnel. A refused packet is dropped silently and counted in `ze_l2tp_source_refused_total`; tunnels already established are not affected. See the [source access lists guide](source-access-lists).
 
 L2TP programs Linux kernel L2TP/PPP devices only. When an active listener (`environment l2tp server`) is configured and `l2tp enabled` is not `false`, `ze config validate`, commit, reload, and daemon start refuse the configuration under `interface backend vpp` (and `ze doctor` reports `doctor-dataplane-mismatch`) with the fix `set interface backend kernel`. An `l2tp` block that holds shared subscriber authentication or address-pool settings for PPPoE with no L2TP listener stays accepted under `vpp`.
 
@@ -48,10 +51,10 @@ Ended sessions keep their `max-sessions` slot until Ze confirms kernel and PPP c
 ```text
 l2tp {
     lcp {
-        restart-timer 3000;      // milliseconds, 100..60000
-        max-terminate 2;         // transmissions, including the first
-        max-configure 10;        // transmissions without a valid reply
-        max-failure 5;           // Naks before rejecting unacceptable options
+        restart-timer 3000;      # milliseconds, 100..60000
+        max-terminate 2;         # transmissions, including the first
+        max-configure 10;        # transmissions without a valid reply
+        max-failure 5;           # Naks before rejecting unacceptable options
     }
 }
 ```
@@ -72,13 +75,13 @@ A `remote` list under `l2tp {}` declares dial targets. Declaring a remote grants
 l2tp {
     enabled true;
     remote lns-retail {
-        address 203.0.113.10;   // control-plane IP to dial (SCCRQ destination)
-        port 1701;              // remote UDP port (default 1701)
-        shared-secret <secret>; // per-remote CHAP-MD5 (empty = no Challenge)
-        outgoing-calls true;    // permit `request l2tp outgoing-call` to this remote
+        address 203.0.113.10;   # control-plane IP to dial (SCCRQ destination)
+        port 1701;              # remote UDP port (default 1701)
+        shared-secret <secret>; # per-remote CHAP-MD5 (empty = no Challenge)
+        outgoing-calls true;    # permit `request l2tp outgoing-call` to this remote
     }
-    relay internet {            // PPPoE Service-Name -> L2TP incoming call (LAC)
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay internet {            # PPPoE Service-Name -> L2TP incoming call (LAC)
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -107,8 +110,8 @@ A `relay-realm` binding selects the LNS from the realm of the PPP username, the 
 
 ```text
 l2tp {
-    relay-realm example.net {   // username realm -> L2TP incoming call
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay-realm example.net {   # username realm -> L2TP incoming call
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -209,6 +212,8 @@ Periodic re-auth is configurable via `reauth-interval` under `l2tp > authenticat
 
 Ze separates PPP auth wire format from credential validation. Two auth handlers ship. Handler selection uses priority (`AuthPriorityRemote` outranks `AuthPriorityLocal`): `l2tp-auth-radius` registers at `AuthPriorityRemote` when a RADIUS server is configured and unregisters on removal, while `l2tp-auth-local` stays registered at `AuthPriorityLocal`. Both transports read that one slot, so the same priority governs PPPoE subscribers.
 
+Both handlers, and the `l2tp-pool` and `l2tp-shaper` plugins below, run inside the daemon only. The endpoint to write for one of them is `internal`, for example `bus { endpoint l2tp-auth-local { internal l2tp-auth-local; } }`.
+
 ### l2tp-auth-local
 
 Built-in static user list:
@@ -233,7 +238,7 @@ RADIUS client plugin providing:
 - **Failover order**: the `server` list is `ordered-by user`, so the first server you write is the first one tried. Write the primary first. Until 2026-08-23 the list was sorted by server name, which made the primary whichever name sorted first and said nothing about it.
 - **Accounting**: Start, Stop, and Interim-Update records (RFC 2866).
 - **Access-Accept checks**: an Access-Accept whose Framed-Protocol is anything but PPP is treated as an Access-Reject (`unsupported Framed-Protocol`); one with no Framed-Protocol is honored.
-- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses.
+- **CoA/DM**: Change of Authorization and Disconnect-Message listener (RFC 5176) for RADIUS-initiated session changes and disconnects. The listener is off until `coa-port` is set (no default, so an upgrade never starts accepting CoA on its own), and requests are accepted only from the configured RADIUS server addresses. `allow-from` and `deny-from` under `l2tp auth radius` narrow that set and never widen it.
 
 The `coa-require-message-authenticator` leaf (formerly `require-message-authenticator`) sets how strict that listener is. RFC 5176 Section 3.4 makes the Message-Authenticator attribute OPTIONAL, and the leaf defaults to `false`, so a request that carries no Message-Authenticator is processed after its Request Authenticator verifies against the shared secret. Set it to `true` to discard a request that carries none.
 
@@ -250,12 +255,12 @@ l2tp {
             timeout 3;
             retries 3;
             acct-interval 300;
-            coa-port 3799;             // RFC 5176 CoA/Disconnect listener; unset = off (no default)
+            coa-port 3799;             # RFC 5176 CoA/Disconnect listener; unset = off (no default)
             server main {
-                address 10.0.0.10;     // mandatory; the list key is the entry name
+                address 10.0.0.10;     # mandatory; the list key is the entry name
                 port 1812;
                 accounting-port 1813;
-                shared-key radiussecret;
+                key radiussecret;
             }
         }
     }
@@ -302,6 +307,7 @@ An operator can hold an attribute back with `attributes { exclude { ... } }` und
 
 ```text
 l2tp { auth { radius {
+    server main { address 10.0.0.10; key radiussecret; }
     attributes {
         exclude {
             calling-station-id;
@@ -339,7 +345,13 @@ A RADIUS `Framed-IP-Address` of `255.255.255.254` (NAS selects) leaves address s
 
 A committed pool edit reloads live pools without disconnecting subscribers. Live IPv4 addresses and delegated IPv6 prefixes stay reserved in any new ranges that contain them, and assignments outside all new ranges stay with their subscribers until teardown. A rollback restores the previous ranges while carrying live assignments held at rollback time. `show l2tp pool` keeps default pool fields at the top level and reports named pools in `named-pools` and `named-ipv6-pools`. Validation at startup and reload enforces disjointness across all default and named IPv4 ranges and IPv6 blocks, bounds each IPv4 range to 1 through 1,048,576 addresses, and rejects `0.0.0.0` and `255.255.255.255`.
 
-The IPCP DNS offered follows the pool's `dns-source` list. With none written, an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548) come first, then the pool's `dns-primary` and `dns-secondary`, then the resolvers Ze learned on its WAN (`source radius configured received mode first-usable`). Write `dns-source { source configured; }` to offer only the pool's own servers. Under `first-usable` a RADIUS reply naming only a primary yields that primary alone; under `merge` it is followed by the pool's primary.
+The IPCP DNS offered follows the pool's `dns-source` list. With none written, an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548) come first, then the pool's `dns-primary` and `dns-secondary`, then the resolvers Ze learned on its WAN (`dns-source { source [ radius configured received ]; mode first-usable; }`). Write `dns-source { source [ configured ]; }` to offer only the pool's own servers. Under `first-usable` a RADIUS reply naming only a primary yields that primary alone; under `merge` it is followed by the pool's primary.
+
+### Delegated IPv6 prefixes
+
+An L2TP subscriber gets its delegated prefix from the `ipv6-pd` pool, through DHCPv6-PD on its PPP link. A Release returns the prefix to the pool at once while the session stays up.
+
+When the pool has no prefix to give, Ze answers NoPrefixAvail and `ze show doctor` reports the subscriber under `doctor-l2tp-prefix-not-delegated`. Run `ze show l2tp pool`, then configure a pool with `set l2tp pool ipv6-pd block <prefix>` or widen the block. PPPoE subscribers are not bound to this pool yet.
 
 ## Traffic shaping
 
@@ -350,9 +362,9 @@ The `l2tp-shaper` plugin applies TC rules on `pppN` interfaces. RADIUS CoA can u
 ```text
 l2tp {
     shaper {
-        qdisc-type tbf;            // tbf or htb
-        default-rate 10mbit;       // download rate for new sessions
-        upload-rate 2mbit;         // upload rate (defaults to default-rate)
+        qdisc-type tbf;            # tbf or htb
+        default-rate 10mbit;       # download rate for new sessions
+        upload-rate 2mbit;         # upload rate (defaults to default-rate)
     }
 }
 ```
@@ -371,6 +383,8 @@ Firebrick-style CQM monitoring for L2TP sessions:
 - **Per-login CQM sample ring**: 100-second aggregated buckets with echo RTT statistics (min, avg, max), echo count and loss ratio, and session state. 24h retention (864 buckets) by default.
 
 LCP echo probes measure RTT. Each 100s bucket is closed and appended to the sample ring. The web UI streams new buckets via SSE for live chart updates.
+
+CQM is off by default: set `cqm-enabled true` to collect samples. `show l2tp health` then lists one row for each login, highest echo loss first, with `last-state`, `loss-ratio`, `echo-count`, `avg-rtt-ms` and `bucket-count`, and it is refused while CQM is off. The loss counts only echoes that have had time to be answered. The ratio is absent, never zero, while it is not known: early in a session or bucket, when the echo interval is longer than a bucket, and when the subscriber's equipment rejects Echo-Request. Such logins come last.
 
 ## Prometheus metrics
 
@@ -422,18 +436,21 @@ The CQM chart renders 24h of historical data, then appends new 100-second bucket
 | Command | Output |
 |---------|--------|
 | `show l2tp` | Aggregate counters: tunnel count, session count, listener count. |
-| `show l2tp tunnels` | Array of tunnel summaries. |
+| `show l2tp tunnel` | Array of tunnel summaries. |
 | `show l2tp tunnel \| limit id <id>` | One tunnel's detail (AVPs, capabilities, session list). |
-| `show l2tp sessions` | Array of session summaries (flattened across tunnels). |
+| `show l2tp session` | Array of session summaries (flattened across tunnels). |
 | `show l2tp session [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's detail (PPP state, assigned IP, speeds, negotiated MRU, `mtu`, `auth-method`, `birth`, and `listener`). |
 | `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's state transition history. |
 | `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | Raw traffic counters for one captured session (omit `\| limit id <id>` for the current session inventory). |
 | `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] [expected-id <birth>] \| limit id <id>` | One captured session's observer event history. |
-| `show l2tp statistics` | Protocol counters. |
+| `show l2tp \| statistics` | Protocol counters. |
+| `show l2tp health` | Logins ranked by echo loss, worst first (needs CQM). |
 | `show l2tp listeners` | Bound UDP endpoints. |
 | `show l2tp config` | Effective runtime config; `shared-secret` redacted. |
 
-`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp sessions` and `show l2tp session | limit id <id>` report actual negotiated `mru` (the peer's receive MRU), installed `mtu`, and `auth-method`, not configured preferences. Both `mru` and `auth-method` are JSON `null` until known, and negotiated no-auth is `"none"`.
+One word typed after a command is a short form of its pipe: `show l2tp session 7` runs as `show l2tp session | limit id 7`, `show l2tp cqm alice` as `show l2tp cqm | limit login alice`, and `show l2tp statistics` as `show l2tp | statistics`. An ID is a number from 1 to 65535.
+
+`show l2tp config` includes configured `mru` and effective `authentication-allow`. Both `show l2tp session` and `show l2tp session | limit id <id>` report actual negotiated `mru` (the peer's receive MRU), installed `mtu`, and `auth-method`, not configured preferences. Both `mru` and `auth-method` are JSON `null` until known, and negotiated no-auth is `"none"`.
 
 Session reads and clears use birth-based immutable session identity. When a bare session ID matches more than one live session across tunnels or listeners, Ze refuses the command and lists the qualified commands using `tunnel-id`, `listener`, and `expected-id <birth>`. Passing `expected-id <birth>` ensures an ended session is never confused with a later session reusing the same numeric ID.
 
@@ -448,7 +465,7 @@ Session reads and clears use birth-based immutable session identity. When a bare
 | `clear l2tp session address <ipv4> [actor <label>] [reason <text>] [cause <code>]` | Clears the single live session assigned `<ipv4>` by IPCP. |
 | `clear l2tp session all` | Same, for every live session. |
 
-The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint16) alongside it.
+The `clear` verb already means tear down, so no `teardown` token is needed. `reason <text>` records a free-text audit reason in the per-session event ring; `cause <code>` records a RADIUS Disconnect-Cause value (uint32) alongside it.
 
 ### Offline dispatcher
 
